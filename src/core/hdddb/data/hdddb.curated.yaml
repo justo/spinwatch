@@ -53,6 +53,12 @@ matches:
   - name: Toshiba MG09ACP Enterprise Capacity HDD
     match: ^(TOSHIBA )?MG09ACP1[02468]T[AE]$
     local_family: true
+  - name: Toshiba MG07ACA... Enterprise Capacity HDD
+    match: ^TOSHIBA MG07ACP1[24]TE$
+  - name: Toshiba MG08ACA... Enterprise Capacity HDD
+    match: ^TOSHIBA MG08ACP16T[AE]$
+  - name: Toshiba MG08ADA... Enterprise Capacity HDD
+    match: ^TOSHIBA MG08ADP([68]00[AE]|400[AEN])$
   - name: Toshiba N300/MN NAS HDD
     match: ^TOSHIBA (HDWG(82[ACE]|81J)(UZSVA)?|HDWG82EUZSVB|MN11ACA(1[468]TS|20TS|24TS?))$
   - name: Toshiba N300/MN NAS HDD
@@ -3041,18 +3047,18 @@ overlays:
         rpm: 7200
         source: datasheet
   - name_match: ^Toshiba MG08ACA
-    model_match: TOSHIBA MG08ACA1[46]T[AE]Y?
+    model_match: TOSHIBA MG08(ACA1[46]T[AE]Y?|ACP16T[AE])
     power_mgmt: unknown
     states: *seagate-ironwolf-states
     notes: >-
-      MG08 SATA active-idle power is 4.00 W; the SAS figure of 4.46 W is not interchangeable. The
-      manual labels active idle as Idle-A, but APM/EPC command support and standby/sleep watts are
-      not established here.
+      The SATA power columns cover the listed 14TB and 16TB models, including the two 16TB SED
+      codes. They publish typical 4KB Q1 read/write and active-idle watts. Command capabilities
+      and stopped-state watts remain unverified.
     variants:
-      - match: ^TOSHIBA MG08ACA1[46]T[AE]Y?$
+      - match: ^TOSHIBA MG08(ACA1[46]T[AE]Y?|ACP16T[AE])$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4, IDLE_A: 4 }
+        wattage: { ACTIVE: 7.63, IDLE_A: 4 }
   - name_match: ^Hitachi/HGST Ultrastar 7K4000$
     model_match: (Hitachi |HGST )?HUS7240[234]0ALE64[01]
     power_mgmt: both
@@ -3171,42 +3177,41 @@ overlays:
         source: datasheet
         wattage: { IDLE: 7.76, ACTIVE: 10.09, STANDBY: 0.96, STANDBY_Z: 0.96, SLEEP: 0.96 }
   - name_match: ^Toshiba MG07ACA
-    model_match: TOSHIBA MG07ACA1[24]T[AE]Y?
+    model_match: TOSHIBA MG07(ACA1[24]T[AE]Y?|ACP1[24]TE)
     power_mgmt: unknown
     states: *seagate-ironwolf-states
     notes: &toshiba-mg07aca-notes >-
-      These exact SATA models have published 7200 RPM, active-idle and read/write power figures.
-      Idle watts refer to active idle; operating watts use the stated 4KB Q1 read/write workload.
-      APM/EPC capability, deeper idle spindle behaviour and standby/sleep watts are not established.
-      An Idle-A power label does not by itself establish EPC command support. Unlisted capacities,
-      sector formats, security variants and SAS models do not inherit these measurements.
+      The SATA tables cover the listed standard, SIE and SED model codes by capacity and sector
+      format. Operating watts use the 4KB Q1 read/write workload, and the single idle measurement
+      is for Idle-A. APM/EPC capability, deeper idle spindle behaviour and stopped-state watts
+      remain unverified.
     variants:
-      - match: ^TOSHIBA MG07ACA14T[AE]Y?$
+      - match: ^TOSHIBA MG07(ACA14T[AE]Y?|ACP14TE)$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.53, IDLE_A: 4.53, ACTIVE: 8.09 }
-      - match: ^TOSHIBA MG07ACA12T[AE]Y?$
+        wattage: { ACTIVE: 8.09, IDLE_A: 4.53 }
+      - match: ^TOSHIBA MG07(ACA12T[AE]Y?|ACP12TE)$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.25, IDLE_A: 4.25, ACTIVE: 7.83 }
+        wattage: { ACTIVE: 7.83, IDLE_A: 4.25 }
   - name_match: ^Toshiba MG08ADA
-    model_match: TOSHIBA MG08ADA([68]00[AE]|400[AEN])Y?
+    model_match: TOSHIBA MG08(ADA([68]00[AE]|400[AEN])Y?|ADP([68]00[AE]|400[AEN]))
     power_mgmt: unknown
     states: *seagate-ironwolf-states
     notes: *toshiba-mg07aca-notes
     variants:
-      - match: ^TOSHIBA MG08ADA800[AE]Y?$
+      - match: ^TOSHIBA MG08(ADA800[AE]Y?|ADP800[AE])$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.61, IDLE_A: 5.61, ACTIVE: 9.29 }
-      - match: ^TOSHIBA MG08ADA600[AE]Y?$
+        wattage: { ACTIVE: 9.29, IDLE_A: 5.61 }
+      - match: ^TOSHIBA MG08(ADA600[AE]Y?|ADP600[AE])$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.9, IDLE_A: 4.9, ACTIVE: 8.5 }
-      - match: ^TOSHIBA MG08ADA400[AEN]Y?$
+        wattage: { ACTIVE: 8.5, IDLE_A: 4.9 }
+      - match: ^TOSHIBA MG08(ADA400[AEN]Y?|ADP400[AEN])$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.07, IDLE_A: 4.07, ACTIVE: 7.76 }
+        wattage: { ACTIVE: 7.76, IDLE_A: 4.07 }
   - name_match: ^Toshiba MG10AFA
     model_match: TOSHIBA MG10(AFA2[02]TEY?|AFP2[02]TE)
     power_mgmt: unknown
@@ -3278,7 +3283,7 @@ overlays:
       - match: ^TOSHIBA MG05ACA800[AE]$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 6.2, IDLE_A: 6.2 }
+        wattage: { IDLE_A: 6.2 }
   - name_match: ^Toshiba MG06ACA
     model_match: TOSHIBA MG06ACA(10T|[68]00)([AE]|EY)
     power_mgmt: unknown
@@ -3292,15 +3297,15 @@ overlays:
       - match: ^TOSHIBA MG06ACA10T([AE]|EY)$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 7.3, IDLE_A: 7.3, ACTIVE: 10 }
+        wattage: { ACTIVE: 10, IDLE_A: 7.3 }
       - match: ^TOSHIBA MG06ACA800([AE]|EY)$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 6.4, IDLE_A: 6.4, ACTIVE: 9.1 }
+        wattage: { ACTIVE: 9.1, IDLE_A: 6.4 }
       - match: ^TOSHIBA MG06ACA600([AE]|EY)$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.6, IDLE_A: 5.6, ACTIVE: 8.3 }
+        wattage: { ACTIVE: 8.3, IDLE_A: 5.6 }
   - name_match: ^Toshiba MG10ADA
     model_match: TOSHIBA MG10ADA100E
     power_mgmt: unknown

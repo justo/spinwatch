@@ -475,11 +475,15 @@ test('MG09 published idle wattage does not claim an undocumented spindle speed o
 });
 
 test('MG08 uses the SATA idle row and does not inherit unestablished mode capabilities', () => {
-	const model = 'TOSHIBA MG08ACA16TEY';
-	const spec = matchSpec(model);
-	expect(spec.power_mgmt).toBe('unknown');
-	expect(resolveTierEntry('IDLE_A', spec).source).toBe('fallback');
-	expect(resolveVariant('TOSHIBA MG08SCA16TE', matchSpec('TOSHIBA MG08SCA16TE'))).toBeNull();
+	for (const model of ['TOSHIBA MG08ACA14TE', 'TOSHIBA MG08ACA16TEY', 'TOSHIBA MG08ACP16TA', 'TOSHIBA MG08ACP16TE']) {
+		const spec = matchSpec(model);
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveTierEntry('IDLE_A', spec).source).toBe('fallback');
+		expect(resolveVariant(model, spec)?.wattage).toEqual({ ACTIVE: 7.63, IDLE_A: 4 });
+	}
+	for (const model of ['TOSHIBA MG08SCA16TE', 'TOSHIBA MG08ACP14TE', 'TOSHIBA MG08ACP16TEY']) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+	}
 });
 
 test('Deskstar generations use exact model suffixes and their own idle values', () => {
@@ -1061,9 +1065,14 @@ test('MG07, MG08-D and MG10F power tables are scoped by interface and sector for
 	for (const [stem, endings] of [
 		['MG07ACA14T', ['A', 'AY', 'E', 'EY']],
 		['MG07ACA12T', ['A', 'AY', 'E', 'EY']],
+		['MG07ACP14T', ['E']],
+		['MG07ACP12T', ['E']],
 		['MG08ADA800', ['A', 'AY', 'E', 'EY']],
 		['MG08ADA600', ['A', 'AY', 'E', 'EY']],
 		['MG08ADA400', ['A', 'AY', 'E', 'EY', 'N', 'NY']],
+		['MG08ADP800', ['A', 'E']],
+		['MG08ADP600', ['A', 'E']],
+		['MG08ADP400', ['A', 'E', 'N']],
 		['MG10AFA22T', ['E', 'EY']],
 		['MG10AFA20T', ['E', 'EY']],
 		['MG10AFP22T', ['E']],
@@ -1076,12 +1085,24 @@ test('MG07, MG08-D and MG10F power tables are scoped by interface and sector for
 			expect(spec.power_mgmt).toBe('unknown');
 			expect(resolveTierEntry('IDLE', spec).source).toBe('researched');
 			expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+			expect(v?.rpm).toBe(7200);
+			expect(v?.wattage?.ACTIVE).toBeGreaterThan(0);
+			expect(v?.wattage?.IDLE_A).toBeGreaterThan(0);
+			expect(v?.wattage?.IDLE).toBeUndefined();
 		}
 	for (const model of ['MG07ACA14TN', 'MG08ADA800N', 'MG08ADA600N', 'MG10AFA22TA', 'MG10AFA22TAY']) {
 		const full = `TOSHIBA ${model}`;
 		expect(resolveVariant(full, matchSpec(full))).toBeNull();
 	}
-	for (const model of ['MG07ACP14TE', 'MG08ADP800E', 'MG08SDA800E', 'MG10SFA22TE', 'MG10AFP22TEY', 'MG10AFA18TE']) {
+	for (const model of [
+		'MG07ACP14TA',
+		'MG08ADP800N',
+		'MG08ADP400EY',
+		'MG08SDA800E',
+		'MG10SFA22TE',
+		'MG10AFP22TEY',
+		'MG10AFA18TE',
+	]) {
 		expect(describeDrive(`TOSHIBA ${model}`).generic).toBe(true);
 	}
 });
@@ -1118,6 +1139,7 @@ test('MG04 low-power idle and MG05 maximum read power do not become typical oper
 			spec = matchSpec(full);
 		expect(spec.notes).toContain('maximum');
 		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+		expect(resolveVariant(full, spec)?.wattage).toEqual({ IDLE_A: 6.2 });
 	}
 	for (const model of ['MG04ACA100A', 'MG04ACA100E', 'MG04ACA600N', 'MG04ACA400NY']) {
 		const full = `TOSHIBA ${model}`;
@@ -1133,6 +1155,9 @@ test('MG06 standard and EY models retain capacity-specific power without extendi
 			expect(spec.power_mgmt).toBe('unknown');
 			expect(resolveTierEntry('IDLE', spec).source).toBe('researched');
 			expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+			const watts = resolveVariant(full, spec)?.wattage;
+			expect(watts?.IDLE_A).toBeGreaterThan(0);
+			expect(watts?.IDLE).toBeUndefined();
 		}
 		const full = `TOSHIBA MG06ACA${stem}AY`;
 		expect(resolveVariant(full, matchSpec(full))).toBeNull();
