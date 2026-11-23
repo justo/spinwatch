@@ -21,6 +21,8 @@ test.each([
 	['WDC WD80EAAZ-example', 'Western Digital Blue (CMR)', 5640, 3.4],
 	['WDC WD100EAGZ-example', 'Western Digital Blue (CMR)', 7200, 6.1],
 	['WDC WD120EAGZ-example', 'Western Digital Blue (CMR)', 7200, 6.1],
+	['WDC WD30EZZX-example', 'Western Digital Blue (CMR)', 5400, 2.9],
+	['WDC WD40EZZX-example', 'Western Digital Blue (CMR)', 5400, 2.9],
 	['TOSHIBA HDWG460UZSVA', 'Toshiba N300/MN NAS HDD', 7200, 4.93],
 	['TOSHIBA HDWG51A', 'Toshiba N300/MN NAS HDD', 7200, 3.3],
 	['ST1000DM014-example', 'Seagate BarraCuda 3.5 (SMR)', 7200, undefined],

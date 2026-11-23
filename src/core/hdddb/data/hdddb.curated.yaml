@@ -18,7 +18,7 @@ matches:
   - name: Western Digital Ultrastar DC HC570
     match: ^(WDC  ?)?WUH722222ALE6L1$
   - name: Western Digital Blue (CMR)
-    match: ^WDC WD(80EAAZ|100EAGZ|120EAGZ)-.+$
+    match: ^WDC WD([34]0EZZX|80EAAZ|100EAGZ|120EAGZ)-.+$
   - name: Toshiba X300
     match: ^TOSHIBA HDWR(62[AC]|51[ACEG]|71A|7[468]0|160)(UZSVA)?$
   - name: Toshiba P300 (SMR)
@@ -3438,7 +3438,7 @@ overlays:
         source: datasheet
         wattage: { IDLE_A: 7.2 }
   - name_match: ^Western Digital Blue [(](CMR|SMR)[)]$
-    model_match: WDC (WD80EAAZ|WD100EAGZ|WD120EAGZ|WD80EAZZ|WD[346]0EZAX|WD[346]0EZAZ|WD[12]0EARZ|WD20EZBX|WD20EZAZ|WD(10EZRZ|5000AZRZ)|WD10EZEX|WD[56]0EZRZ|WD[23]0EZRZ)-.+
+    model_match: WDC (WD80EAAZ|WD100EAGZ|WD120EAGZ|WD80EAZZ|WD[34]0EZZX|WD[346]0EZAX|WD[346]0EZAZ|WD[12]0EARZ|WD20EZBX|WD20EZAZ|WD(10EZRZ|5000AZRZ)|WD10EZEX|WD[56]0EZRZ|WD[23]0EZRZ)-.+
     power_mgmt: unknown
     notes: >-
       These exact 3.5-inch Blue desktop models use model-specific average read/write, idle and
@@ -3449,6 +3449,10 @@ overlays:
       Mobile, Scorpio, external white-label or undocumented capacity/model code inherits these
       figures.
     variants:
+      - match: ^WDC WD[34]0EZZX-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 4.5, IDLE: 2.9, STANDBY: 0.3, SLEEP: 0.3 }
       - match: ^WDC WD80EAAZ-.+$
         rpm: 5640
         source: datasheet
@@ -3585,12 +3589,13 @@ overlays:
     model_match: WDC WD102FZBX-.+
     power_mgmt: unknown
     notes: >-
-      This exact newer 10TB 3.5-inch Black model is specified as 7200 RPM. It is absent from the
-      older power table, so WD101FZBX watts and power-management capabilities are not copied to it.
+      The WD Black data sheet lists 7200 RPM and a separate average power column for this 10TB
+      model. APM/EPC capability and detailed spindle-state mappings remain unverified.
     variants:
       - match: ^WDC WD102FZBX-.+$
         rpm: 7200
         source: datasheet
+        wattage: { ACTIVE: 8.8, IDLE: 8.2, STANDBY: 0.3, SLEEP: 0.3 }
   - name_match: ^Toshiba P300 [(]CMR[)]$
     model_match: TOSHIBA HDWD(130|120|110)(UZSVA)?
     power_mgmt: unknown

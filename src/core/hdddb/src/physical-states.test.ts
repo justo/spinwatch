@@ -208,11 +208,11 @@ test.each([
 	expect(spec.states).toBeUndefined();
 });
 
-test('newer Black model has RPM only; desktop tables exclude laptops, white-labels and unlisted models', () => {
+test('newer Black model has its own power table; desktop tables exclude unrelated drives', () => {
 	const model = 'WDC WD102FZBX-example';
 	const spec = matchSpec(model);
 	expect(spec.name).toBe('Western Digital Black');
-	expect(resolveVariant(model, spec)?.wattage).toBeUndefined();
+	expect(resolveVariant(model, spec)?.wattage).toEqual({ ACTIVE: 8.8, IDLE: 8.2, STANDBY: 0.3, SLEEP: 0.3 });
 	for (const other of [
 		'WDC WD10SPZX-example',
 		'WDC WD10SPSX-example',
