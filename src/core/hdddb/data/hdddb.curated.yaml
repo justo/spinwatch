@@ -4241,6 +4241,43 @@ overlays:
         source: community
       - match: ^ST4000DM000-.+$
         source: datasheet
+  - name_match: ^Seagate Barracuda LP$
+    model_match: ST3(500412|1000520|1500541|2000542)AS(?:-.+)?
+    power_mgmt: unknown
+    states: *seagate-enterprise-nas-hdd-states
+    notes: >-
+      The exact 3.5-inch Barracuda LP models are specified as 5900 RPM. Idle retains rotation.
+      Standby and sleep stop the spindle. The published power table disagrees with the rail
+      currents. APM is unsupported and EPC is unverified.
+    variants:
+      - match: ^ST3(500412|1000520|1500541|2000542)AS(?:-.+)?$
+        rpm: 5900
+        source: datasheet
+  - name_match: ^Seagate Barracuda Green [(]AF[)]$
+    model_match: ST(1500|2000)DL003-.+
+    power_mgmt: unknown
+    states: *seagate-enterprise-nas-hdd-states
+    notes: >-
+      The 1.5TB and 2TB Barracuda Green manual documents 5900 RPM, rotating idle and stopped
+      standby and sleep. Idle watts disagree with the stated rail currents. The operating
+      figure uses a mixed workload at 25°C. APM is unsupported and EPC is unverified.
+    variants:
+      - match: ^ST(1500|2000)DL003-.+$
+        rpm: 5900
+        source: datasheet
+        wattage: &seagate-barracuda-green-watts { ACTIVE: 5.8, STANDBY: 0.5, SLEEP: 0.5 }
+  - name_match: ^Seagate Barracuda Green [(]AF[)]$
+    model_match: ST1000DL002-.+
+    power_mgmt: unknown
+    notes: >-
+      The Barracuda Green data sheet lists this 1TB model at 5900 RPM and gives typical
+      operating, standby and sleep figures. The detailed manual covers the larger models.
+      The shared catalog idle value lacks independent confirmation for this variant.
+    variants:
+      - match: ^ST1000DL002-.+$
+        rpm: 5900
+        source: datasheet
+        wattage: *seagate-barracuda-green-watts
   - name_match: ^Seagate Exos Recertified [(]HAMR[)]$
     model_match: ST24000NM000C-3WD103
     power_mgmt: epc

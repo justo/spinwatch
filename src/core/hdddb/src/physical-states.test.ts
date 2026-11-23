@@ -354,6 +354,21 @@ test('Desktop HDD.15 keeps exact-part RPM and APM evidence separate from the cat
 	}
 });
 
+test('Barracuda LP and Green preserve verified rotation and avoid unreliable idle values', () => {
+	const lp = 'ST32000542AS';
+	const lpSpec = matchSpec(lp);
+	expect(lpSpec.name).toBe('Seagate Barracuda LP');
+	expect(resolveVariant(lp, lpSpec)?.rpm).toBe(5900);
+	expect(resolveVariant(lp, lpSpec)?.wattage).toBeUndefined();
+	expect(resolveTierEntry('STANDBY', lpSpec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+
+	const green = 'ST2000DL003-9VT166';
+	const greenSpec = matchSpec(green);
+	expect(greenSpec.name).toBe('Seagate Barracuda Green (AF)');
+	expect(resolveVariant(green, greenSpec)).toMatchObject({ rpm: 5900, wattage: { ACTIVE: 5.8, STANDBY: 0.5 } });
+	expect(resolveVariant(green, greenSpec)?.wattage?.IDLE).toBeUndefined();
+});
+
 test('7200 RPM SMR BarraCuda does not equate internal low-power idle with EPC IDLE_C or generic idle watts', () => {
 	const model = 'ST2000DM008-example';
 	const spec = matchSpec(model);
