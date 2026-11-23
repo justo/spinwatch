@@ -251,7 +251,9 @@ test('WD Black Mobile retains physical RPM when earlier and later wattage tables
 	const spec = matchSpec(model);
 	expect(resolveVariant(model, spec)).toMatchObject({ rpm: 7200, source: 'datasheet' });
 	expect(resolveVariant(model, spec)?.wattage).toBeUndefined();
-	expect(resolveVariant('WDC WD3200BEKT-example', matchSpec('WDC WD3200BEKT-example'))).toBeNull();
+	const scorpio = describeDrive('WDC WD3200BEKT-example');
+	expect(scorpio.name).toBe('Western Digital Scorpio Black');
+	expect(scorpio.variant?.wattage).toEqual({ ACTIVE: 1.75, IDLE: 0.8, STANDBY: 0.2, SLEEP: 0.2 });
 });
 
 test('Blue catalog revisions with conflicting watts retain RPM without selecting an arbitrary power table', () => {

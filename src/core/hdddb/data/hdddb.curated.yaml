@@ -4422,6 +4422,30 @@ overlays:
         rpm: 5400
         source: datasheet
         wattage: { ACTIVE: 2.5, IDLE: 0.85, STANDBY: 0.2, SLEEP: 0.2 }
+  - name_match: ^Western Digital Scorpio Black$
+    model_match: WDC WD(16|25|32|50)00BEKT-.+
+    power_mgmt: unknown
+    notes: >-
+      The WD Scorpio Black distribution sheet gives 7200 RPM and average read/write, idle,
+      standby and sleep power for the listed BEKT drives. ATA power command support and
+      detailed spindle states remain unverified.
+    variants:
+      - match: ^WDC WD(16|25|32|50)00BEKT-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 1.75, IDLE: 0.8, STANDBY: 0.2, SLEEP: 0.2 }
+  - name_match: ^Western Digital Scorpio Black [(]AF[)]$
+    model_match: WDC WD(50|75)00BPKT-.+
+    power_mgmt: unknown
+    notes: >-
+      WD's Black Mobile sheet documents 7200 RPM and the same average read/write, idle
+      and standby/sleep power for the two 3 Gb/s Scorpio Black BPKT drives. ATA power
+      command support and detailed spindle states remain unverified.
+    variants:
+      - match: ^WDC WD(50|75)00BPKT-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 1.75, IDLE: 0.8, STANDBY: 0.2, SLEEP: 0.2 }
   - name_match: ^Western Digital Black Mobile$
     model_match: WDC WD(10JPLX|(16|25|32)00BEKX|(50|75)00BPKX|(25|32|50)00LPLX)-.+
     power_mgmt: unknown
