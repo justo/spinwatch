@@ -82,6 +82,14 @@ test('Synology Enterprise uses generation-specific active-idle figures', () => {
 	expect(describeDrive('HAT5320-22T').generic).toBe(true);
 });
 
+test('Synology SAS uses its own specifications for the same-capacity Enterprise drive', () => {
+	const sas = describeDrive('SYNOLOGY HAS5320-24T');
+	const sata = describeDrive('Synology HAT5320-24T');
+	expect(sas.name).toBe('Synology Enterprise SAS');
+	expect(sas.variant?.wattage).toEqual({ ACTIVE: 8.57, IDLE_A: 4.83 });
+	expect(sata.variant?.wattage).toEqual({ ACTIVE: 8.11, IDLE_A: 4.35 });
+});
+
 test('N300 Pro power rows follow the documented part numbers', () => {
 	const standard = describeDrive('TOSHIBA HDWG480UZSVA');
 	const pro = describeDrive('TOSHIBA HDWG480UZSVB');

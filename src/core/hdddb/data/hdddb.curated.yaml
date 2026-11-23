@@ -9,6 +9,9 @@ matches:
   - name: Synology Enterprise
     match: ^(?:Synology )?HAT(5300-(4|8|12|16)|5310-(8|16|18|20)|5320-(4|8|20|24))T$
     local_family: true
+  - name: Synology Enterprise SAS
+    match: ^(?:Synology )?HAS(5300-(8|12|16)|5310-(12|20)|5320-24)T$
+    local_family: true
   - name: Seagate IronWolf
     match: ^ST18000VN000-.+$
   - name: Toshiba N300/MN NAS HDD
@@ -125,6 +128,38 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { ACTIVE: 8.11, IDLE_A: 4.35 }
+  - name_match: ^Synology Enterprise SAS$
+    model_match: (?:Synology )?HAS(5300-(8|12|16)|5310-(12|20)|5320-24)T
+    power_mgmt: unknown
+    notes: >-
+      Synology's SAS specifications give 7200 RPM, typical 4KB Q1 random read/write, and
+      active-idle power for each HAS model. The SAS interface has its own power table.
+      Detailed spindle states and stopped-state power remain unverified.
+    variants:
+      - match: ^(?:Synology )?HAS5300-8T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 9.87, IDLE_A: 6.62 }
+      - match: ^(?:Synology )?HAS5300-12T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.8, IDLE_A: 4.36 }
+      - match: ^(?:Synology )?HAS5300-16T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.12, IDLE_A: 4.46 }
+      - match: ^(?:Synology )?HAS5310-12T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.95, IDLE_A: 3.76 }
+      - match: ^(?:Synology )?HAS5310-20T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.46, IDLE_A: 4.74 }
+      - match: ^(?:Synology )?HAS5320-24T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.57, IDLE_A: 4.83 }
   - name_match: ^Synology Plus$
     power_mgmt: unknown
     notes: >-
