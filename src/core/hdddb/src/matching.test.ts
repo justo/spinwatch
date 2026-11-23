@@ -98,6 +98,14 @@ test('X300 Pro uses exact bulk parts and omits watts where catalog revisions dis
 	}
 });
 
+test('S300 AI uses the surveillance part numbers ahead of enterprise prefix matches', () => {
+	const surveillance = describeDrive('TOSHIBA MG11ACA16TE-V');
+	expect(surveillance.name).toBe('Toshiba S300 AI');
+	expect(surveillance.variant?.wattage).toEqual({ ACTIVE: 7.41, IDLE_A: 3.66 });
+	expect(surveillance.researched).toBe(false);
+	expect(describeDrive('TOSHIBA MG11ACA16TE').name).toBe('Toshiba MG11 Cloud-scale Capacity HDD');
+});
+
 test('new P300 SMR uses its own 7200 RPM generation without inheriting command capability', () => {
 	for (const suffix of ['', 'UZSVA']) {
 		const model = `TOSHIBA HDWD320${suffix}`,

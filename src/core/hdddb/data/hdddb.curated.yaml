@@ -35,6 +35,9 @@ matches:
     match: ^TOSHIBA HDWT(7[246]|8[46])0UZSVA$
   - name: Toshiba S300 (SMR)
     match: ^TOSHIBA HDWT760$
+  - name: Toshiba S300 AI
+    match: ^TOSHIBA (MG11ACA(1[468]|2[024])TE|MG10ADA(10T|800)E)-V$
+    local_family: true
   - name: Seagate BarraCuda 3.5 (SMR)
     match: ^ST1000DM014-.+$
   - name: Seagate BarraCuda 3.5 (CMR)
@@ -2039,6 +2042,29 @@ overlays:
         rpm: 5400
         source: datasheet
         wattage: { ACTIVE: 4.01, IDLE_A: 2.08 }
+  - name_match: ^Toshiba S300 AI$
+    power_mgmt: unknown
+    notes: >-
+      Toshiba's S300 AI sheet lists 7200 RPM and separate operating and active-idle watts
+      for these exact -V surveillance part numbers. Standby/sleep watts, ATA command
+      capabilities and physical-state mappings remain unverified.
+    variants:
+      - match: ^TOSHIBA MG11ACA2[024]TE-V$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.11, IDLE_A: 4.35 }
+      - match: ^TOSHIBA MG11ACA18TE-V$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.89, IDLE_A: 4.16 }
+      - match: ^TOSHIBA MG11ACA1[46]TE-V$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.41, IDLE_A: 3.66 }
+      - match: ^TOSHIBA MG10ADA(10T|800)E-V$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 9.63, IDLE_A: 5.74 }
   - name_match: ^Toshiba X300 Pro$
     power_mgmt: unknown
     notes: >-
