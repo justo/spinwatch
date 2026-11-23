@@ -46,6 +46,8 @@ matches:
     match: ^ST(8000DM008|6000DM006|4000DM008|2000DM012|1[024]000DM001)-.+$
   - name: Seagate Exos 7E8
     match: ^ST6000NM02[37]A-.+$
+  - name: Seagate SkyHawk AI
+    match: ^ST(32000VE000|24000VE002|20000VE00[34]|16000VE00[45]|12000VE003)-.+$
   - name: Western Digital Purple (Pro)
     match: ^WDC WD11PURZ-.+$
 
@@ -720,6 +722,43 @@ overlays:
         rpm: 5400
         source: datasheet
         wattage: { IDLE: 2.8, ACTIVE: 3.1, STANDBY: 0.25, SLEEP: 0.25 }
+  - name_match: ^Seagate SkyHawk AI$
+    model_match: ST(32000VE000|20000VE004|16000VE005)-.+
+    power_mgmt: epc
+    states: &seagate-skyhawk-ai-epc-states
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle at full speed. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle at reduced speed. }
+      STANDBY_Z: { tier: sleep, note: Heads unloaded; spindle stopped. }
+    notes: >-
+      Manual 210547400 documents 7200 RPM and PowerChoice on these three exact models.
+      The manual's power-table heading lists different capacities. The model-specific
+      DS1960-16C catalog supplies the read/write, idle and standby/sleep figures.
+    variants:
+      - match: ^ST(32000VE000|20000VE004|16000VE005)-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.2, IDLE: 6.7, STANDBY: 1.2, SLEEP: 1.2 }
+  - name_match: ^Seagate SkyHawk AI$
+    model_match: ST(24000VE002|20000VE003|16000VE004|12000VE003)-.+
+    power_mgmt: epc
+    states: *seagate-skyhawk-ai-epc-states
+    notes: >-
+      Manual 206541200 documents 7200 RPM and PowerChoice for these models. Its operating
+      and idle values disagree with DS1960-16C. The 12TB stopped-state figures also disagree;
+      the 24/20TB standby row has inconsistent supply current and watts. Shared figures
+      that agree across the two sources are retained.
+    variants:
+      - match: ^ST(24000VE002|20000VE003)-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { SLEEP: 1.09 }
+      - match: ^ST16000VE004-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { STANDBY: 1.11, SLEEP: 1.11 }
+      - match: ^ST12000VE003-.+$
+        rpm: 7200
+        source: datasheet
   - name_match: ^Seagate SkyHawk AI$
     model_match: ST(1[24]000VE0008|10000VE0008|16000VE000)-.+
     power_mgmt: epc

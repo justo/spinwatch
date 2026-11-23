@@ -28,6 +28,20 @@ test('consumer BarraCuda scopes preserve upstream suffixes and exclude undocumen
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 });
 
+test('SkyHawk AI generations use their own EPC evidence and power tables', () => {
+	const current = describeDrive('ST32000VE000-example');
+	expect(current.name).toBe('Seagate SkyHawk AI');
+	expect(current.power_mgmt).toBe('epc');
+	expect(current.variant?.wattage).toEqual({ ACTIVE: 8.2, IDLE: 6.7, STANDBY: 1.2, SLEEP: 1.2 });
+	expect(resolveTierEntry('IDLE_C', matchSpec('ST32000VE000-example'))).toMatchObject({
+		tier: 'low_power',
+		source: 'researched',
+	});
+	expect(describeDrive('ST20000VE003-example').variant?.wattage).toEqual({ SLEEP: 1.09 });
+	expect(describeDrive('ST12000VE003-example').variant?.wattage).toBeUndefined();
+	expect(describeDrive('ST32000VE001-example').variant).toBeNull();
+});
+
 test('BarraCuda DM000 rotation reports apply only to observed part numbers', () => {
 	for (const model of ['ST22000DM000-3Y6103', 'ST26000DM000-3Y8103']) {
 		const profile = describeDrive(model);
