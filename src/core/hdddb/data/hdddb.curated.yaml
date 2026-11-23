@@ -4176,6 +4176,49 @@ overlays:
         source: datasheet
         wattage: { ACTIVE: 6.49, IDLE: 4.59, STANDBY: 0.77, STANDBY_Z: 0.77, SLEEP: 0.77 }
   - name_match: ^Seagate Desktop HDD.15$
+    model_match: ST6000DM001-1XY17Z
+    power_mgmt: apm
+    notes: >-
+      An exact ST6000DM001-1XY17Z SMART report shows 7200 RPM and an APM setting. Seagate's
+      published manual differs on APM support. Its shared 5/6/8TB power table supplies idle and
+      stopped-state watts at 25°C. The operating total disagrees with the rail currents.
+    variants:
+      - match: ^ST6000DM001-1XY17Z$
+        rpm: 7200
+        source: community
+        wattage: &seagate-desktop-dm002-watts { IDLE: 7.6, STANDBY: 0.6, SLEEP: 0.6 }
+  - name_match: ^Seagate Desktop HDD.15$
+    model_match: ST(5000DM002|6000DM001|8000DM002)-.+
+    power_mgmt: unknown
+    states: *seagate-enterprise-nas-hdd-states
+    notes: >-
+      Seagate gives the listed 5/6/8TB models a shared idle and stopped-state power table
+      measured at 25°C. The operating total disagrees with the rail currents. Exact drive
+      reports supply RPM for the identified parts. The manual's APM statement differs from
+      a drive report, and EPC capability remains unverified.
+    variants:
+      - match: ^ST(5000DM002-1XY17X|6000DM001-1YW11C|8000DM002-1YW112)$
+        rpm: 7200
+        source: community
+        wattage: *seagate-desktop-dm002-watts
+      - match: ^ST(5000DM002|6000DM001|8000DM002)-.+$
+        source: datasheet
+        wattage: *seagate-desktop-dm002-watts
+  - name_match: ^Seagate Desktop HDD.15$
+    model_match: ST5000DM000-.+
+    power_mgmt: unknown
+    notes: >-
+      The ST5000DM000 has a separate catalog power table. An exact ST5000DM000-1FK178 SMART
+      report gives 5980 RPM. APM/EPC and spindle state mappings remain unverified.
+    variants:
+      - match: ^ST5000DM000-1FK178$
+        rpm: 5980
+        source: community
+        wattage: &seagate-desktop-5000dm000-watts { ACTIVE: 7.5, IDLE: 5, STANDBY: 0.75, SLEEP: 0.75 }
+      - match: ^ST5000DM000-.+$
+        source: datasheet
+        wattage: *seagate-desktop-5000dm000-watts
+  - name_match: ^Seagate Desktop HDD.15$
     model_match: ST4000DM000-.+
     power_mgmt: unknown
     states: *seagate-enterprise-nas-hdd-states
@@ -4187,10 +4230,15 @@ overlays:
       manuals publish different power blocks for the same base model: operating/idle/standby/sleep
       5.6/4.0/0.5/0.5 W in the earlier generation-15 manual versus 5.5/3.2/0.25/0.25 W in the later
       manual. The retained idle footnote also describes a separate 5 W condition. No single wattage
-      block is assigned without identifying the applicable hardware/firmware revision. Exact
-      physical RPM is not published by these sources and is not inferred from latency or retailer
-      listings. Other Desktop HDD.15 capacity/model codes retain unverified defaults.
+      block is assigned without identifying the applicable hardware/firmware revision. SMART
+      reports document distinct 5900 and 5980 RPM speeds for the two exact parts listed here.
     variants:
+      - match: ^ST4000DM000-1F2168$
+        rpm: 5900
+        source: community
+      - match: ^ST4000DM000-2AE166$
+        rpm: 5980
+        source: community
       - match: ^ST4000DM000-.+$
         source: datasheet
   - name_match: ^Seagate Exos Recertified [(]HAMR[)]$

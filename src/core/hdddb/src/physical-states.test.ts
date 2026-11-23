@@ -331,6 +331,29 @@ test('Desktop SSHD retains the older 4 TB model and omits inconsistent 1 TB oper
 	}
 });
 
+test('Desktop HDD.15 keeps exact-part RPM and APM evidence separate from the catalog power table', () => {
+	const observed = 'ST6000DM001-1XY17Z';
+	expect(matchSpec(observed).power_mgmt).toBe('apm');
+	expect(resolveVariant(observed, matchSpec(observed))).toMatchObject({ rpm: 7200, wattage: { IDLE: 7.6 } });
+
+	const otherPart = 'ST6000DM001-example';
+	expect(matchSpec(otherPart).power_mgmt).toBe('unknown');
+	const otherVariant = resolveVariant(otherPart, matchSpec(otherPart));
+	expect(otherVariant?.rpm).toBeUndefined();
+	expect(otherVariant?.wattage).toEqual({ IDLE: 7.6, STANDBY: 0.6, SLEEP: 0.6 });
+
+	const earlier = 'ST5000DM000-1FK178';
+	expect(resolveVariant(earlier, matchSpec(earlier))).toMatchObject({ rpm: 5980, wattage: { ACTIVE: 7.5, IDLE: 5 } });
+	for (const [model, rpm] of [
+		['ST4000DM000-1F2168', 5900],
+		['ST4000DM000-2AE166', 5980],
+	] as const) {
+		const variant = resolveVariant(model, matchSpec(model));
+		expect(variant?.rpm).toBe(rpm);
+		expect(variant?.wattage).toBeUndefined();
+	}
+});
+
 test('7200 RPM SMR BarraCuda does not equate internal low-power idle with EPC IDLE_C or generic idle watts', () => {
 	const model = 'ST2000DM008-example';
 	const spec = matchSpec(model);
@@ -1878,7 +1901,7 @@ test('Desktop HDD.15 preserves researched basic states without choosing between 
 	expect(resolveTierEntry('STANDBY', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
 	expect(resolveTierEntry('SLEEP', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
 	expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
-	for (const full of ['ST4000DM001-example', 'ST6000DM001-example', 'ST4000DM000extra-example', 'ST4000DM000']) {
+	for (const full of ['ST4000DM001-example', 'ST6000DM002-example', 'ST4000DM000extra-example', 'ST4000DM000']) {
 		expect(resolveVariant(full, matchSpec(full))).toBeNull();
 	}
 });
