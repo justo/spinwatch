@@ -39,6 +39,27 @@ function familyMatches(value: unknown, ctx: string): FamilyMatch[] {
 	return value as FamilyMatch[];
 }
 
+function filter25Inch<T extends FamilyMatch>(entries: T[], exclusions: unknown): T[] {
+	const ctx = 'hdddb.curated.yaml exclude_2_5_inch';
+	assert(isObject(exclusions), `${ctx} must be a mapping`);
+	assert(Array.isArray(exclusions.families), `${ctx}.families must be an array`);
+	const families = exclusions.families.map((pattern, i) => {
+		assertRegex(pattern, `${ctx}.families[${i}]`);
+		return new RegExp(pattern, 'i');
+	});
+	const models = exclusions.models;
+	assert(isObject(models), `${ctx}.models must be a mapping`);
+	for (const [name, pattern] of Object.entries(models)) assertRegex(pattern, `${ctx}.models[${name}]`);
+
+	return entries.flatMap(entry => {
+		if (families.some(re => re.test(entry.name))) return [];
+		const excluded = models[entry.name];
+		if (typeof excluded !== 'string') return [entry];
+		// Preserve the upstream expression's substring matching for the remaining models.
+		return [{ ...entry, match: `^(?![\\s\\S]*?(?:${excluded}))[\\s\\S]*?(?:${entry.match})[\\s\\S]*$` }];
+	});
+}
+
 // Curated notes and state maps are shared through YAML anchors; the default
 // alias budget (100) is a billion-laughs guard sized for untrusted input.
 const readYaml = (path: string): unknown => parse(readFileSync(path, 'utf8'), { maxAliasCount: -1 });
@@ -58,5 +79,10 @@ export function loadSources(): Sources {
 		assertRegex(overlay.name_match, `overlay[${i}].name_match`);
 		if (overlay.model_match !== undefined) assertRegex(overlay.model_match, `overlay[${i}].model_match`);
 	}
-	return { upstream, overlays: overlays as Overlay[], matches, generic: curated.generic };
+	return {
+		upstream: filter25Inch(upstream, curated.exclude_2_5_inch),
+		overlays: overlays as Overlay[],
+		matches: filter25Inch(matches, curated.exclude_2_5_inch),
+		generic: curated.generic,
+	};
 }

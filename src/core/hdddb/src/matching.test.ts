@@ -2,6 +2,37 @@ import { expect, test } from 'bun:test';
 import { describeDrive, matchSpec, resolveTierEntry, resolveVariant } from './index';
 
 test.each([
+	'MM0500EANCR',
+	'FUJITSU MHZ2320BH G2',
+	'SAMSUNG HM100UX',
+	'HGST HTS721010A9E630',
+	'TOSHIBA MQ01ABD100',
+	'ST2000LM015-2E8174',
+	'ST2000LX001-1RG174',
+	'ST1500LM003-9YH148',
+	'ST2000NX0253-2B4174',
+	'WDC WD5000BEKT-00KA9T0',
+	'WDC WD1000DHTZ-04N21V0',
+	'WDC WD7500BFCX-68N6GN0',
+	'wdc wd10jfcx-68n6gn0',
+])('returns the generic profile for 2.5-inch HDD %s', model => {
+	expect(describeDrive(model).generic).toBe(true);
+	expect(resolveVariant(model, matchSpec(model))).toBeNull();
+});
+
+test.each([
+	['VB0250EAVER', 'HP 250GB SATA disk VB0250EAVER'],
+	['FUJITSU MPG3409AT', 'Fujitsu MPA..MPG'],
+	['HTC426060G8CE00', 'Hitachi Travelstar C4K60'],
+	['ST2000DX002-2DV164', 'Seagate FireCuda 3.5 SSHD'],
+	['WDC WD7500AURS-630SXY0', 'Western Digital AV-GP (AF)'],
+	['WDC WD80EZZX-11CSGA0', 'Western Digital Red (CMR)'],
+	['WDC WD10EFRX-68FYTN0', 'Western Digital Red Plus'],
+])('preserves family matching for %s', (model, family) => {
+	expect(matchSpec(model).name).toBe(family);
+});
+
+test.each([
 	['ST18000VN000-example', 'Seagate IronWolf', 7200, 5.26],
 	['TOSHIBA MN09ACA18T', 'Toshiba N300/MN NAS HDD', 7200, 4.14],
 	['TOSHIBA MN09ACA16T', 'Toshiba N300/MN NAS HDD', 7200, 4.14],

@@ -2,6 +2,27 @@
 # Exact local matches precede upstream; all other models preserve upstream order.
 # Overlays intersect each selected family regex. Omitted states inherit unverified defaults.
 
+# Exclude 2.5-inch HDDs from the build while preserving the smartmontools import.
+exclude_2_5_inch:
+  families:
+    - '^HP 500GB SATA disk MM0500EANCR$'
+    - '^Fujitsu (?:MH|MJA2$)'
+    - '^(?:SAMSUNG|Seagate Samsung) SpinPoint M'
+    - '^SAMSUNG HM100UX \(S2 Portable\)$'
+    - '^(?:IBM(?:/Hitachi)?|Hitachi(?:/HGST)?|HGST) Travelstar (?!C4K60$)'
+    - '^Hitachi Endurastar '
+    - '^Toshiba (?:2\.5" HDD|L200|MKx019GAXB) '
+    - '^Seagate (?:BarraCuda 2\.5|Mobile HDD|FreePlay|Video 2\.5|Exos 7E2000)$'
+    - '^Seagate (?:FireCuda 2\.5 SSHD|Laptop (?:HDD|SSHD)|Constellation(?:\.2)? \(SATA\))$'
+    - '^Seagate (?:Momentus(?: |$)|EE25\.2$|LD25\.[12]$)'
+    - '^Western Digital (?:Scorpio|VelociRaptor)(?: |$)'
+    - '^Western Digital (?:Black|Blue|Green) Mobile(?: |$)'
+    - '^Western Digital (?:AV|Black \(SMR\)|PiDrive Foundation Edition)$'
+    - '^Western Digital Elements / My Passport \(USB(?:, AF)?\)$'
+  models:
+    Western Digital Red (CMR): 'WDC WD7500BFCX(?:-|$)'
+    Western Digital Red Plus: 'WDC WD(?:10|80|10[01]|1[24]0|1[68]1)JFCX(?:-|$)'
+
 matches:
   - name: Synology Plus
     match: ^(?:Synology )?HAT(3300-8|3310-(8|12|16)|3320-(8|20))T$
@@ -1489,20 +1510,6 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE_A: 6.1, ACTIVE: 7 }
-  - name_match: ^Western Digital Red [(]CMR[)]$
-    model_match: WDC WD7500BFCX-.+
-    power_mgmt: unknown
-    states: *seagate-enterprise-nas-hdd-states
-    notes: >-
-      This exact 750GB 2.5-inch mobile NAS model has published read/write, idle, standby and sleep
-      averages. Its 5400 RPM Class label is not treated as an exact physical spindle-speed
-      measurement. APM/EPC capability and advanced-state meanings are unspecified. The upstream
-      family also contains white-label and other capacities; they do not inherit this model-specific
-      power table.
-    variants:
-      - match: ^WDC WD7500BFCX-.+$
-        source: datasheet
-        wattage: { ACTIVE: 1.4, IDLE: 0.6, STANDBY: 0.2, SLEEP: 0.2 }
   - name_match: ^Western Digital (Ultrastar \(He10/12\)|Red \(CMR\))$
     power_mgmt: unknown
     notes: >-
@@ -3398,7 +3405,7 @@ overlays:
         rpm: 7200
         source: datasheet
   - name_match: ^Western Digital Red Plus$
-    model_match: (?:WDC WD140EF[GF]X-.+)|(?:WDC WD101EFAX-.+)|(?:WDC WD80EFBX-.+)|(?:WDC WD[234]0EFZX-.+)|(?:WDC WD30EFPX-.+)|(?:WDC WD10JFCX-.+)|(?:WDC WD120EFAX-.+)|(?:WDC WD80EFAX-.+)|(?:WDC WD10EFRX-.+)
+    model_match: (?:WDC WD140EF[GF]X-.+)|(?:WDC WD101EFAX-.+)|(?:WDC WD80EFBX-.+)|(?:WDC WD[234]0EFZX-.+)|(?:WDC WD30EFPX-.+)|(?:WDC WD120EFAX-.+)|(?:WDC WD80EFAX-.+)|(?:WDC WD10EFRX-.+)
     power_mgmt: unknown
     states: *seagate-enterprise-nas-hdd-states
     notes: >-
@@ -3406,8 +3413,7 @@ overlays:
       standby and sleep averages at room temperature. WD140EFFX, WD120EFAX, WD101EFAX and WD80EFAX
       physically run at 7200 RPM although IDENTIFY DEVICE may report the older 5400
       performance-class designation. The distinct WD100EFAX is not WD101EFAX and does not inherit
-      its RPM or power block. The 2.5-inch WD10JFCX uses its own much lower power figures. APM/EPC
-      capability and advanced-state meanings remain unverified.
+      its RPM or power block. APM/EPC capability and advanced-state meanings remain unverified.
     variants:
       - match: ^WDC WD140EF[GF]X-.+$
         rpm: 7200
@@ -3429,10 +3435,6 @@ overlays:
         rpm: 5400
         source: datasheet
         wattage: { ACTIVE: 4.7, IDLE: 3.1, STANDBY: 0.3, SLEEP: 0.3 }
-      - match: ^WDC WD10JFCX-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 1.4, IDLE: 0.6, STANDBY: 0.2, SLEEP: 0.2 }
       - match: ^WDC WD120EFAX-.+$
         source: datasheet
         wattage: { ACTIVE: 6.3, IDLE: 2.9, STANDBY: 0.6, SLEEP: 0.6 }

@@ -1145,7 +1145,6 @@ test('older Red Plus models use their own columns and the documented physical RP
 		'WD20EFZX',
 		'WD30EFPX',
 		'WD10EFRX',
-		'WD10JFCX',
 	] as const) {
 		const full = `WDC ${model}-example`,
 			spec = matchSpec(full),
@@ -1157,12 +1156,7 @@ test('older Red Plus models use their own columns and the documented physical RP
 	const older = 'WDC WD100EFAX-example';
 	expect(resolveVariant(older, matchSpec(older))).toMatchObject({ wattage: { ACTIVE: 5.7, IDLE: 2.8 } });
 	expect(resolveVariant(older, matchSpec(older))?.rpm).toBeUndefined();
-	for (const model of [
-		'WDC WD140EFBX-example',
-		'WDC WD80EFPZ-example',
-		'WDC WD10JFCX',
-		'prefix WDC WD140EFFX-example',
-	]) {
+	for (const model of ['WDC WD140EFBX-example', 'WDC WD80EFPZ-example', 'prefix WDC WD140EFFX-example']) {
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 	}
 });
@@ -1244,24 +1238,17 @@ test('HC320 has its own power table and precise rotating standby while coarse id
 });
 
 test('original Red NAS models fill exact gaps while conflicting EFZX watts remain absent', () => {
-	for (const [model, name] of [
-		['WD50EFRX', 'Western Digital Red Plus'],
-		['WD7500BFCX', 'Western Digital Red (CMR)'],
-	] as const) {
-		const full = `WDC ${model}-example`,
-			spec = matchSpec(full),
-			v = resolveVariant(full, spec);
-		expect(spec.name).toBe(name);
-		expect(v?.rpm).toBeUndefined();
-		expect(spec.power_mgmt).toBe('unknown');
-		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
-	}
+	const original = 'WDC WD50EFRX-example',
+		originalSpec = matchSpec(original);
+	expect(originalSpec.name).toBe('Western Digital Red Plus');
+	expect(resolveVariant(original, originalSpec)?.rpm).toBeUndefined();
+	expect(originalSpec.power_mgmt).toBe('unknown');
+	expect(resolveTierEntry('IDLE_C', originalSpec).source).toBe('fallback');
 	const conflict = 'WDC WD80EFZX-example',
 		spec = matchSpec(conflict);
 	expect(resolveVariant(conflict, spec)?.wattage).toBeUndefined();
 	expect(spec.notes).toContain('conflicting manufacturer power tables');
-	const neighbour = 'WDC WD80EFZZ-example';
-	for (const model of ['WDC WD80EZZX-example', 'WDC WD120EMFZ-example', 'WDC WD7500BFCX']) {
+	for (const model of ['WDC WD80EZZX-example', 'WDC WD120EMFZ-example']) {
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 	}
 });
