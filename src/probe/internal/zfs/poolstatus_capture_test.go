@@ -330,6 +330,9 @@ func TestParsePoolStatus_CapturedGroups(t *testing.T) {
 		},
 		"status-LP-t-pool2.txt":    {"/dev/sdi1": "mirror-0", "/dev/sdj1": "mirror-0"},
 		"status-special-dedup.txt": {"/dev/sdk": "mirror-0", "/dev/sdn": "", "/dev/sdm": ""},
+		// replacing-N nests like spare-N; at top level it replaces a single-disk vdev.
+		"status-replacing-nested.txt":    {"/dev/sdk": "mirror-0", "/dev/sdm": "mirror-0", "/dev/sdn": "mirror-0"},
+		"status-replacing-top-level.txt": {"/dev/sdk": "mirror-0", "/dev/sdn": "mirror-0", "/dev/sdm": "", "/dev/sdl": ""},
 	}
 	for file, want := range cases {
 		got, _ := parsePoolStatus("p", readCapture(t, file))

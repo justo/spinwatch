@@ -322,3 +322,20 @@ errors: No known data errors
 		t.Errorf("broken spare = %+v, want /dev/sdh1 UNAVAIL spare, note \"cannot open\"", spare)
 	}
 }
+
+// Not yet captured, so pinned as a literal (#310): a removed leaf zpool names by
+// GUID must not end its raidz's group for the leaves after it.
+func TestParsePoolStatus_GUIDLeafKeepsItsVdevGroup(t *testing.T) {
+	status := "  pool: tank\n state: DEGRADED\nconfig:\n\n" +
+		"\tNAME                      STATE     READ WRITE CKSUM\n" +
+		"\ttank                      DEGRADED     0     0     0\n" +
+		"\t  raidz2-0                DEGRADED     0     0     0\n" +
+		"\t    /dev/sda1             ONLINE       0     0     0\n" +
+		"\t    1234567890123456789   UNAVAIL      0     0     0  was /dev/sdb1\n" +
+		"\t    /dev/sdc1             ONLINE       0     0     0\n" +
+		"\nerrors: No known data errors\n"
+	got, _ := parsePoolStatus("tank", status)
+	if len(got.Vdevs) != 2 || got.Vdevs[0].Group != "raidz2-0" || got.Vdevs[1].Group != "raidz2-0" {
+		t.Errorf("vdevs = %+v, want sda1 and sdc1 both in raidz2-0", got.Vdevs)
+	}
+}

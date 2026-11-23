@@ -161,7 +161,7 @@ func parseVdevs(status string) []Vdev {
 		sawPoolRow    bool
 		class         = ClassData
 		group         string
-		groupIndent   int
+		topIndent     = -1
 	)
 	for _, line := range strings.Split(status, "\n") {
 		key, _, isField := fieldName(line)
@@ -186,21 +186,29 @@ func parseVdevs(status string) []Vdev {
 			if class == "" {
 				class = ClassData
 			}
-			group = ""
+			group, topIndent = "", -1
 			continue
 		}
 		indent := len(line) - len(strings.TrimLeft(line, " \t"))
+		if !sawPoolRow && !strings.HasPrefix(fields[0], "/") {
+			sawPoolRow = true
+			continue
+		}
+		if topIndent < 0 {
+			topIndent = indent
+		}
+		// Only a row at top-level depth names the vdev. Deeper ones (spare-N, a
+		// GUID for a removed leaf) leave it; a top-level replacing-N is no vdev.
 		if !strings.HasPrefix(fields[0], "/") {
-			// The first row is the pool itself; a spare-N or replacing-N nests
-			// inside the vdev it serves.
-			if !sawPoolRow {
-				sawPoolRow = true
-			} else if !transientVdev.MatchString(fields[0]) {
-				group, groupIndent = fields[0], indent
+			if indent <= topIndent {
+				topIndent, group = indent, fields[0]
+				if transientVdev.MatchString(group) {
+					group = ""
+				}
 			}
 			continue
 		}
-		if indent <= groupIndent {
+		if indent <= topIndent {
 			group = ""
 		}
 		state := strings.ToUpper(fields[1])

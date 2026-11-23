@@ -27,6 +27,14 @@ describe('byVdev', () => {
 		]).map(x => x.id);
 		expect(got).toEqual(['a', 'a2', 'b', 'log', 'cache', 'unknown']);
 	});
+
+	test('orders vdevs by zpool index, single-disk vdevs after named ones', () => {
+		const m = (id: string, vdev_group: string | null) => ({ id, drive: { vdev_class: 'data', vdev_group } });
+		const got = byVdev([m('stripe', null), m('m10', 'mirror-10'), m('m2', 'mirror-2'), m('rz', 'raidz2-0')]).map(
+			x => x.id,
+		);
+		expect(got).toEqual(['rz', 'm2', 'm10', 'stripe']);
+	});
 });
 
 describe('ssdSummary', () => {

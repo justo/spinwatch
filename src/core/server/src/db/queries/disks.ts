@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { isPresent } from '../../presence';
 import { describeDrive } from '@spinwatch/hdddb';
-import { type PoolLeaf, poolLeaves } from './pools';
+import { type PoolLeaf, memberLeaves } from './pools';
 
 // Active disks: those with an open pool membership (left_at IS NULL) in a pool
 // that is not switched off (#143), each annotated with its current state and
@@ -30,7 +30,7 @@ export function listActiveDisks(db: Database, presenceCutoff: number | null): un
     WHERE pm.pool NOT IN (SELECT pool FROM disabled_pools)
   `)
 		.all() as { last_seen_at: number | null; model: string | null; device: string; pool: string | null }[];
-	const leaves = poolLeaves(db);
+	const leaves = memberLeaves(db);
 	// `present` is derived, not stored: a membership stays open after a drive is
 	// pulled (#60), so it cannot answer whether the probe still sees the disk.
 	return rows.map(r => ({
@@ -44,11 +44,11 @@ export function listActiveDisks(db: Database, presenceCutoff: number | null): un
 // The drive's role and vdev in its pool (#310), read from the last `/pools`
 // snapshot: null until the probe has named it there.
 function vdevRole(
-	leaves: Map<string, PoolLeaf[]>,
+	leaves: Map<string, PoolLeaf>,
 	pool: string | null,
 	device: string | null,
 ): { vdev_class: string | null; vdev_group: string | null } {
-	const leaf = pool && device ? leaves.get(pool)?.find(l => l.device === device) : undefined;
+	const leaf = pool && device ? leaves.get(`${pool}\0${device}`) : undefined;
 	return { vdev_class: leaf?.class ?? null, vdev_group: leaf ? leaf.group || null : null };
 }
 
@@ -73,7 +73,7 @@ export function getDiskById(db: Database, id: string | number, presenceCutoff: n
 	return row
 		? {
 				...row,
-				...vdevRole(poolLeaves(db), row.pool, row.device),
+				...vdevRole(memberLeaves(db), row.pool, row.device),
 				present: isPresent(row.last_seen_at, presenceCutoff),
 				profile: describeDrive(row.model),
 			}

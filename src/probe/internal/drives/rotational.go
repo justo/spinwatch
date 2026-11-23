@@ -24,7 +24,7 @@ func isRotationalSys(devicePath, sysBlock string) bool {
 // Rotational reports whether a pool leaf's disk spins, with known=false when
 // sysfs cannot say. Unlike IsRotational it does not fail open: it names SSDs.
 func Rotational(device string) (rotational, known bool) {
-	return rotationalSys(KernelName(device), "/sys/block")
+	return rotationalSys(KernelName(device), sysBlockRoot())
 }
 
 func rotationalSys(name, sysBlock string) (rotational, known bool) {

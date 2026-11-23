@@ -110,4 +110,24 @@ describe('vdev role', () => {
 		const by = Object.fromEntries(rows.map(r => [r.device, [r.vdev_class, r.vdev_group]]));
 		expect(by).toEqual({ '/dev/sda': ['data', 'raidz2-0'], '/dev/sdh': ['cache', null] });
 	});
+
+	test('a member whose leaf zpool names by an unresolved path keeps its role', () => {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'A' });
+		registerDisk(db, { device: '/dev/sdc', pool: 'tank', serial: 'C' });
+		const status = {
+			tank: {
+				health: 'DEGRADED',
+				vdevs: [
+					{ device: '/dev/sda1', state: 'ONLINE', class: 'data', group: 'raidz2-0' },
+					{ device: '/dev/disk/by-partuuid/0000', state: 'FAULTED', class: 'data', group: 'raidz2-0' },
+				],
+			},
+		};
+		db.prepare("INSERT INTO config (key, value, updated_at) VALUES ('pool_status', ?, unixepoch())").run(
+			JSON.stringify(status),
+		);
+		const rows = listActiveDisks(db, null) as { device: string; vdev_group: string | null }[];
+		expect(rows.find(r => r.device === '/dev/sdc')?.vdev_group).toBe('raidz2-0');
+	});
 });

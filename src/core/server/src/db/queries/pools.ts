@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { parentDevice } from '../../poller/vdevState';
+import { isUnresolvedPath, openPoolMembers, parentDevice } from '../../poller/vdevState';
 
 // One pool's ZFS state as the browser sees it.
 export type PoolStatusRow = {
@@ -14,7 +14,13 @@ export type PoolStatusRow = {
 };
 
 // One pool leaf as the poll loop stamps it, whole-disk device and all.
-export type PoolLeaf = { device: string; class: string; group: string; rotational: boolean | null };
+export type PoolLeaf = {
+	device: string;
+	unresolved: boolean;
+	class: string;
+	group: string;
+	rotational: boolean | null;
+};
 
 function readSnapshot(db: Database): Record<string, Record<string, unknown>> {
 	const row = db.prepare("SELECT value FROM config WHERE key = 'pool_status'").get() as { value: string } | null;
@@ -35,6 +41,7 @@ function leavesOf(rec: Record<string, unknown> | null): PoolLeaf[] {
 		if (typeof v?.device !== 'string' || !v.device) continue;
 		out.push({
 			device: parentDevice(v.device),
+			unresolved: isUnresolvedPath(v.device),
 			// A probe predating #310 sends no class; its leaves are data.
 			class: typeof v.class === 'string' && v.class ? v.class : 'data',
 			group: typeof v.group === 'string' ? v.group : '',
@@ -47,6 +54,26 @@ function leavesOf(rec: Record<string, unknown> | null): PoolLeaf[] {
 // Every pool's leaves from the last `/pools` snapshot, keyed by pool.
 export function poolLeaves(db: Database): Map<string, PoolLeaf[]> {
 	return new Map(Object.entries(readSnapshot(db)).map(([pool, rec]) => [pool, leavesOf(rec)]));
+}
+
+// Each open member's leaf, keyed `pool\0device`. A member whose leaf zpool names by
+// a path that no longer resolves gets it by vdevReadingsByDisk's one-to-one rule (#287).
+export function memberLeaves(db: Database): Map<string, PoolLeaf> {
+	const leaves = poolLeaves(db);
+	const byPool = new Map<string, string[]>();
+	for (const m of openPoolMembers(db)) byPool.set(m.pool, [...(byPool.get(m.pool) ?? []), m.device]);
+	const out = new Map<string, PoolLeaf>();
+	for (const [pool, devices] of byPool) {
+		const list = leaves.get(pool) ?? [];
+		const orphans = devices.filter(device => {
+			const leaf = list.find(l => !l.unresolved && l.device === device);
+			if (leaf) out.set(`${pool}\0${device}`, leaf);
+			return !leaf;
+		});
+		const unplaceable = list.filter(l => l.unresolved);
+		if (orphans.length === 1 && unplaceable.length === 1) out.set(`${pool}\0${orphans[0]}`, unplaceable[0]!);
+	}
+	return out;
 }
 
 // Only a leaf the probe says does not spin counts: an unknown one is left out
