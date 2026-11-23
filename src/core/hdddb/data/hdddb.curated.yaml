@@ -4,7 +4,7 @@
 
 matches:
   - name: Synology Plus
-    match: ^(?:Synology )?HAT(3310-(12|16)|3320-(8|20))T$
+    match: ^(?:Synology )?HAT(3300-8|3310-(8|12|16)|3320-(8|20))T$
     local_family: true
   - name: Seagate IronWolf
     match: ^ST18000VN000-.+$
@@ -19,7 +19,7 @@ matches:
   - name: Western Digital Gold
     match: ^WDC WD(242|203|202|142|122|103)KRYZ-.+$
   - name: Western Digital Red Pro
-    match: ^WDC WD(24[01]|260)KFGX-.+$
+    match: ^WDC WD((24[01]|260)KFGX|103KFBX)-.+$
   - name: Western Digital Ultrastar DC HC570
     match: ^(WDC  ?)?WUH722222ALE6L1$
   - name: Western Digital Blue (CMR)
@@ -46,10 +46,18 @@ overlays:
   - name_match: ^Synology Plus$
     power_mgmt: unknown
     notes: >-
-      These Synology Plus models have documented 7200 RPM, typical active-idle power and
+      These Synology Plus models have documented rotational speeds, typical active-idle power and
       4 KB Q1 random read/write power. The specifications leave standby/sleep watts, ATA power
       management and physical-state mappings unverified.
     variants:
+      - match: ^(?:Synology )?HAT3300-8T$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 5.3, IDLE_A: 3.4 }
+      - match: ^(?:Synology )?HAT3310-8T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.41, IDLE_A: 5.61 }
       - match: ^(?:Synology )?HAT3320-8T$
         rpm: 7200
         source: datasheet
@@ -1180,13 +1188,17 @@ overlays:
       behaviour can differ from retail drives on a related platform. No cross-model power values or
       advanced-state claims are assumed.
   - name_match: ^Western Digital Red Pro$
-    model_match: WDC WD(24[01]|260)KFGX-.+
+    model_match: WDC WD((24[01]|260)KFGX|103KFBX)-.+
     power_mgmt: unknown
     notes: >-
       The Red Pro data sheet supplies model-specific average read/write, idle and combined
-      standby/sleep watts for these 24TB and 26TB models. Detailed spindle-state mappings
+      standby/sleep watts for these 10TB, 24TB and 26TB models. Detailed spindle-state mappings
       and APM/EPC capability remain unverified.
     variants:
+      - match: ^WDC WD103KFBX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.8, IDLE: 6.1, STANDBY: 0.3, SLEEP: 0.3 }
       - match: ^WDC WD(241|260)KFGX-.+$
         rpm: 7200
         source: datasheet
