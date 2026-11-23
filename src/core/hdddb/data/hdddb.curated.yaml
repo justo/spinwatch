@@ -37,6 +37,9 @@ matches:
     match: ^ST18000VN000-.+$
   - name: Seagate Exos X24
     match: ^ST10000NM021H(?:-.+)?$
+  - name: Seagate Exos X (SMR)
+    match: ^(ST36000NM001M|ST32000NM001F|ST30000NM011F|ST25000NM000E)(?:-.+)?$
+    local_family: true
   - name: Toshiba N300/MN NAS HDD
     match: ^TOSHIBA (MN09ACA1[2468]T|MN11ACA22TS|HDWG(460|51A)(UZSVA)?)$
   - name: Toshiba N300/MN NAS HDD
@@ -3607,6 +3610,41 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE_A: 6.696, IDLE_B: 4.125, IDLE_C: 3.136, STANDBY: 1.196, STANDBY_Z: 1.196 }
+  - name_match: ^Seagate Exos X \(SMR\)$
+    model_match: ST36000NM001M(?:-.+)?
+    power_mgmt: epc
+    states: *seagate-enterprise-capacity-3-5-hdd-states
+    notes: >-
+      This 36TB zoned SATA model supports PowerChoice EPC. The May 2026 product manual reports
+      separate idle and advanced power measurements at 35°C ambient and 6 Gb/s. Its Idle_A value
+      reflects those conditions. Default timers are A 100 ms, B 10 min, C 12 min and Z 15 min.
+      Enabled settings are available from the drive's Power Conditions log. The manual reports
+      separate operating workloads and gives no sleep watts.
+    variants:
+      - match: ^ST36000NM001M(?:-.+)?$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 6.531, IDLE_A: 6.476, IDLE_B: 3.986, IDLE_C: 2.992, STANDBY_Z: 1.011 }
+  - name_match: ^Seagate Exos X \(SMR\)$
+    model_match: (ST32000NM001F|ST30000NM011F|ST25000NM000E)(?:-.+)?
+    power_mgmt: epc
+    states: *seagate-enterprise-capacity-3-5-hdd-states
+    notes: >-
+      These exact 25/30/32TB Exos Xz SATA models support PowerChoice EPC. Default timers are
+      A 100 ms, B 2 min, C 10 min and Z 15 min. Enabled settings are available from the drive's
+      Power Conditions log. The 25TB and 30TB models share a power table at 35°C ambient and
+      6 Gb/s. Their Idle_A and Idle_B totals and the 32TB idle and standby totals differ from
+      the corresponding rail currents. Profiles retain the figures that agree with their currents
+      within published precision. The manuals report separate operating workloads and give no
+      sleep watts.
+    variants:
+      - match: ^(ST30000NM011F|ST25000NM000E)(?:-.+)?$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 7.135, IDLE_C: 3.193, STANDBY: 1.22, STANDBY_Z: 1.22 }
+      - match: ^ST32000NM001F(?:-.+)?$
+        rpm: 7200
+        source: datasheet
   - name_match: ^Seagate Constellation ES.3$
     model_match: ST[1234]000NM00[35]3-.+
     power_mgmt: epc

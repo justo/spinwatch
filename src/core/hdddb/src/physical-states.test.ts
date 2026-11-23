@@ -493,6 +493,25 @@ test('X24 capacity tables retain verified figures for the documented model codes
 	expect(describeDrive('ST10000NM022H-example').generic).toBe(true);
 });
 
+test('Exos X SMR models use their own documented power conditions', () => {
+	const model = 'ST36000NM001M';
+	const spec = matchSpec(model);
+	expect(spec.name).toBe('Seagate Exos X (SMR)');
+	expect(spec.power_mgmt).toBe('epc');
+	expect(resolveTierEntry('STANDBY_Z', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+	expect(resolveVariant(model, spec)).toMatchObject({ rpm: 7200, wattage: { IDLE_A: 6.476, STANDBY_Z: 1.011 } });
+	const thirty = 'ST30000NM011F-example';
+	expect(resolveVariant(thirty, matchSpec(thirty))?.wattage).toEqual({
+		IDLE: 7.135,
+		IDLE_C: 3.193,
+		STANDBY: 1.22,
+		STANDBY_Z: 1.22,
+	});
+	const thirtyTwo = 'ST32000NM001F-example';
+	expect(resolveVariant(thirtyTwo, matchSpec(thirtyTwo))?.wattage).toBeUndefined();
+	expect(describeDrive('ST36000NM002M-example').generic).toBe(true);
+});
+
 test('pre-IronWolf NAS HDD profiles preserve shared model-number power ambiguities', () => {
 	for (const model of ['ST2000VN000', 'ST3000VN000', 'ST4000VN000', 'ST4000VN003', 'ST6000VN0021', 'ST8000VN0002']) {
 		const full = `${model}-example`,
