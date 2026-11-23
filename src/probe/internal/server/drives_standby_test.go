@@ -122,8 +122,13 @@ func TestHandleDrives_UnreadPoolKeepsDiskQueryMembershipAndReadsInBackground(t *
 	if got := drivePools(t, opts); got["/dev/sdf"] != "tank" {
 		t.Errorf("pools = %v, want sdf kept in tank", got)
 	}
-	if pool := <-asked; pool != "tank" {
-		t.Errorf("background read of %q, want tank", pool)
+	select {
+	case pool := <-asked:
+		if pool != "tank" {
+			t.Errorf("background read of %q, want tank", pool)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no background read of the unread pool")
 	}
 }
 
@@ -175,7 +180,17 @@ func TestHandleDrives_AnOldReadNoLongerMarksASpare(t *testing.T) {
 	opts.CachedIdleSpares = func(string) ([]string, time.Time, bool) {
 		return []string{"/dev/sdf1"}, time.Now().Add(-time.Hour), true
 	}
+	asked := make(chan string, 1)
+	opts.PoolStatus = func(pool string) (zfs.PoolStatus, error) {
+		asked <- pool
+		return zfs.PoolStatus{}, nil
+	}
 	if got := drivePools(t, opts); got["/dev/sdf"] != "tank" {
 		t.Errorf("pools = %v, want sdf back on disk.query's pool once the read is stale", got)
+	}
+	select {
+	case <-asked:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a stale read was not refreshed")
 	}
 }

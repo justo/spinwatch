@@ -178,9 +178,12 @@ func (s *Server) idleSpares(devices []string, pools map[string]string) map[strin
 		}
 	}
 	for pool := range polled {
-		if spares, at, ok := s.cachedSpares(pool); ok {
+		spares, at, ok := s.cachedSpares(pool)
+		if ok {
 			m.known[pool] = spareRead{spares: spares, at: at}
-		} else if s.poolStatusFn != nil && !m.inflight[pool] && now.Sub(m.tried[pool]) >= spareRetry {
+		}
+		stale := !ok || now.Sub(at) > spareMemoryTTL
+		if stale && s.poolStatusFn != nil && !m.inflight[pool] && now.Sub(m.tried[pool]) >= spareRetry {
 			m.inflight[pool], m.tried[pool] = true, now
 			go func() {
 				s.poolStatusFn(pool) //nolint:errcheck // it fills the cache read above

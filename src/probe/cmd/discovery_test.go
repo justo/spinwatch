@@ -182,7 +182,11 @@ func TestWarmedAfter(t *testing.T) {
 	if err := src.Refresh(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	<-read
+	select {
+	case <-read:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no pool was read after discovery answered")
+	}
 	deadline := time.Now().Add(2 * time.Second)
 	for !ready() && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
