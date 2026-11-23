@@ -50,6 +50,8 @@ matches:
     match: ^ST(32000VE000|24000VE002|20000VE00[34]|16000VE00[45]|12000VE003)-.+$
   - name: Western Digital Purple (Pro)
     match: ^WDC WD11PURZ-.+$
+  - name: Western Digital Purple (Pro)
+    match: ^WDC WD(1[02]2|142|181|221|241|260)PURP-.+$
 
 overlays:
   - name_match: ^Synology Plus$
@@ -967,6 +969,38 @@ overlays:
       - match: ^WDC WD20EFAX-.+$
         source: datasheet
         wattage: { ACTIVE: 4.1, IDLE: 2.3, STANDBY: 0.6, SLEEP: 0.6 }
+  - name_match: ^Western Digital Purple \(Pro\)$
+    model_match: WDC WD(1[02]2|142|181|221|241|260|8002)PURP-.+
+    power_mgmt: unknown
+    notes: >-
+      The WD Purple Pro SATA data sheet lists 7200 RPM and separate average read/write,
+      idle and combined standby/sleep values for these exact Pro models. Command capability
+      and spindle-state mappings remain unverified.
+    variants:
+      - match: ^WDC WD(241|260)PURP-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.2, IDLE: 5.7, STANDBY: 1.1, SLEEP: 1.1 }
+      - match: ^WDC WD221PURP-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.9, IDLE: 5.6, STANDBY: 1.2, SLEEP: 1.2 }
+      - match: ^WDC WD181PURP-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.3, IDLE: 5.9, STANDBY: 0.9, SLEEP: 0.9 }
+      - match: ^WDC WD142PURP-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.6, IDLE: 5.7, STANDBY: 0.9, SLEEP: 0.9 }
+      - match: ^WDC WD1[02]2PURP-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 9.1, IDLE: 8.2, STANDBY: 0.3, SLEEP: 0.3 }
+      - match: ^WDC WD8002PURP-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.3, IDLE: 6.5, STANDBY: 0.3, SLEEP: 0.3 }
   - name_match: ^Western Digital Purple \(Pro\)$
     model_match: (?:WDC WD84PURZ-.+)|(?:WDC WD64PURZ-.+)|(?:WDC WD63PURZ-.+)|(?:WDC WD44PURZ-.+)|(?:WDC WD43PURZ-.+)|(?:WDC WD42PURZ-.+)|(?:WDC WD34PURZ-.+)|(?:WDC WD33PURZ-.+)|(?:WDC WD23PURZ-.+)|(?:WDC WD22PURZ-.+)|(?:WDC WD11PURZ-.+)|(?:WDC WD10PURZ-.+)
     power_mgmt: unknown
