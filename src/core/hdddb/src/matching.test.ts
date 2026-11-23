@@ -139,6 +139,16 @@ test('MG09ACP uses its own RPM and the MG09ACA table keeps Idle A separate', () 
 });
 
 test.each([
+	['TOSHIBA MG10ACA18TEY', 7.86, 4.17],
+	['TOSHIBA MG10ACP20TA', 8.11, 4.38],
+	['TOSHIBA MG11ACP20TE', 8.11, 4.35],
+] as const)('%s reports the named active-idle measurement', (model, active, idle) => {
+	const variant = describeDrive(model).variant;
+	expect(variant?.rpm).toBe(7200);
+	expect(variant?.wattage).toEqual({ ACTIVE: active, IDLE_A: idle });
+});
+
+test.each([
 	['TOSHIBA MN09ACA18T', 4.14],
 	['TOSHIBA MN09ACA16T', 4.14],
 	['TOSHIBA MN09ACA14T', 3.77],

@@ -48,6 +48,8 @@ matches:
     match: ^TOSHIBA MN10ACA20T$
   - name: Toshiba MG10AFA... Enterprise Capacity HDD
     match: ^TOSHIBA MG10(AFA20TEY?|AFP2[02]TE)$
+  - name: Toshiba MG10ACA... Enterprise Capacity HDD
+    match: ^TOSHIBA MG10(ACA18T[AE]Y?|ACP(18|20)T[AE])$
   - name: Toshiba MG09ACP Enterprise Capacity HDD
     match: ^(TOSHIBA )?MG09ACP1[02468]T[AE]$
     local_family: true
@@ -2874,38 +2876,43 @@ overlays:
         rpm: 7200
         source: datasheet
   - name_match: ^Toshiba MG10ACA
-    model_match: (?:TOSHIBA MG10ACA20T[AE]Y?)
+    model_match: TOSHIBA MG10(ACA(18|20)T[AE]Y?|ACP(18|20)T[AE])
     power_mgmt: unknown
     states: *seagate-ironwolf-states
     notes: >-
-      MG10 SATA 20TB active-idle wattage. Other MG10 variants and SAS power values are not
-      interchangeable.
+      The MG10 manual lists these exact 18TB and 20TB SATA models in standard, SIE and SED
+      configurations. The power table gives separate 4KB Q1 read/write and active-idle figures
+      by capacity. Command capabilities and stopped-state watts remain unverified.
     variants:
-      - match: ^TOSHIBA MG10ACA20T[AE]Y?$
+      - match: ^TOSHIBA MG10(ACA20T[AE]Y?|ACP20T[AE])$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.38 }
+        wattage: { ACTIVE: 8.11, IDLE_A: 4.38 }
+      - match: ^TOSHIBA MG10(ACA18T[AE]Y?|ACP18T[AE])$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.86, IDLE_A: 4.17 }
   - name_match: "^Toshiba MG11 "
     model_match: (?:TOSHIBA MG11(?:ACA2[024]TEY?|ACP2[024]TE))|(?:TOSHIBA MG11(?:ACA18TEY?|ACP18TE))|(?:TOSHIBA MG11(?:ACA1[46]TEY?|ACP1[46]TE))
     power_mgmt: unknown
     states: *seagate-ironwolf-states
     notes: >-
       The MG11 SATA overview lists typical 4KB Q1 read/write and active-idle wattage by capacity
-      for standard, SIE and SED drives. The active-idle figures also supply the existing idle
-      estimate. ATA APM/EPC support and stopped-state wattage remain unverified.
+      for standard, SIE and SED drives. ATA APM/EPC support and stopped-state wattage remain
+      unverified.
     variants:
       - match: ^TOSHIBA MG11(?:ACA2[024]TEY?|ACP2[024]TE)$
         rpm: 7200
         source: datasheet
-        wattage: { ACTIVE: 8.11, IDLE: 4.35, IDLE_A: 4.35 }
+        wattage: { ACTIVE: 8.11, IDLE_A: 4.35 }
       - match: ^TOSHIBA MG11(?:ACA18TEY?|ACP18TE)$
         rpm: 7200
         source: datasheet
-        wattage: { ACTIVE: 7.89, IDLE: 4.16, IDLE_A: 4.16 }
+        wattage: { ACTIVE: 7.89, IDLE_A: 4.16 }
       - match: ^TOSHIBA MG11(?:ACA1[46]TEY?|ACP1[46]TE)$
         rpm: 7200
         source: datasheet
-        wattage: { ACTIVE: 7.41, IDLE: 3.66, IDLE_A: 3.66 }
+        wattage: { ACTIVE: 7.41, IDLE_A: 3.66 }
   - name_match: ^Hitachi Ultrastar 7K3000$
     model_match: (?:(Hitachi )?HUA7230(20|30)ALA64[01])
     power_mgmt: apm

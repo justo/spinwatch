@@ -86,7 +86,8 @@ test('MG11 capacity groups retain SATA values and omit unpublished standby power
 		['MG11ACA18TE', 4.16],
 		['MG11ACA16TE', 3.66],
 	] as const) {
-		expect(variant(`TOSHIBA ${model}`)?.wattage?.IDLE).toBe(watts);
+		expect(variant(`TOSHIBA ${model}`)?.wattage?.IDLE_A).toBe(watts);
+		expect(variant(`TOSHIBA ${model}`)?.wattage?.IDLE).toBeUndefined();
 		expect(variant(`TOSHIBA ${model}`)?.wattage?.STANDBY).toBeUndefined();
 	}
 });
