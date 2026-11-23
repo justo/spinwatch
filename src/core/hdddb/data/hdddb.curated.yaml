@@ -4015,6 +4015,43 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { ACTIVE: 8.8, IDLE: 8.2, STANDBY: 0.3, SLEEP: 0.3 }
+  - name_match: ^Toshiba 2[.]5" HDD MQ03ABB[.]{3}$
+    model_match: TOSHIBA MQ03ABB[23]00
+    power_mgmt: unknown
+    notes: >-
+      The Toshiba MQ03ABB product overview gives 5400 RPM and typical read/write watts for both
+      SATA models. Its 0.70 W measurement refers to low-power idle. The overview does not establish
+      generic idle watts, standby or sleep watts, or ATA power command support.
+    variants:
+      - match: ^TOSHIBA MQ03ABB[23]00$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 1.7 }
+  - name_match: ^Toshiba 2[.]5" HDD MQ01ABD[.]{3}$
+    model_match: TOSHIBA MQ01ABD((032|050|100)V?|025V)
+    power_mgmt: unknown
+    notes: >-
+      The Toshiba MQ01ABD client and MQ01ABDxxxV video overviews give 5400 RPM and the same typical
+      read/write watts for the listed models. The 250GB model is listed only in the video overview.
+      Both documents label the 0.55 W value as low-power idle. They do not establish generic idle
+      watts, stopped-state watts, or detailed spindle behavior.
+    variants:
+      - match: ^TOSHIBA MQ01ABD((032|050|100)V?|025V)$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 1.5 }
+  - name_match: ^Toshiba 2[.]5" HDD MQ01ABF[.]{3}$
+    model_match: TOSHIBA MQ01ABF0(32|50)
+    power_mgmt: unknown
+    notes: >-
+      The Toshiba MQ01ABF product overview gives 5400 RPM and typical read/write watts for its
+      320GB and 500GB SATA models. The 0.55 W figure applies to low-power idle. Generic idle and
+      stopped-state watts remain unverified.
+    variants:
+      - match: ^TOSHIBA MQ01ABF0(32|50)$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 1.5 }
   - name_match: ^Toshiba P300 [(]CMR[)]$
     model_match: TOSHIBA HDWD(130|120|110)(UZSVA)?
     power_mgmt: unknown
