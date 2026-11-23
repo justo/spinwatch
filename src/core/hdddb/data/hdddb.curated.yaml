@@ -13,6 +13,8 @@ matches:
     match: ^HGST HDN721010ALE604$
   - name: Western Digital Gold
     match: ^WDC WD(242|203|202|142|122|103)KRYZ-.+$
+  - name: Western Digital Red Pro
+    match: ^WDC WD(24[01]|260)KFGX-.+$
   - name: Western Digital Ultrastar DC HC570
     match: ^(WDC  ?)?WUH722222ALE6L1$
   - name: Western Digital Blue (CMR)
@@ -1146,6 +1148,22 @@ overlays:
       This upstream family includes white-label models. OEM specifications and power-management
       behaviour can differ from retail drives on a related platform. No cross-model power values or
       advanced-state claims are assumed.
+  - name_match: ^Western Digital Red Pro$
+    model_match: WDC WD(24[01]|260)KFGX-.+
+    power_mgmt: unknown
+    notes: >-
+      The Red Pro data sheet supplies model-specific average read/write, idle and combined
+      standby/sleep watts for these 24TB and 26TB models. Detailed spindle-state mappings
+      and APM/EPC capability remain unverified.
+    variants:
+      - match: ^WDC WD(241|260)KFGX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6, IDLE: 3.6, STANDBY: 1.1, SLEEP: 1.1 }
+      - match: ^WDC WD240KFGX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.4, IDLE: 3.9, STANDBY: 1.2, SLEEP: 1.2 }
   - name_match: ^Western Digital Red Pro$
     model_match: (?:WDC WD221KFGX-.+)|(?:WDC WD202KFGX-.+)|(?:WDC WD201KFGX-.+)|(?:WDC WD181KFGX-.+)|(?:WDC WD161KFGX-.+)|(?:WDC WD142KFGX-.+)|(?:WDC WD141KFGX-.+)|(?:WDC WD122KFBX-.+)|(?:WDC WD121KFBX-.+)|(?:WDC WD102KFBX-.+)|(?:WDC WD8005FFBX-.+)|(?:WDC WD8003FFBX-.+)|(?:WDC WD6005FFBX-.+)|(?:WDC WD6003FFBX-.+)|(?:WDC WD4005FFBX-.+)|(?:WDC WD4003FFBX-.+)|(?:WDC WD2002FFSX-.+)
     power_mgmt: unknown
