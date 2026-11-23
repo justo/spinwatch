@@ -79,7 +79,7 @@ type Config struct {
 	PoolNames  func() []string
 	PoolStatus func(pool string) (zfs.PoolStatus, error)
 	// CachedIdleSpares is the AVAIL spares in the last zpool status read, never a new one.
-	CachedIdleSpares func(pool string) ([]string, bool)
+	CachedIdleSpares func(pool string) ([]string, time.Time, bool)
 
 	// Rotational defaults to drives.IsRotational, Transport to drives.Classify;
 	// Transport takes a kernel name (drives.KernelName).
@@ -135,7 +135,7 @@ type Server struct {
 	identityFn    func() map[string]platform.DiskIdentity
 	poolNamesFn   func() []string
 	poolStatusFn  func(pool string) (zfs.PoolStatus, error)
-	cachedSpares  func(pool string) ([]string, bool)
+	cachedSpares  func(pool string) ([]string, time.Time, bool)
 	spares        spareMemory
 	rotationalFn  func(string) bool
 	transportFn   func(string) drives.Transport

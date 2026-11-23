@@ -164,10 +164,11 @@ func TestDiscoveryCause(t *testing.T) {
 	}
 }
 
-func TestDiscoveredYet(t *testing.T) {
+func TestWarmedAfter(t *testing.T) {
 	var answering atomic.Bool
 	src := sourceAnswering(&answering)
-	ready := discoveredYet(src)
+	read := make(chan string, 8)
+	ready := warmedAfter(t.Context(), src, func(pool string) { read <- pool })
 	if ready() {
 		t.Error("ready before any answer")
 	}
@@ -181,7 +182,12 @@ func TestDiscoveredYet(t *testing.T) {
 	if err := src.Refresh(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	<-read
+	deadline := time.Now().Add(2 * time.Second)
+	for !ready() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
 	if !ready() {
-		t.Error("not ready after a successful refresh")
+		t.Error("not ready after a successful refresh and its pool reads")
 	}
 }

@@ -139,6 +139,7 @@ type spareMemory struct {
 	mu       sync.Mutex
 	known    map[string]spareRead
 	inflight map[string]bool
+	tried    map[string]time.Time
 }
 
 type spareRead struct {
@@ -146,7 +147,10 @@ type spareRead struct {
 	at     time.Time
 }
 
-const spareMemoryTTL = 2 * time.Minute
+const (
+	spareMemoryTTL = 2 * time.Minute
+	spareRetry     = 15 * time.Second
+)
 
 // idleSpares names the AVAIL spares in the polled pools, which /drives reports in
 // no pool (#380). It never runs zpool: a pool not yet read is read in the background.
@@ -159,7 +163,7 @@ func (s *Server) idleSpares(devices []string, pools map[string]string) map[strin
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.known == nil {
-		m.known, m.inflight = map[string]spareRead{}, map[string]bool{}
+		m.known, m.inflight, m.tried = map[string]spareRead{}, map[string]bool{}, map[string]time.Time{}
 	}
 	now := time.Now()
 	polled := map[string]bool{}
@@ -174,10 +178,10 @@ func (s *Server) idleSpares(devices []string, pools map[string]string) map[strin
 		}
 	}
 	for pool := range polled {
-		if spares, ok := s.cachedSpares(pool); ok {
-			m.known[pool] = spareRead{spares: spares, at: now}
-		} else if s.poolStatusFn != nil && !m.inflight[pool] {
-			m.inflight[pool] = true
+		if spares, at, ok := s.cachedSpares(pool); ok {
+			m.known[pool] = spareRead{spares: spares, at: at}
+		} else if s.poolStatusFn != nil && !m.inflight[pool] && now.Sub(m.tried[pool]) >= spareRetry {
+			m.inflight[pool], m.tried[pool] = true, now
 			go func() {
 				s.poolStatusFn(pool) //nolint:errcheck // it fills the cache read above
 				m.mu.Lock()

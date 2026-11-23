@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/drives"
 	"github.com/justo/spinwatch/src/probe/internal/zfs"
@@ -102,7 +103,7 @@ func TestHandleDrives_ReportsExcludedPools(t *testing.T) {
 func TestHandleDrives_IdleSpareIsInNoPool(t *testing.T) {
 	opts := defaultOpts()
 	opts.Pools = poolsOf("/dev/sda", "/dev/sdf")
-	opts.CachedIdleSpares = func(string) ([]string, bool) { return []string{"/dev/sdf1"}, true }
+	opts.CachedIdleSpares = func(string) ([]string, time.Time, bool) { return []string{"/dev/sdf1"}, time.Now(), true }
 	got := drivePools(t, opts)
 	if got["/dev/sda"] != "tank" || got["/dev/sdf"] != "" {
 		t.Errorf("pools = %v, want sda in tank and the idle spare sdf in none", got)
@@ -112,7 +113,7 @@ func TestHandleDrives_IdleSpareIsInNoPool(t *testing.T) {
 func TestHandleDrives_UnreadPoolKeepsDiskQueryMembershipAndReadsInBackground(t *testing.T) {
 	opts := defaultOpts()
 	opts.Pools = poolsOf("/dev/sdf")
-	opts.CachedIdleSpares = func(string) ([]string, bool) { return nil, false }
+	opts.CachedIdleSpares = func(string) ([]string, time.Time, bool) { return nil, time.Time{}, false }
 	asked := make(chan string, 1)
 	opts.PoolStatus = func(pool string) (zfs.PoolStatus, error) {
 		asked <- pool
@@ -130,9 +131,9 @@ func TestHandleDrives_FailedReadKeepsTheLastKnownSpares(t *testing.T) {
 	opts := defaultOpts()
 	opts.Pools = poolsOf("/dev/sda", "/dev/sdf")
 	reads := 0
-	opts.CachedIdleSpares = func(string) ([]string, bool) {
+	opts.CachedIdleSpares = func(string) ([]string, time.Time, bool) {
 		reads++
-		return []string{"/dev/sdf1"}, reads == 1
+		return []string{"/dev/sdf1"}, time.Now(), reads == 1
 	}
 	srv := buildServer(opts).Handler()
 	for tick := 1; tick <= 2; tick++ {
@@ -149,7 +150,7 @@ func TestHandleDrives_FailedReadKeepsTheLastKnownSpares(t *testing.T) {
 func TestHandleDrives_SwitchingAPoolOffKeepsItsIdleSpare(t *testing.T) {
 	opts := defaultOpts()
 	opts.Pools = poolsOf("/dev/sda", "/dev/sdf")
-	opts.CachedIdleSpares = func(string) ([]string, bool) { return []string{"/dev/sdf1"}, true }
+	opts.CachedIdleSpares = func(string) ([]string, time.Time, bool) { return []string{"/dev/sdf1"}, time.Now(), true }
 	var list []Drive
 	mustDecodeJSON(t, doGet(t, buildServer(opts).Handler(), "/drives?exclude_pools=tank"), &list)
 	if len(list) != 1 || list[0].Device != "/dev/sdf" || list[0].Pool != "" {
@@ -166,4 +167,15 @@ func drivePools(t *testing.T, opts Config) map[string]string {
 		got[d.Device] = d.Pool
 	}
 	return got
+}
+
+func TestHandleDrives_AnOldReadNoLongerMarksASpare(t *testing.T) {
+	opts := defaultOpts()
+	opts.Pools = poolsOf("/dev/sdf")
+	opts.CachedIdleSpares = func(string) ([]string, time.Time, bool) {
+		return []string{"/dev/sdf1"}, time.Now().Add(-time.Hour), true
+	}
+	if got := drivePools(t, opts); got["/dev/sdf"] != "tank" {
+		t.Errorf("pools = %v, want sdf back on disk.query's pool once the read is stale", got)
+	}
 }
