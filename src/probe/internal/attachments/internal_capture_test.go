@@ -15,9 +15,10 @@ func TestInternalDataset_CoversWhatMiddlewareHides(t *testing.T) {
 	// Skipped anyway: 25.10 and 27 hide it, and asking would warn every sweep on them.
 	overreach := map[string]bool{"dataset-attachments-ix-applications-25.04 pool1/ix-applications": true}
 	var fixtures []string
-	for _, release := range []string{"25.04", "25.10", "27"} {
+	for _, release := range []string{"25.10", "27"} {
 		fixtures = append(fixtures, "dataset-attachments-internal-"+release, "dataset-attachments-ix-applications-"+release)
 	}
+	fixtures = append(fixtures, "dataset-attachments-ix-applications-25.04")
 	for _, release := range fixtures {
 		body, err := os.ReadFile(filepath.Join("..", "..", "test", "hostsim", "testdata", "midclt", release+".json"))
 		if err != nil {

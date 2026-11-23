@@ -61,19 +61,21 @@ Captured 2026-11-07 on both VM rigs, 25.10.7 and 27.0.0-RC.1, over
 
 ## 25.04.2.6 (#486)
 
-Captured 2026-11-22 on the 25.04 rig, by the same steps and with the same names as the
-25.10 and 27 files above, so each `*-25.04.json` reads beside its siblings. The remedy
-steps used a throwaway `swremedy` user and key, as before; the path tasks' rsync used an
-SSH credential to the guest itself, cloud sync an SFTP one, and cloud backup an
-`rclone serve s3` stand-in, all removed after. The backup was not running when read, so
-its `job` is `null`.
+Captured 2026-11-22 on the 25.04 rig by the same steps as the 25.10 and 27 files above.
+Only the files where 25.04 differs from 25.10 are kept, so future code that reads a field
+25.04 lacks fails a test:
 
-Differences from 25.10 that these pin, none of which the probe reads:
+- `api-key-query-25.04.json`: no `revoked_reason`.
+- `docker-config-25.04.json`: no `secure_`/`insecure_registry_mirrors`.
+- `cloudsync-query-25.04.json`: `credentials.provider` is the masked string `"********"`,
+  not an object.
+- `cloud-backup-query-25.04.json`: no `attributes.storage_class` or `cache_path`. Read
+  against an `rclone serve s3` stand-in, not running, so `job` is `null`.
+- `rsynctask-query-25.04.json`: `ssh_credentials.attributes` is an **unmasked object** to a
+  `READONLY_ADMIN` key (host, user, key-pair id, the guest's own host keys), not a string.
+- `dataset-attachments-ix-applications-25.04.json`: a bare `<pool>/ix-applications`
+  answers (25.04 filters `/ix-applications/`, children only); its child is `[ENOENT]`.
 
-- `docker.config` has no `secure_`/`insecure_registry_mirrors`.
-- `api_key.query` rows have no `revoked_reason`.
-- `cloudsync.query`'s `credentials.provider` is the masked string `"********"`, not an object.
-- `rsynctask.query`'s `ssh_credentials.attributes` come back **unmasked** to a
-  `READONLY_ADMIN` key (host, user, key-pair id, the remote host keys); 25.10 masks them.
-- `pool.dataset.attachments` answers a bare `<pool>/ix-applications` (25.04's filter is
-  `/ix-applications/`, children only); its child is `[ENOENT]` as on 25.10.
+Everything else matched 25.10 and was not kept. That covers `system.info`, `system.host_id`,
+`docker.config` with no pool, attachments on `.system`/`ix-apps`, and the remedy steps as
+root, `READONLY_ADMIN` and `SYSTEM_CRON_WRITE`, including deleting a missing id (`true`, as on 25.10).

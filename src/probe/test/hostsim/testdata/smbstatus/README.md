@@ -12,8 +12,9 @@ an off-guest client could not reach port 445.
 | `j-service-stopped-25.10.json` | 25.10.7, 4.22.10-truenas | cifs stopped, never started since boot. Exit 0. No `open_files` key, because `locking.tdb` is not initialised, and stderr says so |
 | `j-two-sessions-27.json` | 27.0.0-RC.1, 4.24.4-truenas | as the 25.10 file. Same envelope, plus two additive keys: `channels[].transport` (`"tcp"`) and `access_mask.WRITE_OWNER` |
 | `j-service-stopped-27.json` | 27.0.0-RC.1, 4.24.4-truenas | as the 25.10 file |
-| `j-two-sessions-25.04.json` | 25.04.2.6, 4.21.9-truenas | 2026-11-22 (#486), user `smbtest486`, the same two clients; `held486.txt` open. Same envelope as 25.10 |
-| `j-service-stopped-25.04.json` | 25.04.2.6, 4.21.9-truenas | as the 25.10 file |
+
+On 25.04.2.6 (Samba 4.21.9-truenas, 2026-11-22, #486), both states gave the same envelope as
+25.10, so neither was kept.
 
 What these pin:
 

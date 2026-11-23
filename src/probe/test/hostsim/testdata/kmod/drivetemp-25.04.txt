@@ -1,5 +1,0 @@
-before: host=unloaded container=unloaded info=False
-after modprobe: host=loaded container=loaded info=True
-after modprobe -r: host=unloaded container=unloaded info=False
-935 932 0:92 / /sys ro,nosuid,nodev,noexec,relatime - sysfs sysfs ro
-936 935 0:44 / /sys/fs/cgroup ro,nosuid,nodev,noexec,relatime - cgroup2 cgroup rw

@@ -12,11 +12,11 @@ datasets and the system dataset's suffix are the rig's own.
 |---|---|---|
 | `get-atime-25.10.7.txt` | TrueNAS 25.10.7 | 2.3.9 |
 | `get-atime-27.0.0-RC.1.txt` | TrueNAS 27.0.0-RC.1 | 2.4.4 |
-| `get-atime-25.04.2.6.txt` | TrueNAS 25.04.2.6, 2026-11-22 (#486) | 2.3.0 |
 
 The `pool1/sw77*` datasets were made for the capture (via `pool.dataset.create`, plus
-`zfs set relatime=…` and a `zfs create` for the name with a space; on 25.04 all with
-`zfs create -o`) and destroyed straight after:
+`zfs set relatime=…` and a `zfs create` for the name with a space) and destroyed
+straight after. The same datasets on 25.04.2.6 (OpenZFS 2.3.0, 2026-11-22, #486) gave
+the same output shape, so that capture was not kept:
 
 | Dataset | atime | relatime |
 |---|---|---|

@@ -7,7 +7,6 @@ own `drivetemp_loaded` on `/info` — before, after `modprobe -r drivetemp` and 
 `modprobe drivetemp`, then the container's `/sys` lines from its mountinfo. All
 three agreed at every step: the container sees the host's module list.
 
-`drivetemp-25.04.txt` is the same reading on 25.04.2.6, 2026-11-22 (#486), in the other
-order: 25.04 does not load `drivetemp` at boot (nothing under `modules-load.d` names it, and
-middleware reads temperatures through `smartctl`), so it starts unloaded. The probe ran
-with a read-only `/sys`, as the compose file now mounts it.
+On 25.04.2.6 (2026-11-22, #486) the three readings agreed again, but `drivetemp` starts
+unloaded: 25.04 does not load it at boot (nothing under `modules-load.d` names it, and
+middleware reads temperatures through `smartctl`). Not kept as a file.
