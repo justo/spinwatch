@@ -36,7 +36,7 @@ export type Disk = {
 	vdev_cksum?: number;
 	// The drive's role in its pool (data, log, cache, special, dedup, spare) and
 	// the vdev holding it ("raidz2-0"), from zpool status (#310). Null until the
-	// probe names it there; a null group on a data disk is a single-disk vdev.
+	// probe names it there. A '' group is a single-disk vdev; null is unknown.
 	vdev_class?: string | null;
 	vdev_group?: string | null;
 	current_tier: Tier | null; // null = never observed, which is not "asleep"

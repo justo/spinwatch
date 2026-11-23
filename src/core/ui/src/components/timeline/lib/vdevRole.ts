@@ -12,13 +12,13 @@ export function vdevRoleLabel(d: Pick<Disk, 'vdev_class' | 'vdev_group'>): strin
 	return d.vdev_group ? `${d.vdev_class} · ${d.vdev_group}` : d.vdev_class;
 }
 
-// zpool numbers top-level vdevs in order ("mirror-10" after "mirror-2"); a
-// single-disk vdev carries no name, so it sorts after the named ones.
 function roleRank(c: string | null | undefined): number {
 	const i = c ? ROLE_ORDER.indexOf(c) : -1;
 	return i < 0 ? ROLE_ORDER.length : i;
 }
 
+// zpool numbers top-level vdevs in order ("mirror-10" after "mirror-2"); a
+// single-disk vdev carries no name, so it sorts after the named ones.
 function vdevIndex(group: string | null | undefined): number {
 	const m = group ? /-(\d+)$/.exec(group) : null;
 	return m ? Number(m[1]) : Number.POSITIVE_INFINITY;

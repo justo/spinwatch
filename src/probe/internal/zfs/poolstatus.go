@@ -199,7 +199,7 @@ func parseVdevs(status string) []Vdev {
 		}
 		// Only a row at top-level depth names the vdev; a top-level replacing-N is none.
 		// UNVALIDATED(#563): a removed leaf's GUID row sits at its siblings' depth. If
-		// not, the leaves after it lose their vdev and the UI calls them `stripe`.
+		// it sat at vdev depth, the leaves after it would carry the GUID as their vdev.
 		if !strings.HasPrefix(fields[0], "/") {
 			if indent <= topIndent {
 				topIndent, group = indent, fields[0]
