@@ -876,6 +876,48 @@ overlays:
         rpm: 5400
         source: datasheet
         wattage: { ACTIVE: 3.7, STANDBY: 0.25, SLEEP: 0.25 }
+  - name_match: ^Seagate SkyHawk$
+    model_match: ST(8000VX0022|6000VX0023|4000VX007|3000VX010|2000VX008|1000VX005)-.+
+    power_mgmt: unknown
+    states: *seagate-enterprise-nas-hdd-states
+    notes: >-
+      Manual 100804836 Rev N documents rotating idle and stopped standby and sleep. It gives
+      a distinct operating workload and specifies a link-power condition for idle. The older
+      DS1902 catalog and Rev N agree on stopped-state watts for the 6TB and 8TB pair. Their
+      active figures differ, and the catalog and manual also disagree on 4TB stopped-state watts.
+      ATA APM is unsupported. Physical RPM and EPC remain unverified.
+    variants:
+      - match: ^ST(8000VX0022|6000VX0023)-.+$
+        source: datasheet
+        wattage: { STANDBY: 0.6, SLEEP: 0.6 }
+      - match: ^ST4000VX007-.+$
+        source: datasheet
+        wattage: { ACTIVE: 4.8 }
+      - match: ^ST3000VX010-.+$
+        source: datasheet
+        wattage: { ACTIVE: 4.8, STANDBY: 0.5, SLEEP: 0.5 }
+      - match: ^ST2000VX008-.+$
+        source: datasheet
+        wattage: { ACTIVE: 4.3, STANDBY: 0.5, SLEEP: 0.5 }
+      - match: ^ST1000VX005-.+$
+        source: datasheet
+        wattage: { ACTIVE: 3.676, STANDBY: 0.58, SLEEP: 0.58 }
+  - name_match: ^Seagate SkyHawk$
+    model_match: ST(6000VX001|3000VX009)-.+
+    power_mgmt: unknown
+    states: *seagate-enterprise-nas-hdd-states
+    notes: >-
+      Manual 100870480 Rev A covers these 6TB and 3TB CMR models. All idle modes retain rotation.
+      Standby and sleep stop the spindle and share the same measured power at 25°C with DIPM
+      enabled. The 6TB operating figure differs from the older catalog. The manual's idle
+      measurements refer to low-power idle. Physical RPM and EPC remain unverified.
+    variants:
+      - match: ^ST6000VX001-.+$
+        source: datasheet
+        wattage: { STANDBY: 0.25, SLEEP: 0.25 }
+      - match: ^ST3000VX009-.+$
+        source: datasheet
+        wattage: { ACTIVE: 3.7, STANDBY: 0.25, SLEEP: 0.25 }
   - name_match: ^Seagate BarraCuda 3.5 \(SMR\)$
     model_match: (?:ST(8000DM004|6000DM003)-.+)|(?:ST(4000DM004|3000DM007|2000DM005)-.+)
     power_mgmt: unknown
