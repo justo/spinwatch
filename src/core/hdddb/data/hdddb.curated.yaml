@@ -2142,6 +2142,22 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 4.03, ACTIVE: 6.91 }
+  - name_match: ^Toshiba L200 [(](CMR|SMR)[)]$
+    model_match: TOSHIBA HDW(J1(05|10)|K105|L1[12]0)
+    power_mgmt: unknown
+    notes: >-
+      Toshiba's 2.5-inch L200 data sheet lists 5400 RPM and separate operating and
+      active-idle figures. The operating workload mixes 80% random read/write with 20%
+      performance idle. Standby/sleep watts and ATA power-state mappings remain unverified.
+    variants:
+      - match: ^TOSHIBA HDWL1[12]0$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 1.65, IDLE_A: 0.85 }
+      - match: ^TOSHIBA HDW(J1(05|10)|K105)$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 1.5, IDLE_A: 0.55 }
   - name_match: ^Toshiba S300 [(]SMR[)]$
     model_match: TOSHIBA HDWT(7[246]|8[46])0(UZSVA)?
     power_mgmt: unknown
