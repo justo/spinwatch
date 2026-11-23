@@ -3969,6 +3969,28 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { ACTIVE: 6.8, IDLE: 6.1, STANDBY: 0.8, SLEEP: 0.8 }
+  - name_match: ^Western Digital Black Mobile$
+    model_match: WDC WD(10JPLX|(16|25|32)00BEKX|(50|75)00BPKX|(25|32|50)00LPLX)-.+
+    power_mgmt: unknown
+    notes: >-
+      The WD Black Mobile 2879-771435 sheets specify 7200 RPM for the listed models. WD's early
+      sheet names the physical rotation rate for the eight BPKX, BEKX and LPLX codes, and the later
+      sheet describes the 1TB JPLX running at 7200 RPM. The BPKX power values agree across the
+      sheets. The older table is the source for BEKX, and the later table covers JPLX. The LPLX
+      tables disagree on all three wattage rows, so those profiles carry RPM only. ATA power
+      command support and detailed physical state mappings remain unverified.
+    variants:
+      - match: ^WDC WD10JPLX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 1.8, IDLE: 0.8, STANDBY: 0.2, SLEEP: 0.2 }
+      - match: ^WDC WD((16|25|32)00BEKX|(50|75)00BPKX)-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 1.75, IDLE: 0.8, STANDBY: 0.2, SLEEP: 0.2 }
+      - match: ^WDC WD(25|32|50)00LPLX-.+$
+        rpm: 7200
+        source: datasheet
   - name_match: ^Western Digital Caviar Black$
     model_match: WDC WD5003AZEX-.+
     power_mgmt: unknown
@@ -4087,6 +4109,20 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { ACTIVE: 5.9, STANDBY: 0.63, SLEEP: 0.63 }
+  - name_match: ^Seagate FireCuda 2[.]5 SSHD$
+    model_match: ST(2000LX001|1000LX015|500LX025)-.+
+    power_mgmt: apm
+    states: *seagate-enterprise-nas-hdd-states
+    notes: >-
+      The FireCuda 2.5-inch product manual 100802299 Rev H documents 5400 RPM, rotating idle,
+      stopped standby and sleep, and ATA APM support in the Identify Device table. Standby and
+      sleep watts apply to both disk counts at 25°C with DIPM enabled. The manual gives separate
+      read/write loads and idle conditions, so no generic active or idle figures are assigned.
+    variants:
+      - match: ^ST(2000LX001|1000LX015|500LX025)-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { STANDBY: 0.13, SLEEP: 0.13 }
   - name_match: ^Seagate BarraCuda 3.5 [(]SMR[)]$
     model_match: ST(1000DM014|2000DM008)-.+
     power_mgmt: unknown

@@ -240,15 +240,18 @@ test('newer Black model has its own power table; desktop tables exclude unrelate
 	expect(spec.name).toBe('Western Digital Black');
 	expect(resolveVariant(model, spec)?.wattage).toEqual({ ACTIVE: 8.8, IDLE: 8.2, STANDBY: 0.3, SLEEP: 0.3 });
 	expect(describeDrive('WDC WD10SPZX-example').name).toBe('Western Digital Blue Mobile (SMR)');
-	for (const other of [
-		'WDC WD10SPSX-example',
-		'WDC WD5000LPLX-example',
-		'WDC WD80EMAZ-example',
-		'WDC WD80EAZZ',
-		'prefix WDC WD80EAZZ-example',
-	]) {
+	expect(describeDrive('WDC WD5000LPLX-example').name).toBe('Western Digital Black Mobile');
+	for (const other of ['WDC WD10SPSX-example', 'WDC WD80EMAZ-example', 'WDC WD80EAZZ', 'prefix WDC WD80EAZZ-example']) {
 		expect(resolveVariant(other, matchSpec(other))).toBeNull();
 	}
+});
+
+test('WD Black Mobile retains physical RPM when earlier and later wattage tables disagree', () => {
+	const model = 'WDC WD5000LPLX-example';
+	const spec = matchSpec(model);
+	expect(resolveVariant(model, spec)).toMatchObject({ rpm: 7200, source: 'datasheet' });
+	expect(resolveVariant(model, spec)?.wattage).toBeUndefined();
+	expect(resolveVariant('WDC WD3200BEKT-example', matchSpec('WDC WD3200BEKT-example'))).toBeNull();
 });
 
 test('Blue catalog revisions with conflicting watts retain RPM without selecting an arbitrary power table', () => {
@@ -319,6 +322,16 @@ test.each(['ST2000DX002', 'ST1000DX002'] as const)(
 	},
 );
 
+test('the 2.5-inch FireCuda SSHD keeps its APM and standby figures separate from the desktop hybrid', () => {
+	const model = 'ST2000LX001-example';
+	const spec = matchSpec(model);
+	expect(spec.name).toBe('Seagate FireCuda 2.5 SSHD');
+	expect(spec.power_mgmt).toBe('apm');
+	expect(resolveTierEntry('IDLE', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+	expect(resolveTierEntry('STANDBY', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+	expect(resolveVariant(model, spec)?.wattage).toEqual({ STANDBY: 0.13, SLEEP: 0.13 });
+});
+
 test('7200 RPM SMR BarraCuda does not equate internal low-power idle with EPC IDLE_C or generic idle watts', () => {
 	const model = 'ST2000DM008-example';
 	const spec = matchSpec(model);
@@ -326,7 +339,7 @@ test('7200 RPM SMR BarraCuda does not equate internal low-power idle with EPC ID
 	expect(spec.power_mgmt).toBe('unknown');
 	expect(resolveTierEntry('IDLE', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
 	expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
-	for (const other of ['ST4000DX001-example', 'ST8000DX005-example', 'ST2000LX001-example', 'ST2000DM008']) {
+	for (const other of ['ST4000DX001-example', 'ST8000DX005-example', 'ST2000DM008']) {
 		expect(resolveVariant(other, matchSpec(other))).toBeNull();
 	}
 });
