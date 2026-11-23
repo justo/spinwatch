@@ -72,6 +72,16 @@ test('Synology Plus uses its local family for exact model strings', () => {
 	expect(describeDrive('Synology HAT3300-12T').name).toBe('Seagate IronWolf');
 });
 
+test('Synology Enterprise uses generation-specific active-idle figures', () => {
+	const older = describeDrive('Synology HAT5310-20T');
+	const newer = describeDrive('HAT5320-20T');
+	expect(older.name).toBe('Synology Enterprise');
+	expect(newer.name).toBe('Synology Enterprise');
+	expect(older.variant?.wattage).toEqual({ ACTIVE: 8.11, IDLE_A: 4.38 });
+	expect(newer.variant?.wattage).toEqual({ ACTIVE: 8.11, IDLE_A: 4.35 });
+	expect(describeDrive('HAT5320-22T').generic).toBe(true);
+});
+
 test('N300 Pro power rows follow the documented part numbers', () => {
 	const standard = describeDrive('TOSHIBA HDWG480UZSVA');
 	const pro = describeDrive('TOSHIBA HDWG480UZSVB');

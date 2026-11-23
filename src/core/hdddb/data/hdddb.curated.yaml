@@ -6,6 +6,9 @@ matches:
   - name: Synology Plus
     match: ^(?:Synology )?HAT(3300-8|3310-(8|12|16)|3320-(8|20))T$
     local_family: true
+  - name: Synology Enterprise
+    match: ^(?:Synology )?HAT(5300-(4|8|12|16)|5310-(8|16|18|20)|5320-(4|8|20|24))T$
+    local_family: true
   - name: Seagate IronWolf
     match: ^ST18000VN000-.+$
   - name: Toshiba N300/MN NAS HDD
@@ -73,6 +76,55 @@ matches:
     match: ^WDC WD(1[02]2|142|181|221|241|260)PURP-.+$
 
 overlays:
+  - name_match: ^Synology Enterprise$
+    model_match: (?:Synology )?HAT(5300-(4|8|12|16)|5310-(8|16|18|20)|5320-(4|8|20|24))T
+    power_mgmt: unknown
+    notes: >-
+      Synology's individual specifications and Enterprise series catalogs document 7200 RPM,
+      typical 4KB Q1 random read/write, and active-idle power. Each generation has its own
+      capacity table. ATA command capabilities, detailed spindle states and stopped-state power
+      remain unverified.
+    variants:
+      - match: ^(?:Synology )?HAT5300-4T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.76, IDLE_A: 4.07 }
+      - match: ^(?:Synology )?HAT5300-8T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 9.1, IDLE_A: 6.38 }
+      - match: ^(?:Synology )?HAT5300-12T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.83, IDLE_A: 4.25 }
+      - match: ^(?:Synology )?HAT5300-16T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.63, IDLE_A: 4 }
+      - match: ^(?:Synology )?HAT5310-8T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 9.29, IDLE_A: 5.61 }
+      - match: ^(?:Synology )?HAT5310-(16|18)T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.35, IDLE_A: 4.16 }
+      - match: ^(?:Synology )?HAT5310-20T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.11, IDLE_A: 4.38 }
+      - match: ^(?:Synology )?HAT5320-4T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.29, IDLE_A: 3.49 }
+      - match: ^(?:Synology )?HAT5320-8T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.74, IDLE_A: 4.92 }
+      - match: ^(?:Synology )?HAT5320-(20|24)T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.11, IDLE_A: 4.35 }
   - name_match: ^Synology Plus$
     power_mgmt: unknown
     notes: >-
