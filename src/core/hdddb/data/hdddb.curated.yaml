@@ -48,6 +48,9 @@ matches:
     match: ^TOSHIBA MN10ACA20T$
   - name: Toshiba MG10AFA... Enterprise Capacity HDD
     match: ^TOSHIBA MG10(AFA20TEY?|AFP2[02]TE)$
+  - name: Toshiba MG09ACP Enterprise Capacity HDD
+    match: ^(TOSHIBA )?MG09ACP1[02468]T[AE]$
+    local_family: true
   - name: Toshiba N300/MN NAS HDD
     match: ^TOSHIBA (HDWG(82[ACE]|81J)(UZSVA)?|HDWG82EUZSVB|MN11ACA(1[468]TS|20TS|24TS?))$
   - name: Toshiba N300/MN NAS HDD
@@ -2851,15 +2854,25 @@ overlays:
       - match: ^(TOSHIBA )?MG09ACA1[68]T[AE]Y?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.16, IDLE_A: 4.16, IDLE_B: 3.01, IDLE_C: 2.54, STANDBY: 0.43 }
+        wattage: { IDLE_A: 4.16, IDLE_B: 3.01, IDLE_C: 2.54, STANDBY: 0.43 }
       - match: ^(TOSHIBA )?MG09ACA14T[AE]Y?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 3.77, IDLE_A: 3.77, IDLE_B: 2.81, IDLE_C: 2.39, STANDBY: 0.41 }
+        wattage: { IDLE_A: 3.77, IDLE_B: 2.81, IDLE_C: 2.39, STANDBY: 0.41 }
       - match: ^(TOSHIBA )?MG09ACA1[02]T[AE]Y?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 3.3, IDLE_A: 3.3, IDLE_B: 2.6, IDLE_C: 2.23, STANDBY: 0.41 }
+        wattage: { IDLE_A: 3.3, IDLE_B: 2.6, IDLE_C: 2.23, STANDBY: 0.41 }
+  - name_match: ^Toshiba MG09ACP Enterprise Capacity HDD$
+    power_mgmt: unknown
+    notes: >-
+      Toshiba lists these exact MG09ACP self-encrypting SATA models at 7200 RPM. The manual's
+      power tables are headed MG09ACA. Model-specific watts and ATA command capabilities for
+      the MG09ACP models remain unverified.
+    variants:
+      - match: ^(TOSHIBA )?MG09ACP1[02468]T[AE]$
+        rpm: 7200
+        source: datasheet
   - name_match: ^Toshiba MG10ACA
     model_match: (?:TOSHIBA MG10ACA20T[AE]Y?)
     power_mgmt: unknown
