@@ -37,6 +37,8 @@ matches:
     match: ^ST18000VN000-.+$
   - name: Seagate Exos X24
     match: ^ST10000NM021H(?:-.+)?$
+  - name: Seagate Desktop SSHD
+    match: ^ST4000DX001-.+$
   - name: Seagate Exos X (SMR)
     match: ^(ST36000NM001M|ST32000NM001F|ST30000NM011F|ST25000NM000E)(?:-.+)?$
     local_family: true
@@ -4544,7 +4546,8 @@ overlays:
       reset; media access resumes stopped standby. Operating watts use 40 percent random seeks, 40
       percent read/write and 20 percent idle at 25-degree-C ambient. The Idle2 table carries a
       separate 5 W link-power-management condition, so no unconditional generic idle wattage is
-      assigned. APM/EPC support and advanced-state meanings remain unverified. Laptop LX models and
+      assigned. The 1TB operating watt total disagrees with the manual's supply currents. APM/EPC
+      support and advanced-state meanings remain unverified. Laptop LX models and
       newer 4/8TB HDDs do not inherit this hybrid power table.
     variants:
       - match: ^ST2000DX002-.+$
@@ -4554,7 +4557,30 @@ overlays:
       - match: ^ST1000DX002-.+$
         rpm: 7200
         source: datasheet
-        wattage: { ACTIVE: 5.9, STANDBY: 0.63, SLEEP: 0.63 }
+        wattage: { STANDBY: 0.63, SLEEP: 0.63 }
+  - name_match: ^Seagate Desktop SSHD$
+    model_match: ST[124]000DX001-.+
+    power_mgmt: unknown
+    states: *seagate-enterprise-nas-hdd-states
+    notes: >-
+      These 3.5-inch Desktop SSHDs retain rotation at idle. Standby and sleep stop the spindle.
+      Seagate specifies 5900 RPM for the 4TB model and 7200 RPM for 1TB and 2TB. Operating
+      power uses a mixed seek, read/write and idle workload at 25°C. The 1TB operating watts
+      disagree with the reported rail currents. The 1TB and 2TB manuals use a distinct Idle2
+      measurement. APM information differs across manual revisions and EPC is unverified.
+    variants:
+      - match: ^ST4000DX001-.+$
+        rpm: 5900
+        source: datasheet
+        wattage: { ACTIVE: 7.5, IDLE: 6.2, STANDBY: 0.75, SLEEP: 0.75 }
+      - match: ^ST2000DX001-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.7, STANDBY: 0.75, SLEEP: 0.75 }
+      - match: ^ST1000DX001-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { STANDBY: 0.63, SLEEP: 0.63 }
   - name_match: ^Seagate BarraCuda 3.5 [(]SMR[)]$
     model_match: ST(1000DM014|2000DM008)-.+
     power_mgmt: unknown

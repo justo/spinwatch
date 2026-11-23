@@ -319,6 +319,18 @@ test.each(['ST2000DX002', 'ST1000DX002'] as const)(
 	},
 );
 
+test('Desktop SSHD retains the older 4 TB model and omits inconsistent 1 TB operating figures', () => {
+	const model = 'ST4000DX001-example';
+	const spec = matchSpec(model);
+	expect(spec.name).toBe('Seagate Desktop SSHD');
+	expect(resolveVariant(model, spec)).toMatchObject({ rpm: 5900, wattage: { ACTIVE: 7.5, IDLE: 6.2 } });
+	expect(resolveTierEntry('STANDBY', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+	for (const one of ['ST1000DX001-example', 'ST1000DX002-example']) {
+		expect(resolveVariant(one, matchSpec(one))).toMatchObject({ rpm: 7200, wattage: { STANDBY: 0.63, SLEEP: 0.63 } });
+		expect(resolveVariant(one, matchSpec(one))?.wattage?.ACTIVE).toBeUndefined();
+	}
+});
+
 test('7200 RPM SMR BarraCuda does not equate internal low-power idle with EPC IDLE_C or generic idle watts', () => {
 	const model = 'ST2000DM008-example';
 	const spec = matchSpec(model);
@@ -326,7 +338,7 @@ test('7200 RPM SMR BarraCuda does not equate internal low-power idle with EPC ID
 	expect(spec.power_mgmt).toBe('unknown');
 	expect(resolveTierEntry('IDLE', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
 	expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
-	for (const other of ['ST4000DX001-example', 'ST8000DX005-example', 'ST2000LX001-example', 'ST2000DM008']) {
+	for (const other of ['ST8000DX005-example', 'ST2000LX001-example', 'ST2000DM008']) {
 		expect(resolveVariant(other, matchSpec(other))).toBeNull();
 	}
 });
