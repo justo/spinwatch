@@ -78,6 +78,8 @@ matches:
     match: ^WDC WD(8006|[46]00[45])FRYZ-.+$
   - name: Western Digital Red Pro
     match: ^WDC WD((24[01]|260)KFGX|103KFBX)-.+$
+  - name: Western Digital Red Pro
+    match: ^WDC WD[468]006FFBX-.+$
   - name: Western Digital Ultrastar DC HC570
     match: ^(WDC  ?)?WUH722222ALE6L1$
   - name: Western Digital Ultrastar DC HC590
@@ -1592,6 +1594,16 @@ overlays:
       This upstream family includes white-label models. OEM specifications and power-management
       behaviour can differ from retail drives on a related platform. No cross-model power values or
       advanced-state claims are assumed.
+  - name_match: ^Western Digital Red Pro$
+    model_match: WDC WD[468]006FFBX-.+
+    power_mgmt: unknown
+    notes: >-
+      Western Digital's individual specifications list 7200 RPM for these three Red Pro codes.
+      Their exact-model wattage and ATA power-management capabilities remain unverified.
+    variants:
+      - match: ^WDC WD[468]006FFBX-.+$
+        rpm: 7200
+        source: datasheet
   - name_match: ^Western Digital Red Pro$
     model_match: WDC WD((24[01]|260)KFGX|103KFBX)-.+
     power_mgmt: unknown

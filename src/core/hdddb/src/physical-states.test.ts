@@ -1326,6 +1326,19 @@ test('older Red Plus models use their own columns and the documented physical RP
 	}
 });
 
+test('current FFBX Red Pro models expose documented speed while wattage remains unknown', () => {
+	for (const capacity of ['4', '6', '8']) {
+		const model = `WDC WD${capacity}006FFBX-example`;
+		const spec = matchSpec(model);
+		expect(spec.name).toBe('Western Digital Red Pro');
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveVariant(model, spec)).toMatchObject({ rpm: 7200, source: 'datasheet' });
+		expect(resolveVariant(model, spec)?.wattage).toBeUndefined();
+	}
+	const other = 'WDC WD5006FFBX-example';
+	expect(describeDrive(other).researched).toBe(false);
+});
+
 test('older Red Pro revisions keep original power columns and distinguish physical RPM from class', () => {
 	for (const model of [
 		'WD6001FFWX',
