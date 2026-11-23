@@ -49,6 +49,11 @@ test.each([
 	['WDC WD120EAGZ-example', 'Western Digital Blue (CMR)', 7200, 6.1],
 	['WDC WD30EZZX-example', 'Western Digital Blue (CMR)', 5400, 2.9],
 	['WDC WD40EZZX-example', 'Western Digital Blue (CMR)', 5400, 2.9],
+	['WDC WD3200AAKS-example', 'Western Digital Caviar Blue (SATA)', 7200, 4.92],
+	['WDC WD3200AAJS-example', 'Western Digital Caviar Blue Serial ATA', 7200, 4.92],
+	['WDC WD800AAJS-example', 'Western Digital Caviar Blue Serial ATA', 7200, 4.92],
+	['WDC WD5000AAKB-example', 'Western Digital Caviar Blue EIDE', 7200, 7.7],
+	['WDC WD5000AAKX-example', 'Western Digital Blue (CMR)', 7200, 5.6],
 	['ST1000DM014-example', 'Seagate BarraCuda 3.5 (SMR)', 7200, undefined],
 ] as const)('%s reaches its own documented family and power table', (model, family, rpm, idle) => {
 	const spec = matchSpec(model);
@@ -57,6 +62,14 @@ test.each([
 	expect(variant?.rpm).toBe(rpm);
 	expect(variant?.wattage?.IDLE).toBe(idle);
 	expect(describeDrive(model).generic).toBe(false);
+});
+
+test('Caviar Blue keeps agreeing WD10EALS values and leaves the read/write estimate empty', () => {
+	const model = 'WDC WD10EALS-example';
+	const spec = matchSpec(model);
+	expect(resolveVariant(model, spec)?.wattage).toEqual({ IDLE: 6.1, STANDBY: 0.7, SLEEP: 0.7 });
+	const neighbour = 'WDC WD7500AAKS-example';
+	expect(resolveVariant(neighbour, matchSpec(neighbour))).toBeNull();
 });
 
 test.each([

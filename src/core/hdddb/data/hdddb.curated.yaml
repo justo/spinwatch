@@ -66,6 +66,8 @@ matches:
     local_family: true
   - name: Western Digital Blue (CMR)
     match: ^WDC WD([34]0EZZX|80EAAZ|100EAGZ|120EAGZ)-.+$
+  - name: Western Digital Caviar Blue Serial ATA
+    match: ^WDC WD800AAJS-.+$
   - name: Toshiba X300
     match: ^TOSHIBA HDWR(62[AC]|51[ACEG]|71A|7[468]0|160)(UZSVA)?$
   - name: Toshiba X300 Pro
@@ -4210,6 +4212,69 @@ overlays:
       - match: ^ST((16|20)000NM002|(22|24|26|28)000NM000)C-3..103$
         rpm: 7200
         source: datasheet
+  - name_match: ^Western Digital Caviar Blue [(]SATA[)]$
+    model_match: WDC WD(6400AAKS|5000AAKS|3200AAKS|2500AAKS|10EALS)-.+
+    power_mgmt: unknown
+    notes: >-
+      These 3.5-inch Caviar Blue SATA models have explicit 7200 RPM and model-specific
+      read/write, idle, standby and sleep data. The WD10EALS revisions agree on idle and
+      stopped watts and give different read/write averages. APM/EPC and physical state
+      mappings remain unverified.
+    variants:
+      - match: ^WDC WD6400AAKS-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: &wd-caviar-blue-6400aaks-watts { ACTIVE: 8.3, IDLE: 7.7, STANDBY: 1, SLEEP: 1 }
+      - match: ^WDC WD5000AAKS-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: &wd-caviar-blue-5000aaks-watts { ACTIVE: 6, IDLE: 5.6, STANDBY: 0.9, SLEEP: 0.9 }
+      - match: ^WDC WD(2500|3200)AAKS-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: &wd-caviar-blue-2500aaks-watts { ACTIVE: 5.36, IDLE: 4.92, STANDBY: 0.73, SLEEP: 0.73 }
+      - match: ^WDC WD10EALS-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 6.1, STANDBY: 0.7, SLEEP: 0.7 }
+  - name_match: ^Western Digital Caviar Blue Serial ATA$
+    model_match: WDC WD(800|1600|2500|3200)AAJS-.+
+    power_mgmt: unknown
+    notes: &wd-caviar-blue-legacy-notes >-
+      Western Digital lists physical 7200 RPM and average read/write, idle, standby and
+      sleep watts for these exact 3.5-inch models. APM/EPC and physical state mappings
+      remain unverified.
+    variants:
+      - match: ^WDC WD(800|1600|2500|3200)AAJS-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: *wd-caviar-blue-2500aaks-watts
+  - name_match: ^Western Digital Caviar Blue EIDE$
+    model_match: WDC WD((1600|2500|3200)AAJB|5000AAKB)-.+
+    power_mgmt: unknown
+    notes: *wd-caviar-blue-legacy-notes
+    variants:
+      - match: ^WDC WD(1600|2500|3200)AAJB-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: *wd-caviar-blue-2500aaks-watts
+      - match: ^WDC WD5000AAKB-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: *wd-caviar-blue-6400aaks-watts
+  - name_match: ^Western Digital Blue [(]CMR[)]$
+    model_match: WDC WD(10EALX|7500AALX|(2500|3200|5000)AAKX)-.+
+    power_mgmt: unknown
+    notes: *wd-caviar-blue-legacy-notes
+    variants:
+      - match: ^WDC WD(10EALX|7500AALX)-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.3, IDLE: 6.1, STANDBY: 0.7, SLEEP: 0.7 }
+      - match: ^WDC WD(2500|3200|5000)AAKX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: *wd-caviar-blue-5000aaks-watts
   - name_match: ^Western Digital Blue [(](CMR|SMR)[)]$
     model_match: "WDC (WD80EAAZ|WD100EAGZ|WD120EAGZ|WD80EAZZ|WD[34]0EZZX|WD[346]0EZAX|WD[346]0EZAZ|\
                   WD[12]0EARZ|WD20EZBX|WD20EZAZ|WD(10EZRZ|5000AZRZ)|WD10EZEX|WD[56]0EZRZ|WD[23]0EZRZ)-.+"
