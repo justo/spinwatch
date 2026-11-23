@@ -61,6 +61,18 @@ test.each([
 	},
 );
 
+test('N300 Pro power rows follow the documented part numbers', () => {
+	const standard = describeDrive('TOSHIBA HDWG480UZSVA');
+	const pro = describeDrive('TOSHIBA HDWG480UZSVB');
+	expect(standard.variant?.wattage?.IDLE_A).toBe(5.61);
+	expect(pro.variant?.wattage).toEqual({ ACTIVE: 8.7, IDLE_A: 5.62, STANDBY: 0.41 });
+	expect(pro.researched).toBe(false);
+	expect(describeDrive('TOSHIBA HDWG740UZSVD').variant?.wattage?.STANDBY).toBe(0.57);
+	expect(describeDrive('TOSHIBA HDWG740UZSVB').variant).toBeNull();
+	expect(describeDrive('TOSHIBA HDWG82E').variant?.wattage?.STANDBY).toBeUndefined();
+	expect(describeDrive('TOSHIBA HDWG82EUZSVB').variant?.wattage?.STANDBY).toBe(0.58);
+});
+
 test('new P300 SMR uses its own 7200 RPM generation without inheriting command capability', () => {
 	for (const suffix of ['', 'UZSVA']) {
 		const model = `TOSHIBA HDWD320${suffix}`,
