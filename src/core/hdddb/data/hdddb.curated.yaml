@@ -3828,6 +3828,17 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { ACTIVE: 8.958, STANDBY: 1.22, SLEEP: 1.22 }
+  - name_match: ^Seagate BarraCuda 3.5 [(]CMR[+]HAMR[)]$
+    model_match: ST(22000DM000-3Y6103|26000DM000-3Y8103)
+    power_mgmt: unknown
+    notes: >-
+      Public drive-identification reports from EN03 units list 7200 RPM for these exact
+      22TB and 26TB part numbers. Drive-level watts, command capabilities and spindle-state
+      mappings remain unverified.
+    variants:
+      - match: ^ST(22000DM000-3Y6103|26000DM000-3Y8103)$
+        rpm: 7200
+        source: community
   - name_match: ^Western Digital Black$
     model_match: WDC WD((6001|5001|4004)FZWX|3003FZEX)-.+
     power_mgmt: unknown

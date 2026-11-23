@@ -28,6 +28,18 @@ test('consumer BarraCuda scopes preserve upstream suffixes and exclude undocumen
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 });
 
+test('BarraCuda DM000 rotation reports apply only to observed part numbers', () => {
+	for (const model of ['ST22000DM000-3Y6103', 'ST26000DM000-3Y8103']) {
+		const profile = describeDrive(model);
+		expect(profile.variant).toMatchObject({ rpm: 7200, source: 'community' });
+		expect(profile.variant?.wattage).toBeUndefined();
+		expect(profile.researched).toBe(false);
+	}
+	for (const model of ['ST22000DM000-3Y7103', 'ST26000DM000-3Y9103', 'ST28000DM000-3Y9103']) {
+		expect(describeDrive(model).variant).toBeNull();
+	}
+});
+
 test('Rev B adds the 12TB BarraCuda CMR model with rotating idle and stopped standby', () => {
 	const model = 'ST12000DM003-example';
 	const spec = matchSpec(model);
