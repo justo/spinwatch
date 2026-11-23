@@ -1027,6 +1027,9 @@ test('MG07, MG08-D and MG10F power tables are scoped by interface and sector for
 		['MG08ADA600', ['A', 'AY', 'E', 'EY']],
 		['MG08ADA400', ['A', 'AY', 'E', 'EY', 'N', 'NY']],
 		['MG10AFA22T', ['E', 'EY']],
+		['MG10AFA20T', ['E', 'EY']],
+		['MG10AFP22T', ['E']],
+		['MG10AFP20T', ['E']],
 	] as const)
 		for (const ending of endings) {
 			const full = `TOSHIBA ${stem}${ending}`,
@@ -1040,7 +1043,7 @@ test('MG07, MG08-D and MG10F power tables are scoped by interface and sector for
 		const full = `TOSHIBA ${model}`;
 		expect(resolveVariant(full, matchSpec(full))).toBeNull();
 	}
-	for (const model of ['MG07ACP14TE', 'MG08ADP800E', 'MG08SDA800E', 'MG10SFA22TE', 'MG10AFP22TE', 'MG10AFA20TE']) {
+	for (const model of ['MG07ACP14TE', 'MG08ADP800E', 'MG08SDA800E', 'MG10SFA22TE', 'MG10AFP22TEY', 'MG10AFA18TE']) {
 		expect(describeDrive(`TOSHIBA ${model}`).generic).toBe(true);
 	}
 });

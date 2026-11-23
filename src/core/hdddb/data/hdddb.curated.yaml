@@ -46,6 +46,8 @@ matches:
     match: ^TOSHIBA (MN09ACA1[2468]T|MN11ACA22TS|HDWG(460|51A)(UZSVA)?)$
   - name: Toshiba N300/MN NAS HDD
     match: ^TOSHIBA MN10ACA20T$
+  - name: Toshiba MG10AFA... Enterprise Capacity HDD
+    match: ^TOSHIBA MG10(AFA20TEY?|AFP2[02]TE)$
   - name: Toshiba N300/MN NAS HDD
     match: ^TOSHIBA (HDWG(82[ACE]|81J)(UZSVA)?|HDWG82EUZSVB|MN11ACA(1[468]TS|20TS|24TS?))$
   - name: Toshiba N300/MN NAS HDD
@@ -3099,19 +3101,18 @@ overlays:
         source: datasheet
         wattage: { IDLE: 4.07, IDLE_A: 4.07, ACTIVE: 7.76 }
   - name_match: ^Toshiba MG10AFA
-    model_match: TOSHIBA MG10AFA22TEY?
+    model_match: TOSHIBA MG10(AFA2[02]TEY?|AFP2[02]TE)
     power_mgmt: unknown
     states: *seagate-ironwolf-states
     notes: >-
-      These exact SATA 22TB standard/SIE models run at 7200 RPM. Idle watts refer to Idle-A;
-      operating watts use a 4KB Q1 read/write workload. APM/EPC support, deeper idle spindle
-      behaviour and standby/sleep watts are not established. These convertible 512e/4Kn E/EY models
-      do not supply data for unlisted A/AY variants or SAS drives with different power values.
+      The MG10F manual lists these exact 20TB and 22TB SATA models in standard, SIE and SED
+      configurations. The shared SATA table gives 7200 RPM, Idle-A and typical 4KB Q1 read/write
+      power. APM/EPC, deeper idle spindle behaviour and stopped-state watts remain unverified.
     variants:
-      - match: ^TOSHIBA MG10AFA22TEY?$
+      - match: ^TOSHIBA MG10(AFA2[02]TEY?|AFP2[02]TE)$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.35, IDLE_A: 4.35, ACTIVE: 8.38 }
+        wattage: { IDLE_A: 4.35, ACTIVE: 8.38 }
   - name_match: ^Seagate IronWolf$
     model_match: ST6000VN0041-.+
     power_mgmt: unknown
