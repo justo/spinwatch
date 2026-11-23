@@ -53,3 +53,9 @@ four spare vdev files so the real topology was never touched.
 | `events-v-snapshot-task.txt` | `zpool events -v` from a periodic snapshot task on `pool1/sw338` (recursive, 1-hour lifetime) firing on its own schedule, with two snapshots named in its schema and two years old waiting, 2026-10-22 (#338). The run snapshots at `:00.04` and the retention prune follows within 0.2s: six `destroy` events, one txg per dataset, both expired snapshots of a dataset in the same txg |
 | `events-v-snapshot-27.txt`, `events-v-snapshot-task-27.txt` | The same two series run on a TrueNAS 27.0.0-RC.1 guest (zfs-2.4.4-1), 2026-10-22 (#338): every event carries the same keys in the same order, so the shape holds across the OpenZFS 2.3 → 2.4 line |
 | `zpool-events-classes.txt` | The event classes a real fault-and-repair cycle emits, in order (#283) |
+
+**25.04.2.6 (zfs-2.3.0-1), 2026-11-23 (#486):** a series of snapshot/destroy (CLI, recursive
+and through middleware), a snapshot task run, `scrub -w` and `trim -w` on pool2, and
+`offline`/`online`/`offline -f`/`online`/`clear` of one pool2 leaf gave the same classes with
+the same keys as the 2.3.9 files above, and the same four `statechange`s. `zeventParser` read
+all 48 events with no field missing. Not kept: it would add nothing these files do not pin.

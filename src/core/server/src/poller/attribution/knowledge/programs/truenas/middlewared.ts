@@ -54,21 +54,32 @@ export const middlewared: Program = {
 			id: 'worker-title',
 			process: 'middlewared (wo',
 			cgroupPath: '/system.slice/middlewared.service',
-			verifiedIn: ['TS-25.10.7'],
-			source: ['https://github.com/truenas/middleware/blob/TS-25.10.7/src/middlewared/middlewared/worker.py#L142'],
+			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.7'],
+			source: [
+				'https://github.com/truenas/middleware/blob/TS-25.04.2.6/src/middlewared/middlewared/worker.py#L143',
+				'https://github.com/truenas/middleware/blob/TS-25.10.7/src/middlewared/middlewared/worker.py#L142',
+			],
 		},
 		// 25.x — the renamed asyncio thread, confirmed by the command line.
 		{
 			id: 'asyncio-loop-argv',
 			process: 'asyncio_loop',
 			commandLine: /middlewared/,
-			verifiedIn: ['TS-25.10.5'],
-			source: ['https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/middlewared/main.py#L1381'],
+			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.5'],
+			source: [
+				'https://github.com/truenas/middleware/blob/TS-25.04.2.6/src/middlewared/middlewared/main.py#L1340',
+				'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/middlewared/main.py#L1381',
+			],
 		},
 		// 25.x — same, confirmed by lineage instead: middlewared forks worker
 		// processes that inherit the thread name without always carrying a
 		// useful argv.
-		{ id: 'asyncio-loop-lineage', process: 'asyncio_loop', parentProcess: 'middlewared', verifiedIn: ['TS-25.10.5'] },
+		{
+			id: 'asyncio-loop-lineage',
+			process: 'asyncio_loop',
+			parentProcess: 'middlewared',
+			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.5'],
+		},
 		// 27 — renamed *and* argv overwritten, so the command line is the bare
 		// word. Ties `cgroup-anchor` inside the unit; the id tie-break records that.
 		{
@@ -98,8 +109,9 @@ export const middlewared: Program = {
 			id: 'cgroup-anchor',
 			cgroupPath: '/system.slice/middlewared.service',
 			process: ['asyncio_loop', 'middlewared', 'python', 'python3'],
-			verifiedIn: ['TS-25.10.5', 'TS-26.0.0-BETA.2', 'TS-27.0.0-RC.1'],
+			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.5', 'TS-26.0.0-BETA.2', 'TS-27.0.0-RC.1'],
 			source: [
+				'https://github.com/truenas/middleware/blob/TS-25.04.2.6/src/middlewared/debian/middlewared.service',
 				'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/debian/middlewared.service',
 				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/debian/middlewared.service',
 			],

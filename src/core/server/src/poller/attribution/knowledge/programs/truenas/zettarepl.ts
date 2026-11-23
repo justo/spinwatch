@@ -23,8 +23,9 @@ export const zettarepl: Program = {
 		{
 			id: 'worker-title-25',
 			process: 'middlewared (ze',
-			verifiedIn: ['TS-25.10.7'],
+			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.7'],
 			source: [
+				'https://github.com/truenas/middleware/blob/TS-25.04.2.6/src/middlewared/middlewared/plugins/zettarepl.py#L152',
 				'https://github.com/truenas/middleware/blob/TS-25.10.7/src/middlewared/middlewared/plugins/zettarepl.py#L152',
 			],
 		},
