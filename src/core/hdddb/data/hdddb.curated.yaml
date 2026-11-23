@@ -4361,6 +4361,67 @@ overlays:
       - match: ^WDC WD(15|20)NPVT-.+$
         source: datasheet
         wattage: { ACTIVE: 1.7, IDLE: 0.8, STANDBY: 0.2, SLEEP: 0.2 }
+  - name_match: ^Western Digital Scorpio Blue Serial ATA [(]AF[)]$
+    model_match: WDC WD((16|25|32|50|64|75)00BPVT|10[JT]PVT)-.+
+    power_mgmt: unknown
+    notes: >-
+      WD's Scorpio Blue specification sheets document 5200 RPM for the 1TB TPVT and 5400 RPM
+      for the JPVT and listed BPVT drives. The exact power columns give average read/write,
+      idle, and standby/sleep watts. ATA command support and detailed spindle states remain
+      unverified.
+    variants:
+      - match: ^WDC WD10JPVT-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 1.4, IDLE: 0.59, STANDBY: 0.18, SLEEP: 0.18 }
+      - match: ^WDC WD10TPVT-.+$
+        rpm: 5200
+        source: datasheet
+        wattage: { ACTIVE: 1.7, IDLE: 0.75, STANDBY: 0.2, SLEEP: 0.2 }
+      - match: ^WDC WD(50|64|75)00BPVT-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 1.6, IDLE: 0.65, STANDBY: 0.2, SLEEP: 0.2 }
+      - match: ^WDC WD(25|32)00BPVT-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 2.5, IDLE: 0.85, STANDBY: 0.2, SLEEP: 0.2 }
+      - match: ^WDC WD1600BPVT-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 1.6, IDLE: 0.85, STANDBY: 0.2, SLEEP: 0.2 }
+  - name_match: ^Western Digital Scorpio Blue Serial ATA$
+    model_match: WDC WD((8|16)00BEVS|(8|12|16|25|32|50|64)00BEVT)-.+
+    power_mgmt: unknown
+    notes: >-
+      The Scorpio Blue 2879-701278 distribution sheet lists these exact BEVS and BEVT models
+      with 5400 RPM and average read/write, idle and standby/sleep watts. The 160GB BEVT has a
+      separate read/write figure. Detailed ATA power state meanings remain unverified.
+    variants:
+      - match: ^WDC WD(50|64)00BEVT-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 1.6, IDLE: 0.65, STANDBY: 0.2, SLEEP: 0.2 }
+      - match: ^WDC WD1600BEVT-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 1.6, IDLE: 0.85, STANDBY: 0.2, SLEEP: 0.2 }
+      - match: ^WDC WD((8|16)00BEVS|(8|12|25|32)00BEVT)-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 2.5, IDLE: 0.85, STANDBY: 0.2, SLEEP: 0.2 }
+  - name_match: ^Western Digital Scorpio Blue EIDE$
+    model_match: WDC WD(8|12|16|25|32)00BEVE-.+
+    power_mgmt: unknown
+    notes: >-
+      These PATA Scorpio Blue models have documented 5400 RPM and the same read/write,
+      idle and standby/sleep figures in WD's distribution sheet. Power command support and
+      detailed physical states remain unverified.
+    variants:
+      - match: ^WDC WD(8|12|16|25|32)00BEVE-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 2.5, IDLE: 0.85, STANDBY: 0.2, SLEEP: 0.2 }
   - name_match: ^Western Digital Black Mobile$
     model_match: WDC WD(10JPLX|(16|25|32)00BEKX|(50|75)00BPKX|(25|32|50)00LPLX)-.+
     power_mgmt: unknown
