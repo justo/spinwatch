@@ -7,6 +7,8 @@ matches:
     match: ^ST18000VN000-.+$
   - name: Toshiba N300/MN NAS HDD
     match: ^TOSHIBA (MN09ACA1[2468]T|MN11ACA22TS|HDWG(460|51A)(UZSVA)?)$
+  - name: Toshiba N300/MN NAS HDD
+    match: ^TOSHIBA (HDWG(82[ACE]|81J)(UZSVA)?|HDWG82EUZSVB|MN11ACA(18TS|20TS|24TS?))$
   - name: HGST Deskstar NAS
     match: ^HGST HDN721010ALE604$
   - name: Western Digital Gold
@@ -1718,6 +1720,23 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { ACTIVE: 7.62, IDLE: 4.35 }
+  - name_match: ^Toshiba N300/MN NAS HDD$
+    model_match: TOSHIBA (HDWG(82[ACE]|81J)(UZSVA)?|HDWG82EUZSVB|MN11ACA(18TS|20TS|24TS?))
+    power_mgmt: unknown
+    notes: >-
+      Toshiba's N300 HDD-NSENE data sheet supplies operating and active-idle watts for these
+      exact 18–24TB models. The N300 Pro HDD-NPENB sheet independently supplies the same
+      power figures for the listed 24TB Pro part numbers. Active idle is a named measurement;
+      an ordinary IDLE estimate, standby/sleep watts, and APM/EPC support are unverified.
+    variants:
+      - match: ^TOSHIBA (HDWG82[ACE](UZSVA)?|HDWG82EUZSVB|MN11ACA(20TS|24TS?))$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.62, IDLE_A: 4.35 }
+      - match: ^TOSHIBA (HDWG81J(UZSVA)?|MN11ACA18TS)$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.41, IDLE_A: 4.16 }
   - name_match: ^Toshiba N300/MN NAS HDD$
     model_match: TOSHIBA (?:(?:HDWG(?:62[AC]|51[ACEGJ]|31[EG]|21[CE]|[17]1A|1[68]0|4[468]0|7[68]0)|HDWN1[68]0|HDWQ140)(?:UZSVA)?|HDWG740(?:UZSVC)?)
     power_mgmt: unknown
