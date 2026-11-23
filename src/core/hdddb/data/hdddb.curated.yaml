@@ -49,6 +49,9 @@ matches:
     match: ^TOSHIBA HDWT(7[246]|8[46])0UZSVA$
   - name: Toshiba S300 (SMR)
     match: ^TOSHIBA HDWT760$
+  - name: Toshiba S300 Pro
+    match: ^TOSHIBA (MD10ADA(10T|800|600|400E)V|HDWT(31A|380|360)(UZSVA)?)$
+    local_family: true
   - name: Toshiba S300 AI
     match: ^TOSHIBA (MG11ACA(1[468]|2[024])TE|MG10ADA(10T|800)E)-V$
     local_family: true
@@ -2412,6 +2415,51 @@ overlays:
         rpm: 5400
         source: datasheet
         wattage: { ACTIVE: 4.01, IDLE_A: 2.08 }
+  - name_match: ^Toshiba S300 Pro$
+    model_match: TOSHIBA MD10ADA(10T|800|600|400E)V
+    power_mgmt: unknown
+    notes: >-
+      The S300 Pro MD10ADA data sheet gives 7200 RPM and separate operating and active-idle
+      measurements for each of the four CMR surveillance models. ATA power commands and
+      stopped-state wattage remain unverified.
+    variants:
+      - match: ^TOSHIBA MD10ADA10TV$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 9.07, IDLE_A: 5.74 }
+      - match: ^TOSHIBA MD10ADA800V$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.19, IDLE_A: 4.92 }
+      - match: ^TOSHIBA MD10ADA600V$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.43, IDLE_A: 4.14 }
+      - match: ^TOSHIBA MD10ADA400EV$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.75, IDLE_A: 3.49 }
+  - name_match: ^Toshiba S300 Pro$
+    model_match: TOSHIBA HDWT(31A|380|360)(UZSVA)?
+    power_mgmt: unknown
+    notes: >-
+      Toshiba's firmware listing identifies the base model codes, and the archived HDWT3
+      overview lists their UZSVA parts. The older European sheet and archive agree on
+      7200 RPM and active-idle power. Their 8TB operating figures differ, so that model
+      carries the agreed active-idle measurement. Stopped-state wattage remains unverified.
+    variants:
+      - match: ^TOSHIBA HDWT31A(UZSVA)?$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 9.48, IDLE_A: 7.15 }
+      - match: ^TOSHIBA HDWT380(UZSVA)?$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE_A: 6.33 }
+      - match: ^TOSHIBA HDWT360(UZSVA)?$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.88, IDLE_A: 5.59 }
   - name_match: ^Toshiba S300 AI$
     power_mgmt: unknown
     notes: >-
