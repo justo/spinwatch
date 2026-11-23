@@ -61,6 +61,11 @@ matches:
     match: ^HGST HDN721010ALE604$
   - name: Hitachi/HGST Deskstar 7K4000
     match: ^(Hitachi|HGST) HDS724030ALE640$
+  - name: Hitachi Ultrastar A7K2000
+    match: ^(Hitachi )?HUA7220(50|10)CLA630$
+  - name: Hitachi CinemaStar 7K1000.C
+    match: ^(Hitachi )?HCS7210((16|25|32|50)CLA382|(75|10)CLA332)$
+    local_family: true
   - name: Western Digital Gold
     match: ^WDC WD(242|203|202|142|122|103)KRYZ-.+$
   - name: Western Digital Gold
@@ -2915,6 +2920,66 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { ACTIVE: 7.41, IDLE_A: 3.66 }
+  - name_match: '^Hitachi Deskstar 7K1000\.C$'
+    model_match: (Hitachi )?HDS7210((16|25)CLA[36]82|(32|50)CLA[36]62|(64|75|10)CLA[36]32)
+    power_mgmt: apm
+    states: &hitachi-7k1000c-states
+      STANDBY: { tier: sleep, note: Spindle stopped in ATA Standby. }
+      SLEEP: { tier: sleep, note: Spindle stopped. A reset is required to leave Sleep. }
+    notes: >-
+      The OEM manual documents APM, stopped-spindle standby and sleep, and internal unloaded
+      idle and low-RPM idle without separate Check Power Mode codes. Active watts are the
+      normal-seek 35 IOPS random read/write figure for models with two disks. The Deskstar
+      datasheet gives typical idle by capacity, including 500GB, which the manual lists with
+      one or two disks. The single-disk active figure applies to Quiet Seek only.
+    variants:
+      - match: ^(Hitachi )?HDS7210(64|75|10)CLA[36]32$
+        rpm: 7200
+        source: datasheet
+        wattage: &hitachi-7k1000c-two-disk-watts { ACTIVE: 8.4, IDLE: 4.4, STANDBY: 0.9, SLEEP: 0.9 }
+      - match: ^(Hitachi )?HDS7210((16|25)CLA[36]82|(32|50)CLA[36]62)$
+        rpm: 7200
+        source: datasheet
+        wattage: &hitachi-7k1000c-idle-watts { IDLE: 3.6, STANDBY: 0.9, SLEEP: 0.9 }
+  - name_match: ^Hitachi Ultrastar A7K2000$
+    model_match: (Hitachi )?HUA7220(50|10)CLA(33[01]|630)
+    power_mgmt: apm
+    states: *hitachi-7k1000c-states
+    notes: >-
+      The OEM manual lists these 500GB and 1TB CLA models and documents APM. Standby and
+      sleep stop the spindle. The 1TB two-disk models use the Ultrastar-specific 35 IOPS
+      random read/write figure. The manual allows one or two disks at 500GB, so only the
+      shared stopped-state watts are recorded for those models.
+    variants:
+      - match: ^(Hitachi )?HUA722010CLA(33[01]|630)$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.6, IDLE: 4.4, STANDBY: 0.9, SLEEP: 0.9 }
+      - match: ^(Hitachi )?HUA722050CLA(33[01]|630)$
+        rpm: 7200
+        source: datasheet
+        wattage: &hitachi-7k1000c-stopped-watts { STANDBY: 0.9, SLEEP: 0.9 }
+  - name_match: '^Hitachi CinemaStar 7K1000\.C$'
+    power_mgmt: apm
+    states: *hitachi-7k1000c-states
+    notes: >-
+      The OEM manual lists these six CinemaStar models and documents APM. Standby and sleep
+      stop the spindle. Typical active watts use the normal-seek 35 IOPS read/write figure
+      for the two-disk 750GB and 1TB models. The 500GB model may have one or two disks. The
+      160GB to 320GB single-disk models have a typical idle figure and a Quiet Seek test.
+    variants:
+      - match: ^(Hitachi )?HCS7210(75|10)CLA332$
+        rpm: 7200
+        source: datasheet
+        wattage: *hitachi-7k1000c-two-disk-watts
+      - match: ^(Hitachi )?HCS7210(16|25|32)CLA382$
+        rpm: 7200
+        source: datasheet
+        wattage: *hitachi-7k1000c-idle-watts
+      - match: ^(Hitachi )?HCS721050CLA382$
+        rpm: 7200
+        source: datasheet
+        wattage: *hitachi-7k1000c-stopped-watts
   - name_match: ^Hitachi/HGST Deskstar 7K4000$
     model_match: (Hitachi|HGST) HDS7240[34]0ALE640
     power_mgmt: both

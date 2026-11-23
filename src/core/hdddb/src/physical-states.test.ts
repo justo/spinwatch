@@ -381,6 +381,32 @@ test('7200 RPM SMR BarraCuda does not equate internal low-power idle with EPC ID
 	}
 });
 
+test('Hitachi 7K1000.C and A7K2000 preserve model-specific active and idle wattage', () => {
+	const profiles = [
+		['Hitachi HDS721010CLA632', 'Hitachi Deskstar 7K1000.C', 8.4, 4.4],
+		['HDS721050CLA662', 'Hitachi Deskstar 7K1000.C', undefined, 3.6],
+		['HUA722010CLA630', 'Hitachi Ultrastar A7K2000', 8.6, 4.4],
+		['Hitachi HUA722050CLA331', 'Hitachi Ultrastar A7K2000', undefined, undefined],
+		['Hitachi HCS721010CLA332', 'Hitachi CinemaStar 7K1000.C', 8.4, 4.4],
+		['HCS721032CLA382', 'Hitachi CinemaStar 7K1000.C', undefined, 3.6],
+		['HCS721050CLA382', 'Hitachi CinemaStar 7K1000.C', undefined, undefined],
+	] as const;
+	for (const [model, name, active, idle] of profiles) {
+		const spec = matchSpec(model);
+		expect(spec.name).toBe(name);
+		expect(spec.power_mgmt).toBe('apm');
+		const variant = resolveVariant(model, spec);
+		expect(variant).toMatchObject({ rpm: 7200, wattage: { STANDBY: 0.9, SLEEP: 0.9 } });
+		expect(variant?.wattage?.ACTIVE).toBe(active);
+		expect(variant?.wattage?.IDLE).toBe(idle);
+		expect(resolveTierEntry('STANDBY', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+	}
+	for (const model of ['Hitachi HUA722020ALA330', 'HDS721010CLA330', 'HCS721050CLA682']) {
+		expect(describeDrive(model).researched).toBe(false);
+	}
+});
+
 test('Deskstar 7K4000 Idle C spins at full speed and Standby Y reduces speed', () => {
 	for (const model of ['Hitachi HDS724040ALE640', 'HGST HDS724030ALE640']) {
 		const spec = matchSpec(model);
