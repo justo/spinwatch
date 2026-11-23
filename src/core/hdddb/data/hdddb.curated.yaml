@@ -47,7 +47,7 @@ matches:
   - name: Seagate Exos 7E8
     match: ^ST6000NM02[37]A-.+$
   - name: Seagate SkyHawk AI
-    match: ^ST(32000VE000|24000VE002|20000VE00[34]|16000VE00[45]|12000VE003)-.+$
+    match: ^ST(32000VE000|24000VE002|20000VE00[234]|18000VE002|16000VE00[245]|12000VE00[13])-.+$
   - name: Western Digital Purple (Pro)
     match: ^WDC WD(11|81|85)PURZ-.+$
   - name: Western Digital Purple (Pro)
@@ -761,6 +761,22 @@ overlays:
       - match: ^ST12000VE003-.+$
         rpm: 7200
         source: datasheet
+  - name_match: ^Seagate SkyHawk AI$
+    model_match: ST(20000VE002|18000VE002|16000VE002|12000VE001)-.+
+    power_mgmt: epc
+    states: *seagate-skyhawk-ai-epc-states
+    notes: >-
+      Manuals 202859100 and 200931900 document 7200 RPM and PowerChoice. Operating watts
+      use the IDEMA three-stream workload. The 20TB model has a separate power table.
+    variants:
+      - match: ^ST20000VE002-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.72, IDLE: 3.54, STANDBY: 1.01, SLEEP: 1.01 }
+      - match: ^ST(18000VE002|16000VE002|12000VE001)-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8, IDLE: 5.3, STANDBY: 1.3, SLEEP: 1.3 }
   - name_match: ^Seagate SkyHawk AI$
     model_match: ST(1[24]000VE0008|10000VE0008|16000VE000)-.+
     power_mgmt: epc
