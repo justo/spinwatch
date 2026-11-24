@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
-import type { DrivePower, FleetPower, FleetPowerDrive } from '@spinwatch/shared';
+import type { DrivePower, FleetPower, FleetPowerDrive, InspectionDisk, SleepInspection } from '@spinwatch/shared';
 import { api } from '../api';
 import type { ActivityItemDTO, Disk, WakeEvent } from '../api';
 import { useStore } from '../store';
@@ -8,6 +8,15 @@ import { useNow } from '../hooks/useNow';
 import { FleetStrip } from '../components/drives/FleetStrip';
 import { DriveHead } from '../components/drives/DriveHead';
 import { DriveTimeline } from '../components/drives/DriveTimeline';
+import { PowerSection } from '../components/drives/PowerSection';
+import { IoAttribution } from '../components/drives/IoAttribution';
+import {
+	AlertsPanel,
+	IdentityPanel,
+	InspectionPanel,
+	NotesPanel,
+	PowerConfigPanel,
+} from '../components/drives/DrivePanels';
 import {
 	type DriveRange,
 	fleetQuery,
@@ -20,6 +29,7 @@ import {
 import '../components/drives/drives.css';
 
 const REFRESH_MS = 60_000;
+const INSPECTION_MS = 5 * 60_000;
 
 // A state SSE delivered while the fetch was in flight is newer than the fetched row.
 function newerState(fetched: Disk, live: Disk | undefined): Disk {
@@ -92,6 +102,10 @@ export default function Drives() {
 	const [power, setPower] = useState<DrivePower | null>(null);
 	const [wakes, setWakes] = useState<WakeEvent[] | null>(null);
 	const [activity, setActivity] = useState<ActivityItemDTO[] | null>(null);
+	const [inspection, setInspection] = useState<SleepInspection | null>(null);
+	const [createdAt, setCreatedAt] = useState<number | null>(null);
+	const inspectionTick = useNow(INSPECTION_MS);
+	const alerts = useStore(s => s.alerts);
 
 	useEffect(() => {
 		api
@@ -143,6 +157,22 @@ export default function Drives() {
 		return () => ctl.abort();
 	}, [currentId, currentPool, range, nowSec]);
 
+	useEffect(() => {
+		api
+			.getInspection()
+			.then(setInspection)
+			.catch(() => {});
+	}, [inspectionTick]);
+
+	useEffect(() => {
+		if (currentId === null) return;
+		setCreatedAt(null);
+		api
+			.getDisk(currentId)
+			.then(d => setCreatedAt((d as Disk & { created_at?: number }).created_at ?? null))
+			.catch(() => {});
+	}, [currentId]);
+
 	// Clear what belongs to another drive or range as soon as the selection moves.
 	useEffect(() => {
 		setPower(null);
@@ -166,6 +196,11 @@ export default function Drives() {
 	};
 	const select = (id: number) => navigate({ pathname: `/drives/${id}`, search: search.toString() });
 	const shown = power && power.disk_id === currentId ? power : null;
+	// undefined while loading; null when the inspection does not list the drive.
+	const inspected: InspectionDisk | null | undefined = inspection
+		? (inspection.pools.flatMap(p => p.disks).find(d => d.disk_id === currentId) ?? null)
+		: undefined;
+	const driveAlerts = Object.values(alerts).filter(a => a.disk_id === currentId);
 
 	return (
 		<div className="sw-dd">
@@ -203,6 +238,17 @@ export default function Drives() {
 					) : (
 						<div className="sw-dd__loading">Loading…</div>
 					)}
+					{shown && <PowerSection power={shown} range={range} />}
+					<IoAttribution diskId={current.id} pool={current.pool} nowSec={nowSec} />
+					<div className="sw-dd__panels">
+						<InspectionPanel inspection={inspected} disk={current} />
+						<div className="sw-dd__panels-side">
+							<PowerConfigPanel inspection={inspected} />
+							<IdentityPanel disk={current} createdAt={createdAt} />
+							<AlertsPanel alerts={driveAlerts} inspection={inspected} />
+							<NotesPanel disk={current} />
+						</div>
+					</div>
 				</section>
 			)}
 		</div>

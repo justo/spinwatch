@@ -42,6 +42,8 @@ export type PowerTotals = {
 	// Awake time between the last measured IO and entering standby: what the
 	// standby timer cost. Null when no standby period had platter data before it.
 	timer_tail: { seconds: number; wh: number | null; periods: number } | null;
+	// The awake state standby most often replaced: the idle draw standby saves against.
+	baseline: { state: RawPowerState; watts: number | null } | null;
 	unpriced: RawPowerState[];
 	caveats: PowerCaveat[];
 };
