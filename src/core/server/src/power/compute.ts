@@ -249,7 +249,8 @@ export function computePower(input: PowerInput): PowerResult {
 	let unmeasuredAwake = 0;
 
 	for (const p of ps) {
-		if (p.tier === 'unreadable') continue;
+		// unreadable and unsupported say nothing about the drive's power state.
+		if (!awake(p.tier) && p.tier !== 'sleep') continue;
 		const b = bins[p.bin]!;
 		const s = len(p);
 		observed += s;

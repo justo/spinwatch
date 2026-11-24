@@ -115,6 +115,13 @@ describe('computePower', () => {
 		expect(out.totals.used_wh).toBeCloseTo(5);
 	});
 
+	test('a drive whose power state is not read is unobserved, not awake', () => {
+		const out = computePower(input({ readings: [r(0, 'UNSUPPORTED', 'unsupported')] }));
+		expect(out.totals.observed_seconds).toBe(0);
+		expect(out.bins[0]!.seconds.awake).toBe(0);
+		expect(out.bins[0]!.seconds.unobserved).toBe(4 * H);
+	});
+
 	test('nothing after now is counted', () => {
 		const out = computePower(input({ now: H, readings: [r(0, 'ACTIVE', 'spinning')] }));
 		expect(out.totals.observed_seconds).toBe(H);
