@@ -126,23 +126,28 @@ function assignBusy(ps: Piece[], chunks: BusyChunk[]): void {
 	}
 }
 
-// UNVALIDATED(#565): hdddb wattage is datasheet data and busy time is io_ticks, not
-// seek work. Wrong, every energy figure is off in proportion, with no error to show it.
-type Priced = { rows: { as: RawPowerState; seconds: number; wh: number | null }[]; wh: number | null };
+// Datasheet wattage, labelled as an estimate wherever it is shown (#565 closed: no
+// practical per-drive measurement). With no ACTIVE figure, busy time is priced at the
+// reading's own idle wattage and flagged: a lower bound.
+type Priced = {
+	rows: { as: RawPowerState; seconds: number; wh: number | null; assumed: boolean }[];
+	wh: number | null;
+};
 
 function price(p: Piece, w: Wattage | null): Priced {
 	const seconds = len(p);
 	const watt = (s: RawPowerState) => w?.[s] ?? null;
 	const rows: Priced['rows'] = [];
-	if (awake(p.tier) && p.busy > 0) {
-		const a = watt('ACTIVE');
-		rows.push({ as: 'ACTIVE', seconds: p.busy, wh: a === null ? null : (a * p.busy) / 3600 });
-	}
 	const base = awake(p.tier) ? baseState(p.raw) : p.raw;
+	if (awake(p.tier) && p.busy > 0) {
+		const a = watt('ACTIVE') ?? watt(base);
+		const assumed = watt('ACTIVE') === null;
+		rows.push({ as: 'ACTIVE', seconds: p.busy, wh: a === null ? null : (a * p.busy) / 3600, assumed });
+	}
 	const rest = seconds - (awake(p.tier) ? p.busy : 0);
 	if (rest > 0) {
 		const b = watt(base);
-		rows.push({ as: base, seconds: rest, wh: b === null ? null : (b * rest) / 3600 });
+		rows.push({ as: base, seconds: rest, wh: b === null ? null : (b * rest) / 3600, assumed: false });
 	}
 	const wh = rows.some(r => r.wh === null) ? null : rows.reduce((s, r) => s + (r.wh ?? 0), 0);
 	return { rows, wh };
@@ -243,6 +248,7 @@ export function computePower(input: PowerInput): PowerResult {
 	const binObserved = new Array<number>(nBins).fill(0);
 	const rowMap = new Map<string, PowerStateRow>();
 	const unpriced = new Set<RawPowerState>();
+	let assumedActive = false;
 	let used: number | null = 0;
 	let observed = 0;
 	let busyTotal = 0;
@@ -271,13 +277,15 @@ export function computePower(input: PowerInput): PowerResult {
 				priced_as: r.as,
 				tier: r.as === 'ACTIVE' ? ('spinning' as Tier) : p.tier,
 				split: r.as !== p.raw,
+				assumed: r.assumed,
 				seconds: 0,
-				watts: w?.[r.as] ?? null,
+				watts: r.assumed ? (w?.[baseState(p.raw)] ?? null) : (w?.[r.as] ?? null),
 				wh: 0,
 			};
 			row.seconds += r.seconds;
 			row.wh = add(row.wh, r.wh);
 			if (r.wh === null) unpriced.add(r.as);
+			if (r.assumed && r.wh !== null) assumedActive = true;
 			rowMap.set(key, row);
 		}
 		used = add(used, priced.wh);
@@ -321,6 +329,7 @@ export function computePower(input: PowerInput): PowerResult {
 	const caveats: PowerCaveat[] = [];
 	if (!w) caveats.push('no_profile');
 	else if (unpriced.size > 0) caveats.push('unpriced_state');
+	if (w && assumedActive) caveats.push('active_assumed_idle');
 	if (unmeasuredAwake > 300) caveats.push('busy_unmeasured');
 	const noStandby = add(used, saved);
 	const states = [...rowMap.values()].sort((a, b) => b.seconds - a.seconds);
@@ -328,9 +337,12 @@ export function computePower(input: PowerInput): PowerResult {
 
 	return {
 		levels: w
-			? (Object.entries(w) as [RawPowerState, number][])
-					.map(([state, watts]) => ({ state, watts, used: usedStates.has(state) }))
-					.sort((a, b) => b.watts - a.watts)
+			? [
+					...(assumedActive ? [{ state: 'ACTIVE' as RawPowerState, watts: null, used: true }] : []),
+					...(Object.entries(w) as [RawPowerState, number][])
+						.map(([state, watts]) => ({ state, watts, used: usedStates.has(state) }))
+						.sort((a, b) => b.watts - a.watts),
+				]
 			: [],
 		totals: {
 			observed_seconds: observed,

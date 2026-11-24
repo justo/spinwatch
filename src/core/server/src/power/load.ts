@@ -131,7 +131,7 @@ function powerNow(db: Database, diskId: number, wattage: Wattage | null, now: nu
 	if (recent.n === 0) return { reading: raw, since, watts: baseW, lower_bound: true };
 	const share = Math.min(1, recent.busy / 1000 / (recent.n * PLATTER_BUCKET_SECONDS));
 	const activeW = wattage?.ACTIVE ?? null;
-	if (share > 0 && activeW === null) return { reading: raw, since, watts: null, lower_bound: false };
+	if (share > 0 && activeW === null) return { reading: raw, since, watts: baseW, lower_bound: true };
 	return { reading: raw, since, watts: baseW + share * ((activeW ?? baseW) - baseW), lower_bound: false };
 }
 
