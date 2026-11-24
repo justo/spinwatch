@@ -492,24 +492,6 @@ over `wss://<rig>/api/current`, authenticated with the probe's key, and send the
 answer. The job must be listed and `RUNNING`. That is what `jobs.Store.Seeded`
 relies on when it marks an unlisted job `LOST` on each reconnect.
 
-## 21. Drive power estimates against a wall meter — #565
-
-| | |
-|---|---|
-| Source | **The array**: the answer is watts a platter draws; the rig's disks are sparse files |
-| Wakes drives | **Yes, on purpose**: the idle and scrub readings need every HDD spinning |
-| Run as | anyone with a plug-in power meter; root for `zpool scrub` |
-
-Plug the NAS into a wall meter. Note the time, then hold each condition for 15
-minutes and record the meter's average: (1) every HDD in standby — wait for the
-Drives page to show all of them asleep; (2) every HDD spinning and idle — wake them
-with `smartctl -i` and keep IO off the pools; (3) a scrub running on every HDD pool.
-Send the three averages with their start and end times, and the drive count.
-(2) − (1) over the drive count is the per-drive idle − standby gap that every
-"saved by standby" figure rests on; (3) − (2) is the busy − idle gap the ACTIVE
-split assumes. They are compared against SpinWatch's estimate for the same
-minutes, so do not change any drive's power settings while it runs.
-
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

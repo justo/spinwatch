@@ -46,6 +46,22 @@ describe('computePower', () => {
 		expect(rows.IDLE).toMatchObject({ reading: 'ACTIVE', seconds: 3570, split: true });
 	});
 
+	test('with no ACTIVE figure, busy time is priced at idle and flagged as a lower bound', () => {
+		const out = computePower(
+			input({
+				wattage: { IDLE: 5, STANDBY_Z: 1 },
+				window: { from: 0, to: H },
+				edges: [0, H],
+				readings: [r(0, 'ACTIVE', 'spinning')],
+				busy: [minute(0, 30_000)],
+			}),
+		);
+		expect(out.totals.used_wh).toBeCloseTo(5);
+		expect(out.totals.caveats).toContain('active_assumed_idle');
+		expect(out.states.find(s => s.priced_as === 'ACTIVE')).toMatchObject({ assumed: true, watts: 5, seconds: 30 });
+		expect(out.levels[0]).toEqual({ state: 'ACTIVE', watts: null, used: true });
+	});
+
 	test('saved is standby time × (state before standby − standby), independent of busy time', () => {
 		const readings = [r(0, 'IDLE_C', 'low_power'), r(H, 'STANDBY_Z', 'sleep'), r(3 * H, 'ACTIVE', 'spinning')];
 		const quiet = computePower(input({ readings }));

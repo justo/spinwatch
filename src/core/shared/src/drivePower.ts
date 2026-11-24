@@ -12,6 +12,8 @@ export type PowerStateRow = {
 	priced_as: RawPowerState;
 	tier: Tier;
 	split: boolean;
+	// No datasheet ACTIVE figure: busy time is priced at the reading's idle wattage.
+	assumed: boolean;
 	seconds: number;
 	watts: number | null;
 	wh: number | null;
@@ -21,7 +23,8 @@ export type PowerStateRow = {
 export type PowerCaveat =
 	| 'no_profile' // hdddb has no wattage for this model
 	| 'unpriced_state' // time in a state the profile has no wattage for
-	| 'busy_unmeasured'; // awake time with no busy-time record, priced at IDLE (a lower bound)
+	| 'busy_unmeasured' // awake time with no busy-time record, priced at IDLE (a lower bound)
+	| 'active_assumed_idle'; // no datasheet ACTIVE figure: busy time priced at idle (a lower bound)
 
 export type PowerTotals = {
 	observed_seconds: number; // covered time with a readable state
@@ -54,7 +57,8 @@ export type PowerBin = {
 	wakes: number;
 };
 
-export type PowerLevel = { state: RawPowerState; watts: number; used: boolean };
+// watts null: the drive used this state but the datasheet gives no figure for it.
+export type PowerLevel = { state: RawPowerState; watts: number | null; used: boolean };
 
 export type PowerNow = {
 	reading: RawPowerState | null;
