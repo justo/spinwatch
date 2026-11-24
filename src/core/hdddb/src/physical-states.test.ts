@@ -37,7 +37,8 @@ test('SkyHawk AI generations use their own EPC evidence and power tables', () =>
 		tier: 'low_power',
 		source: 'researched',
 	});
-	expect(describeDrive('ST20000VE003-example').variant?.wattage).toEqual({ SLEEP: 1.09 });
+	expect(describeDrive('ST20000VE003-example').variant?.wattage).toEqual({ ACTIVE: 7.31, SLEEP: 1.09 });
+	expect(describeDrive('ST16000VE004-example').variant?.wattage).toEqual({ ACTIVE: 6.984, STANDBY: 1.11, SLEEP: 1.11 });
 	expect(describeDrive('ST12000VE003-example').variant?.wattage).toBeUndefined();
 	expect(describeDrive('ST32000VE001-example').variant).toBeNull();
 });
@@ -530,30 +531,40 @@ test('per-model IronWolf figures do not leak through shared capacity tables', ()
 });
 
 test('regular IronWolf EPC generations keep their own power tables', () => {
-	for (const model of [
-		'ST16000VN001',
-		'ST14000VN0008',
-		'ST12000VN0008',
-		'ST10000VN0008',
-		'ST12000VN0007',
-		'ST10000VN0004',
+	for (const [model, active] of [
+		['ST18000VN000', 8.02],
+		['ST16000VN001', 8.65],
+		['ST14000VN0008', 7.32],
+		['ST12000VN0008', 7.32],
+		['ST10000VN0008', 7.32],
+		['ST12000VN0007', 7.91],
+		['ST10000VN0004', 7.91],
 	] as const) {
 		const full = `${model}-example`;
 		const spec = matchSpec(full);
+		const watts = resolveVariant(full, spec)?.wattage;
 		expect(spec.power_mgmt).toBe('epc');
 		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
-		expect(resolveVariant(full, spec)?.wattage?.SLEEP).toBeUndefined();
+		expect(watts?.SLEEP).toBeUndefined();
+		expect(watts?.ACTIVE).toBe(active);
+		expect(spec.notes).toContain('equal-weight mean');
 	}
 });
 
 test('X22 SATA and documented SkyHawk AI models do not lend power data to their neighbours', () => {
-	for (const model of ['ST22000NM001E', 'ST20000NM004E', 'ST14000VE0008'] as const) {
+	for (const [model, active] of [
+		['ST22000NM001E', 8.1],
+		['ST20000NM004E', 8.1],
+		['ST14000VE0008', 7.32],
+	] as const) {
 		const full = `${model}-example`;
 		const spec = matchSpec(full);
+		const watts = resolveVariant(full, spec)?.wattage;
 		expect(spec.power_mgmt).toBe('epc');
 		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 		expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
-		expect(resolveVariant(full, spec)?.wattage?.SLEEP).toBeUndefined();
+		expect(watts?.SLEEP).toBeUndefined();
+		expect(watts?.ACTIVE).toBe(active);
 	}
 	for (const model of ['ST22000NM000E', 'ST22000NM004E', 'ST20000NM001E', 'ST16000NM001E', 'ST8000VE002']) {
 		expect(describeDrive(`${model}-example`).researched).toBe(false);
@@ -566,6 +577,9 @@ test('SkyHawk AI keeps contradictory standby estimates absent and explicit sleep
 		const spec = matchSpec(model);
 		expect(spec.power_mgmt).toBe('epc');
 		expect(resolveTierEntry('STANDBY_Z', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+		const watts = resolveVariant(model, spec)?.wattage;
+		expect(watts?.ACTIVE).toBe(7.32);
+		expect(watts?.STANDBY).toBeUndefined();
 	}
 	const model = 'ST16000VE000-example';
 	const spec = matchSpec(model);
@@ -578,12 +592,12 @@ test('earlier SkyHawk AI models keep their power tables separate by model code',
 	const spec = matchSpec(ve001);
 	expect(spec.name).toBe('Seagate SkyHawk AI');
 	expect(spec.power_mgmt).toBe('epc');
-	expect(resolveVariant(ve001, spec)?.wattage).toEqual({ IDLE: 7.76, STANDBY: 0.96, SLEEP: 0.96 });
+	expect(resolveVariant(ve001, spec)?.wattage).toEqual({ ACTIVE: 8.73, IDLE: 7.76, STANDBY: 0.96, SLEEP: 0.96 });
 	for (const model of ['ST8000VE0004-example', 'ST10000VE0004-example']) {
 		const entry = matchSpec(model);
 		expect(entry.power_mgmt).toBe('epc');
 		expect(resolveTierEntry('IDLE_C', entry)).toMatchObject({ tier: 'low_power', source: 'researched' });
-		expect(resolveVariant(model, entry)?.wattage).toEqual({ IDLE_A: 4.94, IDLE_B: 3.41, IDLE_C: 2.74 });
+		expect(resolveVariant(model, entry)?.wattage).toEqual({ ACTIVE: 7.75, IDLE_A: 4.94, IDLE_B: 3.41, IDLE_C: 2.74 });
 	}
 });
 
@@ -600,6 +614,9 @@ test('X24 capacity tables retain verified figures for the documented model codes
 	expect(watts('ST12000NM002H-example')?.STANDBY).toBe(1.18);
 	expect(watts('ST16000NM002H-example')?.STANDBY).toBeUndefined();
 	expect(watts('ST24000NM002H-example')?.STANDBY).toBe(1.09);
+	expect(watts('ST24000NM002H-example')?.ACTIVE).toBe(8.17);
+	expect(watts('ST16000NM002H-example')?.ACTIVE).toBe(7.79);
+	expect(watts('ST12000NM002H-example')?.ACTIVE).toBe(7.56);
 	const ten = 'ST10000NM021H';
 	expect(matchSpec(ten).name).toBe('Seagate Exos X24');
 	expect(resolveVariant(ten, matchSpec(ten))?.rpm).toBe(7200);
@@ -648,13 +665,20 @@ test('pre-IronWolf NAS HDD profiles preserve shared model-number power ambiguiti
 });
 
 test('small IronWolf Pro capacities use their documented EPC power blocks', () => {
-	for (const model of ['ST8000NE001', 'ST6000NE000', 'ST4000NE001', 'ST2000NE001'] as const) {
+	for (const [model, active] of [
+		['ST8000NE001', 10.13],
+		['ST6000NE000', 10.13],
+		['ST4000NE001', 9],
+		['ST2000NE001', 7.74],
+	] as const) {
 		const full = `${model}-example`,
 			spec = matchSpec(full);
 		expect(spec.power_mgmt).toBe('epc');
 		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 		expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
-		expect(resolveVariant(full, spec)?.wattage?.SLEEP).toBeUndefined();
+		const watts = resolveVariant(full, spec)?.wattage;
+		expect(watts?.ACTIVE).toBe(active);
+		expect(watts?.SLEEP).toBeUndefined();
 	}
 });
 
@@ -939,19 +963,19 @@ test('newer 5400 RPM IronWolf models do not inherit 5900/7200 RPM watts or turn 
 });
 
 test('Exos X12 and X14 use capacity-specific SATA figures and exclude unlisted security and SMR variants', () => {
-	for (const [model, family] of [
-		['ST12000NM0007', 'Seagate Exos X12'],
-		['ST12000NM0017', 'Seagate Exos X12'],
-		['ST14000NM0018', 'Seagate Exos X14'],
-		['ST12000NM0008', 'Seagate Exos X14'],
-		['ST10000NM0478', 'Seagate Exos X14'],
+	for (const [model, family, active] of [
+		['ST12000NM0007', 'Seagate Exos X12', 7.7],
+		['ST12000NM0017', 'Seagate Exos X12', undefined],
+		['ST14000NM0018', 'Seagate Exos X14', 7.94],
+		['ST12000NM0008', 'Seagate Exos X14', 7.64],
+		['ST10000NM0478', 'Seagate Exos X14', 7.64],
 	] as const) {
 		const full = `${model}-example`,
 			spec = matchSpec(full),
 			v = resolveVariant(full, spec);
 		expect(spec.name).toBe(family);
 		expect(spec.power_mgmt).toBe('epc');
-		expect(v?.wattage?.ACTIVE).toBeUndefined();
+		expect(v?.wattage?.ACTIVE).toBe(active);
 		expect(v?.wattage?.SLEEP).toBeUndefined();
 		expect(resolveTierEntry('IDLE_B', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
 		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
@@ -1018,16 +1042,19 @@ test('HC590 distinguishes reduced-speed standby from stopped standby', () => {
 });
 
 test('HC670 power applies to the documented 25TB and 26TB model strings', () => {
-	for (const [model, idleB] of [
-		['WSH722625ALE604', 3.8],
-		['WDC  WSH722626ALN6L1', 3.7],
+	for (const [model, idleB, active] of [
+		['WSH722625ALE604', 3.8, 7.78],
+		['WDC  WSH722626ALN6L1', 3.7, 7.73],
+		['WSH722626ALE600', 3.7, 7.73],
+		['WDC WSH722626ALN604', 3.7, 7.73],
 	] as const) {
 		const spec = matchSpec(model);
 		expect(spec.name).toBe('Western Digital Ultrastar DC HC670');
-		expect(resolveVariant(model, spec)?.wattage?.IDLE_B).toBe(idleB);
+		expect(resolveVariant(model, spec)?.wattage).toMatchObject({ IDLE_B: idleB, ACTIVE: active });
 	}
-	const upstreamModel = 'WSH722222ALE604';
-	expect(resolveVariant(upstreamModel, matchSpec(upstreamModel))).toBeNull();
+	for (const model of ['WSH722222ALE604', 'WSH722626ALE60', 'WSH722626ALN64']) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+	}
 });
 
 test('Gold power measurements do not inherit Ultrastar capability or claim confidence for generic state mappings', () => {
@@ -1141,8 +1168,8 @@ test('8TB IronWolf generations use separate power tables', () => {
 	const original = 'ST8000VN0004-example';
 	const later = 'ST8000VN004-example';
 	expect(matchSpec(original).power_mgmt).toBe('epc');
-	expect(resolveVariant(original, matchSpec(original))?.wattage?.IDLE).toBe(4.42);
-	expect(resolveVariant(later, matchSpec(later))?.wattage?.IDLE).toBe(7.16);
+	expect(resolveVariant(original, matchSpec(original))?.wattage).toMatchObject({ IDLE: 4.42, ACTIVE: 7.46 });
+	expect(resolveVariant(later, matchSpec(later))?.wattage).toMatchObject({ IDLE: 7.16, ACTIVE: 10.1 });
 });
 
 test('MG04 low-power idle and MG05 maximum read power do not become typical operating estimates', () => {
@@ -1302,12 +1329,18 @@ test('helium power reference tables do not leak across capacities or confuse Idl
 });
 
 test('BarraCuda Pro helium and v6 profiles keep distinct power blocks and timer defaults', () => {
-	for (const model of ['ST12000DM0007', 'ST10000DM0004', 'ST8000DM0004', 'ST4000DM006'] as const) {
+	for (const [model, active] of [
+		['ST12000DM0007', 7.91],
+		['ST10000DM0004', 7.46],
+		['ST8000DM0004', 7.46],
+		['ST4000DM006', 8.52],
+	] as const) {
 		const full = `${model}-example`,
 			spec = matchSpec(full),
 			v = resolveVariant(full, spec);
 		expect(spec.name).toBe('Seagate BarraCuda Pro');
 		expect(spec.power_mgmt).toBe('epc');
+		expect(v?.wattage?.ACTIVE).toBe(active);
 		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 		expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
 	}
@@ -1319,6 +1352,7 @@ test('BarraCuda Pro numeric rows and reused generation names do not establish un
 	const two = 'ST2000DM009-example',
 		twoSpec = matchSpec(two);
 	expect(twoSpec.power_mgmt).toBe('unknown');
+	expect(resolveVariant(two, twoSpec)?.wattage?.ACTIVE).toBe(7.21);
 	expect(resolveTierEntry('IDLE_C', twoSpec).source).toBe('base');
 	for (const model of ['ST8000DM005-example', 'ST6000DM004-example']) {
 		const spec = matchSpec(model),
@@ -1536,17 +1570,18 @@ test('HC330 and HC530 power tables preserve Idle_0 versus Idle_A and coarse-read
 });
 
 test('Enterprise Capacity v4 and v6 standard tables stay separate from encrypted-model power', () => {
-	for (const models of [
-		['ST6000NM0004', 'ST6000NM0024', 'ST6000NM0124', 'ST5000NM0084', 'ST5000NM0124'],
-		['ST4000NM0004', 'ST4000NM0024', 'ST4000NM0124'],
-		['ST2000NM0004', 'ST2000NM0024'],
-		['ST8000NM0006', 'ST8000NM0016', 'ST10000NM0006', 'ST10000NM0016'],
+	for (const [models, active] of [
+		[['ST6000NM0004', 'ST6000NM0024', 'ST6000NM0124', 'ST5000NM0084', 'ST5000NM0124'], 10.05],
+		[['ST4000NM0004', 'ST4000NM0024', 'ST4000NM0124'], 7.83],
+		[['ST2000NM0004', 'ST2000NM0024'], 6.39],
+		[['ST8000NM0006', 'ST8000NM0016', 'ST10000NM0006', 'ST10000NM0016'], 7.46],
 	] as const) {
 		for (const model of models) {
 			const spec = matchSpec(`${model}-example`),
 				v = resolveVariant(`${model}-example`, spec);
 			expect(spec.name).toBe('Seagate Enterprise Capacity 3.5 HDD');
 			expect(spec.power_mgmt).toBe('epc');
+			expect(v?.wattage?.ACTIVE).toBe(active);
 			expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 			expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
 			expect(spec.notes).toContain(model.endsWith('4') ? 'A 2 min, B 4 min, C 10 min' : 'A 1 s, B 2 min, C 4 min');
@@ -1638,25 +1673,29 @@ test('Exos SED and FIPS variants retain researched states without borrowing stan
 		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 		expect(resolveTierEntry('STANDBY_Z', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
 	}
-	for (const model of [
-		'ST18000NM000J',
-		'ST16000NM000J',
-		'ST14000NM000J',
-		'ST12000NM000J',
-		'ST10000NM018G',
-		'ST20000NM007D',
-		'ST18000NM003D',
-		'ST16000NM001G',
-		'ST14000NM001G',
-		'ST12000NM001G',
-		'ST10000NM001G',
-		'ST8000NM000A',
-		'ST8000NM012A',
-		'ST6000NM021A',
-		'ST4000NM002A',
-		'ST2000NM001A',
+	for (const [model, active] of [
+		['ST18000NM000J', 8.02],
+		['ST16000NM000J', 7.87],
+		['ST14000NM000J', 7.7],
+		['ST12000NM000J', 7.23],
+		['ST10000NM018G', 6.87],
+		['ST20000NM007D', 8],
+		['ST18000NM003D', 8],
+		['ST16000NM001G', 7.8],
+		['ST14000NM001G', 7.8],
+		['ST12000NM001G', 7.31],
+		['ST10000NM001G', 7.35],
+		['ST8000NM000A', 10.52],
+		['ST8000NM012A', 10.52],
+		['ST6000NM021A', 9.49],
+		['ST6000NM027A', 9.49],
+		['ST4000NM002A', 8.31],
+		['ST2000NM001A', 7.43],
 	] as const) {
 		const full = `${model}-example`;
+		const spec = matchSpec(full);
+		expect(resolveVariant(full, spec)?.wattage?.ACTIVE).toBe(active);
+		expect(spec.notes).toContain('equal-weight mean');
 	}
 	expect(resolveVariant('ST6000NM023A-example', matchSpec('ST6000NM023A-example'))?.wattage).toBeUndefined();
 });
@@ -1752,6 +1791,7 @@ test('Enterprise Capacity v5 uses corrected standard watts without borrowing the
 			spec = matchSpec(full);
 		expect(spec.power_mgmt).toBe('epc');
 		expect(spec.notes).toContain('A 1 s, B 2 min, C 4 min');
+		expect(resolveVariant(full, spec)?.wattage?.ACTIVE).toBe(9.8);
 	}
 	for (const model of [
 		'ST8000NM0105',
@@ -1827,10 +1867,10 @@ test('MG03 maximum power and unnamed low-power idle stay separate from MD04 typi
 });
 
 test('air-filled Enterprise Capacity v5 keeps capacity-specific standard watts and its own EPC defaults', () => {
-	for (const models of [
-		['ST6000NM0115', 'ST6000NM0125'],
-		['ST4000NM0085', 'ST4000NM0115'],
-		['ST2000NM0105', 'ST2000NM0125'],
+	for (const [models, active] of [
+		[['ST6000NM0115', 'ST6000NM0125'], 8.59],
+		[['ST4000NM0085', 'ST4000NM0115'], 8.52],
+		[['ST2000NM0105', 'ST2000NM0125'], 7.2],
 	] as const) {
 		for (const model of models) {
 			const full = `${model}-example`,
@@ -1838,6 +1878,7 @@ test('air-filled Enterprise Capacity v5 keeps capacity-specific standard watts a
 				v = resolveVariant(full, spec);
 			expect(spec.name).toBe('Seagate Enterprise Capacity 3.5 HDD');
 			expect(spec.power_mgmt).toBe('epc');
+			expect(v?.wattage?.ACTIVE).toBe(active);
 			expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 			expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
 			expect(spec.notes).toContain('A 100 ms, B 2 min, C 4 min');
@@ -1870,7 +1911,7 @@ test('air-filled Enterprise Capacity v5 keeps capacity-specific standard watts a
 	}
 });
 
-test('native-512 Enterprise Capacity v5.1 and Exos 7E2 use their corrected shared table and longer C timer', () => {
+test('native-512 Enterprise Capacity v5.1 and Exos 7E2 keep their power and C timer separate from v5', () => {
 	for (const model of ['ST1000NM0008', 'ST2000NM0008']) {
 		const full = `${model}-example`,
 			spec = matchSpec(full),
@@ -1879,9 +1920,13 @@ test('native-512 Enterprise Capacity v5.1 and Exos 7E2 use their corrected share
 		expect(spec.power_mgmt).toBe('epc');
 		expect(spec.notes).toContain('A 100 ms, B 2 min, C 10 min');
 		expect(spec.notes).toContain('17 seconds maximum');
+		expect(v?.wattage?.ACTIVE).toBe(7.21);
 		expect(resolveTierEntry('IDLE_B', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
 		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 		expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
+	}
+	for (const model of ['ST1000NM0055', 'ST2000NM0055']) {
+		expect(resolveVariant(model, matchSpec(model))?.wattage?.ACTIVE).toBe(7.2);
 	}
 	for (const full of [
 		'ST1000NM0018-example',

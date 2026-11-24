@@ -126,7 +126,7 @@ matches:
     match: ^(WDC  ?)?WUH72262[46]ALE6L[14]$
     local_family: true
   - name: Western Digital Ultrastar DC HC670
-    match: ^(WDC  ?)?WSH7226(26AL[EN]6L?[014]|25ALE604)$
+    match: ^(WDC  ?)?WSH7226(26AL[EN]6[0L][014]|25ALE604)$
   - name: Western Digital Ultrastar DC HC680
     match: ^(WDC  ?)?WSH7228(60|70|80)ALN6L[14]$
     local_family: true
@@ -370,27 +370,30 @@ overlays:
       Published watts apply only to the listed non-SED models. SED/FIPS models retain researched RPM
       and state meanings but no wattage estimate because encryption adds controller power;
       standard-model figures are not copied or arithmetically adjusted.
+      Where available, ACTIVE is a calculated estimate from the manufacturer's power table, using
+      the equal-weight mean of typical random and sequential read/write watts in the standard
+      power mode.
     variants:
       - match: ^ST18000NM000J-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.26, IDLE_A: 5.28, IDLE_B: 3.49, IDLE_C: 2.73, STANDBY: 1.31, STANDBY_Z: 1.31 }
+        wattage: { ACTIVE: 8.02, IDLE: 5.26, IDLE_A: 5.28, IDLE_B: 3.49, IDLE_C: 2.73, STANDBY: 1.31, STANDBY_Z: 1.31 }
       - match: ^ST16000NM000J-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.08, IDLE_A: 5.07, IDLE_B: 3.45, IDLE_C: 2.71, STANDBY: 1.16, STANDBY_Z: 1.16 }
+        wattage: { ACTIVE: 7.87, IDLE: 5.08, IDLE_A: 5.07, IDLE_B: 3.45, IDLE_C: 2.71, STANDBY: 1.16, STANDBY_Z: 1.16 }
       - match: ^ST14000NM000J-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.91, IDLE_A: 4.89, IDLE_B: 3.44, IDLE_C: 2.73, STANDBY: 1.23, STANDBY_Z: 1.23 }
+        wattage: { ACTIVE: 7.7, IDLE: 4.91, IDLE_A: 4.89, IDLE_B: 3.44, IDLE_C: 2.73, STANDBY: 1.23, STANDBY_Z: 1.23 }
       - match: ^ST12000NM000J-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.64, IDLE_A: 4.63, IDLE_B: 3.25, IDLE_C: 2.57, STANDBY: 1.19, STANDBY_Z: 1.19 }
+        wattage: { ACTIVE: 7.23, IDLE: 4.64, IDLE_A: 4.63, IDLE_B: 3.25, IDLE_C: 2.57, STANDBY: 1.19, STANDBY_Z: 1.19 }
       - match: ^ST10000NM018G-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.36, IDLE_A: 4.34, IDLE_B: 3.08, IDLE_C: 2.46, STANDBY: 1.16, STANDBY_Z: 1.16 }
+        wattage: { ACTIVE: 6.87, IDLE: 4.36, IDLE_A: 4.34, IDLE_B: 3.08, IDLE_C: 2.46, STANDBY: 1.16, STANDBY_Z: 1.16 }
       - match: ^ST(1[2468]000NM001J|10000NM020G)-.+$
         rpm: 7200
         source: datasheet
@@ -403,7 +406,7 @@ overlays:
       - match: ^ST(20000NM007D|18000NM003D)-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.57, IDLE_A: 5.613, IDLE_B: 3.552, IDLE_C: 2.766, STANDBY: 0.905, STANDBY_Z: 0.905 }
+        wattage: { ACTIVE: 8, IDLE: 5.57, IDLE_A: 5.613, IDLE_B: 3.552, IDLE_C: 2.766, STANDBY: 0.905, STANDBY_Z: 0.905 }
       - match: ^ST(20000NM000D|18000NM004D)-.+$
         rpm: 7200
         source: datasheet
@@ -416,11 +419,14 @@ overlays:
       timer values are A: 100 ms, B: 2 min, C: 4 min, Z: 15 min; these values do not establish which
       timers are enabled. STANDBY_Y is reserved in these manuals. Check the drive Power Conditions
       log for current settings. These power figures apply to SATA models only.
+      ACTIVE is a calculated estimate from the manufacturer's power table, using the equal-weight
+      mean of typical random and sequential read/write watts at queue depth 16 in standard power
+      mode.
     variants:
       - match: ^ST(22000NM001E|20000NM004E)-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.74, IDLE_A: 5.7, IDLE_B: 3.8, IDLE_C: 2.83, STANDBY: 0.93, STANDBY_Z: 0.93 }
+        wattage: { ACTIVE: 8.1, IDLE: 5.74, IDLE_A: 5.7, IDLE_B: 3.8, IDLE_C: 2.83, STANDBY: 0.93, STANDBY_Z: 0.93 }
   - name_match: ^Seagate Exos X24$
     model_match: (?:ST(12|16|20|24)000NM00[12]H-.+)|(?:ST10000NM021H(?:-.+)?)
     power_mgmt: epc
@@ -434,19 +440,21 @@ overlays:
       not inferred from standby. Published watts apply only to the listed non-SED models. SED/FIPS
       models retain researched RPM and state meanings but no wattage estimate because encryption
       adds controller power; standard-model figures are not copied or arithmetically adjusted.
+      Where available, ACTIVE is a calculated estimate from the manufacturer's power table, using
+      the equal-weight mean of typical random and sequential read/write watts at queue depth 16.
     variants:
       - match: ^ST(20|24)000NM002H-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 6.22, IDLE_A: 6.25, IDLE_B: 3.89, IDLE_C: 2.91, STANDBY: 1.09, STANDBY_Z: 1.09 }
+        wattage: { ACTIVE: 8.17, IDLE: 6.22, IDLE_A: 6.25, IDLE_B: 3.89, IDLE_C: 2.91, STANDBY: 1.09, STANDBY_Z: 1.09 }
       - match: ^ST16000NM002H-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.57, IDLE_A: 5.59, IDLE_B: 3.75, IDLE_C: 2.82 }
+        wattage: { ACTIVE: 7.79, IDLE: 5.57, IDLE_A: 5.59, IDLE_B: 3.75, IDLE_C: 2.82 }
       - match: ^ST12000NM002H-.+$
         rpm: 7200
         source: datasheet
-        wattage: &seagate-exos-x24-10-12tb-watts { IDLE: 5.4, IDLE_B: 3.78, IDLE_C: 2.88, STANDBY: 1.18, STANDBY_Z: 1.18 }
+        wattage: &seagate-exos-x24-10-12tb-watts { ACTIVE: 7.56, IDLE: 5.4, IDLE_B: 3.78, IDLE_C: 2.88, STANDBY: 1.18, STANDBY_Z: 1.18 }
       - match: ^ST10000NM021H(?:-.+)?$
         rpm: 7200
         source: datasheet
@@ -463,15 +471,15 @@ overlays:
       - match: ^ST1[46]000NM001G-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.09, IDLE_A: 5.07, IDLE_B: 3.24, IDLE_C: 2.47, STANDBY: 1.06, STANDBY_Z: 1.06 }
+        wattage: { ACTIVE: 7.8, IDLE: 5.09, IDLE_A: 5.07, IDLE_B: 3.24, IDLE_C: 2.47, STANDBY: 1.06, STANDBY_Z: 1.06 }
       - match: ^ST12000NM001G-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.81, IDLE_A: 4.8, IDLE_B: 3.33, IDLE_C: 2.42, STANDBY: 0.97, STANDBY_Z: 0.97 }
+        wattage: { ACTIVE: 7.31, IDLE: 4.81, IDLE_A: 4.8, IDLE_B: 3.33, IDLE_C: 2.42, STANDBY: 0.97, STANDBY_Z: 0.97 }
       - match: ^ST10000NM001G-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.79, IDLE_A: 4.74, IDLE_B: 3.02, IDLE_C: 2.29, STANDBY: 0.93, STANDBY_Z: 0.93 }
+        wattage: { ACTIVE: 7.35, IDLE: 4.79, IDLE_A: 4.74, IDLE_B: 3.02, IDLE_C: 2.29, STANDBY: 0.93, STANDBY_Z: 0.93 }
       - match: ^ST1[0246]000NM003G-.+$
         rpm: 7200
         source: datasheet
@@ -484,19 +492,19 @@ overlays:
       - match: ^ST8000NM0(00|12)A-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 7.64, IDLE_A: 7.57, IDLE_B: 6.27, IDLE_C: 3.67, STANDBY: 0.92, STANDBY_Z: 0.92 }
+        wattage: { ACTIVE: 10.52, IDLE: 7.64, IDLE_A: 7.57, IDLE_B: 6.27, IDLE_C: 3.67, STANDBY: 0.92, STANDBY_Z: 0.92 }
       - match: ^ST6000NM0(21|27)A-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 6.44, IDLE_A: 6.45, IDLE_B: 5.42, IDLE_C: 3.31, STANDBY: 0.95, STANDBY_Z: 0.95 }
+        wattage: { ACTIVE: 9.49, IDLE: 6.44, IDLE_A: 6.45, IDLE_B: 5.42, IDLE_C: 3.31, STANDBY: 0.95, STANDBY_Z: 0.95 }
       - match: ^ST4000NM002A-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.26, IDLE_A: 5.32, IDLE_B: 4.4, IDLE_C: 1.67, STANDBY: 0.82, STANDBY_Z: 0.82 }
+        wattage: { ACTIVE: 8.31, IDLE: 5.26, IDLE_A: 5.32, IDLE_B: 4.4, IDLE_C: 1.67, STANDBY: 0.82, STANDBY_Z: 0.82 }
       - match: ^ST2000NM001A-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.54, IDLE_A: 4.56, IDLE_B: 3.77, IDLE_C: 1.6, STANDBY: 0.87, STANDBY_Z: 0.87 }
+        wattage: { ACTIVE: 7.43, IDLE: 4.54, IDLE_A: 4.56, IDLE_B: 3.77, IDLE_C: 1.6, STANDBY: 0.87, STANDBY_Z: 0.87 }
       - match: ^ST(8000NM0(04|08)A|6000NM0(23|25)A|4000NM0(10|12)A|2000NM010A)-.+$
         rpm: 7200
         source: datasheet
@@ -508,11 +516,12 @@ overlays:
       PowerChoice EPC supports IDLE_A/B/C and STANDBY_Z. Published timer values are A: 100 ms, B: 2
       min, C: 4 min, Z: 15 min; these values do not establish which timers are enabled. STANDBY_Y is
       reserved in these manuals. Check the drive Power Conditions log for current settings.
+      ST20000NE000 uses the average operating power published for that model.
     variants:
       - match: ^ST20000NE000-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.55, STANDBY: 1.01, STANDBY_Z: 1.01, SLEEP: 1.01 }
+        wattage: { ACTIVE: 7.7, IDLE: 5.55, STANDBY: 1.01, STANDBY_Z: 1.01, SLEEP: 1.01 }
       - match: ^ST18000NT001-.+$
         rpm: 7200
         source: datasheet
@@ -532,6 +541,8 @@ overlays:
       24TB measurements are at 35°C. The 20/16/12TB power estimates use their capacity-specific
       specification values; a shared multi-capacity manual measurement block is not substituted for
       those estimates.
+      For ST24000NT002, ACTIVE is a calculated estimate from the manufacturer's power table, using
+      the equal-weight mean of typical random and sequential read/write watts at queue depth 16.
     variants:
       - match: ^ST16000NT001-.+$
         rpm: 7200
@@ -544,7 +555,7 @@ overlays:
       - match: ^ST24000NT002-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 6.19, IDLE_A: 6.2, IDLE_B: 4.03, IDLE_C: 3, STANDBY: 1.16, STANDBY_Z: 1.16 }
+        wattage: { ACTIVE: 8.65, IDLE: 6.19, IDLE_A: 6.2, IDLE_B: 4.03, IDLE_C: 3, STANDBY: 1.16, STANDBY_Z: 1.16 }
       - match: ^ST20000NT001-.+$
         rpm: 7200
         source: datasheet
@@ -602,13 +613,14 @@ overlays:
       and Z stops the spindle; Y is reserved. Published default timers are A 100 ms, B 2 min, C 4
       min and Z 15 min; read the drive logs for current settings. Standby-to-ready is 20 seconds
       typical, 30 seconds maximum under normal conditions. The eight-disk power block is not
-      substituted for neighbouring 10TB or NE0008 models. A combined active-workload average and
-      sleep watts are not inferred.
+      substituted for neighbouring 10TB or NE0008 models.
+      ACTIVE is a calculated estimate from the manufacturer's power table, using the equal-weight
+      mean of typical random and sequential read/write watts at queue depth 16.
     variants:
       - match: ^ST12000NE0007-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.12, IDLE_A: 5.11, IDLE_B: 3.4, IDLE_C: 2.63, STANDBY: 1.05, STANDBY_Z: 1.05 }
+        wattage: { ACTIVE: 7.89, IDLE: 5.12, IDLE_A: 5.11, IDLE_B: 3.4, IDLE_C: 2.63, STANDBY: 1.05, STANDBY_Z: 1.05 }
   - name_match: ^Seagate IronWolf Pro$
     model_match: ST22000NT001-.+
     power_mgmt: epc
@@ -648,21 +660,23 @@ overlays:
       PowerChoice EPC supports IDLE_A/B/C and STANDBY_Z. Published timer values are A: 100 ms, B: 2
       min, C: 4 min, Z: 15 min; these values do not establish which timers are enabled. STANDBY_Y is
       reserved in these manuals. Check the drive Power Conditions log for current settings. These
-      2/4/6/8TB models use their own capacity-specific power tables. Sleep watts and a generic
-      active-workload average are not inferred.
+      2/4/6/8TB models use their own capacity-specific power tables. For 2/6/8TB, ACTIVE is a
+      calculated estimate from the manufacturer's power table, using the equal-weight mean of
+      typical random and sequential read/write watts at queue depth 16. The 4TB model uses its
+      published average operating power from DS1914-13 because the manual repeats the 6/8TB rows.
     variants:
       - match: ^ST(8000NE001|6000NE000)-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 7.06, IDLE_A: 7.06, IDLE_B: 5.9, IDLE_C: 3.53, STANDBY: 0.86, STANDBY_Z: 0.86 }
+        wattage: { ACTIVE: 10.13, IDLE: 7.06, IDLE_A: 7.06, IDLE_B: 5.9, IDLE_C: 3.53, STANDBY: 0.86, STANDBY_Z: 0.86 }
       - match: ^ST4000NE001-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.43, IDLE_A: 5.48, IDLE_B: 4.56, IDLE_C: 1.89, STANDBY: 0.98, STANDBY_Z: 0.98 }
+        wattage: { ACTIVE: 9, IDLE: 5.43, IDLE_A: 5.48, IDLE_B: 4.56, IDLE_C: 1.89, STANDBY: 0.98, STANDBY_Z: 0.98 }
       - match: ^ST2000NE001-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.48, IDLE_A: 4.49, IDLE_B: 3.73, IDLE_C: 1.76, STANDBY: 1.01, STANDBY_Z: 1.01 }
+        wattage: { ACTIVE: 7.74, IDLE: 4.48, IDLE_A: 4.49, IDLE_B: 3.73, IDLE_C: 1.76, STANDBY: 1.01, STANDBY_Z: 1.01 }
   - name_match: ^Seagate IronWolf Pro$
     model_match: (?:ST(10000NE0004|8000NE0004)-.+)|(?:ST18000NE000-.+)|(?:ST(16000NE000|14000NE0008|12000NE0008)-.+)|(?:ST10000NE0008-.+)
     power_mgmt: epc
@@ -672,25 +686,26 @@ overlays:
       min, C: 4 min, Z: 15 min; these values do not establish which timers are enabled. STANDBY_Y is
       reserved in these manuals. Check the drive Power Conditions log for current settings. These
       exact helium Pro models use their dedicated model-generation power tables; identical
-      capacities and neighbouring NE suffixes do not imply identical figures. Sleep watts and
-      active-workload averages are not inferred.
+      capacities and neighbouring NE suffixes do not imply identical figures.
+      ACTIVE is a calculated estimate from the manufacturer's power table, using the equal-weight
+      mean of typical random and sequential read/write watts at queue depth 16.
     variants:
       - match: ^ST(10000NE0004|8000NE0004)-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.42, IDLE_A: 4.36, IDLE_B: 2.98, IDLE_C: 2.34, STANDBY: 0.8, STANDBY_Z: 0.8 }
+        wattage: { ACTIVE: 7.46, IDLE: 4.42, IDLE_A: 4.36, IDLE_B: 2.98, IDLE_C: 2.34, STANDBY: 0.8, STANDBY_Z: 0.8 }
       - match: ^ST18000NE000-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.24, IDLE_A: 5.27, IDLE_B: 3.46, IDLE_C: 2.7, STANDBY: 1.28, STANDBY_Z: 1.28 }
+        wattage: { ACTIVE: 8.65, IDLE: 5.24, IDLE_A: 5.27, IDLE_B: 3.46, IDLE_C: 2.7, STANDBY: 1.28, STANDBY_Z: 1.28 }
       - match: ^ST(16000NE000|14000NE0008|12000NE0008)-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.07, IDLE_A: 5.07, IDLE_B: 3.25, IDLE_C: 2.35, STANDBY: 1.05, STANDBY_Z: 1.05 }
+        wattage: { ACTIVE: 8.72, IDLE: 5.07, IDLE_A: 5.07, IDLE_B: 3.25, IDLE_C: 2.35, STANDBY: 1.05, STANDBY_Z: 1.05 }
       - match: ^ST10000NE0008-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.07, IDLE_A: 4.88, IDLE_B: 3.24, IDLE_C: 2.52, STANDBY: 1.17, STANDBY_Z: 1.17 }
+        wattage: { ACTIVE: 7.32, IDLE: 5.07, IDLE_A: 4.88, IDLE_B: 3.24, IDLE_C: 2.52, STANDBY: 1.17, STANDBY_Z: 1.17 }
   - name_match: ^Seagate IronWolf Pro$
     model_match: ST(8000NE0021|4000NE0025)-.+
     power_mgmt: epc
@@ -701,15 +716,17 @@ overlays:
       timers are A 100 ms and B 2 min; C and Z are supported but their timers are not enabled by
       default in this generation. Read the drive logs for current settings. The 2TB model in the
       same manual is excluded from the PowerChoice support statement.
+      ACTIVE is a calculated estimate from the manufacturer's power table, using the equal-weight
+      mean of typical random and sequential read/write watts.
     variants:
       - match: ^ST8000NE0021-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 8.63, IDLE_A: 7.53, IDLE_B: 6.38, IDLE_C: 4.08, STANDBY: 0.71, STANDBY_Z: 0.71 }
+        wattage: { ACTIVE: 9.37, IDLE: 8.63, IDLE_A: 7.53, IDLE_B: 6.38, IDLE_C: 4.08, STANDBY: 0.71, STANDBY_Z: 0.71 }
       - match: ^ST4000NE0025-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.45, IDLE_A: 5.7, IDLE_B: 4.63, IDLE_C: 3.13, STANDBY: 0.63, STANDBY_Z: 0.63 }
+        wattage: { ACTIVE: 8.52, IDLE: 5.45, IDLE_A: 5.7, IDLE_B: 4.63, IDLE_C: 3.13, STANDBY: 0.63, STANDBY_Z: 0.63 }
   - name_match: ^Seagate IronWolf Pro$
     model_match: ST6000NE0023-.+
     power_mgmt: epc
@@ -720,12 +737,14 @@ overlays:
       C/Z are supported but not enabled by default. Read the drive logs for current settings.
       Published standby figures disagree (1.66 W in the manual versus 0.6 W in the model catalog),
       so no single standby estimate is assigned. Do not borrow the older NE0021 model's data just
-      because capacity matches. Sleep and active-workload watts are not inferred.
+      because capacity matches.
+      ACTIVE is a calculated estimate from the manufacturer's power table, using the equal-weight
+      mean of typical random and sequential read/write watts.
     variants:
       - match: ^ST6000NE0023-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 7.52, IDLE_A: 7.8, IDLE_B: 6.33, IDLE_C: 4.49 }
+        wattage: { ACTIVE: 9.98, IDLE: 7.52, IDLE_A: 7.8, IDLE_B: 6.33, IDLE_C: 4.49 }
   - name_match: ^Seagate IronWolf Pro$
     model_match: ST8000NE0008-.+
     power_mgmt: unknown
@@ -747,11 +766,13 @@ overlays:
       PowerChoice support statement to 4/6/8TB models. A numeric Idle_A/B/C row does not establish
       EPC command support or the spindle behaviour of an advanced state. These state mappings remain
       unverified. Sleep watts are not inferred from standby.
+      ACTIVE is a calculated estimate from the manufacturer's power table, using the equal-weight
+      mean of typical random and sequential read/write watts.
     variants:
       - match: ^ST2000NE0025-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.64, IDLE_A: 4.61, IDLE_B: 3.7, IDLE_C: 2.64, STANDBY: 0.82 }
+        wattage: { ACTIVE: 7.21, IDLE: 4.64, IDLE_A: 4.61, IDLE_B: 3.7, IDLE_C: 2.64, STANDBY: 0.82 }
   - name_match: ^Seagate Enterprise NAS HDD$
     model_match: ST8000NE0001-.+
     power_mgmt: epc
@@ -868,12 +889,14 @@ overlays:
     notes: >-
       The first-generation 8TB VN0004 supports PowerChoice EPC. Idle B runs at full speed,
       Idle C reduces speed, and Standby Z stops the motor. The shared Gen 1 power table covers
-      this model and the 10TB VN0004. The later five-disk VN004 has its own profile.
+      this model and the 10TB VN0004. ACTIVE is a calculated estimate from the manufacturer's
+      power table, using the equal-weight mean of typical random and sequential read/write watts
+      at queue depth 16. The later five-disk VN004 has its own profile.
     variants:
       - match: ^ST8000VN0004-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.42, IDLE_A: 4.36, IDLE_B: 2.98, IDLE_C: 2.34, STANDBY: 0.8, STANDBY_Z: 0.8 }
+        wattage: { ACTIVE: 7.46, IDLE: 4.42, IDLE_A: 4.36, IDLE_B: 2.98, IDLE_C: 2.34, STANDBY: 0.8, STANDBY_Z: 0.8 }
   - name_match: ^Seagate IronWolf$
     model_match: (?:ST8000VN004-.+)
     power_mgmt: epc
@@ -882,13 +905,13 @@ overlays:
       This exact regular IronWolf model supports PowerChoice EPC; Pro branding is not required.
       IDLE_B keeps full spindle speed; IDLE_C reduces it, and STANDBY_Z stops the spindle. Default
       timer values are A 100 ms, B 2 min, C 4 min, Z 15 min; they do not establish which timers are
-      enabled. STANDBY_Y is reserved. Power figures follow the model-specific product manual rather
-      than the summary sheet.
+      enabled. STANDBY_Y is reserved. ACTIVE uses the model-specific data sheet's average operating
+      power. Idle and standby use the product manual's named conditions.
     variants:
       - match: ^ST8000VN004-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 7.16, IDLE_A: 7.2, IDLE_B: 6.02, IDLE_C: 3.65, STANDBY: 1, STANDBY_Z: 1 }
+        wattage: { ACTIVE: 10.1, IDLE: 7.16, IDLE_A: 7.2, IDLE_B: 6.02, IDLE_C: 3.65, STANDBY: 1, STANDBY_Z: 1 }
   - name_match: ^Seagate IronWolf$
     model_match: (?:ST1000VN002-.+)|(?:ST2000VN004-.+)|(?:ST3000VN007-.+)|(?:ST4000VN008-.+)|(?:ST6000VN0033-.+)|(?:ST8000VN0022-.+)
     power_mgmt: unknown
@@ -933,36 +956,38 @@ overlays:
       speed, while STANDBY_Z stops the spindle; STANDBY_Y is reserved. Published default timers are
       A 100 ms, B 2 min, C 4 min and Z 15 min; actual enabled settings must be read from the drive.
       Power figures use the relevant model-specific manual, keeping ordinary idle separate from
-      Idle_A. Sleep and active-workload watts are not inferred from standby or idle.
+      Idle_A. Sleep watts are not inferred from standby or idle.
+      Where available, ACTIVE is a calculated estimate from the manufacturer's power table, using
+      the equal-weight mean of typical random and sequential read/write watts at queue depth 16.
     variants:
       - match: ^ST18000VN000-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.26, IDLE_A: 5.28, IDLE_B: 3.49, IDLE_C: 2.73, STANDBY: 1.31, STANDBY_Z: 1.31 }
+        wattage: { ACTIVE: 8.02, IDLE: 5.26, IDLE_A: 5.28, IDLE_B: 3.49, IDLE_C: 2.73, STANDBY: 1.31, STANDBY_Z: 1.31 }
       - match: ^ST16000VN001-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.24, IDLE_A: 5.27, IDLE_B: 3.46, IDLE_C: 2.7, STANDBY: 1.28, STANDBY_Z: 1.28 }
+        wattage: { ACTIVE: 8.65, IDLE: 5.24, IDLE_A: 5.27, IDLE_B: 3.46, IDLE_C: 2.7, STANDBY: 1.28, STANDBY_Z: 1.28 }
       - match: ^ST14000VN0008-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.07, IDLE_A: 4.88, IDLE_B: 3.24, IDLE_C: 2.52, STANDBY: 1.17, STANDBY_Z: 1.17 }
+        wattage: { ACTIVE: 7.32, IDLE: 5.07, IDLE_A: 4.88, IDLE_B: 3.24, IDLE_C: 2.52, STANDBY: 1.17, STANDBY_Z: 1.17 }
       - match: ^ST12000VN0008-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.07, IDLE_A: 4.88, IDLE_B: 3.24, IDLE_C: 2.52, STANDBY: 1.17, STANDBY_Z: 1.17 }
+        wattage: { ACTIVE: 7.32, IDLE: 5.07, IDLE_A: 4.88, IDLE_B: 3.24, IDLE_C: 2.52, STANDBY: 1.17, STANDBY_Z: 1.17 }
       - match: ^ST10000VN0008-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.07, IDLE_A: 4.88, IDLE_B: 3.24, IDLE_C: 2.52, STANDBY: 1.17, STANDBY_Z: 1.17 }
+        wattage: { ACTIVE: 7.32, IDLE: 5.07, IDLE_A: 4.88, IDLE_B: 3.24, IDLE_C: 2.52, STANDBY: 1.17, STANDBY_Z: 1.17 }
       - match: ^ST12000VN0007-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.83, IDLE_A: 4.82, IDLE_B: 3.1, IDLE_C: 2.36, STANDBY: 0.84, STANDBY_Z: 0.84 }
+        wattage: { ACTIVE: 7.91, IDLE: 4.83, IDLE_A: 4.82, IDLE_B: 3.1, IDLE_C: 2.36, STANDBY: 0.84, STANDBY_Z: 0.84 }
       - match: ^ST10000VN0004-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.83, IDLE_A: 4.82, IDLE_B: 3.1, IDLE_C: 2.36, STANDBY: 0.84, STANDBY_Z: 0.84 }
+        wattage: { ACTIVE: 7.91, IDLE: 4.83, IDLE_A: 4.82, IDLE_B: 3.1, IDLE_C: 2.36, STANDBY: 0.84, STANDBY_Z: 0.84 }
   - name_match: ^Seagate IronWolf$
     model_match: ST6000VN001-.+
     power_mgmt: unknown
@@ -1024,18 +1049,19 @@ overlays:
     states: *seagate-skyhawk-ai-epc-states
     notes: >-
       Manual 206541200 documents 7200 RPM and PowerChoice for these models. Its operating
-      and idle values disagree with DS1960-16C. The 12TB stopped-state figures also disagree;
-      the 24/20TB standby row has inconsistent supply current and watts. Shared figures
-      that agree across the two sources are retained.
+      and idle values disagree with DS1960-16C. The 12TB stopped-state figures also disagree.
+      The 24/20TB standby row has inconsistent supply current and watts.
+      Where available, ACTIVE uses the product manual's average for the IDEMA three-stream
+      workload.
     variants:
       - match: ^ST(24000VE002|20000VE003)-.+$
         rpm: 7200
         source: datasheet
-        wattage: { SLEEP: 1.09 }
+        wattage: { ACTIVE: 7.31, SLEEP: 1.09 }
       - match: ^ST16000VE004-.+$
         rpm: 7200
         source: datasheet
-        wattage: { STANDBY: 1.11, SLEEP: 1.11 }
+        wattage: { ACTIVE: 6.984, STANDBY: 1.11, SLEEP: 1.11 }
       - match: ^ST12000VE003-.+$
         rpm: 7200
         source: datasheet
@@ -1067,15 +1093,18 @@ overlays:
       no single standby wattage is assigned. The 16TB operating average uses a three-stream
       workload, and its sleep figure is explicitly specified. Other AI generations and ordinary
       SkyHawk do not inherit these figures.
+      For the 10/12/14TB VE0008 models, ACTIVE is a calculated estimate from the manufacturer's
+      power table, using the equal-weight mean of typical random and sequential read/write watts
+      at queue depth 16.
     variants:
       - match: ^ST14000VE0008-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.07, IDLE_A: 4.88, IDLE_B: 3.24, IDLE_C: 2.52, STANDBY: 1.17, STANDBY_Z: 1.17 }
+        wattage: { ACTIVE: 7.32, IDLE: 5.07, IDLE_A: 4.88, IDLE_B: 3.24, IDLE_C: 2.52, STANDBY: 1.17, STANDBY_Z: 1.17 }
       - match: ^ST1[02]000VE0008-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.07, IDLE_A: 4.88, IDLE_B: 3.24, IDLE_C: 2.52 }
+        wattage: { ACTIVE: 7.32, IDLE: 5.07, IDLE_A: 4.88, IDLE_B: 3.24, IDLE_C: 2.52 }
       - match: ^ST16000VE000-.+$
         rpm: 7200
         source: datasheet
@@ -1088,13 +1117,14 @@ overlays:
       The 8TB and 10TB VE0004 models share the Rev J manual's PowerChoice measurements at
       25°C. Default timers are A 100 ms, B 2 min, C 4 min and Z 15 min. The detailed table
       distinguishes advanced idle states from average idle. Its standby value differs from
-      catalog revisions, so stopped-state watts are omitted. Operating rows describe separate
-      workloads.
+      catalog revisions, so stopped-state watts are omitted.
+      ACTIVE is a calculated estimate from the manufacturer's power table, using the equal-weight
+      mean of typical random and sequential read/write watts at queue depth 16.
     variants:
       - match: ^ST(8000VE0004|10000VE0004)-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE_A: 4.94, IDLE_B: 3.41, IDLE_C: 2.74 }
+        wattage: { ACTIVE: 7.75, IDLE_A: 4.94, IDLE_B: 3.41, IDLE_C: 2.74 }
   - name_match: ^Seagate SkyHawk AI$
     model_match: ST8000VE001-.+
     power_mgmt: epc
@@ -1104,11 +1134,12 @@ overlays:
       25°C. Their operating watt total disagrees with its rail currents. Default timers are
       A 100 ms, B 2 min, C 4 min and Z 15 min. EPC support does not establish current settings
       or individual Idle_A/B/C watts for this model.
+      ACTIVE uses the model-specific data sheet's published operating average.
     variants:
       - match: ^ST8000VE001-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 7.76, STANDBY: 0.96, SLEEP: 0.96 }
+        wattage: { ACTIVE: 8.73, IDLE: 7.76, STANDBY: 0.96, SLEEP: 0.96 }
   - name_match: ^Seagate SkyHawk$
     model_match: ST(10000VX0004|8000VX004)-.+
     power_mgmt: epc
@@ -2012,19 +2043,22 @@ overlays:
           STANDBY_Z: 1.1
           SLEEP: 1.1
   - name_match: ^Western Digital Ultrastar DC HC670$
-    model_match: (WDC  ?)?WSH7226(26AL[EN]6L?[014]|25ALE604)
+    model_match: (WDC  ?)?WSH7226(26AL[EN]6[0L][014]|25ALE604)
     power_mgmt: both
     states: *western-digital-ultrastar-reduced-rpm-states
     notes: >-
       The HC670 Rev 1.1 SATA manual identifies these exact 25TB and 26TB host-managed SMR drives.
       Both support APM and EPC. The capacity-specific tables distinguish Idle_B watts; the other
-      listed idle and stopped-state measurements agree. Active watts depend on the workload and
-      the zone access pattern. Generic physical state readings use defaults.
+      listed idle and stopped-state measurements agree. ACTIVE is a calculated estimate from the
+      manufacturer's power table, using the equal-weight mean of random read, random SMR zone
+      write, sequential read and sequential write at queue depth 1.
+      The write measurements use write cache enabled. Generic physical state readings use defaults.
     variants:
       - match: ^(WDC  ?)?WSH722625ALE604$
         rpm: 7200
         source: datasheet
         wattage:
+          ACTIVE: 7.78
           IDLE: 5.7
           IDLE_A: 5.7
           IDLE_B: 3.8
@@ -2032,10 +2066,11 @@ overlays:
           STANDBY_Y: 3.3
           STANDBY_Z: 1.3
           SLEEP: 1.3
-      - match: ^(WDC  ?)?WSH722626AL[EN]6L?[014]$
+      - match: ^(WDC  ?)?WSH722626AL[EN]6[0L][014]$
         rpm: 7200
         source: datasheet
         wattage:
+          ACTIVE: 7.73
           IDLE: 5.7
           IDLE_A: 5.7
           IDLE_B: 3.7
@@ -2049,14 +2084,16 @@ overlays:
     notes: >-
       The HC680 SATA manual covers six model numbers and documents 7200 RPM, APM and EPC.
       Idle_C and Standby_Y rotate at 6300 RPM. Standby_Z and Sleep stop the spindle. The 28TB
-      power table reports Idle_0 separately from Idle_A at 40°C drive temperature. Operating
-      power depends on workload and zone access. The 26TB and 27TB variants use the documented
-      power-state meanings and have no capacity-specific power table.
+      power table reports Idle_0 separately from Idle_A at 40°C drive temperature. For 28TB,
+      ACTIVE is a calculated estimate from the manufacturer's power table, using the equal-weight
+      mean of random read, random SMR zone write, sequential read and sequential write at queue
+      depth 1. The write measurements use write cache enabled. The
+      26TB and 27TB variants use the documented power-state meanings.
     variants:
       - match: ^(WDC  ?)?WSH722880ALN6L[14]$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.5, IDLE_A: 5.5, IDLE_B: 3.7, IDLE_C: 3.2, STANDBY_Y: 3.2, STANDBY_Z: 1.2, SLEEP: 1.2 }
+        wattage: { ACTIVE: 7.65, IDLE: 5.5, IDLE_A: 5.5, IDLE_B: 3.7, IDLE_C: 3.2, STANDBY_Y: 3.2, STANDBY_Z: 1.2, SLEEP: 1.2 }
       - match: ^(WDC  ?)?WSH7228[67]0ALN6L[14]$
         rpm: 7200
         source: datasheet
@@ -2068,12 +2105,15 @@ overlays:
       The HC690 SATA manual documents APM, EPC and 7200 RPM for the eight model strings in
       its type table. The manual's single 28/30/31/32TB host-managed SMR power table covers
       normal Idle_0 and the named idle, standby and sleep states at 40°C drive temperature.
-      Active power depends on the workload and zone access pattern.
+      ACTIVE is a calculated estimate from the manufacturer's power table, using the equal-weight
+      mean of random read, random SMR zone write, sequential read and sequential write at queue
+      depth 1. The write measurements use write cache enabled.
     variants:
       - match: ^(WDC  ?)?WSH7232((00|10|80)ALN6L[14]|20AL(N6L1|E6L4))$
         rpm: 7200
         source: datasheet
         wattage:
+          ACTIVE: 7.58
           IDLE: 5.5
           IDLE_A: 5.5
           IDLE_B: 3.6
@@ -3285,11 +3325,18 @@ overlays:
       speed and Z stops the motor; Y is reserved. Published default timers are A 100 ms, B 2 min, C
       4 min and Z 15 min; current enabled settings must be read from the drive. Standby-to-ready is
       20 seconds typical, 30 seconds maximum under normal conditions. Idle and Idle_A are separate
-      published measurements. A combined active-workload average and sleep watts are not inferred.
+      published measurements. Sleep watts are not inferred.
       Other interfaces, host-managed SMR and unlisted security variants do not inherit these
       figures.
+      For ST12000NM0007, ACTIVE is a calculated estimate from the manufacturer's power table,
+      using the equal-weight mean of typical random and sequential read/write watts at queue depth
+      16.
     variants:
-      - match: ^ST12000NM00[01]7-.+$
+      - match: ^ST12000NM0007-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.7, IDLE: 5.06, IDLE_A: 4.92, IDLE_B: 3.21, IDLE_C: 2.43, STANDBY: 0.86, STANDBY_Z: 0.86 }
+      - match: ^ST12000NM0017-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.06, IDLE_A: 4.92, IDLE_B: 3.21, IDLE_C: 2.43, STANDBY: 0.86, STANDBY_Z: 0.86 }
@@ -3302,24 +3349,26 @@ overlays:
       speed and Z stops the motor; Y is reserved. Published default timers are A 100 ms, B 2 min, C
       4 min and Z 15 min; current enabled settings must be read from the drive. Standby-to-ready is
       20 seconds typical, 30 seconds maximum under normal conditions. Idle and Idle_A are separate
-      published measurements. A combined active-workload average and sleep watts are not inferred.
+      published measurements. Sleep watts are not inferred.
       Other interfaces, host-managed SMR and unlisted security variants do not inherit these
       figures. Published watts apply only to the listed non-SED models. SED/FIPS models retain
       researched RPM and state meanings but no wattage estimate because encryption adds controller
       power; standard-model figures are not copied or arithmetically adjusted.
+      Where available, ACTIVE is a calculated estimate from the manufacturer's power table, using
+      the equal-weight mean of typical random and sequential read/write watts at queue depth 16.
     variants:
       - match: ^ST14000NM0018-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5, IDLE_A: 4.99, IDLE_B: 3.27, IDLE_C: 2.54, STANDBY: 1.19, STANDBY_Z: 1.19 }
+        wattage: { ACTIVE: 7.94, IDLE: 5, IDLE_A: 4.99, IDLE_B: 3.27, IDLE_C: 2.54, STANDBY: 1.19, STANDBY_Z: 1.19 }
       - match: ^ST12000NM0008-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.91, IDLE_A: 4.92, IDLE_B: 3.23, IDLE_C: 2.5, STANDBY: 1.11, STANDBY_Z: 1.11 }
+        wattage: { ACTIVE: 7.64, IDLE: 4.91, IDLE_A: 4.92, IDLE_B: 3.23, IDLE_C: 2.5, STANDBY: 1.11, STANDBY_Z: 1.11 }
       - match: ^ST10000NM0478-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.87, IDLE_A: 4.91, IDLE_B: 3.3, IDLE_C: 2.57, STANDBY: 1.18, STANDBY_Z: 1.18 }
+        wattage: { ACTIVE: 7.64, IDLE: 4.87, IDLE_A: 4.91, IDLE_B: 3.3, IDLE_C: 2.57, STANDBY: 1.18, STANDBY_Z: 1.18 }
       - match: ^ST(14000NM0258|12000NM0248|10000NM0568)-.+$
         rpm: 7200
         source: datasheet
@@ -3683,24 +3732,25 @@ overlays:
     notes: >-
       These exact Gen.10 standard SATA models support PowerChoice EPC. Factory timers A 100 ms, B 2
       min, C 4 min and Z 15 min do not establish enabled settings; STANDBY_Y is reserved. Reference
-      power is at 25-degree-C ambient and 6 Gb/s SATA. Separate read and write workloads are not
-      combined into an arbitrary ACTIVE estimate. The 2TB normal-idle total conflicts with its
-      printed voltage/current rows, so normal IDLE watts remain absent; its named advanced
-      conditions retain their independent figures. Sleep watts are not published and are not copied
-      from standby.
+      power is at 25-degree-C ambient and 6 Gb/s SATA. ACTIVE is a calculated estimate from the
+      manufacturer's power table, using the equal-weight mean of typical random and sequential
+      read/write watts at queue depth 16. The 2TB normal-idle total conflicts with its printed
+      voltage/current rows, so normal IDLE watts remain absent; its named advanced conditions
+      retain their independent figures. Sleep watts are not published and are not copied from
+      standby.
     variants:
       - match: ^ST(8000DM008|6000DM006)-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 7.06, IDLE_A: 7, IDLE_B: 5.86, IDLE_C: 3.53, STANDBY: 0.93, STANDBY_Z: 0.93 }
+        wattage: { ACTIVE: 9.25, IDLE: 7.06, IDLE_A: 7, IDLE_B: 5.86, IDLE_C: 3.53, STANDBY: 0.93, STANDBY_Z: 0.93 }
       - match: ^ST4000DM008-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.43, IDLE_A: 5.48, IDLE_B: 4.56, IDLE_C: 1.89, STANDBY: 0.98, STANDBY_Z: 0.98 }
+        wattage: { ACTIVE: 7.57, IDLE: 5.43, IDLE_A: 5.48, IDLE_B: 4.56, IDLE_C: 1.89, STANDBY: 0.98, STANDBY_Z: 0.98 }
       - match: ^ST2000DM012-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE_A: 4.59, IDLE_B: 3.83, IDLE_C: 1.82, STANDBY: 1.06, STANDBY_Z: 1.06 }
+        wattage: { ACTIVE: 6.6, IDLE_A: 4.59, IDLE_B: 3.83, IDLE_C: 1.82, STANDBY: 1.06, STANDBY_Z: 1.06 }
   - name_match: ^Seagate BarraCuda Pro$
     model_match: ST1[024]000DM001-.+
     power_mgmt: epc
@@ -3709,16 +3759,17 @@ overlays:
       These exact Gen.2 helium SATA models support PowerChoice EPC. A/B retain full spindle speed, C
       reduces RPM and Z stops rotation; STANDBY_Y is reserved. Factory timers A 100 ms, B 2 min, C 4
       min and Z 15 min are separate from enabled settings. The shared reference table uses
-      25-degree-C ambient and 6 Gb/s SATA. Sleep has its own higher measurement rather than
-      inheriting standby watts. Separate read/write workloads do not establish a single ACTIVE
-      average; older DM0004/DM0007 generations and undocumented security variants do not inherit
-      this profile.
+      25-degree-C ambient and 6 Gb/s SATA. Sleep has its own published measurement. ACTIVE is a
+      calculated estimate from the manufacturer's power table, using the equal-weight mean of
+      typical random and sequential read/write watts at queue depth 16.
+      Older DM0004/DM0007 generations use their own profiles.
     variants:
       - match: ^ST1[024]000DM001-.+$
         rpm: 7200
         source: datasheet
         wattage:
           {
+            ACTIVE: 7.32,
             IDLE: 5.07,
             IDLE_A: 4.88,
             IDLE_B: 3.24,
@@ -3736,17 +3787,18 @@ overlays:
       speed, C reduces RPM and Z stops the motor; Y is reserved. Factory timers are A 100 ms, B 2
       min, C 4 min and Z 15 min; current enabled settings must be read from the drive. Normal
       standby-to-ready is 20 seconds typical and 30 seconds maximum. Idle and Idle_A are separate
-      measurements. No combined active-workload average or sleep watts are inferred. The 8TB DM0004
-      and DM005 designs do not share a power block; newer DM001 generations are different models.
+      measurements. ACTIVE is a calculated estimate from the manufacturer's power table, using the
+      equal-weight mean of typical random and sequential read/write watts at queue depth 16. The
+      8TB DM0004 and DM005 designs use different power blocks.
     variants:
       - match: ^ST12000DM0007-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.83, IDLE_A: 4.82, IDLE_B: 3.1, IDLE_C: 2.36, STANDBY: 0.84, STANDBY_Z: 0.84 }
+        wattage: { ACTIVE: 7.91, IDLE: 4.83, IDLE_A: 4.82, IDLE_B: 3.1, IDLE_C: 2.36, STANDBY: 0.84, STANDBY_Z: 0.84 }
       - match: ^ST(10000|8000)DM0004-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.42, IDLE_A: 4.36, IDLE_B: 2.98, IDLE_C: 2.34, STANDBY: 0.8, STANDBY_Z: 0.8 }
+        wattage: { ACTIVE: 7.46, IDLE: 4.42, IDLE_A: 4.36, IDLE_B: 2.98, IDLE_C: 2.34, STANDBY: 0.8, STANDBY_Z: 0.8 }
   - name_match: ^Seagate BarraCuda Pro$
     model_match: ST4000DM006-.+
     power_mgmt: epc
@@ -3755,26 +3807,28 @@ overlays:
       This exact v6 4TB BarraCuda Pro model supports PowerChoice EPC: A/B keep full RPM, C reduces
       speed and Z stops the motor; Y is reserved. Factory A is 100 ms and B 2 min. C and Z are
       supported but their timers are not enabled by default, so the helium models' 4/15-minute
-      defaults are not substituted. Read the current settings from the drive. Sleep watts and a
-      combined active average are not inferred.
+      defaults are not substituted. Read the current settings from the drive. ACTIVE is a
+      calculated estimate from the manufacturer's power table, using the equal-weight mean of
+      typical random and sequential read/write watts.
     variants:
       - match: ^ST4000DM006-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.45, IDLE_A: 5.7, IDLE_B: 4.63, IDLE_C: 3.13, STANDBY: 0.63, STANDBY_Z: 0.63 }
+        wattage: { ACTIVE: 8.52, IDLE: 5.45, IDLE_A: 5.7, IDLE_B: 4.63, IDLE_C: 3.13, STANDBY: 0.63, STANDBY_Z: 0.63 }
   - name_match: ^Seagate BarraCuda Pro$
     model_match: ST2000DM009-.+
     power_mgmt: unknown
     notes: >-
       This exact 7200 RPM 2TB model has a published numeric idle-condition table, but the same v6
       manual limits its PowerChoice support statement to 4/6/8TB. Numeric Idle_A/B/C rows do not
-      establish EPC command support or advanced-state spindle behaviour. State mappings remain
-      unverified, and sleep watts are not inferred from standby.
+      establish EPC command support or advanced-state spindle behaviour. ACTIVE is a calculated
+      estimate from the manufacturer's power table, using the equal-weight mean of typical random
+      and sequential read/write watts.
     variants:
       - match: ^ST2000DM009-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.64, IDLE_A: 4.61, IDLE_B: 3.7, IDLE_C: 2.64, STANDBY: 0.82 }
+        wattage: { ACTIVE: 7.21, IDLE: 4.64, IDLE_A: 4.61, IDLE_B: 3.7, IDLE_C: 2.64, STANDBY: 0.82 }
   - name_match: ^Seagate BarraCuda Pro$
     model_match: ST(8000DM005|6000DM004)-.+
     power_mgmt: unknown
@@ -3905,25 +3959,27 @@ overlays:
       These exact v4 SATA standard models support PowerChoice EPC. A/B retain full spindle speed, C
       reduces speed, and Z stops the spindle; Y is reserved. Factory timers do not establish current
       enabled settings. Media-access commands exit power saving; CHECK POWER MODE reports the
-      current condition. Idle and Idle_A are separate measurements. Sleep watts and a combined
-      active-workload average are not inferred. Published default timers are A 2 min, B 4 min, C 10
-      min and Z 15 min. Standby-to-ready is 23 seconds typical, 30 seconds maximum. Reference power
+      current condition. Idle and Idle_A are separate measurements. Published default timers are
+      A 2 min, B 4 min, C 10 min and Z 15 min. Standby-to-ready is 23 seconds typical,
+      30 seconds maximum. Reference power
       is measured at 25-degree-C ambient and 6 Gb/s; SMART offline work can temporarily raise idle
       power. The 5/6TB, 4TB and 2TB tables differ. SED/FIPS, SAS, other generations and unlisted
       suffixes do not inherit these watts.
+      ACTIVE is a calculated estimate from the manufacturer's power table, using the equal-weight
+      mean of typical random and sequential read/write watts.
     variants:
       - match: ^ST(6000NM00[02]4|[56]000NM0124|5000NM0084)-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 8, IDLE_A: 7.85, IDLE_B: 6.97, IDLE_C: 4.43, STANDBY: 0.67, STANDBY_Z: 0.67 }
+        wattage: { ACTIVE: 10.05, IDLE: 8, IDLE_A: 7.85, IDLE_B: 6.97, IDLE_C: 4.43, STANDBY: 0.67, STANDBY_Z: 0.67 }
       - match: ^ST4000NM0(0[02]|12)4-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.23, IDLE_A: 4.99, IDLE_B: 4.4, IDLE_C: 2.97, STANDBY: 0.68, STANDBY_Z: 0.68 }
+        wattage: { ACTIVE: 7.83, IDLE: 5.23, IDLE_A: 4.99, IDLE_B: 4.4, IDLE_C: 2.97, STANDBY: 0.68, STANDBY_Z: 0.68 }
       - match: ^ST2000NM00[02]4-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 3.71, IDLE_A: 3.6, IDLE_B: 3.19, IDLE_C: 2.37, STANDBY: 0.69, STANDBY_Z: 0.69 }
+        wattage: { ACTIVE: 6.39, IDLE: 3.71, IDLE_A: 3.6, IDLE_B: 3.19, IDLE_C: 2.37, STANDBY: 0.69, STANDBY_Z: 0.69 }
   - name_match: ^Seagate Enterprise Capacity 3.5 HDD$
     model_match: ST([246]000NM00[46]4|6000NM0084)-.+
     power_mgmt: epc
@@ -3949,17 +4005,18 @@ overlays:
       These exact v6 SATA standard models support PowerChoice EPC. A/B retain full spindle speed, C
       reduces speed, and Z stops the spindle; Y is reserved. Factory timers do not establish current
       enabled settings. Media-access commands exit power saving; CHECK POWER MODE reports the
-      current condition. Idle and Idle_A are separate measurements. Sleep watts and a combined
-      active-workload average are not inferred. Published default timers are A 1 s, B 2 min, C 4 min
-      and Z 15 min; these differ from v4. Standby-to-ready is 20 seconds typical, 30 seconds
+      current condition. Idle and Idle_A are separate measurements. Published default timers are
+      A 1 s, B 2 min, C 4 min and Z 15 min. Standby-to-ready is 20 seconds typical, 30 seconds
       maximum. The 8/10TB models share one reference table at 25-degree-C ambient and 6 Gb/s; SMART
       offline work can temporarily raise idle power. SED, SAS, other generations and unlisted
       suffixes do not inherit these watts.
+      ACTIVE is a calculated estimate from the manufacturer's power table, using the equal-weight
+      mean of typical random and sequential read/write watts at queue depth 16.
     variants:
       - match: ^ST(8|10)000NM00[01]6-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.42, IDLE_A: 4.36, IDLE_B: 2.98, IDLE_C: 2.34, STANDBY: 0.8, STANDBY_Z: 0.8 }
+        wattage: { ACTIVE: 7.46, IDLE: 4.42, IDLE_A: 4.36, IDLE_B: 2.98, IDLE_C: 2.34, STANDBY: 0.8, STANDBY_Z: 0.8 }
   - name_match: ^Seagate Enterprise Capacity 3.5 HDD$
     model_match: ST(8|10)000NM00[45]6-.+
     power_mgmt: epc
@@ -4168,14 +4225,15 @@ overlays:
       later-revision power figure. Offline SMART work can raise idle power. SED/FIPS models have
       extra encryption-controller power, so they retain researched RPM/state meanings without copied
       standard-model watts. ST8000NM0165 is a distinct PowerBalance configuration; it retains
-      RPM/state data without assuming the ordinary models' power block. Sleep watts and a combined
-      active-workload average are not inferred. Other generations and interfaces do not inherit
-      these figures.
+      RPM/state data without assuming the ordinary models' power block. Where available, ACTIVE is
+      a calculated estimate from the manufacturer's power table, using the equal-weight mean of
+      typical random and sequential read/write watts at queue depth 16. Other generations and
+      interfaces use their own power figures.
     variants:
       - match: ^ST(8000NM00[45]5|6000NM00[56]5)-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 8.15, IDLE_A: 7.57, IDLE_B: 6.42, IDLE_C: 5.21, STANDBY: 0.68, STANDBY_Z: 0.68 }
+        wattage: { ACTIVE: 9.8, IDLE: 8.15, IDLE_A: 7.57, IDLE_B: 6.42, IDLE_C: 5.21, STANDBY: 0.68, STANDBY_Z: 0.68 }
       - match: ^ST(8000NM0(10|11|14|15)5|6000NM01[56]5)-.+$
         rpm: 7200
         source: datasheet
@@ -4240,22 +4298,24 @@ overlays:
       use 25-degree-C ambient at 6 Gb/s; the 6TB table incorporates the later revision correction.
       Offline SMART activity can raise idle power. Encryption adds controller power, so SED/FIPS
       models keep researched RPM/state meanings without copied standard-model watts. The separate
-      ST6000NM0215 PowerBalance configuration also retains RPM/state data without borrowed watts. No
-      combined active-workload average or sleep watts are inferred. Documented suffix-7 models fall
+      ST6000NM0215 PowerBalance configuration also retains RPM/state data without borrowed watts. Sleep
+      watts are not inferred. Documented suffix-7 models fall
       outside upstream matching and receive no profile.
+      Where available, ACTIVE is a calculated estimate from the manufacturer's power table, using
+      the equal-weight mean of typical random and sequential read/write watts.
     variants:
       - match: ^ST6000NM01[12]5-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 6.26, IDLE_A: 6.21, IDLE_B: 5.23, IDLE_C: 3.41, STANDBY: 0.55, STANDBY_Z: 0.55 }
+        wattage: { ACTIVE: 8.59, IDLE: 6.26, IDLE_A: 6.21, IDLE_B: 5.23, IDLE_C: 3.41, STANDBY: 0.55, STANDBY_Z: 0.55 }
       - match: ^ST4000NM0(08|11)5-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.45, IDLE_A: 5.7, IDLE_B: 4.63, IDLE_C: 3.13, STANDBY: 0.63, STANDBY_Z: 0.63 }
+        wattage: { ACTIVE: 8.52, IDLE: 5.45, IDLE_A: 5.7, IDLE_B: 4.63, IDLE_C: 3.13, STANDBY: 0.63, STANDBY_Z: 0.63 }
       - match: ^ST2000NM01[02]5-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.25, IDLE_A: 4.22, IDLE_B: 3.57, IDLE_C: 2.56, STANDBY: 0.74, STANDBY_Z: 0.74 }
+        wattage: { ACTIVE: 7.2, IDLE: 4.25, IDLE_A: 4.22, IDLE_B: 3.57, IDLE_C: 2.56, STANDBY: 0.74, STANDBY_Z: 0.74 }
       - match: ^ST(6000NM0(18|26)5|4000NM0(05|22|24)5)-.+$
         rpm: 7200
         source: datasheet
@@ -4270,12 +4330,14 @@ overlays:
       HPE lists the 1TB and 2TB standard native-512 SATA models for the P2000 G3.
       Seagate's v5 manual gives a shared 25°C, 6 Gb/s power table for these models and documents
       PowerChoice. Idle B keeps full spindle speed, Idle C reduces speed and Standby Z stops
-      the spindle. The manual specifies separate operating workloads and gives no sleep watts.
+      the spindle. Sleep watts are unavailable.
+      ACTIVE is a calculated estimate from the manufacturer's power table, using the equal-weight
+      mean of typical random and sequential read/write watts at queue depth 16.
     variants:
       - match: ^ST[12]000NM0055(?:-.+)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.25, IDLE_A: 4.22, IDLE_B: 3.57, IDLE_C: 2.56, STANDBY: 0.74, STANDBY_Z: 0.74 }
+        wattage: { ACTIVE: 7.2, IDLE: 4.25, IDLE_A: 4.22, IDLE_B: 3.57, IDLE_C: 2.56, STANDBY: 0.74, STANDBY_Z: 0.74 }
   - name_match: ^Seagate Enterprise Capacity 3.5 HDD$
     model_match: ST[12]000NM0008-.+
     power_mgmt: epc
@@ -4288,14 +4350,15 @@ overlays:
       drives. Standby-to-ready is 17 seconds maximum. Both capacities share one reference power
       table at 25-degree-C ambient and 6 Gb/s; advanced-idle watts use the corrected later revision.
       Normal idle and Idle_A have separate published rows. Offline SMART work can raise idle power.
-      Separate read/write workloads do not establish a combined active average, and sleep watts are
-      not inferred. The documented NM0018 ISE models are outside upstream matching; other
+      Sleep watts are not inferred. The documented NM0018 ISE models are outside upstream matching; other
       capacities, interfaces and unlisted model codes do not inherit these figures.
+      ACTIVE is a calculated estimate from the manufacturer's power table, using the equal-weight
+      mean of typical random and sequential read/write watts.
     variants:
       - match: ^ST[12]000NM0008-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.64, IDLE_A: 4.74, IDLE_B: 3.8, IDLE_C: 2.73, STANDBY: 0.82, STANDBY_Z: 0.82 }
+        wattage: { ACTIVE: 7.21, IDLE: 4.64, IDLE_A: 4.74, IDLE_B: 3.8, IDLE_C: 2.73, STANDBY: 0.82, STANDBY_Z: 0.82 }
   - name_match: ^Seagate Exos 5E8$
     model_match: ST8000AS0003-.+
     power_mgmt: epc
@@ -5004,13 +5067,23 @@ overlays:
     power_mgmt: unknown
     notes: >-
       Samsung lists 7200 RPM and 1 W for standby and sleep across the documented 3.5-inch
-      desktop models. The published sheets disagree on typical read/write and idle figures.
-      Rebranded models and ATA APM/EPC capability are outside the evidence for this profile.
+      desktop models. ACTIVE uses the typical read/write watts from Samsung's 2010 product
+      guide and its matching specification sheet for 320/500GB and 750GB/1TB. The 160/250GB
+      models use the 5.8 W typical read/write figure from the broader 160–500GB table in a
+      separate Samsung sheet. ATA APM/EPC capability remains unverified.
     variants:
-      - match: ^SAMSUNG HD(16[34]G|25[34]G|32[34]H|502H|754J|103S)J$
+      - match: ^SAMSUNG HD(32[34]H|502H)J$
         rpm: 7200
         source: datasheet
-        wattage: { STANDBY: 1, SLEEP: 1 }
+        wattage: { ACTIVE: 6.1, STANDBY: 1, SLEEP: 1 }
+      - match: ^SAMSUNG HD(754J|103S)J$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.4, STANDBY: 1, SLEEP: 1 }
+      - match: ^SAMSUNG HD(16[34]G|25[34]G)J$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 5.8, STANDBY: 1, SLEEP: 1 }
   - name_match: ^Toshiba P300 [(]CMR[)]$
     model_match: TOSHIBA HDWD(130|120|110)(UZSVA)?
     power_mgmt: unknown

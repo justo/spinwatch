@@ -97,16 +97,22 @@ test('Ultrastar HC680 and 4Kn HC690 profiles preserve their own specification sc
 	const hc680Spec = matchSpec(hc680);
 	expect(hc680Spec.power_mgmt).toBe('both');
 	expect(resolveTierEntry('STANDBY_Y', hc680Spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
-	expect(resolveVariant(hc680, hc680Spec)).toMatchObject({ rpm: 7200, wattage: { IDLE_C: 3.2, STANDBY_Z: 1.2 } });
+	expect(resolveVariant(hc680, hc680Spec)).toMatchObject({
+		rpm: 7200,
+		wattage: { ACTIVE: 7.65, IDLE_C: 3.2, STANDBY_Z: 1.2 },
+	});
 	const smaller = 'WSH722870ALN6L1';
 	expect(resolveVariant(smaller, matchSpec(smaller))?.wattage).toBeUndefined();
 
+	const hc690 = 'WSH723200ALN6L4';
+	expect(resolveVariant(hc690, matchSpec(hc690))?.wattage?.ACTIVE).toBe(7.58);
 	for (const model of ['WSH723200ALN604', 'WDC WSH723220ALN604']) {
 		const spec = matchSpec(model);
 		expect(spec.name).toBe('Western Digital Ultrastar DC HC690');
 		expect(spec.power_mgmt).toBe('unknown');
-		expect(resolveVariant(model, spec)).toMatchObject({ rpm: 7200, wattage: { IDLE_A: 5.5 } });
-		expect(resolveVariant(model, spec)?.wattage?.IDLE).toBeUndefined();
+		const variant = resolveVariant(model, spec);
+		expect(variant?.rpm).toBe(7200);
+		expect(variant?.wattage).toEqual({ IDLE_A: 5.5 });
 	}
 });
 
@@ -287,16 +293,16 @@ test('local recognition does not promote catalog-only physical-state confidence'
 });
 
 test.each([
-	['ST8000DM008', 7.06, 7, 5.86, 3.53, 0.93, undefined],
-	['ST6000DM006', 7.06, 7, 5.86, 3.53, 0.93, undefined],
-	['ST4000DM008', 5.43, 5.48, 4.56, 1.89, 0.98, undefined],
-	['ST2000DM012', undefined, 4.59, 3.83, 1.82, 1.06, undefined],
-	['ST14000DM001', 5.07, 4.88, 3.24, 2.52, 1.17, 1.35],
-	['ST12000DM001', 5.07, 4.88, 3.24, 2.52, 1.17, 1.35],
-	['ST10000DM001', 5.07, 4.88, 3.24, 2.52, 1.17, 1.35],
+	['ST8000DM008', 9.25, 7.06, 7, 5.86, 3.53, 0.93, undefined],
+	['ST6000DM006', 9.25, 7.06, 7, 5.86, 3.53, 0.93, undefined],
+	['ST4000DM008', 7.57, 5.43, 5.48, 4.56, 1.89, 0.98, undefined],
+	['ST2000DM012', 6.6, undefined, 4.59, 3.83, 1.82, 1.06, undefined],
+	['ST14000DM001', 7.32, 5.07, 4.88, 3.24, 2.52, 1.17, 1.35],
+	['ST12000DM001', 7.32, 5.07, 4.88, 3.24, 2.52, 1.17, 1.35],
+	['ST10000DM001', 7.32, 5.07, 4.88, 3.24, 2.52, 1.17, 1.35],
 ] as const)(
 	'BarraCuda Pro %s uses its documented generation and EPC behavior',
-	(code, idle, a, b, c, standby, sleep) => {
+	(code, active, idle, a, b, c, standby, sleep) => {
 		const model = `${code}-example`,
 			spec = matchSpec(model),
 			watts = resolveVariant(model, spec)?.wattage;
@@ -305,11 +311,31 @@ test.each([
 		expect(watts).toMatchObject({ IDLE_A: a, IDLE_B: b, IDLE_C: c, STANDBY: standby, STANDBY_Z: standby });
 		expect(watts?.IDLE).toBe(idle);
 		expect(watts?.SLEEP).toBe(sleep);
-		expect(watts?.ACTIVE).toBeUndefined();
+		expect(watts?.ACTIVE).toBe(active);
 		expect(resolveTierEntry('IDLE_B', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
 		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 	},
 );
+
+test('SpinPoint F3 uses the explicit capacity groups in Samsung’s power table', () => {
+	for (const [model, active] of [
+		['SAMSUNG HD163GJ', 5.8],
+		['SAMSUNG HD164GJ', 5.8],
+		['SAMSUNG HD253GJ', 5.8],
+		['SAMSUNG HD254GJ', 5.8],
+		['SAMSUNG HD323HJ', 6.1],
+		['SAMSUNG HD324HJ', 6.1],
+		['SAMSUNG HD502HJ', 6.1],
+		['SAMSUNG HD754JJ', 7.4],
+		['SAMSUNG HD103SJ', 7.4],
+	] as const) {
+		const spec = matchSpec(model);
+		expect(spec.name).toBe('SAMSUNG SpinPoint F3');
+		const watts = resolveVariant(model, spec)?.wattage;
+		expect(watts).toMatchObject({ STANDBY: 1, SLEEP: 1 });
+		expect(watts?.ACTIVE).toBe(active);
+	}
+});
 
 test('local patterns preserve model, interface, security, prefix and packaging boundaries', () => {
 	for (const model of [
