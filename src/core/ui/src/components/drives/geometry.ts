@@ -39,8 +39,10 @@ export function powerColumns(bins: PowerBin[], origin: number, height: number, l
 
 export function drawScale(bins: PowerBin[], levels: PowerLevel[]): number {
 	const values = bins.flatMap(b => [b.avg_w ?? 0, b.no_standby_avg_w ?? 0]);
-	const top = Math.max(1, ...values, ...levels.filter(l => l.used).map(l => l.watts));
-	return top * 1.08;
+	const known = levels.filter(l => l.used && l.watts !== null).map(l => l.watts as number);
+	const top = Math.max(1, ...values, ...known);
+	// Headroom for the line of a level the datasheet gives no figure for.
+	return top * (levels.some(l => l.used && l.watts === null) ? 1.35 : 1.08);
 }
 
 export const yOf = (w: number, max: number) => PAD_TOP + (DRAW_H - PAD_TOP) * (1 - w / max);
@@ -77,13 +79,21 @@ export function drawPaths(bins: PowerBin[], origin: number, max: number) {
 	return { trace, estimate, saved };
 }
 
-export type LevelLine = { state: RawPowerState; watts: number; y: number; current: boolean };
+export type LevelLine = { state: RawPowerState; watts: number | null; y: number; current: boolean };
+
+// An unknown level is drawn above every known one, never at a guessed value.
+const UNKNOWN_LEVEL_AT = 0.88;
 
 // Only levels the window used are drawn: unused ones are clutter (#564).
 export function levelLines(levels: PowerLevel[], max: number, current: RawPowerState | null): LevelLine[] {
 	return levels
 		.filter(l => l.used || l.state === current)
-		.map(l => ({ state: l.state, watts: l.watts, y: yOf(l.watts, max), current: l.state === current }));
+		.map(l => ({
+			state: l.state,
+			watts: l.watts,
+			y: yOf(l.watts ?? max * UNKNOWN_LEVEL_AT, max),
+			current: l.state === current,
+		}));
 }
 
 // The state a reading is priced at when not busy: 0xFF is stored as ACTIVE.

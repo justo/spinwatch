@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { PowerBin } from '@spinwatch/shared';
-import { drawPaths, levelLines, powerColumns, processLanes, yOf } from './geometry';
+import { drawPaths, drawScale, levelLines, powerColumns, processLanes, yOf } from './geometry';
 
 function bin(from: number, to: number, p: Partial<PowerBin> = {}): PowerBin {
 	return {
@@ -75,4 +75,16 @@ test('processLanes gives the busiest names a lane and folds the rest', () => {
 	const lanes = processLanes(items, box, 3);
 	expect(lanes.map(l => l.name)).toEqual(['a', 'b', '3 others']);
 	expect(lanes[2]!.bars).toHaveLength(3);
+});
+
+test('a used level with no figure gets headroom and a line above every known level', () => {
+	const levels = [
+		{ state: 'ACTIVE' as const, watts: null, used: true },
+		{ state: 'IDLE' as const, watts: 5, used: true },
+	];
+	const max = drawScale([], levels);
+	expect(max).toBeCloseTo(5 * 1.35);
+	const [active, idle] = levelLines(levels, max, 'IDLE');
+	expect(active!.watts).toBeNull();
+	expect(active!.y).toBeLessThan(idle!.y);
 });

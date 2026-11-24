@@ -72,6 +72,7 @@ function Tile({
 			</span>
 			<span className="sw-dd__tile-foot">
 				<span title={power?.now.lower_bound ? 'lower bound: no recent busy-time record' : 'estimated draw now'}>
+					{power?.now.lower_bound && power.now.watts !== null ? '≥ ' : ''}
 					{fmtWatts(power?.now.watts ?? null)}
 				</span>
 				<span className={saved && saved > 0 ? 'sw-dd__saved-text' : 'sw-fg-3'} title="saved by standby, estimated">

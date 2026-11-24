@@ -542,3 +542,16 @@
 		grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
 	}
 }
+
+.sw-dd__level.is-unknown {
+	stroke: var(--warn);
+	stroke-dasharray: 2 4;
+}
+.sw-dd__q {
+	color: var(--warn);
+	cursor: help;
+	border-radius: var(--r-sm);
+}
+.sw-dd__q:focus-visible {
+	outline: 1px solid var(--accent);
+}

@@ -21,6 +21,8 @@ const POWER_H = 22;
 const ACTIVITY_H = 22;
 const LANE_H = 10;
 const LANE_COLORS = ['#c08cff', '#ffb35c', '#5ee6a8', '#8aa3d6'];
+const NO_FIGURE =
+	'No datasheet figure for this state yet. Busy time is priced at idle, so the draw shown is a lower bound.';
 
 const binTime = (b: PowerBin, range: DriveRange, hour12: boolean) =>
 	range === 'day' ? `${fmtClock(b.from * 1000, hour12)}–${fmtClock(b.to * 1000, hour12)}` : fmtDay(b.from * 1000);
@@ -159,7 +161,7 @@ export function DriveTimeline({
 							{lines.map(l => (
 								<line
 									key={l.state}
-									className={l.current ? 'sw-dd__level is-current' : 'sw-dd__level'}
+									className={`sw-dd__level${l.current ? ' is-current' : ''}${l.watts === null ? ' is-unknown' : ''}`}
 									x1={0}
 									x2={span}
 									y1={l.y}
@@ -198,7 +200,18 @@ export function DriveTimeline({
 								className={l.current ? 'is-current' : undefined}
 								style={{ top: `${(l.y / DRAW_H) * 100}%` }}
 							>
-								{l.watts} W <span className="sw-dd__lvname">{l.state}</span>
+								{l.watts === null ? (
+									<>
+										<span className="sw-dd__lvname">{l.state}</span>{' '}
+										<span className="sw-dd__q" tabIndex={0} role="note" title={NO_FIGURE} aria-label={NO_FIGURE}>
+											(?)
+										</span>
+									</>
+								) : (
+									<>
+										{l.watts} W <span className="sw-dd__lvname">{l.state}</span>
+									</>
+								)}
 							</span>
 						))}
 					<span className="sw-dd__zero">0 W</span>
