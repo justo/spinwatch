@@ -3000,6 +3000,7 @@ overlays:
         tier: sleep
         note: Spindle stopped; published standby power is distinct from the internal idle modes.
     notes: >-
+      ACTIVE uses Toshiba's typical 4 KiB queue-depth-1 read/write figure for the capacity.
       MG09 SATA specifications distinguish internal Idle_A/B/C power from stopped-spindle standby.
       The physical spindle speeds and APM/EPC command support for these internal idle modes are not
       established by this specification, so their tier mappings remain unverified. Sleep power is
@@ -3008,25 +3009,34 @@ overlays:
       - match: ^(TOSHIBA )?MG09ACA1[68]T[AE]Y?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE_A: 4.16, IDLE_B: 3.01, IDLE_C: 2.54, STANDBY: 0.43 }
+        wattage: { ACTIVE: 8.35, IDLE_A: 4.16, IDLE_B: 3.01, IDLE_C: 2.54, STANDBY: 0.43 }
       - match: ^(TOSHIBA )?MG09ACA14T[AE]Y?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE_A: 3.77, IDLE_B: 2.81, IDLE_C: 2.39, STANDBY: 0.41 }
+        wattage: { ACTIVE: 7.96, IDLE_A: 3.77, IDLE_B: 2.81, IDLE_C: 2.39, STANDBY: 0.41 }
       - match: ^(TOSHIBA )?MG09ACA1[02]T[AE]Y?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE_A: 3.3, IDLE_B: 2.6, IDLE_C: 2.23, STANDBY: 0.41 }
+        wattage: { ACTIVE: 7.43, IDLE_A: 3.3, IDLE_B: 2.6, IDLE_C: 2.23, STANDBY: 0.41 }
   - name_match: ^Toshiba MG09ACP Enterprise Capacity HDD$
     power_mgmt: unknown
     notes: >-
-      Toshiba lists these exact MG09ACP self-encrypting SATA models at 7200 RPM. The manual's
-      power tables are headed MG09ACA. Model-specific watts and ATA command capabilities for
-      the MG09ACP models remain unverified.
+      Toshiba lists these self-encrypting 7200 RPM SATA models in the summary's typical
+      4 KiB queue-depth-1 read/write row. The detailed per-state tables cover MG09ACA.
+      ATA command capabilities remain unverified for MG09ACP.
     variants:
-      - match: ^(TOSHIBA )?MG09ACP1[02468]T[AE]$
+      - match: ^(TOSHIBA )?MG09ACP1[68]T[AE]$
         rpm: 7200
         source: datasheet
+        wattage: { ACTIVE: 8.35 }
+      - match: ^(TOSHIBA )?MG09ACP14T[AE]$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.96 }
+      - match: ^(TOSHIBA )?MG09ACP1[02]T[AE]$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.43 }
   - name_match: ^Toshiba MG10ACA
     model_match: TOSHIBA MG10(ACA(18|20)T[AE]Y?|ACP(18|20)T[AE])
     power_mgmt: unknown
@@ -3522,33 +3532,33 @@ overlays:
       C 4 min and Z 15 min; read the drive Power Conditions log for current enabled settings.
       Standby-to-ready is 23 seconds typical and 30 seconds maximum under normal conditions. Idle
       and Idle_A are separate published measurements at 35 degrees C; background SMART activity can
-      raise idle power. The 512-native and 512e/4Kn power blocks differ at 2TB and 4TB. A combined
-      active-workload average and sleep watts are not inferred. Unlisted interfaces and security
-      variants retain unverified defaults. Published watts apply only to the listed non-SED models.
-      SED/FIPS models retain researched RPM and state meanings but no wattage estimate because
-      encryption adds controller power; standard-model figures are not copied or arithmetically
-      adjusted.
+      raise idle power. The 512-native and 512e/4Kn power blocks differ at 2TB and 4TB. For the
+      standard models, ACTIVE is an equal-weight estimate from four typical operating readings
+      at 35°C and 6 Gb/s. It averages 4 KiB random read and write and 64 KiB sequential read and
+      write, all at queue depth 16 under standard power settings. Actual power depends on the
+      workload. Sleep watts are unpublished. SED/FIPS models have separate power requirements
+      because encryption adds controller power.
     variants:
       - match: ^ST10000NM0(02|17|23|25)B-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 7.82, IDLE_A: 7.85, IDLE_B: 6.12, IDLE_C: 3.68, STANDBY: 0.83, STANDBY_Z: 0.83 }
+        wattage: { ACTIVE: 10.74, IDLE: 7.82, IDLE_A: 7.85, IDLE_B: 6.12, IDLE_C: 3.68, STANDBY: 0.83, STANDBY_Z: 0.83 }
       - match: ^ST8000NM0(02|17|23|25)B-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 6.84, IDLE_A: 6.99, IDLE_B: 6.12, IDLE_C: 3.39, STANDBY: 0.87, STANDBY_Z: 0.87 }
+        wattage: { ACTIVE: 9.72, IDLE: 6.84, IDLE_A: 6.99, IDLE_B: 6.12, IDLE_C: 3.39, STANDBY: 0.87, STANDBY_Z: 0.87 }
       - match: ^ST6000NM0(04|19|25|27)B-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.86, IDLE_A: 5.94, IDLE_B: 4.49, IDLE_C: 1.81, STANDBY: 0.8, STANDBY_Z: 0.8 }
+        wattage: { ACTIVE: 8.84, IDLE: 5.86, IDLE_A: 5.94, IDLE_B: 4.49, IDLE_C: 1.81, STANDBY: 0.8, STANDBY_Z: 0.8 }
       - match: ^ST4000NM0(04|22|24)B-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.07, IDLE_A: 5.12, IDLE_B: 3.84, IDLE_C: 1.74, STANDBY: 0.85, STANDBY_Z: 0.85 }
+        wattage: { ACTIVE: 7.77, IDLE: 5.07, IDLE_A: 5.12, IDLE_B: 3.84, IDLE_C: 1.74, STANDBY: 0.85, STANDBY_Z: 0.85 }
       - match: ^ST2000NM0(04|17)B-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.07, IDLE_A: 5.12, IDLE_B: 3.84, IDLE_C: 1.74, STANDBY: 0.85, STANDBY_Z: 0.85 }
+        wattage: { ACTIVE: 7.77, IDLE: 5.07, IDLE_A: 5.12, IDLE_B: 3.84, IDLE_C: 1.74, STANDBY: 0.85, STANDBY_Z: 0.85 }
       - match: ^ST((8|10)000NM0(06|19|21)B|6000NM0(08|21|23)B|4000NM0(10|26|28)B|2000NM0(10|19)B)-.+$
         rpm: 7200
         source: datasheet
@@ -3562,25 +3572,25 @@ overlays:
       C 4 min and Z 15 min; read the drive Power Conditions log for current enabled settings.
       Standby-to-ready is 23 seconds typical and 30 seconds maximum under normal conditions. Idle
       and Idle_A are separate published measurements at 35 degrees C; background SMART activity can
-      raise idle power. The 512-native and 512e/4Kn power blocks differ at 2TB and 4TB. A combined
-      active-workload average and sleep watts are not inferred. Unlisted interfaces and security
-      variants retain unverified defaults. Published watts apply only to the listed non-SED models.
-      SED/FIPS models retain researched RPM and state meanings but no wattage estimate because
-      encryption adds controller power; standard-model figures are not copied or arithmetically
-      adjusted.
+      raise idle power. The 512-native and 512e/4Kn power blocks differ at 2TB and 4TB. For the
+      standard models, ACTIVE is an equal-weight estimate from four typical operating readings
+      at 35°C and 6 Gb/s. It averages 4 KiB random read and write and 64 KiB sequential read and
+      write, all at queue depth 16 under standard power settings. Actual power depends on the
+      workload. Sleep watts are unpublished. SED/FIPS models have separate power requirements
+      because encryption adds controller power.
     variants:
       - match: ^ST6000NM000B-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.86, IDLE_A: 5.94, IDLE_B: 4.49, IDLE_C: 1.81, STANDBY: 0.8, STANDBY_Z: 0.8 }
+        wattage: { ACTIVE: 8.84, IDLE: 5.86, IDLE_A: 5.94, IDLE_B: 4.49, IDLE_C: 1.81, STANDBY: 0.8, STANDBY_Z: 0.8 }
       - match: ^ST4000NM0(00|18)B-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.89, IDLE_A: 6.01, IDLE_B: 4.58, IDLE_C: 1.89, STANDBY: 0.82, STANDBY_Z: 0.82 }
+        wattage: { ACTIVE: 8.79, IDLE: 5.89, IDLE_A: 6.01, IDLE_B: 4.58, IDLE_C: 1.89, STANDBY: 0.82, STANDBY_Z: 0.82 }
       - match: ^ST2000NM000B-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.94, IDLE_A: 5.03, IDLE_B: 3.82, IDLE_C: 1.72, STANDBY: 0.81, STANDBY_Z: 0.81 }
+        wattage: { ACTIVE: 7.72, IDLE: 4.94, IDLE_A: 5.03, IDLE_B: 3.82, IDLE_C: 1.72, STANDBY: 0.81, STANDBY_Z: 0.81 }
       - match: ^ST(4000NM0(06|12)B|2000NM006B)-.+$
         rpm: 7200
         source: datasheet

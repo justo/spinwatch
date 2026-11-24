@@ -126,7 +126,7 @@ test('Toshiba OEM desktop and NAS models retain their own power evidence', () =>
 	expect(nas.variant?.wattage).toEqual({ ACTIVE: 8.02, IDLE_A: 4.41 });
 });
 
-test('MG09ACP uses its own RPM and the MG09ACA table keeps Idle A separate', () => {
+test('MG09ACP uses the published read/write value and MG09ACA keeps Idle A separate', () => {
 	const standard = describeDrive('TOSHIBA MG09ACA18TE');
 	expect(standard.variant?.wattage?.IDLE_A).toBe(4.16);
 	expect(standard.variant?.wattage?.IDLE).toBeUndefined();
@@ -134,7 +134,7 @@ test('MG09ACP uses its own RPM and the MG09ACA table keeps Idle A separate', () 
 	const sed = describeDrive('TOSHIBA MG09ACP18TE');
 	expect(sed.name).toBe('Toshiba MG09ACP Enterprise Capacity HDD');
 	expect(sed.variant?.rpm).toBe(7200);
-	expect(sed.variant?.wattage).toBeUndefined();
+	expect(sed.variant?.wattage).toEqual({ ACTIVE: 8.35 });
 	expect(describeDrive('TOSHIBA MG09ACP18TEY').generic).toBe(true);
 });
 

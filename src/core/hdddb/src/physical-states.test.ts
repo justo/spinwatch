@@ -462,11 +462,16 @@ test('a shared legacy manual does not spread mappings to unlisted Deskstar model
 	}
 });
 
-test('MG09 published idle wattage does not claim an undocumented spindle speed or sleep wattage', () => {
-	for (const model of ['MG09ACA18TE', 'MG09ACA14TE', 'MG09ACA12TE'] as const) {
+test('MG09 uses the typical read/write figure for each capacity', () => {
+	for (const [model, active] of [
+		['MG09ACA18TE', 8.35],
+		['MG09ACA14TE', 7.96],
+		['MG09ACA12TE', 7.43],
+	] as const) {
 		const full = `TOSHIBA ${model}`;
 		const spec = matchSpec(full);
 		const variant = resolveVariant(full, spec);
+		expect(variant?.wattage?.ACTIVE).toBe(active);
 		expect(variant?.wattage?.SLEEP).toBeUndefined();
 		expect(spec.power_mgmt).toBe('unknown');
 		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
@@ -1213,20 +1218,30 @@ test('MG10-D uses separate SATA 512e and 512n power blocks', () => {
 
 test('Exos 7E10 SATA profiles keep capacity and sector-format power blocks separate', () => {
 	for (const [capacity, suffixes, watts] of [
-		['10000', ['002', '017', '023', '025'], [7.82, 7.85, 6.12, 3.68, 0.83]],
-		['8000', ['002', '017', '023', '025'], [6.84, 6.99, 6.12, 3.39, 0.87]],
-		['6000', ['004', '019', '025', '027'], [5.86, 5.94, 4.49, 1.81, 0.8]],
-		['4000', ['004', '022', '024'], [5.07, 5.12, 3.84, 1.74, 0.85]],
-		['2000', ['004', '017'], [5.07, 5.12, 3.84, 1.74, 0.85]],
-		['6000', ['000'], [5.86, 5.94, 4.49, 1.81, 0.8]],
-		['4000', ['000', '018'], [5.89, 6.01, 4.58, 1.89, 0.82]],
-		['2000', ['000'], [4.94, 5.03, 3.82, 1.72, 0.81]],
+		['10000', ['002', '017', '023', '025'], [10.74, 7.82, 7.85, 6.12, 3.68, 0.83]],
+		['8000', ['002', '017', '023', '025'], [9.72, 6.84, 6.99, 6.12, 3.39, 0.87]],
+		['6000', ['004', '019', '025', '027'], [8.84, 5.86, 5.94, 4.49, 1.81, 0.8]],
+		['4000', ['004', '022', '024'], [7.77, 5.07, 5.12, 3.84, 1.74, 0.85]],
+		['2000', ['004', '017'], [7.77, 5.07, 5.12, 3.84, 1.74, 0.85]],
+		['6000', ['000'], [8.84, 5.86, 5.94, 4.49, 1.81, 0.8]],
+		['4000', ['000', '018'], [8.79, 5.89, 6.01, 4.58, 1.89, 0.82]],
+		['2000', ['000'], [7.72, 4.94, 5.03, 3.82, 1.72, 0.81]],
 	] as const)
 		for (const suffix of suffixes) {
 			const full = `ST${capacity}NM${suffix}B-example`,
 				spec = matchSpec(full),
 				v = resolveVariant(full, spec);
-			const [idle, a, b, c, standby] = watts;
+			const [active, idle, a, b, c, standby] = watts;
+			expect(v?.wattage).toEqual({
+				ACTIVE: active,
+				IDLE: idle,
+				IDLE_A: a,
+				IDLE_B: b,
+				IDLE_C: c,
+				STANDBY: standby,
+				STANDBY_Z: standby,
+			});
+			expect(spec.notes).toContain('equal-weight estimate');
 			expect(spec.name).toBe('Seagate Exos 7E10');
 			expect(spec.power_mgmt).toBe('epc');
 			expect(resolveTierEntry('IDLE_B', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
