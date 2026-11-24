@@ -6,6 +6,7 @@ import { prepareMigration, type MigrationBackup } from './premigrate';
 import { prepareDatabaseFile, restrictBackupDirectory } from './files';
 import { upsertIdentity, type IdentityFields } from './identities';
 import { recordStandbyChange } from './queries/changeMarkers';
+import { addGrowth, addSession, pruneRollup, storedSession } from '../ioRollup/rollup';
 
 // One process observed touching the pool around a wake event.
 export type WakeAttribution = {
@@ -402,6 +403,7 @@ export function pruneRetention(
 		// when retention matters most.
 		const vdevStates = db.prepare('DELETE FROM vdev_state_history WHERE recorded_at < ?').run(cutoff).changes;
 		db.prepare('DELETE FROM platter_busy_hourly WHERE hour_start + 3600 <= ?').run(cutoff);
+		pruneRollup(db, cutoff);
 		// Count wake_events explicitly rather than via `.changes`: a wake's member
 		// rows (wake_event_disks) and attributions cascade-delete, and bun's
 		// `.changes` includes those cascaded rows — which would overcount wakes.
@@ -501,8 +503,13 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
 					s.identity ? upsertIdentity(db, s.identity, s.started_at) : null,
 				);
 				s.id = Number(r.lastInsertRowid);
+				const stored = storedSession(db, s.id);
+				if (stored) addSession(db, stored);
 			} else {
+				const before = storedSession(db, s.id);
 				update.run(s.ended_at, s.read_count, s.write_count, s.sample_count, s.active_seconds, s.open ? 1 : 0, s.id);
+				const after = storedSession(db, s.id);
+				if (before && after) addGrowth(db, before, after);
 			}
 		}
 		return sessions.length;

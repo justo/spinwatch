@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { matchSpec, resolveTier } from '@spinwatch/hdddb';
 import { recordMarker, standbyMarkerLabel } from './queries/changeMarkers';
+import { backfillRollup } from '../ioRollup/rollup';
 
 // Ordered, idempotent migrations applied on boot, each id recorded in
 // `schema_migrations` so it never runs twice.
@@ -483,6 +484,30 @@ export const migrations: Migration[] = [
           SELECT (bucket_start / 3600) * 3600, disk_id, SUM(io_ticks), SUM(reset = 0) * 60
             FROM platter_io GROUP BY disk_id, bucket_start / 3600;
       `);
+		},
+	},
+	{
+		id: 26,
+		name: 'hourly IO per pool and process (#564)',
+		up(db) {
+			// io_sessions keeps 7 days; this keeps IO attribution for as long as power
+			// history. Pruned with disk_states by retention_days.
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS io_rollup_hourly (
+          pool           TEXT NOT NULL,
+          hour_start     INTEGER NOT NULL,
+          proc_key       TEXT NOT NULL,
+          identity_id    INTEGER,
+          process_name   TEXT NOT NULL,
+          active_seconds REAL NOT NULL DEFAULT 0,
+          read_count     REAL NOT NULL DEFAULT 0,
+          write_count    REAL NOT NULL DEFAULT 0,
+          sessions       INTEGER NOT NULL DEFAULT 0,
+          last_at        INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (pool, hour_start, proc_key)
+        ) WITHOUT ROWID;
+      `);
+			backfillRollup(db);
 		},
 	},
 ];

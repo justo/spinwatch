@@ -92,3 +92,28 @@ export type FleetPowerDrive = {
 };
 
 export type FleetPower = { from: number; to: number; drives: FleetPowerDrive[] };
+
+// IO attribution for one drive's pool over a window (GET /api/disks/:id/io), from
+// the hourly rollup. IO is per pool, since fanotify cannot tell which member
+// served a read; wakes are this drive's.
+export type DriveIoProcess = {
+	key: string; // 'i:<identity id>' or 'n:<process name>'
+	name: string;
+	identity_id: number | null;
+	active_seconds: number;
+	reads: number;
+	writes: number;
+	sessions: number;
+	wakes: number;
+	last_seen: number | null;
+	bins: number[]; // active seconds per bin
+};
+
+export type DriveIo = {
+	pool: string | null;
+	from: number;
+	to: number;
+	edges: number[];
+	processes: DriveIoProcess[];
+	others: { processes: number; active_seconds: number; wakes: number } | null;
+};

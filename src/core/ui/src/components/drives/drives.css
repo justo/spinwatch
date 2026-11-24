@@ -690,10 +690,13 @@
 }
 .sw-dd__strip {
 	display: inline-flex;
-	gap: 2px;
+	gap: 1px;
+	width: 168px;
+	max-width: 100%;
 }
 .sw-dd__strip > span {
-	width: 14px;
+	flex: 1 1 0;
+	min-width: 1px;
 	height: 10px;
 	background: var(--ink-3);
 }

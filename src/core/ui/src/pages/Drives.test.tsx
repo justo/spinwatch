@@ -110,6 +110,27 @@ function mockApi(disks: Disk[], f?: FleetPower) {
 	const power = vi.spyOn(api, 'getDrivePower').mockImplementation(async id => drivePower(id));
 	vi.spyOn(api, 'getEvents').mockResolvedValue([]);
 	vi.spyOn(api, 'getActivity').mockResolvedValue([]);
+	vi.spyOn(api, 'getDriveIo').mockResolvedValue({
+		pool: 'tank',
+		from: NOW - 86_400,
+		to: NOW,
+		edges: [NOW - 86_400, NOW - 43_200, NOW],
+		processes: [
+			{
+				key: 'i:3',
+				name: 'rsync',
+				identity_id: 3,
+				active_seconds: 600,
+				reads: 10,
+				writes: 0,
+				sessions: 2,
+				wakes: 1,
+				last_seen: NOW - 100,
+				bins: [0, 600],
+			},
+		],
+		others: { processes: 4, active_seconds: 30, wakes: 0 },
+	});
 	vi.spyOn(api, 'getDisk').mockImplementation(async id => disks.find(d => d.id === id)!);
 	vi.spyOn(api, 'getInspection').mockResolvedValue({ generated_at: 0, recording: true, coverage_24h: 1, pools: [] });
 	return { power };
@@ -303,4 +324,13 @@ describe('below the timeline', () => {
 		expect(await screen.findByText('An alert about this drive')).toBeInTheDocument();
 		expect(screen.getByText('A drive database note.')).toBeInTheDocument();
 	});
+});
+
+test('IO attribution follows the range and lists processes with wakes caused', async () => {
+	mockApi([disk()]);
+	const io = vi.mocked(api.getDriveIo);
+	renderAt('/drives?range=all');
+	expect(await screen.findByRole('link', { name: 'rsync' })).toHaveAttribute('href', '/processes/3');
+	expect(screen.getByText('4 more processes:', { exact: false })).toBeInTheDocument();
+	expect(io).toHaveBeenLastCalledWith(1, expect.objectContaining({ from: 'all', bin: 'week' }), expect.anything());
 });

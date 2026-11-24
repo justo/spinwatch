@@ -62,3 +62,12 @@ export function dayEdges(from: number, to: number, tz: string): number[] {
 	out.push(to);
 	return out;
 }
+
+// Every seventh local midnight; a range longer than MAX_BINS weeks widens the stride.
+export function weekEdges(from: number, to: number, tz: string): number[] {
+	const days = dayEdges(from, to, tz);
+	const stride = 7 * Math.max(1, Math.ceil((days.length - 1) / 7 / 200));
+	const out = days.filter((_, i) => i % stride === 0 && i < days.length - 1);
+	out.push(to);
+	return out;
+}

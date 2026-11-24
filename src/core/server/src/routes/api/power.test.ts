@@ -93,3 +93,24 @@ describe('GET /power', () => {
 		expect(body.drives[0]!.totals.saved_wh).toBeCloseTo(2 * 4.2);
 	});
 });
+
+describe('GET /disks/:id/io', () => {
+	test('serves hourly, daily and weekly bins, and refuses anything else', async () => {
+		const { api } = setup();
+		const hourly = (await (await api.request(`http://x/disks/1/io?from=${T0}&to=${T0 + 4 * H}`)).json()) as {
+			edges: number[];
+			pool: string;
+		};
+		expect(hourly.edges).toHaveLength(5);
+		expect(hourly.pool).toBe('tank');
+		const weekly = (await (
+			await api.request(`http://x/disks/1/io?from=${T0}&to=${T0 + 60 * 86_400}&bin=week&tz=UTC`)
+		).json()) as { edges: number[] };
+		expect(weekly.edges.length).toBeGreaterThanOrEqual(9);
+		expect(weekly.edges.length).toBeLessThanOrEqual(11);
+		for (const q of ['bin=day&tz=Nowhere/Place', 'bin=month', `from=0&to=${T0}`]) {
+			expect((await api.request(`http://x/disks/1/io?${q}`)).status).toBe(400);
+		}
+		expect((await api.request('http://x/disks/9/io')).status).toBe(404);
+	});
+});

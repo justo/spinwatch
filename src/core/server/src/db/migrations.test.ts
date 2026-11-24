@@ -86,6 +86,7 @@ describe('the consolidated baseline', () => {
 			'disk_states',
 			'disks',
 			'hdddb_state',
+			'io_rollup_hourly',
 			'io_sessions',
 			'kb_backfill_runs',
 			'kb_program_content',
