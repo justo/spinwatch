@@ -983,7 +983,7 @@ test('HC570 and HC580 retain precise reduced-RPM meanings while APM makes coarse
 			expect(resolveTierEntry('ACTIVE or IDLE', spec).source).toBe('fallback');
 			expect(spec.notes).toContain('maximum 30 s');
 		}
-	for (const model of ['WUH722222BLE6L4', 'WUH722222ALN6L4', 'WUH722424ALE604', 'WUH722424AL5204']) {
+	for (const model of ['WUH722222BLE6L4', 'WUH722222ALN6L4', 'WUH722424AL5204']) {
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 		expect(describeDrive(model).researched).toBe(false);
 	}
@@ -2055,6 +2055,7 @@ test('manufacturer-listed OEM Ultrastar codes gain RPM without borrowing legacy-
 		['HC550', ['WUH721816ALE601', 'WUH721816ALE604', 'WUH721818ALE601', 'WUH721818ALE604']],
 		['HC560', ['WUH722020BLE601', 'WUH722020BLE604']],
 		['HC570', ['WUH722222ALE604']],
+		['HC580', ['WUH722424ALE604']],
 	] as const) {
 		for (const code of codes) {
 			for (const prefix of ['', 'WDC ', 'WDC  ']) {
@@ -2063,6 +2064,7 @@ test('manufacturer-listed OEM Ultrastar codes gain RPM without borrowing legacy-
 					v = resolveVariant(model, spec);
 				expect(spec.name).toBe(`Western Digital Ultrastar DC ${family}`);
 				expect(spec.power_mgmt).toBe('unknown');
+				expect(v?.rpm).toBe(7200);
 				expect(v?.wattage).toBeUndefined();
 				expect(spec.notes).toContain('Power Disable');
 				expect(resolveTierEntry('IDLE_C', spec).source).not.toBe('researched');
@@ -2084,11 +2086,24 @@ test('manufacturer-listed OEM Ultrastar codes gain RPM without borrowing legacy-
 		'WUH722222ALE601',
 		'WUH721414ALE604',
 		'WDC WUH721414ALE601',
-		'WUH722424ALE604',
+		'WUH722422ALE604',
 		'HUH721212ALE601',
 	]) {
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 	}
+});
+
+test('nearline SAS models expose their catalog values without ATA state mappings', () => {
+	for (const [model, idleA, standbyZ] of [
+		['ST16000NM002G', 5.31, 1.34],
+		['WDC WUH721414AL5204', 5.9, 1.5],
+	] as const) {
+		const spec = matchSpec(model);
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(spec.states).toBeUndefined();
+		expect(resolveVariant(model, spec)?.wattage).toMatchObject({ IDLE_A: idleA, STANDBY_Z: standbyZ });
+	}
+	expect(describeDrive('ST16000NM004G').generic).toBe(true);
 });
 
 test('catalog-only HC560-A idle remains Idle_A while OEM normal-idle measurements retain their own rows', () => {
