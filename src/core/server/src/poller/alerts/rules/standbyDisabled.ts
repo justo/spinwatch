@@ -74,7 +74,8 @@ function diskDraft(m: Member, members: Member[]): RuleDraft {
 				.filter((v): v is string => v !== null && /^\d+$/.test(v)),
 		),
 	];
-	const mates = target.length > 0 ? ` Its pool-mates are set to ${target.map(v => `${v} min`).join(' and ')}.` : '';
+	const mates =
+		target.length > 0 ? ` The other pool members are set to ${target.map(v => `${v} min`).join(' and ')}.` : '';
 	return {
 		key: `disk:${m.diskId}`,
 		severity: 'warn',

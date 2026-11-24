@@ -256,6 +256,16 @@ the timer a drive actually honours is longer than both reported values, the read
 hold it awake. That is **silent**: the drive simply never sleeps and nothing flags
 it, so it ranks above the loud rows here.
 
+### 16. Drive power estimates — #565
+
+`src/core/server/src/power/compute.ts` prices recorded power states with hdddb
+datasheet wattage, and splits ATA 0xFF time by measured `io_ticks`: busy →
+ACTIVE, the rest → IDLE. Saved-by-standby rests only on the datasheet idle and
+standby figures; used energy and draw also rest on the split, and `io_ticks`
+measures time with a request in flight, not seek work. Both are **silent**: a
+wrong figure is just a wrong number on the Drives page. A wall-meter capture on
+the array settles both (`CAPTURE-REQUESTS.md` §21).
+
 ## What this does not cover
 
 - **#247**: CI builds the images and never boots one, so nothing here is even

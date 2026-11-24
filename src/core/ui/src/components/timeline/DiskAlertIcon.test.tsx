@@ -8,8 +8,9 @@ const mk = (o: Partial<Alert> & { id: number }): Alert => ({
 	key: `r:${o.id}`,
 	rule: 'r',
 	severity: 'warn',
-	title: 'Not sleeping like its pool-mates',
-	detail: 'No standby in 48h; pool-mates slept 6 and 7 times. Set to Always On, pool-mates 30 min.',
+	title: 'No standby while other pool members enter it',
+	detail:
+		'No standby in 48h; other pool members entered standby 6 and 7 times. Set to Always On; other pool members 30 min.',
 	context: null,
 	surface: 'inline',
 	disk_id: 3,
@@ -27,7 +28,7 @@ test('carries the inline alert for its drive in the tooltip', () => {
 	render(<DiskAlertIcon diskId={3} />);
 	const icon = screen.getByTestId('disk-alert-icon');
 	expect(icon.getAttribute('title')).toBe(
-		'Not sleeping like its pool-mates\nNo standby in 48h; pool-mates slept 6 and 7 times. Set to Always On, pool-mates 30 min.',
+		'No standby while other pool members enter it\nNo standby in 48h; other pool members entered standby 6 and 7 times. Set to Always On; other pool members 30 min.',
 	);
 });
 

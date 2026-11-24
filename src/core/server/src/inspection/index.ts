@@ -116,7 +116,7 @@ type DiskData = { lastSleep: number | null; tier: string | null };
 const pct = (share: number) => `${Math.round(share * 100)}%`;
 const hours = (s: number) => (s >= DAY * 2 ? `${Math.round(s / DAY)}d` : `${Math.round(s / 3600)}h`);
 const times = (n: number) => `${n} time${n === 1 ? '' : 's'}`;
-const naps = (n: number) => `${n} nap${n === 1 ? '' : 's'}`;
+const naps = (n: number) => `${n} standby period${n === 1 ? '' : 's'}`;
 const ago = (now: number, t: number | null) => (t === null ? 'never observed' : `${hours(now - t)} ago`);
 const since = (now: number, t: number) =>
 	now - t < 3600 ? `${Math.max(1, Math.round((now - t) / 60))}m ago` : ago(now, t);
@@ -406,7 +406,7 @@ function poolSleepShare(ctx: Ctx, pool: string): InspectionCheck {
 function poolRestart(ctx: Ctx, pool: string, members: Member[]): InspectionCheck {
 	const lost = members.filter(m => ctx.standby.reasons.get(m.diskId) === 'lost').length;
 	const all = lost > 0 && lost === members.length;
-	const base = { id: 'restart', input: 'Stopped sleeping after restart', issues: [127], status: 'shipped' as const };
+	const base = { id: 'restart', input: 'Standby lost after restart', issues: [127], status: 'shipped' as const };
 	let c: InspectionCheck;
 	if (!ctx.recording) c = check({ ...base, verdict: 'unknown', summary: PAUSED });
 	else if (!ctx.standby.covered)
@@ -744,7 +744,7 @@ function diskSleep(ctx: Ctx, m: Member, data: DiskData): InspectionCheck {
 	const count = sleepCount(ctx.db, m.diskId, ctx.now - WAKE_WINDOW, ctx.now + 1);
 	return check({
 		id: 'sleep',
-		input: 'Is it sleeping (state history)',
+		input: 'Standby share (state history)',
 		issues: [220],
 		status: 'shipped',
 		verdict: share === null || data.tier === 'unreadable' || data.tier === 'unsupported' ? 'unknown' : 'info',
@@ -756,11 +756,11 @@ function diskSleep(ctx: Ctx, m: Member, data: DiskData): InspectionCheck {
 					: share === null
 						? `Not observed for a full 24h yet; ${naps(count)} so far.`
 						: data.lastSleep === null
-							? 'Never observed asleep.'
-							: `Asleep ${pct(share)} of the last 24h; ${naps(count)} in 7d.`,
+							? 'Never observed in standby.'
+							: `In standby ${pct(share)} of the last 24h; ${naps(count)} in 7d.`,
 		facts: [
-			{ label: 'Asleep, last 24h', value: share === null || data.tier === 'unsupported' ? 'unknown' : pct(share) },
-			{ label: 'Naps, 7d', value: String(count) },
+			{ label: 'Standby, last 24h', value: share === null || data.tier === 'unsupported' ? 'unknown' : pct(share) },
+			{ label: 'Standby periods, 7d', value: String(count) },
 			{ label: 'Last asleep', value: ago(ctx.now, data.lastSleep) },
 		],
 	});
@@ -796,7 +796,7 @@ function diskRestart(ctx: Ctx, pool: string, m: Member, data: DiskData): Inspect
 		{ label: 'Last asleep', value: ago(ctx.now, data.lastSleep) },
 		{ label: 'SpinWatch starts since', value: String(restarts.n) },
 	];
-	const base = { id: 'restart', input: 'Stopped sleeping after restart', issues: [127], status: 'shipped' as const };
+	const base = { id: 'restart', input: 'Standby lost after restart', issues: [127], status: 'shipped' as const };
 	let c: InspectionCheck;
 	if (!ctx.recording) c = check({ ...base, verdict: 'unknown', summary: PAUSED, facts });
 	else if (reason === 'lost' && !ctx.standby.covered)
@@ -819,13 +819,13 @@ function diskRestart(ctx: Ctx, pool: string, m: Member, data: DiskData): Inspect
 function diskPeers(ctx: Ctx, pool: string, m: Member, members: Member[]): InspectionCheck {
 	const base = {
 		id: 'peers',
-		input: 'Pool member not sleeping like its peers',
+		input: 'Standby vs. other pool members',
 		issues: [291],
 		status: 'shipped' as const,
 	};
 	const o = ctx.peers.get(m.diskId);
 	if (pool === '' || members.length < 2 || !o)
-		return check({ ...base, verdict: 'none', summary: 'No pool-mates to compare against.' });
+		return check({ ...base, verdict: 'none', summary: 'No other pool members to compare against.' });
 	const window = hours(ctx.now - o.from);
 	const best = Math.max(0, ...o.peers.map(p => p.naps));
 	const facts = [
@@ -833,21 +833,25 @@ function diskPeers(ctx: Ctx, pool: string, m: Member, members: Member[]): Inspec
 		...o.peers.map(p => ({ label: p.name, value: naps(p.naps) })),
 	];
 	const copy: Record<PeerObservation['outcome'], { verdict: InspectionCheck['verdict']; summary: string }> = {
-		raises: { verdict: 'flag', summary: `No standby in ${window} while a pool-mate slept ${times(best)}.` },
+		raises: {
+			verdict: 'flag',
+			summary: `No standby in ${window} while another pool member entered standby ${times(best)}.`,
+		},
 		not_recording: { verdict: 'unknown', summary: PAUSED },
 		unsupported: { verdict: 'unknown', summary: NOT_READ },
 		too_soon: { verdict: 'unknown', summary: `Only ${window} in the pool — too soon to compare.` },
 		under_observed: { verdict: 'unknown', summary: `SpinWatch observed under half of the last ${window}.` },
 		slept: {
 			verdict: 'ok',
-			summary: o.ownNaps > 0 ? `Slept ${times(o.ownNaps)} in ${window}.` : `Asleep through the last ${window}.`,
+			summary:
+				o.ownNaps > 0 ? `Entered standby ${times(o.ownNaps)} in ${window}.` : `In standby through the last ${window}.`,
 		},
 		unobserved: { verdict: 'unknown', summary: `Never read as awake or asleep in the last ${window}.` },
-		standby_lost: { verdict: 'info', summary: 'Not sleeping, but the restart row above explains it.' },
-		always_on: { verdict: 'info', summary: 'Not sleeping, but HDD Standby is Always On — see that row.' },
+		standby_lost: { verdict: 'info', summary: 'No standby, but the restart row above explains it.' },
+		always_on: { verdict: 'info', summary: 'No standby, but HDD Standby is Always On — see that row.' },
 		peers_did_not_sleep: {
 			verdict: 'info',
-			summary: `No standby in ${window}, but no pool-mate slept ${MIN_PEER_NAPS}+ times either.`,
+			summary: `No standby in ${window}, but no other pool member entered standby ${MIN_PEER_NAPS}+ times either.`,
 		},
 	};
 	const remedy =

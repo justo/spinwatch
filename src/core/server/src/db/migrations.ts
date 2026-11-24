@@ -465,6 +465,26 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 25,
+		name: 'hourly busy time per drive (#564)',
+		up(db) {
+			// Outlives platter_io's 30 days so a month or all-time power estimate can
+			// split ACTIVE-or-IDLE time by measured busy time. Pruned with disk_states.
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS platter_busy_hourly (
+          hour_start       INTEGER NOT NULL,
+          disk_id          INTEGER NOT NULL REFERENCES disks(id) ON DELETE CASCADE,
+          io_ticks         INTEGER NOT NULL DEFAULT 0,
+          measured_seconds INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (disk_id, hour_start)
+        ) WITHOUT ROWID;
+        INSERT OR IGNORE INTO platter_busy_hourly (hour_start, disk_id, io_ticks, measured_seconds)
+          SELECT (bucket_start / 3600) * 3600, disk_id, SUM(io_ticks), SUM(reset = 0) * 60
+            FROM platter_io GROUP BY disk_id, bucket_start / 3600;
+      `);
+		},
+	},
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations

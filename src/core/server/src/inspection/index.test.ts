@@ -268,7 +268,7 @@ describe('buildSleepInspection', () => {
 
 		const peers = (id: number) => find(disks.find(d => d.disk_id === id)!.checks, 'peers');
 		expect(peers(sda).verdict).toBe('flag');
-		expect(peers(sda).facts).toContainEqual({ label: '/dev/sdb', value: '3 naps' });
+		expect(peers(sda).facts).toContainEqual({ label: '/dev/sdb', value: '3 standby periods' });
 		expect(find(disks.find(d => d.disk_id !== sda)!.checks, 'peers').verdict).toBe('ok');
 	});
 
@@ -331,7 +331,7 @@ describe('buildSleepInspection', () => {
 		const c = find(buildSleepInspection(db, NOW).pools[0]!.disks.find(d => d.disk_id === sda)!.checks, 'peers');
 
 		expect(c.verdict).toBe('ok');
-		expect(c.summary).toBe('Asleep through the last 2d.');
+		expect(c.summary).toBe('In standby through the last 2d.');
 	});
 
 	test('a pool hosting the system dataset gets no busy flag, as pool_appdata gives none', () => {
@@ -467,7 +467,7 @@ describe('buildSleepInspection', () => {
 		const c = find(buildSleepInspection(db, NOW).pools[0]!.disks[0]!.checks, 'sleep');
 
 		expect(c.verdict).toBe('info');
-		expect(c.summary).toBe('Never observed asleep.');
+		expect(c.summary).toBe('Never observed in standby.');
 	});
 
 	test('flagged pool rows lead, placement first, each with its remedy (#533)', () => {

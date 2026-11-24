@@ -1,0 +1,68 @@
+import type { Database } from 'bun:sqlite';
+import { Hono } from 'hono';
+import { getConfig } from '../../db/index';
+import { listActiveDisks } from '../../db/queries/disks';
+import { dayEdges, isTimeZone, MAX_BINS, stepEdges } from '../../power/edges';
+import { drivePower, firstReading, fleetPower } from '../../power/load';
+import { diskAbsenceCutoff } from '../../presence';
+
+const DAY = 86_400;
+
+type Window = { from: number; to: number } | { error: string };
+
+// `from=all` starts at the drive's first reading, or the fleet's.
+function parseWindow(q: (k: string) => string | undefined, first: () => number | null, now: number): Window {
+	const toRaw = q('to');
+	const to = toRaw === undefined ? now : Number(toRaw);
+	if (!Number.isInteger(to)) return { error: 'to must be unix seconds' };
+	const fromRaw = q('from');
+	const from = fromRaw === 'all' ? (first() ?? to - DAY) : fromRaw === undefined ? to - DAY : Number(fromRaw);
+	if (!Number.isInteger(from)) return { error: "from must be unix seconds or 'all'" };
+	if (from >= to) return { error: 'from must be before to' };
+	return { from: Math.min(from, to - 1), to };
+}
+
+export function powerRoutes(db: Database) {
+	const app = new Hono();
+
+	app.get('/disks/:id/power', c => {
+		const id = Number(c.req.param('id'));
+		if (!Number.isInteger(id)) return c.json({ error: 'id must be an integer' }, 400);
+		const now = Math.floor(Date.now() / 1000);
+		const w = parseWindow(
+			k => c.req.query(k),
+			() => firstReading(db, id),
+			now,
+		);
+		if ('error' in w) return c.json({ error: w.error }, 400);
+		const bin = c.req.query('bin') ?? '300';
+		let edges: number[];
+		if (bin === 'day') {
+			const tz = c.req.query('tz') ?? 'UTC';
+			if (!isTimeZone(tz)) return c.json({ error: 'tz must be an IANA time zone' }, 400);
+			edges = dayEdges(w.from, w.to, tz);
+		} else {
+			const step = Number(bin);
+			if (!Number.isInteger(step) || step < 60) return c.json({ error: "bin must be seconds (≥60) or 'day'" }, 400);
+			if ((w.to - w.from) / step > MAX_BINS) return c.json({ error: `bin gives more than ${MAX_BINS} bins` }, 400);
+			edges = stepEdges(w.from, w.to, step);
+		}
+		if (edges.length - 1 > MAX_BINS) return c.json({ error: `more than ${MAX_BINS} bins` }, 400);
+		const result = drivePower(db, id, { ...w, edges }, now);
+		return result ? c.json(result) : c.json({ error: 'not found' }, 404);
+	});
+
+	app.get('/power', c => {
+		const now = Math.floor(Date.now() / 1000);
+		const w = parseWindow(
+			k => c.req.query(k),
+			() => firstReading(db),
+			now,
+		);
+		if ('error' in w) return c.json({ error: w.error }, 400);
+		const ids = (listActiveDisks(db, diskAbsenceCutoff(getConfig(db), now)) as { id: number }[]).map(d => d.id);
+		return c.json(fleetPower(db, ids, w, now));
+	});
+
+	return app;
+}

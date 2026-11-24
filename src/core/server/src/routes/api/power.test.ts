@@ -1,0 +1,95 @@
+import { describe, expect, test } from 'bun:test';
+import type { DrivePower, FleetPower } from '@spinwatch/shared';
+import { openMemoryDb } from '../../db';
+import { insertPlatterIo, prunePlatterIo } from '../../db/queries/platterIo';
+import { EventStream } from '../../stream';
+import { apiRoutes } from './index';
+
+const H = 3600;
+const T0 = 1_700_000_000 - (1_700_000_000 % H);
+const NOW = Math.floor(Date.now() / 1000);
+
+function setup(model = 'ST18000NT001-3LU101') {
+	const db = openMemoryDb();
+	db.prepare('INSERT INTO disks (id, serial, model, last_seen_at) VALUES (1, ?, ?, ?)').run('SERIAL123', model, NOW);
+	db.prepare("INSERT INTO pool_memberships (disk_id, pool, device, joined_at) VALUES (1, 'tank', '/dev/sda', ?)").run(
+		T0,
+	);
+	db.prepare('INSERT INTO power_poll_spans (started_at, last_at) VALUES (?, ?)').run(T0, NOW + 60);
+	const state = db.prepare('INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at) VALUES (1, ?, ?, ?)');
+	state.run('ACTIVE', 'spinning', T0);
+	state.run('STANDBY', 'sleep', T0 + H);
+	state.run('ACTIVE', 'spinning', T0 + 3 * H);
+	return { db, api: apiRoutes(db, new EventStream()) };
+}
+
+const minute = (start: number, io_ticks: number) => ({
+	bucket_start: start,
+	disk_id: 1,
+	reset: false,
+	reads: io_ticks > 0 ? 1 : 0,
+	writes: 0,
+	sectors_read: 0,
+	sectors_written: 0,
+	io_ticks,
+	sampled_from: start,
+	sampled_to: start + 60,
+});
+
+describe('platter_busy_hourly', () => {
+	test('each newly stored minute adds to its hour once, and outlives platter_io', () => {
+		const { db } = setup();
+		insertPlatterIo(db, [minute(T0, 1000), minute(T0 + 60, 2000)]);
+		insertPlatterIo(db, [minute(T0 + 60, 2000), minute(T0 + H, 500)]);
+		prunePlatterIo(db, 1, T0 + 10 * 86_400);
+		expect(db.prepare('SELECT * FROM platter_busy_hourly ORDER BY hour_start').all()).toEqual([
+			{ hour_start: T0, disk_id: 1, io_ticks: 3000, measured_seconds: 120 },
+			{ hour_start: T0 + H, disk_id: 1, io_ticks: 500, measured_seconds: 60 },
+		]);
+	});
+});
+
+describe('GET /disks/:id/power', () => {
+	test('prices a window from stored states and busy time', async () => {
+		const { db, api } = setup();
+		insertPlatterIo(db, [minute(T0, 60_000)]);
+		const res = await api.request(`http://x/disks/1/power?from=${T0}&to=${T0 + 4 * H}&bin=3600`);
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as DrivePower;
+		expect(body.wattage_source).toBe('datasheet');
+		expect(body.bins).toHaveLength(4);
+		expect(body.totals.busy_seconds).toBe(60);
+		expect(body.totals.saved_wh).toBeCloseTo(2 * (5.2 - 1));
+		expect(body.totals.used_wh).toBeCloseTo((60 * 7.5) / H + (2 * H - 60) * (5.2 / H) + 2);
+		expect(body.now.reading).toBe('ACTIVE');
+		expect(body.now.since).toBe(T0 + 3 * H);
+	});
+
+	test('from=all starts at the first reading; day bins follow the time zone', async () => {
+		const { api } = setup();
+		const body = (await (
+			await api.request(`http://x/disks/1/power?from=all&to=${T0 + 3 * 86_400}&bin=day&tz=UTC`)
+		).json()) as DrivePower;
+		expect(body.from).toBe(T0);
+		expect(body.bins.length).toBeGreaterThanOrEqual(3);
+		expect(body.bins[1]!.from % 86_400).toBe(0);
+	});
+
+	test('refuses bad parameters', async () => {
+		const { api } = setup();
+		for (const q of ['bin=10', 'bin=day&tz=Nowhere/Place', `from=${T0}&to=${T0}`, `from=0&to=${T0}&bin=60`]) {
+			expect((await api.request(`http://x/disks/1/power?${q}`)).status).toBe(400);
+		}
+		expect((await api.request('http://x/disks/9/power')).status).toBe(404);
+	});
+});
+
+describe('GET /power', () => {
+	test('one entry per active drive, with 24 hourly bins', async () => {
+		const { api } = setup();
+		const body = (await (await api.request(`http://x/power?from=${T0}&to=${T0 + 4 * H}`)).json()) as FleetPower;
+		expect(body.drives).toHaveLength(1);
+		expect(body.drives[0]!.day).toHaveLength(24);
+		expect(body.drives[0]!.totals.saved_wh).toBeCloseTo(2 * 4.2);
+	});
+});

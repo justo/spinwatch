@@ -29,12 +29,16 @@ export function insertPlatterIo(db: Database, buckets: PlatterIoBucket[]): numbe
     INSERT OR IGNORE INTO platter_io
       (bucket_start, disk_id, reset, reads, writes, sectors_read, sectors_written, io_ticks, sampled_from, sampled_to)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+	const hourly = db.prepare(`
+    INSERT INTO platter_busy_hourly (hour_start, disk_id, io_ticks, measured_seconds) VALUES (?, ?, ?, ?)
+    ON CONFLICT (disk_id, hour_start) DO UPDATE SET
+      io_ticks = io_ticks + excluded.io_ticks, measured_seconds = measured_seconds + excluded.measured_seconds`);
 	return db.transaction(() => {
 		let written = 0;
 		for (const b of buckets) {
 			// A reset bucket's counts were never measured, so none are stored.
 			const n = b.reset ? 0 : 1;
-			written += stmt.run(
+			const changes = stmt.run(
 				b.bucket_start,
 				b.disk_id,
 				b.reset ? 1 : 0,
@@ -46,6 +50,11 @@ export function insertPlatterIo(db: Database, buckets: PlatterIoBucket[]): numbe
 				b.sampled_from,
 				b.sampled_to,
 			).changes;
+			// Only a newly stored bucket adds to its hour, so a re-asked one is not counted twice.
+			if (changes > 0) {
+				hourly.run(Math.floor(b.bucket_start / 3600) * 3600, b.disk_id, b.io_ticks * n, n * PLATTER_BUCKET_SECONDS);
+			}
+			written += changes;
 		}
 		return written;
 	})();

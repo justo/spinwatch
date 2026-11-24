@@ -94,6 +94,7 @@ describe('the consolidated baseline', () => {
 			'maintenance_spans',
 			'middleware_jobs',
 			'platform_credential',
+			'platter_busy_hourly',
 			'platter_io',
 			'pool_memberships',
 			'power_poll_spans',

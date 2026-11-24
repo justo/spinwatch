@@ -1,0 +1,231 @@
+import type { Database } from 'bun:sqlite';
+import { describeDrive } from '@spinwatch/hdddb';
+import {
+	type DrivePower,
+	type FleetPower,
+	normalizeRawPowerState,
+	type PowerNow,
+	type RawPowerState,
+	type Tier,
+} from '@spinwatch/shared';
+import { observedCoverage } from '../changes/load';
+import { PLATTER_BUCKET_SECONDS } from '../db/queries/platterIo';
+import { type BusyChunk, computePower, type Reading, type Wattage } from './compute';
+import { stepEdges } from './edges';
+
+const HOUR = 3600;
+const NOW_MINUTES = 5;
+
+type Row = { at: number; raw: string; tier: Tier };
+const reading = (r: Row): Reading => ({ at: r.at, raw: normalizeRawPowerState(r.raw), tier: r.tier });
+
+function readings(db: Database, diskId: number, from: number, to: number): Reading[] {
+	const carry = db
+		.prepare(
+			`SELECT recorded_at AS at, raw_state AS raw, tier FROM disk_states
+        WHERE disk_id = ? AND recorded_at <= ? ORDER BY recorded_at DESC LIMIT 1`,
+		)
+		.get(diskId, from) as Row | null;
+	const rows = db
+		.prepare(
+			`SELECT recorded_at AS at, raw_state AS raw, tier FROM disk_states
+        WHERE disk_id = ? AND recorded_at > ? AND recorded_at < ? ORDER BY recorded_at`,
+		)
+		.all(diskId, from, to) as Row[];
+	return (carry ? [carry, ...rows] : rows).map(reading);
+}
+
+function priorAwake(db: Database, diskId: number, from: number): Reading | null {
+	const row = db
+		.prepare(
+			`SELECT recorded_at AS at, raw_state AS raw, tier FROM disk_states
+        WHERE disk_id = ? AND recorded_at <= ? AND tier != 'sleep' ORDER BY recorded_at DESC LIMIT 1`,
+		)
+		.get(diskId, from) as Row | null;
+	return row ? reading(row) : null;
+}
+
+function hourly(db: Database, diskId: number, from: number, to: number): BusyChunk[] {
+	const rows = db
+		.prepare(
+			`SELECT hour_start, io_ticks, measured_seconds FROM platter_busy_hourly
+        WHERE disk_id = ? AND hour_start >= ? AND hour_start < ? ORDER BY hour_start`,
+		)
+		.all(diskId, Math.floor(from / HOUR) * HOUR, to) as {
+		hour_start: number;
+		io_ticks: number;
+		measured_seconds: number;
+	}[];
+	return rows.map(r => ({
+		from: r.hour_start,
+		to: r.hour_start + HOUR,
+		busyMs: r.io_ticks,
+		measuredSeconds: r.measured_seconds,
+		fine: false,
+	}));
+}
+
+function minutes(db: Database, diskId: number, from: number, to: number): BusyChunk[] {
+	const rows = db
+		.prepare(
+			`SELECT bucket_start, io_ticks, reset FROM platter_io
+        WHERE disk_id = ? AND bucket_start >= ? AND bucket_start < ? ORDER BY bucket_start`,
+		)
+		.all(diskId, from, to) as { bucket_start: number; io_ticks: number; reset: number }[];
+	return rows.map(r => ({
+		from: r.bucket_start,
+		to: r.bucket_start + PLATTER_BUCKET_SECONDS,
+		busyMs: r.io_ticks,
+		measuredSeconds: r.reset ? 0 : PLATTER_BUCKET_SECONDS,
+		fine: true,
+	}));
+}
+
+// Minutes where platter_io still has them, whole hours of the rollup before that.
+function busyChunks(db: Database, diskId: number, from: number, to: number, fine: boolean): BusyChunk[] {
+	if (!fine) return hourly(db, diskId, from, to);
+	const first = (
+		db.prepare('SELECT MIN(bucket_start) AS t FROM platter_io WHERE disk_id = ?').get(diskId) as { t: number | null }
+	).t;
+	const split = first === null ? to : Math.max(from, Math.ceil(first / HOUR) * HOUR);
+	return [...hourly(db, diskId, from, Math.min(split, to)), ...minutes(db, diskId, Math.max(from, split), to)];
+}
+
+function wakes(db: Database, diskId: number, from: number, to: number): number[] {
+	return (
+		db
+			.prepare(
+				`SELECT we.woken_at AS t FROM wake_event_disks wed JOIN wake_events we ON we.id = wed.wake_event_id
+          WHERE wed.disk_id = ? AND we.woken_at >= ? AND we.woken_at < ?`,
+			)
+			.all(diskId, from, to) as { t: number }[]
+	).map(r => r.t);
+}
+
+function powerNow(db: Database, diskId: number, wattage: Wattage | null, now: number): PowerNow {
+	const last = db
+		.prepare(
+			'SELECT recorded_at AS at, raw_state AS raw, tier FROM disk_states WHERE disk_id = ? ORDER BY recorded_at DESC LIMIT 1',
+		)
+		.get(diskId) as Row | null;
+	if (!last) return { reading: null, since: null, watts: null, lower_bound: false };
+	const raw = normalizeRawPowerState(last.raw);
+	const other = db
+		.prepare('SELECT MAX(recorded_at) AS t FROM disk_states WHERE disk_id = ? AND raw_state != ?')
+		.get(diskId, last.raw) as { t: number | null };
+	const since = (
+		db
+			.prepare('SELECT MIN(recorded_at) AS t FROM disk_states WHERE disk_id = ? AND recorded_at > ?')
+			.get(diskId, other.t ?? -1) as { t: number }
+	).t;
+	const awake = last.tier === 'spinning' || last.tier === 'low_power';
+	const base: RawPowerState = awake && raw === 'ACTIVE' ? 'IDLE' : raw;
+	const baseW = wattage?.[base] ?? null;
+	if (!awake || baseW === null) return { reading: raw, since, watts: awake ? null : baseW, lower_bound: false };
+	const recent = db
+		.prepare(
+			`SELECT COALESCE(SUM(io_ticks), 0) AS busy, COALESCE(SUM(reset = 0), 0) AS n FROM platter_io
+        WHERE disk_id = ? AND bucket_start >= ?`,
+		)
+		.get(diskId, now - (NOW_MINUTES + 2) * PLATTER_BUCKET_SECONDS) as { busy: number; n: number };
+	if (recent.n === 0) return { reading: raw, since, watts: baseW, lower_bound: true };
+	const share = Math.min(1, recent.busy / 1000 / (recent.n * PLATTER_BUCKET_SECONDS));
+	const activeW = wattage?.ACTIVE ?? null;
+	if (share > 0 && activeW === null) return { reading: raw, since, watts: null, lower_bound: false };
+	return { reading: raw, since, watts: baseW + share * ((activeW ?? baseW) - baseW), lower_bound: false };
+}
+
+function profileOf(db: Database, diskId: number) {
+	const disk = db.prepare('SELECT model FROM disks WHERE id = ?').get(diskId) as { model: string | null } | null;
+	if (!disk) return null;
+	const variant = describeDrive(disk.model).variant;
+	const wattage = variant?.wattage && Object.keys(variant.wattage).length > 0 ? (variant.wattage as Wattage) : null;
+	return { wattage, source: wattage ? (variant?.source ?? null) : null };
+}
+
+function inputFor(db: Database, diskId: number, from: number, to: number, now: number, fine: boolean) {
+	return {
+		window: { from, to },
+		now,
+		readings: readings(db, diskId, from, to),
+		priorAwake: priorAwake(db, diskId, from),
+		covered: observedCoverage(db, from, Math.min(to, now)).intervals,
+		busy: busyChunks(db, diskId, from, to, fine),
+		wakes: wakes(db, diskId, from, to),
+	};
+}
+
+export function drivePower(
+	db: Database,
+	diskId: number,
+	q: { from: number; to: number; edges: number[] },
+	now = Math.floor(Date.now() / 1000),
+): DrivePower | null {
+	const profile = profileOf(db, diskId);
+	if (!profile) return null;
+	const result = computePower({
+		...inputFor(db, diskId, q.from, q.to, now, true),
+		wattage: profile.wattage,
+		edges: q.edges,
+	});
+	return {
+		disk_id: diskId,
+		from: q.from,
+		to: q.to,
+		wattage_source: profile.source,
+		now: powerNow(db, diskId, profile.wattage, now),
+		...result,
+	};
+}
+
+// The earliest instant any drive has a reading: where All time starts.
+export function firstReading(db: Database, diskId?: number): number | null {
+	const row = (
+		diskId === undefined
+			? db.prepare('SELECT MIN(recorded_at) AS t FROM disk_states').get()
+			: db.prepare('SELECT MIN(recorded_at) AS t FROM disk_states WHERE disk_id = ?').get(diskId)
+	) as { t: number | null };
+	return row.t;
+}
+
+export function fleetPower(
+	db: Database,
+	diskIds: number[],
+	q: { from: number; to: number },
+	now = Math.floor(Date.now() / 1000),
+): FleetPower {
+	const dayEnd = Math.ceil(now / HOUR) * HOUR;
+	const dayEdges = stepEdges(dayEnd - 24 * HOUR, dayEnd, HOUR);
+	const drives = diskIds.flatMap(diskId => {
+		const profile = profileOf(db, diskId);
+		if (!profile) return [];
+		const range = computePower({
+			...inputFor(db, diskId, q.from, q.to, now, false),
+			wattage: profile.wattage,
+			edges: [q.from, q.to],
+		});
+		const day = computePower({
+			...inputFor(db, diskId, dayEdges[0]!, dayEdges.at(-1)!, now, false),
+			wattage: profile.wattage,
+			edges: dayEdges,
+		});
+		const t = range.totals;
+		return [
+			{
+				disk_id: diskId,
+				now: powerNow(db, diskId, profile.wattage, now),
+				totals: {
+					used_wh: t.used_wh,
+					saved_wh: t.saved_wh,
+					no_standby_wh: t.no_standby_wh,
+					standby_seconds: t.standby_seconds,
+					observed_seconds: t.observed_seconds,
+					wakes: t.wakes,
+					caveats: t.caveats,
+				},
+				day: day.bins,
+			},
+		];
+	});
+	return { from: q.from, to: q.to, drives };
+}
