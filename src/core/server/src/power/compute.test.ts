@@ -60,6 +60,7 @@ describe('computePower', () => {
 		expect(out.totals.caveats).toContain('active_assumed_idle');
 		expect(out.states.find(s => s.priced_as === 'ACTIVE')).toMatchObject({ assumed: true, watts: 5, seconds: 30 });
 		expect(out.levels[0]).toEqual({ state: 'ACTIVE', watts: null, used: true });
+		expect(out.bins[0]!.by_state).toEqual({ ACTIVE: 30, IDLE: 3570 });
 	});
 
 	test('saved is standby time × (state before standby − standby), independent of busy time', () => {
@@ -100,6 +101,7 @@ describe('computePower', () => {
 		);
 		expect(out.totals.used_wh).toBeNull();
 		expect(out.totals.unpriced).toEqual(['IDLE_B']);
+		expect(out.levels.filter(l => l.watts === null)).toEqual([{ state: 'IDLE_B', watts: null, used: true }]);
 		expect(out.totals.caveats).toContain('unpriced_state');
 		expect(out.totals.saved_wh).toBeNull(); // replacement IDLE_B is unpriced too
 		const priced = computePower(

@@ -64,12 +64,37 @@ export function binAt(bins: PowerBin[], t: number): number {
 	return -1;
 }
 
+// Power states from the highest draw to the lowest, for placing a level the
+// datasheet gives no figure for: by order among the known ones, never by value.
+export const POWER_ORDER: RawPowerState[] = [
+	'ACTIVE',
+	'IDLE',
+	'IDLE_A',
+	'IDLE_B',
+	'IDLE_C',
+	'STANDBY_Y',
+	'STANDBY',
+	'STANDBY_Z',
+	'SLEEP',
+];
+
+const rank = (s: RawPowerState) => {
+	const i = POWER_ORDER.indexOf(s);
+	return i < 0 ? POWER_ORDER.length : i;
+};
+
+const shown = (levels: PowerLevel[], current: RawPowerState | null) =>
+	levels.filter(l => l.used || l.state === current).sort((a, b) => rank(a.state) - rank(b.state));
+
 export function drawScale(bins: PowerBin[], levels: PowerLevel[]): number {
 	const values = bins.flatMap(b => [b.avg_w ?? 0, b.no_standby_avg_w ?? 0]);
-	const known = levels.filter(l => l.used && l.watts !== null).map(l => l.watts as number);
-	const top = Math.max(1, ...values, ...known);
-	// Headroom for the line of a level the datasheet gives no figure for.
-	return top * (levels.some(l => l.used && l.watts === null) ? 1.35 : 1.08);
+	const used = levels.filter(l => l.used);
+	const known = used.filter(l => l.watts !== null);
+	const top = Math.max(1, ...values, ...known.map(l => l.watts as number));
+	// Headroom when an unknown level ranks above every known one and so sits above them.
+	const topRank = Math.min(...known.map(l => rank(l.state)));
+	const unknownOnTop = used.some(l => l.watts === null && (known.length === 0 || rank(l.state) < topRank));
+	return top * (unknownOnTop ? 1.35 : 1.08);
 }
 
 export const yOf = (w: number, max: number) => PAD_TOP + (DRAW_H - PAD_TOP) * (1 - w / max);
@@ -98,44 +123,47 @@ export function busyShare(b: PowerBin): number {
 	return observed > 0 ? s.busy / observed : 0;
 }
 
-// `unknownY`: where the ACTIVE (?) line sits when the datasheet has no ACTIVE
-// figure. Busy time is then priced at idle, so the trace would never rise; instead
-// a busy bin is drawn its busy share of the way up to that line, in its own
-// `proxy` path, because that height is a share, not watts.
-export function drawPaths(bins: PowerBin[], origin: number, max: number, unknownY: number | null = null) {
-	let trace = '';
-	let proxy = '';
-	let open = false;
-	let prev: { x: number; y: number; lifted: boolean } | null = null;
-	for (const b of bins) {
-		if (b.avg_w === null) {
-			open = false;
-			prev = null;
-			continue;
-		}
-		const base = yOf(b.avg_w, max);
-		const share = unknownY === null ? 0 : busyShare(b);
-		const lifted = share > 0;
-		const y = lifted ? base + share * (unknownY! - base) : base;
-		const x0 = b.from - origin;
-		const x1 = b.to - origin;
-		const seg = `L${x1} ${y.toFixed(2)}`;
-		if (lifted) {
-			// Joined to the step before so the two paths read as one line.
-			proxy += prev ? `M${x0} ${prev.y.toFixed(2)}L${x0} ${y.toFixed(2)}` : `M${x0} ${y.toFixed(2)}`;
-			proxy += seg;
-			open = false;
-		} else {
-			trace += open
-				? `L${x0} ${y.toFixed(2)}`
-				: prev
-					? `M${x0} ${prev.y.toFixed(2)}L${x0} ${y.toFixed(2)}`
-					: `M${x0} ${y.toFixed(2)}`;
-			trace += seg;
-			open = true;
-		}
-		prev = { x: x1, y, lifted };
+export type LevelLine = { state: RawPowerState; watts: number | null; y: number; current: boolean };
+
+// Known levels sit at their watts. A run of unknown ones is spread evenly between
+// the known levels either side of it in POWER_ORDER: above the highest known
+// level, up into the headroom; below the lowest, down toward 0 W.
+export function levelLines(levels: PowerLevel[], max: number, current: RawPowerState | null): LevelLine[] {
+	const list = shown(levels, current);
+	const ys = list.map(l => (l.watts === null ? null : yOf(l.watts, max)));
+	const topY = yOf(max * 0.96, max);
+	const zeroY = yOf(0, max);
+	for (let i = 0; i < list.length; i++) {
+		if (ys[i] !== null) continue;
+		let j = i;
+		while (j < list.length && ys[j] === null) j++;
+		const above = i > 0 ? ys[i - 1]! : topY;
+		const below = j < list.length ? ys[j]! : zeroY;
+		const n = j - i;
+		for (let k = 0; k < n; k++) ys[i + k] = above + ((below - above) * (k + 1)) / (n + 1);
+		i = j - 1;
 	}
+	return list.map((l, i) => ({ state: l.state, watts: l.watts, y: ys[i]!, current: l.state === current }));
+}
+
+// One solid line. A bin's height is the time-weighted mix of the levels it spent
+// time at, so a state with no figure pulls the line toward its "?" level the same
+// way a known one does. Where every state is known this is exactly the bin's
+// estimated watts; elsewhere the height is position only, and the W stays priced.
+export function drawPaths(bins: PowerBin[], origin: number, max: number, lines: LevelLine[]) {
+	const at = new Map(lines.map(l => [l.state, l.y]));
+	const trace = stepsY(bins, origin, b => {
+		let sum = 0;
+		let seconds = 0;
+		for (const [state, sec] of Object.entries(b.by_state ?? {}) as [RawPowerState, number][]) {
+			const y = at.get(state);
+			if (y === undefined || !sec) continue;
+			sum += y * sec;
+			seconds += sec;
+		}
+		if (seconds > 0) return sum / seconds;
+		return b.avg_w === null ? null : yOf(b.avg_w, max);
+	});
 	// The no-standby estimate only differs where there was standby.
 	const estimate = steps(bins, origin, max, b => (b.seconds.standby > 0 ? b.no_standby_avg_w : null));
 	let saved = '';
@@ -146,24 +174,28 @@ export function drawPaths(bins: PowerBin[], origin: number, max: number, unknown
 		const y1 = yOf(b.avg_w, max).toFixed(2);
 		saved += `M${b.from - origin} ${y0}H${b.to - origin}V${y1}H${b.from - origin}Z`;
 	}
-	return { trace, proxy, estimate, saved };
+	return { trace, estimate, saved };
 }
 
-export type LevelLine = { state: RawPowerState; watts: number | null; y: number; current: boolean };
+function stepsY(bins: PowerBin[], origin: number, pick: (b: PowerBin) => number | null): string {
+	let d = '';
+	let open = false;
+	for (const b of bins) {
+		const y = pick(b);
+		if (y === null) {
+			open = false;
+			continue;
+		}
+		d += `${open ? 'L' : 'M'}${b.from - origin} ${y.toFixed(2)}L${b.to - origin} ${y.toFixed(2)}`;
+		open = true;
+	}
+	return d;
+}
 
-// An unknown level is drawn above every known one, never at a guessed value.
-const UNKNOWN_LEVEL_AT = 0.88;
-
-// Only levels the window used are drawn: unused ones are clutter (#564).
-export function levelLines(levels: PowerLevel[], max: number, current: RawPowerState | null): LevelLine[] {
-	return levels
-		.filter(l => l.used || l.state === current)
-		.map(l => ({
-			state: l.state,
-			watts: l.watts,
-			y: yOf(l.watts ?? max * UNKNOWN_LEVEL_AT, max),
-			current: l.state === current,
-		}));
+// States in a bin that have no figure, for the readout.
+export function unknownIn(b: PowerBin, lines: LevelLine[]): RawPowerState[] {
+	const unknown = new Set(lines.filter(l => l.watts === null).map(l => l.state));
+	return (Object.keys(b.by_state ?? {}) as RawPowerState[]).filter(s => unknown.has(s) && (b.by_state[s] ?? 0) > 0);
 }
 
 // The state a reading is priced at when not busy: 0xFF is stored as ACTIVE.

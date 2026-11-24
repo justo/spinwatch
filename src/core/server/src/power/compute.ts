@@ -249,6 +249,7 @@ export function computePower(input: PowerInput): PowerResult {
 		avg_w: null,
 		no_standby_avg_w: null,
 		wakes: 0,
+		by_state: {},
 	}));
 	const binObserved = new Array<number>(nBins).fill(0);
 	const rowMap = new Map<string, PowerStateRow>();
@@ -276,6 +277,7 @@ export function computePower(input: PowerInput): PowerResult {
 		}
 		const priced = price(p, w);
 		for (const r of priced.rows) {
+			b.by_state[r.as] = (b.by_state[r.as] ?? 0) + r.seconds;
 			const key = `${p.raw}|${r.as}`;
 			const row = rowMap.get(key) ?? {
 				reading: p.raw,
@@ -348,7 +350,10 @@ export function computePower(input: PowerInput): PowerResult {
 	return {
 		levels: w
 			? [
-					...(assumedActive ? [{ state: 'ACTIVE' as RawPowerState, watts: null, used: true }] : []),
+					// Used states with no figure, ACTIVE included when busy time was priced at idle.
+					...[...new Set<RawPowerState>([...(assumedActive ? (['ACTIVE'] as RawPowerState[]) : []), ...unpriced])].map(
+						state => ({ state, watts: null, used: true }),
+					),
 					...(Object.entries(w) as [RawPowerState, number][])
 						.map(([state, watts]) => ({ state, watts, used: usedStates.has(state) }))
 						.sort((a, b) => b.watts - a.watts),

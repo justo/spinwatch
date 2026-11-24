@@ -57,6 +57,9 @@ export type PowerBin = {
 	avg_w: number | null; // used_wh over observed time
 	no_standby_avg_w: number | null;
 	wakes: number;
+	// Observed seconds by the state they were priced as (busy time under ACTIVE),
+	// so the DRAW line can be placed even where a state has no wattage.
+	by_state: Partial<Record<RawPowerState, number>>;
 };
 
 // watts null: the drive used this state but the datasheet gives no figure for it.

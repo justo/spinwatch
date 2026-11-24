@@ -12,6 +12,7 @@ function bin(from: number, to: number, p: Partial<PowerBin> = {}): PowerBin {
 		avg_w: 5,
 		no_standby_avg_w: 5,
 		wakes: 0,
+		by_state: { IDLE: to - from },
 		...p,
 	};
 }
@@ -36,10 +37,19 @@ test('binAt finds the bin holding a time', () => {
 });
 
 describe('drawPaths', () => {
-	test('a step per bin, broken where a bin has no figure', () => {
-		const { trace } = drawPaths([bin(0, 10), bin(10, 20, { avg_w: null }), bin(20, 30)], 0, 10);
+	const lines = [
+		{ state: 'IDLE' as const, watts: 5, y: yOf(5, 10), current: false },
+		{ state: 'STANDBY_Z' as const, watts: 1, y: yOf(1, 10), current: false },
+	];
+	test('one step per bin at its estimated watts, broken where a bin has nothing observed', () => {
+		const { trace } = drawPaths([bin(0, 10), bin(10, 20, { avg_w: null, by_state: {} }), bin(20, 30)], 0, 10, lines);
 		const y = yOf(5, 10).toFixed(2);
 		expect(trace).toBe(`M0 ${y}L10 ${y}M20 ${y}L30 ${y}`);
+	});
+
+	test('a bin split between states sits at their time-weighted mix', () => {
+		const { trace } = drawPaths([bin(0, 10, { by_state: { IDLE: 5, STANDBY_Z: 5 } })], 0, 10, lines);
+		expect(trace).toBe(`M0 ${yOf(3, 10).toFixed(2)}L10 ${yOf(3, 10).toFixed(2)}`);
 	});
 
 	test('the estimate and saved area are drawn only over standby', () => {
@@ -48,9 +58,17 @@ describe('drawPaths', () => {
 			[bin(0, 10), bin(10, 20, { avg_w: 1, no_standby_avg_w: 5, seconds: standby })],
 			0,
 			10,
+			lines,
 		);
 		expect(estimate.startsWith('M10 ')).toBe(true);
 		expect(saved).toBe(`M10 ${yOf(5, 10).toFixed(2)}H20V${yOf(1, 10).toFixed(2)}H10Z`);
+	});
+
+	test('time in a state with no figure pulls the solid line toward its ? level', () => {
+		const withActive = [{ state: 'ACTIVE' as const, watts: null, y: 20, current: false }, ...lines];
+		const { trace } = drawPaths([bin(0, 10, { by_state: { ACTIVE: 5, IDLE: 5 } })], 0, 10, withActive);
+		const mid = ((20 + yOf(5, 10)) / 2).toFixed(2);
+		expect(trace).toBe(`M0 ${mid}L10 ${mid}`);
 	});
 });
 
@@ -78,26 +96,41 @@ test('processLanes gives the busiest names a lane and folds the rest', () => {
 	expect(lanes[2]!.bars).toHaveLength(3);
 });
 
-test('a used level with no figure gets headroom and a line above every known level', () => {
-	const levels = [
-		{ state: 'ACTIVE' as const, watts: null, used: true },
-		{ state: 'IDLE' as const, watts: 5, used: true },
-	];
-	const max = drawScale([], levels);
-	expect(max).toBeCloseTo(5 * 1.35);
-	const [active, idle] = levelLines(levels, max, 'IDLE');
-	expect(active!.watts).toBeNull();
-	expect(active!.y).toBeLessThan(idle!.y);
-});
-
-test('with no ACTIVE figure, a busy bin is drawn its busy share of the way to the (?) line, in its own path', () => {
-	const busy = { busy: 30, awake: 30, low_power: 0, standby: 0, unobserved: 0 };
+describe('levels with no figure', () => {
 	const max = 10;
-	const unknownY = yOf(9, max);
-	const { trace, proxy } = drawPaths([bin(0, 60), bin(60, 120, { seconds: busy })], 0, max, unknownY);
-	const base = yOf(5, max);
-	expect(trace).toBe(`M0 ${base.toFixed(2)}L60 ${base.toFixed(2)}`);
-	const mid = (base + 0.5 * (unknownY - base)).toFixed(2);
-	expect(proxy).toBe(`M60 ${base.toFixed(2)}L60 ${mid}L120 ${mid}`);
-	expect(drawPaths([bin(60, 120, { seconds: busy })], 0, max).proxy).toBe('');
+	test('an unknown ACTIVE sits above every known level, in headroom', () => {
+		const levels = [
+			{ state: 'ACTIVE' as const, watts: null, used: true },
+			{ state: 'IDLE' as const, watts: 5, used: true },
+		];
+		const scaled = drawScale([], levels);
+		expect(scaled).toBeCloseTo(5 * 1.35);
+		const [active, idle] = levelLines(levels, scaled, 'IDLE');
+		expect(active!.watts).toBeNull();
+		expect(active!.y).toBeLessThan(idle!.y);
+	});
+
+	test('an unknown STANDBY sits by order: below every awake level, above 0 W, with no headroom', () => {
+		const levels = [
+			{ state: 'STANDBY' as const, watts: null, used: true },
+			{ state: 'IDLE' as const, watts: 7, used: true },
+		];
+		expect(drawScale([], levels)).toBeCloseTo(7 * 1.08);
+		const [idle, standby] = levelLines(levels, max, null);
+		expect(idle!.state).toBe('IDLE');
+		expect(standby!.y).toBeCloseTo((yOf(7, max) + yOf(0, max)) / 2);
+	});
+
+	test('unknown levels between two known ones are spread evenly between them', () => {
+		const levels = [
+			{ state: 'IDLE' as const, watts: 6, used: true },
+			{ state: 'IDLE_B' as const, watts: null, used: true },
+			{ state: 'IDLE_C' as const, watts: null, used: true },
+			{ state: 'STANDBY_Z' as const, watts: 0, used: true },
+		];
+		const ys = levelLines(levels, max, null).map(l => l.y);
+		const step = (yOf(0, max) - yOf(6, max)) / 3;
+		expect(ys[1]).toBeCloseTo(yOf(6, max) + step);
+		expect(ys[2]).toBeCloseTo(yOf(6, max) + 2 * step);
+	});
 });

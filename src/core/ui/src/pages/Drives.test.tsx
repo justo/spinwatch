@@ -42,6 +42,7 @@ function bin(from: number, to: number, p: Partial<PowerBin> = {}): PowerBin {
 		avg_w: 1,
 		no_standby_avg_w: 4,
 		wakes: 0,
+		by_state: { STANDBY_Z: to - from },
 		...p,
 	};
 }
@@ -333,4 +334,21 @@ test('IO attribution follows the range and lists processes with wakes caused', a
 	expect(await screen.findByRole('link', { name: 'rsync' })).toHaveAttribute('href', '/processes/3');
 	expect(screen.getByText('4 more processes:', { exact: false })).toBeInTheDocument();
 	expect(io).toHaveBeenLastCalledWith(1, expect.objectContaining({ from: 'all', bin: 'week' }), expect.anything());
+});
+
+test('a used state with no datasheet figure is labelled ? W, with the reason on the ?', async () => {
+	const { power } = mockApi([disk()]);
+	power.mockImplementation(async id =>
+		drivePower(id, {
+			levels: [
+				{ state: 'IDLE', watts: 7.3, used: true },
+				{ state: 'STANDBY', watts: null, used: true },
+			],
+			now: { reading: 'STANDBY', since: NOW - 3600, watts: null, lower_bound: false },
+		}),
+	);
+	renderAt();
+	const label = await screen.findByText('STANDBY', { selector: '.sw-dd__levels .sw-dd__lvname' });
+	expect(label.parentElement).toHaveTextContent('? W STANDBY');
+	expect(screen.getByRole('note', { name: /No datasheet figure for STANDBY yet/ })).toHaveTextContent('?');
 });

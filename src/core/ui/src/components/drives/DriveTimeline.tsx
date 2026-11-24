@@ -8,7 +8,7 @@ import {
 	axisTicks,
 	binAt,
 	busyPath,
-	busyShare,
+	unknownIn,
 	binSpan,
 	type ColumnKey,
 	columnPaths,
@@ -25,8 +25,10 @@ const POWER_H = 22;
 const ACTIVITY_H = 22;
 const LANE_H = 10;
 const LANE_COLORS = ['#c08cff', '#ffb35c', '#5ee6a8', '#8aa3d6'];
-const NO_FIGURE =
-	'No datasheet figure for this state yet. Busy time is priced at idle, so the draw shown is a lower bound.';
+const noFigure = (state: string) =>
+	state === 'ACTIVE'
+		? 'No datasheet figure for ACTIVE yet. The line is placed above the known levels; busy time is priced at idle, so the draw shown is a lower bound.'
+		: `No datasheet figure for ${state} yet. The line is placed by order among the known levels, not by value, and time in ${state} is left out of energy totals.`;
 
 const binTime = (b: PowerBin, range: DriveRange, hour12: boolean) =>
 	range === 'day' ? fmtClock(b.from * 1000, hour12) : fmtDay(b.from * 1000);
@@ -43,12 +45,12 @@ function Readout({
 	bin: b,
 	range,
 	hour12,
-	lifted,
+	unknown,
 }: {
 	bin: PowerBin;
 	range: DriveRange;
 	hour12: boolean;
-	lifted: boolean;
+	unknown: string[];
 }) {
 	const span = binSpan(b) || 1;
 	const s = b.seconds;
@@ -65,8 +67,8 @@ function Readout({
 	return (
 		<span>
 			{parts.join(' · ')}
-			{lifted && busyShare(b) > 0 && (
-				<span className="sw-dd__warm"> · line lifted {fmtPct(busyShare(b))} toward ACTIVE (?): a share, not watts</span>
+			{unknown.length > 0 && (
+				<span className="sw-dd__warm"> · line placed using ? W for {unknown.join(', ')}: position, not watts</span>
 			)}
 		</span>
 	);
@@ -92,8 +94,7 @@ export function DriveTimeline({
 	const t = power.totals;
 	const max = drawScale(bins, power.levels);
 	const lines = levelLines(power.levels, max, pricedState(power.now.reading));
-	const unknownY = lines.find(l => l.state === 'ACTIVE' && l.watts === null)?.y ?? null;
-	const paths = drawPaths(bins, box.from, max, unknownY);
+	const paths = drawPaths(bins, box.from, max, lines);
 	const columns = columnPaths(bins, box.from, POWER_H);
 	const busy = busyPath(bins, box.from, ACTIVITY_H);
 	const [hover, setHover] = useState<number | null>(null);
@@ -219,7 +220,6 @@ export function DriveTimeline({
 							<path className="sw-dd__saved" d={paths.saved} />
 							<path className="sw-dd__estimate" d={paths.estimate} />
 							<path className="sw-dd__trace" d={paths.trace} />
-							<path className="sw-dd__trace sw-dd__trace--proxy" d={paths.proxy} />
 						</svg>
 					)}
 				</div>
@@ -233,10 +233,16 @@ export function DriveTimeline({
 							>
 								{l.watts === null ? (
 									<>
-										<span className="sw-dd__lvname">{l.state}</span>{' '}
-										<span className="sw-dd__q" tabIndex={0} role="note" title={NO_FIGURE} aria-label={NO_FIGURE}>
-											(?)
-										</span>
+										<span
+											className="sw-dd__q"
+											tabIndex={0}
+											role="note"
+											title={noFigure(l.state)}
+											aria-label={noFigure(l.state)}
+										>
+											?
+										</span>{' '}
+										W <span className="sw-dd__lvname">{l.state}</span>
 									</>
 								) : (
 									<>
@@ -301,7 +307,7 @@ export function DriveTimeline({
 				<span />
 				<div className="sw-dd__readout" aria-live="polite">
 					{hovered ? (
-						<Readout bin={hovered} range={range} hour12={hour12} lifted={unknownY !== null} />
+						<Readout bin={hovered} range={range} hour12={hour12} unknown={unknownIn(hovered, lines)} />
 					) : (
 						<span className="sw-fg-3">Point at a track for that {day ? 'minute' : 'day'}'s figures.</span>
 					)}
@@ -330,12 +336,6 @@ export function DriveTimeline({
 					<i className="sw-dd__key-saved" />
 					saved by standby
 				</span>
-				{unknownY !== null && (
-					<span>
-						<i className="sw-dd__key-proxy" />
-						busy share toward ACTIVE (?)
-					</span>
-				)}
 				{day &&
 					lanes.map((l, i) => (
 						<span key={l.name}>
