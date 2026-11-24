@@ -37,7 +37,10 @@ export function IoAttribution({
 		setIo(null);
 		api
 			.getDriveIo(diskId, { ...rangeQuery(range, to), bin: BIN[range] }, ctl.signal)
-			.then(setIo)
+			// A response without the table's shape reads as nothing to show.
+			.then(r =>
+				setIo(Array.isArray(r?.processes) ? r : { pool, from: 0, to: 0, edges: [], processes: [], others: null }),
+			)
 			.catch(() => {});
 		return () => ctl.abort();
 	}, [diskId, range, to]);
