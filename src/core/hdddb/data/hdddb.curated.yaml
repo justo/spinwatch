@@ -34,7 +34,7 @@ matches:
     match: ^(?:Synology )?HAS(5300-(8|12|16)|5310-(12|20)|5320-24)T$
     local_family: true
   - name: Seagate IronWolf
-    match: ^ST18000VN000-.+$
+    match: ^ST(18000VN000|8000VN0004|7000VN0002)-.+$
   - name: Seagate Exos X24
     match: ^ST10000NM021H(?:-.+)?$
   - name: Seagate Desktop SSHD
@@ -72,6 +72,11 @@ matches:
   - name: Hitachi CinemaStar 7K1000.C
     match: ^(Hitachi )?HCS7210((16|25|32|50)CLA382|(75|10)CLA332)$
     local_family: true
+  - name: Hitachi CinemaStar 5K2000
+    match: ^(Hitachi )?HCS5C20(15|20)ALA632$
+    local_family: true
+  - name: SAMSUNG SpinPoint F3
+    match: ^SAMSUNG HD(16[34]G|25[34]G|32[34]H)J$
   - name: Western Digital Gold
     match: ^WDC WD(242|203|202|142|122|103)KRYZ-.+$
   - name: Western Digital Gold
@@ -747,27 +752,39 @@ overlays:
       IDLE: { tier: spinning }
     notes: >-
       These Synology Plus models use their own published figures. HAT3300-2T/4T/6T run at 5400 RPM;
-      HAT3300-12T runs at 7200 RPM. Operating figures are random read/write at 4KB Q1. Standby/sleep
-      watts and APM/EPC capabilities are not established by these sheets. Do not infer Seagate
-      PowerChoice support from the database family label. HAT3310 and HAT3320 replacements are
-      different models.
+      HAT3300-12T runs at 7200 RPM. Operating figures are random read/write at 4KB Q1, and the
+      named active-idle measurement uses IDLE_A. Standby/sleep watts and APM/EPC capabilities
+      are not established by these sheets. HAT3310 and HAT3320 replacements have their own profiles.
     variants:
       - match: ^Synology HAT3300-2T$
         rpm: 5400
         source: datasheet
-        wattage: { IDLE: 2.8, ACTIVE: 3.1 }
+        wattage: { IDLE_A: 2.8, ACTIVE: 3.1 }
       - match: ^Synology HAT3300-4T$
         rpm: 5400
         source: datasheet
-        wattage: { IDLE: 3.96, ACTIVE: 4.85 }
+        wattage: { IDLE_A: 3.96, ACTIVE: 4.85 }
       - match: ^Synology HAT3300-6T$
         rpm: 5400
         source: datasheet
-        wattage: { IDLE: 3.4, ACTIVE: 5.3 }
+        wattage: { IDLE_A: 3.4, ACTIVE: 5.3 }
       - match: ^Synology HAT3300-12T$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.07, ACTIVE: 8.33 }
+        wattage: { IDLE_A: 5.07, ACTIVE: 8.33 }
+  - name_match: ^Seagate IronWolf$
+    model_match: ST8000VN0004-.+
+    power_mgmt: epc
+    states: *seagate-exos-x18-states
+    notes: >-
+      The first-generation 8TB VN0004 supports PowerChoice EPC. Idle B runs at full speed,
+      Idle C reduces speed, and Standby Z stops the motor. The shared Gen 1 power table covers
+      this model and the 10TB VN0004. The later five-disk VN004 has its own profile.
+    variants:
+      - match: ^ST8000VN0004-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.42, IDLE_A: 4.36, IDLE_B: 2.98, IDLE_C: 2.34, STANDBY: 0.8, STANDBY_Z: 0.8 }
   - name_match: ^Seagate IronWolf$
     model_match: (?:ST8000VN004-.+)
     power_mgmt: epc
@@ -3049,6 +3066,20 @@ overlays:
       - match: ^(Hitachi )?HUA7230(20|30)ALA64[01]$
         rpm: 7200
         source: datasheet
+  - name_match: ^Hitachi (Deskstar 5K3000|CinemaStar 5K2000)$
+    model_match: (Hitachi )?H(DS5C30|CS5C20)(15|20)ALA632
+    power_mgmt: both
+    states: *hitachi-ultrastar-7k3000-states
+    notes: >-
+      The 1.5TB and 2TB OEM manual documents mutually exclusive ATA APM and EPC settings.
+      Unload idle retains 5940 RPM. Low-RPM idle reaches 4500 RPM on supported part numbers only.
+      The manual supplies normal idle and 40 IOPS quiet-seek random read/write figures; the
+      Deskstar brief quotes a separate performance-idle average.
+    variants:
+      - match: ^(Hitachi )?H(DS5C30|CS5C20)(15|20)ALA632$
+        rpm: 5940
+        source: datasheet
+        wattage: { ACTIVE: 5.5, IDLE: 4.2, IDLE_C: 3.5, STANDBY_Z: 0.9, SLEEP: 0.9 }
   - name_match: ^Hitachi Deskstar 7K3000$
     model_match: (?:Hitachi HDS723030ALA640)
     power_mgmt: apm
@@ -3238,18 +3269,18 @@ overlays:
         source: datasheet
         wattage: { IDLE_A: 4.35, ACTIVE: 8.38 }
   - name_match: ^Seagate IronWolf$
-    model_match: ST6000VN0041-.+
+    model_match: ST(7000VN0002|6000VN0041)-.+
     power_mgmt: unknown
     states: *seagate-enterprise-nas-hdd-states
     notes: >-
-      This exact older 6TB model runs at 7200 RPM and documents basic ATA power modes: idle rotates
+      These older 6TB and 7TB models run at 7200 RPM and document basic ATA power modes: idle rotates
       the spindle; standby and sleep stop it. Sleep exit requires a reset, while disk access can
       leave standby. APM and AAM are explicitly unsupported; EPC is not established. Idle and
       operating estimates are omitted because the exact-model catalog and shared 6-8TB manual table
       disagree. Both sources agree on 0.6 W standby/sleep. Do not borrow the distinct ST6000VN0033
       or newer 5400 RPM VN001/VN006 power blocks.
     variants:
-      - match: ^ST6000VN0041-.+$
+      - match: ^ST(7000VN0002|6000VN0041)-.+$
         rpm: 7200
         source: datasheet
         wattage: { STANDBY: 0.6, SLEEP: 0.6 }
@@ -4824,6 +4855,18 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE_A: 4.54 }
+  - name_match: ^SAMSUNG SpinPoint F3$
+    model_match: SAMSUNG HD(16[34]G|25[34]G|32[34]H|502H|754J|103S)J
+    power_mgmt: unknown
+    notes: >-
+      Samsung lists 7200 RPM and 1 W for standby and sleep across the documented 3.5-inch
+      desktop models. The published sheets disagree on typical read/write and idle figures.
+      Rebranded models and ATA APM/EPC capability are outside the evidence for this profile.
+    variants:
+      - match: ^SAMSUNG HD(16[34]G|25[34]G|32[34]H|502H|754J|103S)J$
+        rpm: 7200
+        source: datasheet
+        wattage: { STANDBY: 1, SLEEP: 1 }
   - name_match: ^Toshiba P300 [(]CMR[)]$
     model_match: TOSHIBA HDWD(130|120|110)(UZSVA)?
     power_mgmt: unknown

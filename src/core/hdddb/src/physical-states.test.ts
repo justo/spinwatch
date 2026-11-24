@@ -1107,16 +1107,27 @@ test('MG07, MG08-D and MG10F power tables are scoped by interface and sector for
 	}
 });
 
-test('older 6TB IronWolf keeps agreed stopped power while conflicting workload estimates stay absent', () => {
-	const full = 'ST6000VN0041-example',
-		spec = matchSpec(full),
-		v = resolveVariant(full, spec);
-	expect(spec.name).toBe('Seagate IronWolf');
-	expect(spec.power_mgmt).toBe('unknown');
-	expect(spec.notes).toContain('disagree');
-	expect(resolveTierEntry('IDLE', spec).source).toBe('researched');
-	expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
-	expect(describeDrive('ST7000VN0002-example').generic).toBe(true);
+test.each(['ST6000VN0041', 'ST7000VN0002'])(
+	'%s keeps agreed stopped power while conflicting workload estimates stay absent',
+	model => {
+		const full = `${model}-example`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(spec.name).toBe('Seagate IronWolf');
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage).toEqual({ STANDBY: 0.6, SLEEP: 0.6 });
+		expect(resolveTierEntry('IDLE', spec).source).toBe('researched');
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+	},
+);
+
+test('8TB IronWolf generations use separate power tables', () => {
+	const original = 'ST8000VN0004-example';
+	const later = 'ST8000VN004-example';
+	expect(matchSpec(original).power_mgmt).toBe('epc');
+	expect(resolveVariant(original, matchSpec(original))?.wattage?.IDLE).toBe(4.42);
+	expect(resolveVariant(later, matchSpec(later))?.wattage?.IDLE).toBe(7.16);
 });
 
 test('MG04 low-power idle and MG05 maximum read power do not become typical operating estimates', () => {
