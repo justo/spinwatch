@@ -10,13 +10,14 @@ const PAD_TOP = 10;
 
 export const binSpan = (b: Pick<PowerBin, 'from' | 'to'>) => Math.max(0, b.to - b.from);
 
-export type PowerColumn = { x: number; w: number; parts: { key: ColumnKey; y: number; h: number }[]; tip: string };
 export type ColumnKey = 'awake' | 'low_power' | 'standby' | 'unobserved';
 
-// One stacked column per bin, top to bottom: awake (busy included), low power,
-// standby, unobserved. Heights are shares of the bin's length.
-export function powerColumns(bins: PowerBin[], origin: number, height: number, label: (b: PowerBin) => string) {
-	return bins.map((b): PowerColumn => {
+// The POWER track as one path per state, stacked top to bottom (awake, busy
+// included; low power; standby; unobserved), each bin's heights its shares. One
+// path per state keeps the element count flat whatever the bin count.
+export function columnPaths(bins: PowerBin[], origin: number, height: number): Record<ColumnKey, string> {
+	const out: Record<ColumnKey, string> = { awake: '', low_power: '', standby: '', unobserved: '' };
+	for (const b of bins) {
 		const span = binSpan(b) || 1;
 		const s = b.seconds;
 		const shares: [ColumnKey, number][] = [
@@ -26,15 +27,41 @@ export function powerColumns(bins: PowerBin[], origin: number, height: number, l
 			['unobserved', Math.max(0, 1 - (s.busy + s.awake + s.low_power + s.standby) / span)],
 		];
 		let y = 0;
-		const parts = shares
-			.filter(([, v]) => v > 0)
-			.map(([key, v]) => {
-				const part = { key, y, h: v * height };
-				y += v * height;
-				return part;
-			});
-		return { x: b.from - origin, w: binSpan(b), parts, tip: label(b) };
-	});
+		const x = b.from - origin;
+		for (const [key, v] of shares) {
+			if (v <= 0) continue;
+			const h = v * height;
+			out[key] += `M${x} ${y.toFixed(2)}h${binSpan(b)}v${h.toFixed(2)}h${-binSpan(b)}Z`;
+			y += h;
+		}
+	}
+	return out;
+}
+
+// The ACTIVITY track: busy share of each bin as one path of bars from the bottom.
+export function busyPath(bins: PowerBin[], origin: number, height: number): string {
+	let d = '';
+	for (const b of bins) {
+		const share = Math.min(1, b.seconds.busy / (binSpan(b) || 1));
+		if (share <= 0) continue;
+		const h = Math.max(1.5, share * height);
+		d += `M${b.from - origin} ${(height - h).toFixed(2)}h${binSpan(b)}v${h.toFixed(2)}h${-binSpan(b)}Z`;
+	}
+	return d;
+}
+
+// Index of the bin holding t, or -1.
+export function binAt(bins: PowerBin[], t: number): number {
+	let lo = 0;
+	let hi = bins.length - 1;
+	while (lo <= hi) {
+		const mid = (lo + hi) >> 1;
+		const b = bins[mid]!;
+		if (t < b.from) hi = mid - 1;
+		else if (t >= b.to) lo = mid + 1;
+		else return mid;
+	}
+	return -1;
 }
 
 export function drawScale(bins: PowerBin[], levels: PowerLevel[]): number {

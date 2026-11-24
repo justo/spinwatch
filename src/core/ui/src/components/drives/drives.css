@@ -411,12 +411,6 @@
 	fill: rgba(94, 230, 168, 0.2);
 	stroke: none;
 }
-.sw-dd__hit {
-	fill: transparent;
-}
-.sw-dd__hit:hover {
-	fill: rgba(124, 231, 255, 0.06);
-}
 .sw-dd__levels {
 	position: relative;
 	font-size: 10px;
@@ -787,4 +781,16 @@
 	width: 14px;
 	height: 0;
 	border-top: 1.5px dashed var(--warn);
+}
+.sw-dd__cursor {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	background: rgba(124, 231, 255, 0.18);
+	pointer-events: none;
+}
+.sw-dd__readout {
+	min-height: 16px;
+	font-size: 11px;
+	color: var(--fg-1);
 }

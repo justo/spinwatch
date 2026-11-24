@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { PowerBin } from '@spinwatch/shared';
-import { drawPaths, drawScale, levelLines, powerColumns, processLanes, yOf } from './geometry';
+import { binAt, columnPaths, drawPaths, drawScale, levelLines, processLanes, yOf } from './geometry';
 
 function bin(from: number, to: number, p: Partial<PowerBin> = {}): PowerBin {
 	return {
@@ -16,22 +16,23 @@ function bin(from: number, to: number, p: Partial<PowerBin> = {}): PowerBin {
 	};
 }
 
-describe('powerColumns', () => {
+describe('columnPaths', () => {
 	test('stacks state shares top to bottom, the remainder unobserved', () => {
-		const [c] = powerColumns(
+		const p = columnPaths(
 			[bin(100, 200, { seconds: { busy: 10, awake: 20, low_power: 0, standby: 50, unobserved: 20 } })],
 			100,
 			10,
-			() => '',
 		);
-		expect(c!.x).toBe(0);
-		expect(c!.w).toBe(100);
-		expect(c!.parts.map(p => [p.key, +p.y.toFixed(6), +p.h.toFixed(6)])).toEqual([
-			['awake', 0, 3],
-			['standby', 3, 5],
-			['unobserved', 8, 2],
-		]);
+		expect(p.awake).toBe('M0 0.00h100v3.00h-100Z');
+		expect(p.standby).toBe('M0 3.00h100v5.00h-100Z');
+		expect(p.unobserved).toBe('M0 8.00h100v2.00h-100Z');
+		expect(p.low_power).toBe('');
 	});
+});
+
+test('binAt finds the bin holding a time', () => {
+	const bins = [bin(0, 60), bin(60, 120)];
+	expect([binAt(bins, 0), binAt(bins, 60), binAt(bins, 119), binAt(bins, 120)]).toEqual([0, 1, 1, -1]);
 });
 
 describe('drawPaths', () => {

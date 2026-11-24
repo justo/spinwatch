@@ -242,7 +242,7 @@ describe('selecting a drive', () => {
 	test('the timeline shows standby share, wakes and only the power levels used', async () => {
 		mockApi([disk()]);
 		renderAt();
-		await screen.findByText('5-min bins');
+		await screen.findByText('1-min bins');
 		expect(screen.getByText('50%')).toBeInTheDocument();
 		expect(screen.getByText('2 in range')).toBeInTheDocument();
 		expect(document.querySelector('.sw-dd__levels .is-current')).toHaveTextContent('STANDBY_Z');
