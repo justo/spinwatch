@@ -181,12 +181,12 @@ test('the old probe-only Logs URL lands on the merged Logs page', async ({ page 
 test('dense tables stack into labelled cards on a phone', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 780 });
 	await stubData(page);
-	await page.goto('/drives', { waitUntil: 'domcontentloaded' });
-	const cell = page.locator('.sw-table--stack td[data-label="Model"]').first();
+	await page.goto('/processes', { waitUntil: 'domcontentloaded' });
+	const cell = page.locator('.sw-table--stack td[data-label="Process"]').first();
 	await expect(cell).toBeVisible();
 	// The header row is what the per-cell data-label replaces.
 	await expect(page.locator('.sw-table--stack thead')).toBeHidden();
-	expect(await cell.evaluate(el => getComputedStyle(el, '::before').content)).toContain('Model');
+	expect(await cell.evaluate(el => getComputedStyle(el, '::before').content)).toContain('Process');
 	// A stacked row is a block, not a table row: that is what lets it wrap.
 	expect(await cell.evaluate(el => getComputedStyle(el.parentElement!).display)).toBe('block');
 });

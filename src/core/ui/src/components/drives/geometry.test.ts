@@ -1,0 +1,78 @@
+import { describe, expect, test } from 'vitest';
+import type { PowerBin } from '@spinwatch/shared';
+import { drawPaths, levelLines, powerColumns, processLanes, yOf } from './geometry';
+
+function bin(from: number, to: number, p: Partial<PowerBin> = {}): PowerBin {
+	return {
+		from,
+		to,
+		seconds: { busy: 0, awake: to - from, low_power: 0, standby: 0, unobserved: 0 },
+		used_wh: null,
+		no_standby_wh: null,
+		avg_w: 5,
+		no_standby_avg_w: 5,
+		wakes: 0,
+		...p,
+	};
+}
+
+describe('powerColumns', () => {
+	test('stacks state shares top to bottom, the remainder unobserved', () => {
+		const [c] = powerColumns(
+			[bin(100, 200, { seconds: { busy: 10, awake: 20, low_power: 0, standby: 50, unobserved: 20 } })],
+			100,
+			10,
+			() => '',
+		);
+		expect(c!.x).toBe(0);
+		expect(c!.w).toBe(100);
+		expect(c!.parts.map(p => [p.key, +p.y.toFixed(6), +p.h.toFixed(6)])).toEqual([
+			['awake', 0, 3],
+			['standby', 3, 5],
+			['unobserved', 8, 2],
+		]);
+	});
+});
+
+describe('drawPaths', () => {
+	test('a step per bin, broken where a bin has no figure', () => {
+		const { trace } = drawPaths([bin(0, 10), bin(10, 20, { avg_w: null }), bin(20, 30)], 0, 10);
+		const y = yOf(5, 10).toFixed(2);
+		expect(trace).toBe(`M0 ${y}L10 ${y}M20 ${y}L30 ${y}`);
+	});
+
+	test('the estimate and saved area are drawn only over standby', () => {
+		const standby = { busy: 0, awake: 0, low_power: 0, standby: 10, unobserved: 0 };
+		const { estimate, saved } = drawPaths(
+			[bin(0, 10), bin(10, 20, { avg_w: 1, no_standby_avg_w: 5, seconds: standby })],
+			0,
+			10,
+		);
+		expect(estimate.startsWith('M10 ')).toBe(true);
+		expect(saved).toBe(`M10 ${yOf(5, 10).toFixed(2)}H20V${yOf(1, 10).toFixed(2)}H10Z`);
+	});
+});
+
+test('levelLines keeps used levels and the current one', () => {
+	const lines = levelLines(
+		[
+			{ state: 'ACTIVE', watts: 8, used: false },
+			{ state: 'IDLE', watts: 5, used: true },
+			{ state: 'STANDBY_Z', watts: 1, used: false },
+		],
+		10,
+		'STANDBY_Z',
+	);
+	expect(lines.map(l => [l.state, l.current])).toEqual([
+		['IDLE', false],
+		['STANDBY_Z', true],
+	]);
+});
+
+test('processLanes gives the busiest names a lane and folds the rest', () => {
+	const box = { from: 0, to: 100 };
+	const items = ['a', 'b', 'c', 'd', 'e'].map((name, i) => ({ name, from: 0, to: 50 - i * 5 }));
+	const lanes = processLanes(items, box, 3);
+	expect(lanes.map(l => l.name)).toEqual(['a', 'b', '3 others']);
+	expect(lanes[2]!.bars).toHaveLength(3);
+});

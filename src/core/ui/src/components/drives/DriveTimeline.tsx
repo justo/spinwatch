@@ -1,0 +1,322 @@
+import { useMemo } from 'react';
+import { Link } from 'react-router';
+import type { DrivePower, PowerBin } from '@spinwatch/shared';
+import type { ActivityItemDTO, WakeEvent } from '../../api';
+import { useTimeFormat } from '../../hooks/useTimeFormat';
+import { fmtClock, fmtDay, fmtDur } from '../timeline/lib/format';
+import {
+	axisTicks,
+	binSpan,
+	DRAW_H,
+	drawPaths,
+	drawScale,
+	levelLines,
+	powerColumns,
+	pricedState,
+	processLanes,
+} from './geometry';
+import { type DriveRange, fmtPct, rangeLabel } from './range';
+
+const POWER_H = 22;
+const ACTIVITY_H = 22;
+const LANE_H = 10;
+const LANE_COLORS = ['#c08cff', '#ffb35c', '#5ee6a8', '#8aa3d6'];
+
+const binTime = (b: PowerBin, range: DriveRange, hour12: boolean) =>
+	range === 'day' ? `${fmtClock(b.from * 1000, hour12)}–${fmtClock(b.to * 1000, hour12)}` : fmtDay(b.from * 1000);
+
+function activityItems(items: ActivityItemDTO[]) {
+	return items.flatMap(it => {
+		if (it.type === 'session') return [{ name: it.process_name, from: it.started_at, to: it.ended_at }];
+		if (it.type === 'wake') return [{ name: it.process_name, from: it.first_event_at, to: it.last_event_at }];
+		return [{ name: `ZFS ${it.kind}`, from: it.started_at, to: it.ended_at ?? Math.floor(Date.now() / 1000) }];
+	});
+}
+
+export function DriveTimeline({
+	power,
+	range,
+	wakes,
+	activity,
+	unsupported,
+}: {
+	power: DrivePower;
+	range: DriveRange;
+	wakes: WakeEvent[] | null;
+	activity: ActivityItemDTO[] | null;
+	unsupported: boolean;
+}) {
+	const { hour12 } = useTimeFormat();
+	const box = { from: power.from, to: power.to };
+	const span = Math.max(1, box.to - box.from);
+	const bins = power.bins;
+	const t = power.totals;
+	const max = drawScale(bins, power.levels);
+	const paths = useMemo(() => drawPaths(bins, box.from, max), [bins, box.from, max]);
+	const lines = levelLines(power.levels, max, pricedState(power.now.reading));
+	const columns = powerColumns(bins, box.from, POWER_H, b => {
+		const s = binSpan(b) || 1;
+		const standby = fmtPct(b.seconds.standby / s);
+		return `${binTime(b, range, hour12)} · standby ${standby}${b.wakes ? ` · ${b.wakes} wake${b.wakes === 1 ? '' : 's'}` : ''}`;
+	});
+	const lanes = activity ? processLanes(activityItems(activity), box) : [];
+	const day = range === 'day';
+	const ticks = axisTicks(box, day ? 6 : 5);
+	const observed = t.observed_seconds + t.unobserved_seconds;
+	const standbyShare = observed > 0 ? t.standby_seconds / Math.max(1, t.observed_seconds) : null;
+	const pct = (sec: number) => `${((sec - box.from) / span) * 100}%`;
+
+	return (
+		<div className="sw-dd__timeline">
+			<div className="sw-dd__bar">
+				<div className="sw-dd__bar-title">
+					<span className="eyebrow">Timeline · {rangeLabel(range, box.from)}</span>
+					<span className="sw-dd__chip">{day ? '5-min bins' : 'daily bins'}</span>
+				</div>
+				<div className="sw-dd__bar-stats">
+					<span>
+						standby <b>{fmtPct(standbyShare)}</b>
+					</span>
+					<span>
+						wakes <b className={t.wakes > 24 ? 'is-warn' : undefined}>{t.wakes}</b>
+					</span>
+					<span>
+						longest standby <b>{t.longest_standby_seconds === null ? '—' : fmtDur(t.longest_standby_seconds * 1000)}</b>
+					</span>
+					<Link to="/timeline">Open in Timeline →</Link>
+				</div>
+			</div>
+
+			<div className="sw-dd__grid">
+				<span className="sw-dd__label">WAKES</span>
+				<div className="sw-dd__wakes" role="img" aria-label={`${t.wakes} wakes`}>
+					{day && wakes
+						? wakes.map(w => (
+								<span
+									key={w.id}
+									className="sw-dd__wake"
+									style={{ left: pct(w.woken_at) }}
+									title={`${fmtClock(w.woken_at * 1000, hour12)} · ${w.waker_process ?? 'unattributed'}`}
+								/>
+							))
+						: bins
+								.filter(b => b.wakes > 0)
+								.map(b => (
+									<span
+										key={b.from}
+										className="sw-dd__wake"
+										style={{
+											left: pct((b.from + b.to) / 2),
+											width: Math.min(12, 4 + b.wakes),
+											height: Math.min(12, 4 + b.wakes),
+										}}
+										title={`${fmtDay(b.from * 1000)} · ${b.wakes} wake${b.wakes === 1 ? '' : 's'}`}
+									/>
+								))}
+				</div>
+				<span className="sw-dd__note">{t.wakes ? `${t.wakes} in range` : 'none'}</span>
+
+				<span className="sw-dd__label">POWER</span>
+				<svg
+					className="sw-dd__track"
+					viewBox={`0 0 ${span} ${POWER_H}`}
+					preserveAspectRatio="none"
+					height={POWER_H}
+					role="img"
+					aria-label={`Power state, standby ${fmtPct(standbyShare)}`}
+				>
+					{columns.map(c => (
+						<g key={c.x}>
+							<title>{c.tip}</title>
+							{c.parts.map(p => (
+								<rect key={p.key} className={`sw-dd__p--${p.key}`} x={c.x} y={p.y} width={c.w} height={p.h} />
+							))}
+						</g>
+					))}
+				</svg>
+				<span className="sw-dd__note">{day ? 'state share / 5 min' : 'state share / day'}</span>
+
+				<span className="sw-dd__label sw-dd__label--top">
+					DRAW
+					<br />
+					<span className="sw-dd__sub">estimated</span>
+				</span>
+				<div className="sw-dd__draw" style={{ height: DRAW_H }}>
+					{unsupported ? (
+						<span className="sw-dd__empty">
+							No power state reading for this drive.{' '}
+							<a href="https://github.com/justo/spinwatch/issues/355" target="_blank" rel="noreferrer">
+								#355
+							</a>
+						</span>
+					) : (
+						<svg
+							viewBox={`0 0 ${span} ${DRAW_H}`}
+							preserveAspectRatio="none"
+							role="img"
+							aria-label="Estimated power draw, with the no-standby estimate over standby periods"
+						>
+							{lines.map(l => (
+								<line
+									key={l.state}
+									className={l.current ? 'sw-dd__level is-current' : 'sw-dd__level'}
+									x1={0}
+									x2={span}
+									y1={l.y}
+									y2={l.y}
+								/>
+							))}
+							<path className="sw-dd__saved" d={paths.saved} />
+							<path className="sw-dd__estimate" d={paths.estimate} />
+							<path className="sw-dd__trace" d={paths.trace} />
+							{bins.map(b => (
+								<rect
+									key={b.from}
+									className="sw-dd__hit"
+									x={b.from - box.from}
+									y={0}
+									width={binSpan(b)}
+									height={DRAW_H}
+								>
+									<title>
+										{`${binTime(b, range, hour12)} · ${b.avg_w === null ? 'no estimate' : `${b.avg_w.toFixed(2)} W est.`}${
+											b.seconds.standby > 0 && b.no_standby_avg_w !== null
+												? ` · ${b.no_standby_avg_w.toFixed(2)} W without standby`
+												: ''
+										}`}
+									</title>
+								</rect>
+							))}
+						</svg>
+					)}
+				</div>
+				<div className="sw-dd__levels" style={{ height: DRAW_H }}>
+					{!unsupported &&
+						lines.map(l => (
+							<span
+								key={l.state}
+								className={l.current ? 'is-current' : undefined}
+								style={{ top: `${(l.y / DRAW_H) * 100}%` }}
+							>
+								{l.watts} W <span className="sw-dd__lvname">{l.state}</span>
+							</span>
+						))}
+					<span className="sw-dd__zero">0 W</span>
+				</div>
+
+				<span className="sw-dd__label">ACTIVITY</span>
+				<svg
+					className="sw-dd__track"
+					viewBox={`0 0 ${span} ${ACTIVITY_H}`}
+					preserveAspectRatio="none"
+					height={ACTIVITY_H}
+					role="img"
+					aria-label="Measured disk busy time"
+				>
+					{bins.map(b => {
+						const share = Math.min(1, b.seconds.busy / (binSpan(b) || 1));
+						if (share <= 0) return null;
+						const h = Math.max(1.5, share * ACTIVITY_H);
+						return (
+							<rect
+								key={b.from}
+								className="sw-dd__busy"
+								x={b.from - box.from}
+								y={ACTIVITY_H - h}
+								width={binSpan(b)}
+								height={h}
+							>
+								<title>{`${binTime(b, range, hour12)} · busy ${fmtDur(b.seconds.busy * 1000)}`}</title>
+							</rect>
+						);
+					})}
+				</svg>
+				<span className="sw-dd__note">disk busy</span>
+
+				{day && (
+					<>
+						<span className="sw-dd__label sw-dd__label--top">PROCESS</span>
+						<div className="sw-dd__lanes">
+							{lanes.length === 0 ? (
+								<span className="sw-dd__none">{activity === null ? 'loading…' : 'no attributed IO'}</span>
+							) : (
+								lanes.map((l, i) => (
+									<div key={l.name} className="sw-dd__lane" style={{ height: LANE_H }}>
+										{l.bars.map((b, j) => (
+											<span
+												key={j}
+												style={{
+													left: pct(b.from),
+													width: `${((b.to - b.from) / span) * 100}%`,
+													background: LANE_COLORS[i % LANE_COLORS.length],
+												}}
+												title={`${l.name} · ${fmtClock(b.from * 1000, hour12)}–${fmtClock(b.to * 1000, hour12)}`}
+											/>
+										))}
+									</div>
+								))
+							)}
+						</div>
+						<span className="sw-dd__note sw-dd__label--top">pool IO</span>
+					</>
+				)}
+
+				<span />
+				<div className="sw-dd__axis">
+					{ticks.map(x => (
+						<span key={x}>{day ? fmtClock(x * 1000, hour12) : fmtDay(x * 1000)}</span>
+					))}
+				</div>
+				<span />
+			</div>
+
+			<div className="sw-dd__legend">
+				<span>
+					<i className="sw-dd__p--awake" />
+					spinning
+				</span>
+				<span>
+					<i className="sw-dd__p--low_power" />
+					low power
+				</span>
+				<span>
+					<i className="sw-dd__p--standby" />
+					standby
+				</span>
+				<span>
+					<i className="sw-dd__key-estimate" />
+					no-standby estimate
+				</span>
+				<span>
+					<i className="sw-dd__key-saved" />
+					saved by standby
+				</span>
+				{day &&
+					lanes.map((l, i) => (
+						<span key={l.name}>
+							<i style={{ background: LANE_COLORS[i % LANE_COLORS.length] }} />
+							{l.name}
+						</span>
+					))}
+			</div>
+
+			{day && wakes && (
+				<div className="sw-dd__wakelist">
+					<span className="eyebrow">Wakes</span>
+					{wakes.length === 0 && <span className="sw-fg-3">No wakes in the last 24 h.</span>}
+					{wakes.slice(0, 8).map(w => (
+						<Link key={w.id} to={w.identity_id ? `/processes/${w.identity_id}` : '/events'} className="sw-dd__wakechip">
+							<span className="sw-dd__waketime">{fmtClock(w.woken_at * 1000, hour12)}</span>
+							{w.waker_process ?? 'unattributed'}
+						</Link>
+					))}
+					{wakes.length > 8 && (
+						<Link to="/events" className="sw-dd__more">
+							{wakes.length - 8} more →
+						</Link>
+					)}
+				</div>
+			)}
+		</div>
+	);
+}

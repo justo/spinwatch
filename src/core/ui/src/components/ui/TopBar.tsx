@@ -9,7 +9,7 @@ interface ScreenMeta {
 
 const SCREENS: Record<string, ScreenMeta> = {
 	'/': { title: 'Dashboard', subtitle: 'Drive power overview' },
-	'/drives': { title: 'Drives', subtitle: 'Per-disk sleep' },
+	'/drives': { title: 'Drives', subtitle: 'Per-drive power, state and IO' },
 	'/timeline': { title: 'Timeline', subtitle: '24-hour power history' },
 	'/inspection': { title: 'Sleep inspection', subtitle: 'What could keep a pool awake' },
 	'/changes': { title: 'System Patches', subtitle: 'Fixes for drives that will not sleep' },
@@ -28,6 +28,7 @@ const DETAIL_PREFIX = '/processes/';
 
 function detailScreen(pathname: string): ScreenMeta | undefined {
 	if (pathname.startsWith('/markers/')) return SCREENS['/markers'];
+	if (pathname.startsWith('/drives/')) return SCREENS['/drives'];
 	if (!pathname.startsWith(DETAIL_PREFIX)) return undefined;
 	const id = pathname.slice(DETAIL_PREFIX.length);
 	return { title: 'Processes', subtitle: /^\d+$/.test(id) ? 'Process detail' : 'Cause detail' };

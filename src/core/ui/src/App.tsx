@@ -174,6 +174,7 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 										element={incompatible && compat ? <ProbeDiagnostics compat={compat} /> : <Dashboard />}
 									/>
 									<Route path="/drives" element={<Drives />} />
+									<Route path="/drives/:id" element={<Drives />} />
 									<Route path="/timeline" element={<Timeline />} />
 									<Route path="/inspection" element={<Inspection />} />
 									<Route path="/changes" element={<SystemChanges />} />
