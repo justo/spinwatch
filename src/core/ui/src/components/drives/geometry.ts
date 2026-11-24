@@ -64,8 +64,51 @@ function steps(bins: PowerBin[], origin: number, max: number, pick: (b: PowerBin
 	return d;
 }
 
-export function drawPaths(bins: PowerBin[], origin: number, max: number) {
-	const trace = steps(bins, origin, max, b => b.avg_w);
+// Share of a bin's observed time the drive was busy.
+export function busyShare(b: PowerBin): number {
+	const s = b.seconds;
+	const observed = s.busy + s.awake + s.low_power + s.standby;
+	return observed > 0 ? s.busy / observed : 0;
+}
+
+// `unknownY`: where the ACTIVE (?) line sits when the datasheet has no ACTIVE
+// figure. Busy time is then priced at idle, so the trace would never rise; instead
+// a busy bin is drawn its busy share of the way up to that line, in its own
+// `proxy` path, because that height is a share, not watts.
+export function drawPaths(bins: PowerBin[], origin: number, max: number, unknownY: number | null = null) {
+	let trace = '';
+	let proxy = '';
+	let open = false;
+	let prev: { x: number; y: number; lifted: boolean } | null = null;
+	for (const b of bins) {
+		if (b.avg_w === null) {
+			open = false;
+			prev = null;
+			continue;
+		}
+		const base = yOf(b.avg_w, max);
+		const share = unknownY === null ? 0 : busyShare(b);
+		const lifted = share > 0;
+		const y = lifted ? base + share * (unknownY! - base) : base;
+		const x0 = b.from - origin;
+		const x1 = b.to - origin;
+		const seg = `L${x1} ${y.toFixed(2)}`;
+		if (lifted) {
+			// Joined to the step before so the two paths read as one line.
+			proxy += prev ? `M${x0} ${prev.y.toFixed(2)}L${x0} ${y.toFixed(2)}` : `M${x0} ${y.toFixed(2)}`;
+			proxy += seg;
+			open = false;
+		} else {
+			trace += open
+				? `L${x0} ${y.toFixed(2)}`
+				: prev
+					? `M${x0} ${prev.y.toFixed(2)}L${x0} ${y.toFixed(2)}`
+					: `M${x0} ${y.toFixed(2)}`;
+			trace += seg;
+			open = true;
+		}
+		prev = { x: x1, y, lifted };
+	}
 	// The no-standby estimate only differs where there was standby.
 	const estimate = steps(bins, origin, max, b => (b.seconds.standby > 0 ? b.no_standby_avg_w : null));
 	let saved = '';
@@ -76,7 +119,7 @@ export function drawPaths(bins: PowerBin[], origin: number, max: number) {
 		const y1 = yOf(b.avg_w, max).toFixed(2);
 		saved += `M${b.from - origin} ${y0}H${b.to - origin}V${y1}H${b.from - origin}Z`;
 	}
-	return { trace, estimate, saved };
+	return { trace, proxy, estimate, saved };
 }
 
 export type LevelLine = { state: RawPowerState; watts: number | null; y: number; current: boolean };

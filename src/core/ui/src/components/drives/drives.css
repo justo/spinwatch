@@ -779,3 +779,12 @@
 		grid-template-columns: 90px minmax(0, 1fr) 70px;
 	}
 }
+.sw-dd__trace--proxy {
+	stroke: var(--warn);
+	stroke-dasharray: 3 2;
+}
+.sw-dd__legend i.sw-dd__key-proxy {
+	width: 14px;
+	height: 0;
+	border-top: 1.5px dashed var(--warn);
+}

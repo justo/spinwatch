@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import { Link } from 'react-router';
 import type { DrivePower, PowerBin } from '@spinwatch/shared';
 import type { ActivityItemDTO, WakeEvent } from '../../api';
@@ -6,6 +5,7 @@ import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { fmtClock, fmtDay, fmtDur } from '../timeline/lib/format';
 import {
 	axisTicks,
+	busyShare,
 	binSpan,
 	DRAW_H,
 	drawPaths,
@@ -54,8 +54,9 @@ export function DriveTimeline({
 	const bins = power.bins;
 	const t = power.totals;
 	const max = drawScale(bins, power.levels);
-	const paths = useMemo(() => drawPaths(bins, box.from, max), [bins, box.from, max]);
 	const lines = levelLines(power.levels, max, pricedState(power.now.reading));
+	const unknownY = lines.find(l => l.state === 'ACTIVE' && l.watts === null)?.y ?? null;
+	const paths = drawPaths(bins, box.from, max, unknownY);
 	const columns = powerColumns(bins, box.from, POWER_H, b => {
 		const s = binSpan(b) || 1;
 		const standby = fmtPct(b.seconds.standby / s);
@@ -171,6 +172,7 @@ export function DriveTimeline({
 							<path className="sw-dd__saved" d={paths.saved} />
 							<path className="sw-dd__estimate" d={paths.estimate} />
 							<path className="sw-dd__trace" d={paths.trace} />
+							<path className="sw-dd__trace sw-dd__trace--proxy" d={paths.proxy} />
 							{bins.map(b => (
 								<rect
 									key={b.from}
@@ -184,6 +186,10 @@ export function DriveTimeline({
 										{`${binTime(b, range, hour12)} · ${b.avg_w === null ? 'no estimate' : `${b.avg_w.toFixed(2)} W est.`}${
 											b.seconds.standby > 0 && b.no_standby_avg_w !== null
 												? ` · ${b.no_standby_avg_w.toFixed(2)} W without standby`
+												: ''
+										}${
+											unknownY !== null && busyShare(b) > 0
+												? ` · busy ${fmtPct(busyShare(b))}: the line rises that share of the way to ACTIVE (?), which has no datasheet figure; the W shown is priced at idle`
 												: ''
 										}`}
 									</title>
@@ -304,6 +310,12 @@ export function DriveTimeline({
 					<i className="sw-dd__key-saved" />
 					saved by standby
 				</span>
+				{unknownY !== null && (
+					<span>
+						<i className="sw-dd__key-proxy" />
+						busy share toward ACTIVE (?)
+					</span>
+				)}
 				{day &&
 					lanes.map((l, i) => (
 						<span key={l.name}>

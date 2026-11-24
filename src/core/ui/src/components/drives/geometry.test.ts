@@ -88,3 +88,15 @@ test('a used level with no figure gets headroom and a line above every known lev
 	expect(active!.watts).toBeNull();
 	expect(active!.y).toBeLessThan(idle!.y);
 });
+
+test('with no ACTIVE figure, a busy bin is drawn its busy share of the way to the (?) line, in its own path', () => {
+	const busy = { busy: 30, awake: 30, low_power: 0, standby: 0, unobserved: 0 };
+	const max = 10;
+	const unknownY = yOf(9, max);
+	const { trace, proxy } = drawPaths([bin(0, 60), bin(60, 120, { seconds: busy })], 0, max, unknownY);
+	const base = yOf(5, max);
+	expect(trace).toBe(`M0 ${base.toFixed(2)}L60 ${base.toFixed(2)}`);
+	const mid = (base + 0.5 * (unknownY - base)).toFixed(2);
+	expect(proxy).toBe(`M60 ${base.toFixed(2)}L60 ${mid}L120 ${mid}`);
+	expect(drawPaths([bin(60, 120, { seconds: busy })], 0, max).proxy).toBe('');
+});
