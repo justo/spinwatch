@@ -108,16 +108,21 @@ function assignBusy(ps: Piece[], chunks: BusyChunk[]): void {
 		if (span <= 0) continue;
 		while (start < ps.length && ps[start]!.to <= c.from) start++;
 		const hits: { p: Piece; ov: number }[] = [];
+		let inside = 0;
 		for (let i = start; i < ps.length && ps[i]!.from < c.to; i++) {
 			const p = ps[i]!;
 			const ov = Math.min(p.to, c.to) - Math.max(p.from, c.from);
-			if (ov <= 0 || !awake(p.tier)) continue;
+			if (ov <= 0) continue;
+			inside += ov;
+			if (!awake(p.tier)) continue;
 			hits.push({ p, ov });
 			p.measured += Math.min(c.measuredSeconds, span) * (ov / span);
 		}
 		const awakeSeconds = hits.reduce((s, h) => s + h.ov, 0);
 		if (awakeSeconds <= 0) continue;
-		const busy = Math.min(c.busyMs / 1000, awakeSeconds);
+		// Only the share of the chunk inside the window and coverage: an hourly chunk
+		// straddling the window start must not pour its whole hour into the part inside.
+		const busy = Math.min((c.busyMs / 1000) * Math.min(1, inside / span), awakeSeconds);
 		for (const h of hits) h.p.busy += busy * (h.ov / awakeSeconds);
 	}
 	for (const p of ps) {
@@ -164,7 +169,7 @@ function standbyPeriods(ps: Piece[], input: PowerInput): Period[] {
 	for (const p of ps) {
 		while (ri < input.readings.length && input.readings[ri]!.at <= p.from) {
 			const r = input.readings[ri]!;
-			if (r.tier !== 'sleep') lastAwake = r;
+			if (awake(r.tier)) lastAwake = r;
 			ri++;
 		}
 		if (p.tier !== 'sleep') continue;

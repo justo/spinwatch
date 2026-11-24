@@ -63,6 +63,23 @@ describe('withGuesses', () => {
 		expect(at(levels, 'IDLE_B')!.guess).toBe(4.75);
 	});
 
+	test('guessed levels keep their order among themselves', () => {
+		const levels = withGuesses(
+			[
+				{ state: 'ACTIVE', watts: null, used: true },
+				{ state: 'IDLE', watts: null, used: true },
+				{ state: 'IDLE_B', watts: null, used: true },
+				{ state: 'STANDBY', watts: 9, used: true },
+			],
+			[],
+			typical,
+		);
+		const w = (s: RawPowerState) => at(levels, s)!.guess!;
+		expect(w('ACTIVE')).toBeGreaterThan(w('IDLE'));
+		expect(w('IDLE')).toBeGreaterThan(w('IDLE_B'));
+		expect(w('IDLE_B')).toBeGreaterThan(9);
+	});
+
 	test('a state with too few samples gets no guess', () => {
 		const levels = withGuesses([{ state: 'IDLE', watts: 5, used: true }], [row('IDLE_C')], typical);
 		expect(at(levels, 'IDLE_C')!.guess).toBeNull();

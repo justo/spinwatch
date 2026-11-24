@@ -9,7 +9,9 @@ import {
 	type Tier,
 } from '@spinwatch/shared';
 import { observedCoverage } from '../changes/load';
+import { getConfig } from '../db/index';
 import { PLATTER_BUCKET_SECONDS } from '../db/queries/platterIo';
+import { diskAbsenceCutoff, isPresent, probeIsRecordingAt } from '../presence';
 import { type BusyChunk, computePower, type Reading, type Wattage } from './compute';
 import { stepEdges } from './edges';
 import { withGuesses } from './guess';
@@ -40,7 +42,7 @@ function priorAwake(db: Database, diskId: number, from: number): Reading | null 
 	const row = db
 		.prepare(
 			`SELECT recorded_at AS at, raw_state AS raw, tier FROM disk_states
-        WHERE disk_id = ? AND recorded_at <= ? AND tier != 'sleep' ORDER BY recorded_at DESC LIMIT 1`,
+        WHERE disk_id = ? AND recorded_at <= ? AND tier IN ('spinning', 'low_power') ORDER BY recorded_at DESC LIMIT 1`,
 		)
 		.get(diskId, from) as Row | null;
 	return row ? reading(row) : null;
@@ -103,13 +105,27 @@ function wakes(db: Database, diskId: number, from: number, to: number): number[]
 	).map(r => r.t);
 }
 
+const NO_READING: PowerNow = { reading: null, since: null, watts: null, lower_bound: false };
+
+// A pulled drive, or any drive while the probe is not recording, has no "now":
+// its last stored reading is history, not a draw to add to the fleet.
+function liveNow(db: Database, diskId: number, now: number): boolean {
+	const config = getConfig(db);
+	if (!probeIsRecordingAt(config, now)) return false;
+	const row = db.prepare('SELECT last_seen_at FROM disks WHERE id = ?').get(diskId) as {
+		last_seen_at: number | null;
+	} | null;
+	return isPresent(row?.last_seen_at, diskAbsenceCutoff(config, now));
+}
+
 function powerNow(db: Database, diskId: number, wattage: Wattage | null, now: number): PowerNow {
+	if (!liveNow(db, diskId, now)) return NO_READING;
 	const last = db
 		.prepare(
 			'SELECT recorded_at AS at, raw_state AS raw, tier FROM disk_states WHERE disk_id = ? ORDER BY recorded_at DESC LIMIT 1',
 		)
 		.get(diskId) as Row | null;
-	if (!last) return { reading: null, since: null, watts: null, lower_bound: false };
+	if (!last) return NO_READING;
 	const raw = normalizeRawPowerState(last.raw);
 	const other = db
 		.prepare('SELECT MAX(recorded_at) AS t FROM disk_states WHERE disk_id = ? AND raw_state != ?')

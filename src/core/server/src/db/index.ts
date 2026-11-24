@@ -8,6 +8,13 @@ import { upsertIdentity, type IdentityFields } from './identities';
 import { recordStandbyChange } from './queries/changeMarkers';
 import { addGrowth, addSession, pruneRollup, storedSession } from '../ioRollup/rollup';
 
+const pick = (s: IoSession) => ({
+	ended_at: s.ended_at,
+	read_count: s.read_count,
+	write_count: s.write_count,
+	active_seconds: s.active_seconds,
+});
+
 // One process observed touching the pool around a wake event.
 export type WakeAttribution = {
 	process_name: string;
@@ -487,6 +494,7 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
     `);
 		for (const s of sessions) {
 			if (s.id === null) {
+				const identityId = s.identity ? upsertIdentity(db, s.identity, s.started_at) : null;
 				const r = insert.run(
 					s.process_name,
 					s.container_id,
@@ -500,16 +508,14 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
 					s.sample_count,
 					s.active_seconds,
 					s.open ? 1 : 0,
-					s.identity ? upsertIdentity(db, s.identity, s.started_at) : null,
+					identityId,
 				);
 				s.id = Number(r.lastInsertRowid);
-				const stored = storedSession(db, s.id);
-				if (stored) addSession(db, stored);
+				addSession(db, { ...s, identity_id: identityId });
 			} else {
 				const before = storedSession(db, s.id);
 				update.run(s.ended_at, s.read_count, s.write_count, s.sample_count, s.active_seconds, s.open ? 1 : 0, s.id);
-				const after = storedSession(db, s.id);
-				if (before && after) addGrowth(db, before, after);
+				if (before) addGrowth(db, before, { ...before, ...pick(s) });
 			}
 		}
 		return sessions.length;

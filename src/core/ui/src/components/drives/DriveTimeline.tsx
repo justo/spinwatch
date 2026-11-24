@@ -119,6 +119,8 @@ export function DriveTimeline({
 	};
 	const lanes = activity ? processLanes(activityItems(activity), box) : [];
 	const day = range === 'day';
+	// Past ~5.5 years of history the server bins All time by week instead of day.
+	const weekly = !day && bins.length > 1 && binSpan(bins[0]!) > 3 * 86_400;
 	const ticks = axisTicks(box, day ? 6 : 5);
 	const observed = t.observed_seconds + t.unobserved_seconds;
 	const standbyShare = observed > 0 ? t.standby_seconds / Math.max(1, t.observed_seconds) : null;
@@ -129,7 +131,7 @@ export function DriveTimeline({
 			<div className="sw-dd__bar">
 				<div className="sw-dd__bar-title">
 					<span className="eyebrow">Timeline · {rangeLabel(range, box.from)}</span>
-					<span className="sw-dd__chip">{day ? '1-min bins' : 'daily bins'}</span>
+					<span className="sw-dd__chip">{day ? '1-min bins' : weekly ? 'weekly bins' : 'daily bins'}</span>
 				</div>
 				<div className="sw-dd__bar-stats">
 					<span>
@@ -188,7 +190,9 @@ export function DriveTimeline({
 						<path key={k} className={`sw-dd__p--${k}`} d={columns[k]} />
 					))}
 				</svg>
-				<span className="sw-dd__note">{day ? 'state share / min' : 'state share / day'}</span>
+				<span className="sw-dd__note">
+					{day ? 'state share / min' : weekly ? 'state share / week' : 'state share / day'}
+				</span>
 
 				<span className="sw-dd__label sw-dd__label--top">
 					DRAW

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { RawPowerState, Tier } from '@spinwatch/shared';
 import { type BusyChunk, computePower, type PowerInput, type Reading } from './compute';
-import { dayEdges, stepEdges } from './edges';
+import { dayEdges, dayOrWeekEdges, MAX_BINS, stepEdges, weekEdges } from './edges';
 
 const W = { ACTIVE: 8, IDLE: 5, IDLE_C: 3, STANDBY_Z: 1 };
 const H = 3600;
@@ -80,6 +80,27 @@ describe('computePower', () => {
 			input({ readings: [r(-H, 'STANDBY_Z', 'sleep')], priorAwake: r(-2 * H, 'ACTIVE', 'spinning') }),
 		);
 		expect(out.totals.saved_wh).toBeCloseTo(4 * (5 - 1));
+	});
+
+	test('an unreadable reading before standby is not its replacement', () => {
+		const out = computePower(
+			input({
+				readings: [r(0, 'IDLE_C', 'low_power'), r(H, 'UNREADABLE', 'unreadable'), r(H + 60, 'STANDBY_Z', 'sleep')],
+			}),
+		);
+		expect(out.totals.saved_wh).toBeCloseTo(((4 * H - H - 60) * (3 - 1)) / H);
+	});
+
+	test('an hourly chunk straddling the window start adds only its share inside', () => {
+		const out = computePower(
+			input({
+				window: { from: H / 2, to: H },
+				edges: [H / 2, H],
+				readings: [r(0, 'ACTIVE', 'spinning')],
+				busy: [{ from: 0, to: H, busyMs: 1_200_000, measuredSeconds: H, fine: false }],
+			}),
+		);
+		expect(out.totals.busy_seconds).toBeCloseTo(600);
 	});
 
 	test('busy time inside standby readings is dropped, not priced', () => {
@@ -215,5 +236,18 @@ describe('dayEdges', () => {
 			'2025-11-03T05:00:00.000Z',
 			'2025-11-04T05:00:00.000Z',
 		]);
+	});
+});
+
+describe('long ranges', () => {
+	test('past MAX_BINS days, day bins become weeks; a capped week stride covers the whole range', () => {
+		const from = Date.UTC(2015, 0, 1) / 1000;
+		const to = Date.UTC(2026, 0, 1) / 1000;
+		const edges = dayOrWeekEdges(from, to, 'UTC');
+		expect(edges.length - 1).toBeLessThanOrEqual(MAX_BINS);
+		expect(edges[1]! - edges[0]!).toBe(7 * 86_400);
+		const weeks = weekEdges(from, to, 'UTC', 200);
+		expect(weeks.length - 1).toBeLessThanOrEqual(201);
+		expect(weeks.at(-1)! - weeks.at(-2)!).toBeLessThanOrEqual(weeks[1]! - weeks[0]!);
 	});
 });

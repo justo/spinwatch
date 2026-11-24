@@ -1,9 +1,7 @@
 import type { DriveVariant, RawPowerState } from '@spinwatch/shared';
 
-// A typical drive's power levels, derived from every hdddb variant that lists
-// wattage: each state's median ratio to the variant's idle draw (IDLE, else
-// IDLE_A), and the median idle draw itself. It places a level a drive's own
-// datasheet lacks on the DRAW track. It is never used to price energy.
+// Median state-to-idle ratios across hdddb, for placing a level a datasheet lacks.
+// Never used to price energy; see the `src/power/` row in the server's AGENTS.md.
 
 export type TypicalPower = {
 	idle_w: number; // median idle draw across variants

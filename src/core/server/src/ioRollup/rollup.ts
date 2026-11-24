@@ -44,7 +44,7 @@ export function hourShares(from: number, to: number, c: Counts): HourShare[] {
 }
 
 function add(db: Database, s: SessionFacts, shares: HourShare[], lastAt: number): void {
-	const stmt = db.prepare(`
+	const stmt = db.query(`
     INSERT INTO io_rollup_hourly
       (pool, hour_start, proc_key, identity_id, process_name, active_seconds, read_count, write_count, sessions, last_at)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
@@ -99,7 +99,7 @@ export function addGrowth(db: Database, before: SessionFacts, after: SessionFact
 
 export function storedSession(db: Database, id: number): SessionFacts | null {
 	return db
-		.prepare(
+		.query(
 			`SELECT pool, process_name, identity_id, started_at, ended_at, read_count, write_count, active_seconds
          FROM io_sessions WHERE id = ?`,
 		)

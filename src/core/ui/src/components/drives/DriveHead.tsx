@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { vdevSeverity } from '@spinwatch/shared';
+import { normalizeRawPowerState, vdevSeverity } from '@spinwatch/shared';
 import type { PowerNow } from '@spinwatch/shared';
 import type { Disk } from '../../api';
 import { SleepDriveButton } from '../timeline/SleepDriveButton';
@@ -9,8 +9,9 @@ import { driveName, stateWord } from './FleetStrip';
 export function DriveHead({ disk, now, nowSec }: { disk: Disk; now: PowerNow | null; nowSec: number }) {
 	const present = disk.present !== false;
 	const st = stateWord(disk.current_tier, present);
-	const since = now?.since ?? disk.last_state_change;
-	const raw = now?.reading ?? disk.current_raw_state;
+	// The live state (SSE) leads; the power fetch's run start only while it agrees.
+	const raw = disk.current_raw_state ? normalizeRawPowerState(disk.current_raw_state) : null;
+	const since = now?.reading && now.reading === raw ? (now.since ?? disk.last_state_change) : disk.last_state_change;
 	const severity = vdevSeverity(disk.vdev_state ?? null);
 	const variant = disk.profile.variant;
 	const canPark = present && (disk.current_tier === 'spinning' || disk.current_tier === 'low_power');

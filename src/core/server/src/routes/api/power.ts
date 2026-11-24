@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { Hono } from 'hono';
 import { getConfig } from '../../db/index';
 import { listActiveDisks } from '../../db/queries/disks';
-import { dayEdges, isTimeZone, MAX_BINS, stepEdges, weekEdges } from '../../power/edges';
+import { dayEdges, dayOrWeekEdges, isTimeZone, MAX_BINS, stepEdges, weekEdges } from '../../power/edges';
 import { driveIo } from '../../ioRollup/load';
 import { drivePower, firstReading, fleetPower } from '../../power/load';
 import { diskAbsenceCutoff } from '../../presence';
@@ -41,7 +41,7 @@ export function powerRoutes(db: Database) {
 		if (bin === 'day') {
 			const tz = c.req.query('tz') ?? 'UTC';
 			if (!isTimeZone(tz)) return c.json({ error: 'tz must be an IANA time zone' }, 400);
-			edges = dayEdges(w.from, w.to, tz);
+			edges = dayOrWeekEdges(w.from, w.to, tz);
 		} else {
 			const step = Number(bin);
 			if (!Number.isInteger(step) || step < 60) return c.json({ error: "bin must be seconds (≥60) or 'day'" }, 400);
@@ -69,7 +69,7 @@ export function powerRoutes(db: Database) {
 			return c.json({ error: 'tz must be an IANA time zone' }, 400);
 		}
 		let edges: number[];
-		if (bin === 'day') edges = dayEdges(w.from, w.to, tz);
+		if (bin === 'day') edges = dayOrWeekEdges(w.from, w.to, tz);
 		else if (bin === 'week') edges = weekEdges(w.from, w.to, tz);
 		else if (bin === '3600') {
 			if ((w.to - w.from) / 3600 > MAX_BINS) return c.json({ error: `bin gives more than ${MAX_BINS} bins` }, 400);

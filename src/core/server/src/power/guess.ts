@@ -33,9 +33,10 @@ export function withGuesses(levels: PowerLevel[], states: PowerStateRow[], typic
 			continue;
 		}
 		let g = idle * r;
-		const above = sorted.filter(k => k.watts !== null && rank(k.state) < rank(l.state)).at(-1);
+		// Above: the nearest level already placed (known or guessed), so guesses keep their order too.
+		const above = sorted.filter(k => (k.watts ?? k.guess) != null && rank(k.state) < rank(l.state)).at(-1);
 		const below = sorted.find(k => k.watts !== null && rank(k.state) > rank(l.state));
-		const hi = above?.watts ?? Number.POSITIVE_INFINITY;
+		const hi = above ? (above.watts ?? above.guess)! : Number.POSITIVE_INFINITY;
 		const lo = below?.watts ?? 0;
 		// A guess that would cross a known neighbour sits between them instead; with
 		// none above, just clear of the one below.

@@ -16,6 +16,7 @@ function setup(model = 'ST18000NT001-3LU101') {
 		T0,
 	);
 	db.prepare('INSERT INTO power_poll_spans (started_at, last_at) VALUES (?, ?)').run(T0, NOW + 60);
+	db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES ('probe_last_contact', ?)").run(String(NOW));
 	const state = db.prepare('INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at) VALUES (1, ?, ?, ?)');
 	state.run('ACTIVE', 'spinning', T0);
 	state.run('STANDBY', 'sleep', T0 + H);
@@ -63,6 +64,17 @@ describe('GET /disks/:id/power', () => {
 		expect(body.totals.used_wh).toBeCloseTo((60 * 7.5) / H + (2 * H - 60) * (5.2 / H) + 2);
 		expect(body.now.reading).toBe('ACTIVE');
 		expect(body.now.since).toBe(T0 + 3 * H);
+	});
+
+	test('a pulled drive, or any drive while the probe is not recording, has no draw now', async () => {
+		const { db, api } = setup();
+		db.prepare('UPDATE disks SET last_seen_at = ? WHERE id = 1').run(NOW - 86_400);
+		const pulled = (await (await api.request(`http://x/disks/1/power?from=${T0}&to=${T0 + H}`)).json()) as DrivePower;
+		expect(pulled.now).toEqual({ reading: null, since: null, watts: null, lower_bound: false });
+		db.prepare('UPDATE disks SET last_seen_at = ? WHERE id = 1').run(NOW);
+		db.prepare("UPDATE config SET value = ? WHERE key = 'probe_last_contact'").run(String(NOW - 3600));
+		const offline = (await (await api.request(`http://x/disks/1/power?from=${T0}&to=${T0 + H}`)).json()) as DrivePower;
+		expect(offline.now.reading).toBeNull();
 	});
 
 	test('from=all starts at the first reading; day bins follow the time zone', async () => {

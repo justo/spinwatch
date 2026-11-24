@@ -74,13 +74,17 @@ export function driveIo(db: Database, diskId: number, edges: number[], top = TOP
 				p.name = r.process_name;
 				p.nameAt = r.hour_start;
 			}
-			p.active_seconds += r.active_seconds;
-			p.reads += r.read_count;
-			p.writes += r.write_count;
-			p.sessions += r.sessions;
+			// An hour straddling either end of the range counts only its share inside.
+			const share = (Math.min(r.hour_start + HOUR, to) - Math.max(r.hour_start, from)) / HOUR;
+			if (share <= 0) continue;
+			const active = r.active_seconds * share;
+			p.active_seconds += active;
+			p.reads += r.read_count * share;
+			p.writes += r.write_count * share;
+			if (r.hour_start >= from) p.sessions += r.sessions;
 			if (r.last_at > 0) p.last_seen = Math.max(p.last_seen ?? 0, r.last_at);
 			const b = binOf(edges, Math.max(r.hour_start, from));
-			if (b >= 0) p.bins[b]! += r.active_seconds;
+			if (b >= 0) p.bins[b]! += active;
 		}
 	}
 

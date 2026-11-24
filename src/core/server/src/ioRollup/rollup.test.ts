@@ -114,6 +114,14 @@ describe('driveIo', () => {
 		expect(io.others).toEqual({ processes: 1, active_seconds: 600, wakes: 0 });
 	});
 
+	test('an hour straddling the range start counts only its share inside', () => {
+		const db = openMemoryDb();
+		const id = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' });
+		flushIoSessions(db, [session({ started_at: T0, ended_at: T0 + H, active_seconds: 3000, open: false })]);
+		const io = driveIo(db, id, [T0 + H / 2, T0 + H])!;
+		expect(io.processes[0]).toMatchObject({ name: 'rsync', active_seconds: 1500, sessions: 0, bins: [1500] });
+	});
+
 	test('ZFS maintenance spans count as IO for as long as they ran', () => {
 		const db = openMemoryDb();
 		const id = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' });

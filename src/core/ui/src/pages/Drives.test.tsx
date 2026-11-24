@@ -354,3 +354,17 @@ test('a used state with no datasheet figure is labelled ? W, with the reason on 
 		screen.getByRole('note', { name: /No datasheet figure for STANDBY on this drive. Drawn at about 1.1 W/ }),
 	).toHaveTextContent('?');
 });
+
+test('the header follows the live state, not an older power fetch', async () => {
+	const { power } = mockApi([
+		disk({ current_raw_state: 'STANDBY_Z', current_tier: 'sleep', last_state_change: NOW - 600 }),
+	]);
+	power.mockImplementation(async id =>
+		drivePower(id, { now: { reading: 'ACTIVE', since: NOW - 3 * 3600, watts: 5, lower_bound: false } }),
+	);
+	renderAt();
+	await screen.findByText('1-min bins');
+	const head = screen.getByRole('heading', { name: 'tank-1' }).parentElement!;
+	expect(head).toHaveTextContent('STANDBY_Z · for 10m');
+	expect(head).not.toHaveTextContent('ACTIVE');
+});

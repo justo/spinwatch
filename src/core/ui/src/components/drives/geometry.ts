@@ -149,10 +149,8 @@ export function levelLines(levels: PowerLevel[], max: number, current: RawPowerS
 	}));
 }
 
-// One solid line. A bin's height is the time-weighted mix of the levels it spent
-// time at, so a state with no figure pulls the line toward its "?" level the same
-// way a known one does. Where every state is known this is exactly the bin's
-// estimated watts; elsewhere the height is position only, and the W stays priced.
+// A bin sits at the time-weighted mix of its levels' heights: its estimated watts
+// where every level is known, a position only where one is a "?" guess.
 export function drawPaths(bins: PowerBin[], origin: number, max: number, lines: LevelLine[]) {
 	const at = new Map(lines.map(l => [l.state, l.y]));
 	const trace = stepsY(bins, origin, b => {
