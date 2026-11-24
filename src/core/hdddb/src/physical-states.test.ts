@@ -1395,10 +1395,11 @@ test('HC310 reference watts separate capacity and sector design without trusting
 
 test('HC550 reference watts apply only to documented SATA cover models', () => {
 	for (const prefix of ['', 'WDC ', 'WDC  ']) {
-		for (const capacity of ['16', '18']) {
+		for (const capacity of ['14', '16', '18']) {
 			for (const security of ['1', '4']) {
 				const model = `${prefix}WUH7218${capacity}ALE6L${security}`,
 					spec = matchSpec(model);
+				expect(resolveVariant(model, spec)?.wattage?.IDLE).toBe(5.6);
 				expect(resolveTierEntry('ACTIVE', spec).source).toBe('fallback');
 				expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 			}
@@ -1407,6 +1408,26 @@ test('HC550 reference watts apply only to documented SATA cover models', () => {
 	for (const model of ['WUH721818ALE6L0', 'WUH721818ALE6L6', 'WUH721818ALN6L4', 'WUH721818AL5204']) {
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 	}
+});
+
+test('Dell Exos X18 ISE parts keep their exact matches and unverified power data', () => {
+	const dell = describeDrive('ST12000NM002J-2TY133');
+	expect(dell.name).toBe('Seagate Exos X18');
+	expect(dell.variant?.rpm).toBe(7200);
+	expect(dell.variant?.wattage).toBeUndefined();
+	expect(dell.power_mgmt).toBe('unknown');
+	expect(describeDrive('ST12000NM002J-2TX133').researched).toBe(false);
+});
+
+test('HPE drive models resolve separately from multi-vendor option numbers', () => {
+	for (const model of ['MB8000GFECR', 'MB008000GWBYL']) {
+		const profile = describeDrive(model);
+		expect(profile.name).toBe('HPE SATA HDD');
+		expect(profile.variant?.rpm).toBe(7200);
+		expect(profile.variant?.wattage).toBeUndefined();
+	}
+	expect(describeDrive('819203-B21').generic).toBe(true);
+	expect(describeDrive('MB008000GWBYLextra').generic).toBe(true);
 });
 
 test('HC320 has its own power table and precise rotating standby while coarse idle remains unverified', () => {
@@ -2091,19 +2112,6 @@ test('manufacturer-listed OEM Ultrastar codes gain RPM without borrowing legacy-
 	]) {
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 	}
-});
-
-test('nearline SAS models expose their catalog values without ATA state mappings', () => {
-	for (const [model, idleA, standbyZ] of [
-		['ST16000NM002G', 5.31, 1.34],
-		['WDC WUH721414AL5204', 5.9, 1.5],
-	] as const) {
-		const spec = matchSpec(model);
-		expect(spec.power_mgmt).toBe('unknown');
-		expect(spec.states).toBeUndefined();
-		expect(resolveVariant(model, spec)?.wattage).toMatchObject({ IDLE_A: idleA, STANDBY_Z: standbyZ });
-	}
-	expect(describeDrive('ST16000NM004G').generic).toBe(true);
 });
 
 test('catalog-only HC560-A idle remains Idle_A while OEM normal-idle measurements retain their own rows', () => {

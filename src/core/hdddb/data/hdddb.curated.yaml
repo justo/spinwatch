@@ -33,11 +33,37 @@ matches:
   - name: Synology Enterprise SAS
     match: ^(?:Synology )?HAS(5300-(8|12|16)|5310-(12|20)|5320-24)T$
     local_family: true
-  - name: Seagate Exos X16 SAS
-    match: ^ST1[0246]000NM002G$
-    local_family: true
   - name: Seagate IronWolf
     match: ^ST(18000VN000|8000VN0004|7000VN0002)-.+$
+  - name: HPE SATA HDD
+    match: &hpe-sata-1tb ^MB(1000(EAMZE|EBNCF|EBZQB|ECWCQ|GCEHH|GDUNU)|001000(GWCBC|GWFGF|GWFWK|GWJAN))$
+    local_family: true
+  - name: HPE SATA HDD
+    match: &hpe-sata-2tb ^MB(2000(EAMZF|EAZNL|EBUCF|EBZQC|ECVJF|ECWCR|ECWLP|GBUPB|GCEHK|GCQDD|GCQXQ|GCVBR|GCWDA|GCWLT|GDUNV|GFDSH|GFEMH|GVYZF)|002000(GWCBD|GWFGH|GWFVT|GWFWA|GWFWL))$
+    local_family: true
+  - name: HPE SATA HDD
+    match: &hpe-sata-3tb ^MB3000(EBUCH|ECVJH|ECWCT|ECWLQ|GBKAC|GBUCK|GCVBT|GCWDB|GCWLU|GDUPA|GVYZH)$
+    local_family: true
+  - name: HPE SATA HDD
+    match: &hpe-sata-4tb ^MB(4000(ECVJK|ECWCU|ECWLR|GCVBU|GCWLV|GDUPB|GEFNA|GEQNH|GFDSK|GFEMK|GVYZA|GVYZK)|004000(GWFVQ|GWFVU|GWFWB|GWKGV))$
+    local_family: true
+  - name: HPE SATA HDD
+    match: &hpe-sata-6tb ^MB(6000(GEBTP|GEFNB|GEQNK|GEQUT|GEXXV|GVYYU|GVYZB)|006000(GWBXQ|GWFVR|GWJRR|GWKGR|GWZVL))$
+    local_family: true
+  - name: HPE SATA HDD
+    match: &hpe-sata-8tb ^MB(8000(GEQUU|GFECR)|008000(GWAYL|GWBYL|GWJRT|GWRTC|GWZVN))$
+    local_family: true
+  - name: HPE SATA HDD
+    match: &hpe-sata-10tb ^MB010000GWAYN$
+    local_family: true
+  - name: HPE SATA HDD
+    match: &hpe-sata-12tb ^MB012000(GWDFE|GWDFF|GWTFE)$
+    local_family: true
+  - name: HPE SATA HDD
+    match: &hpe-sata-14tb ^MB014000GWTFF$
+    local_family: true
+  - name: Seagate Enterprise Capacity 3.5 HDD
+    match: ^ST[12]000NM0055(?:-.+)?$
   - name: Seagate Exos X24
     match: ^ST10000NM021H(?:-.+)?$
   - name: Seagate Desktop SSHD
@@ -90,9 +116,8 @@ matches:
     match: ^WDC WD[468]006FFBX-.+$
   - name: Western Digital Ultrastar DC HC570
     match: ^(WDC  ?)?WUH722222ALE6L1$
-  - name: Western Digital Ultrastar DC HC530 SAS
-    match: ^(WDC  ?)?WUH721414AL5204$
-    local_family: true
+  - name: Western Digital Ultrastar DC HC550
+    match: ^(WDC  ?)?WUH721814ALE6L[14]$
   - name: Western Digital Ultrastar DC HC580
     match: ^(WDC  ?)?WUH722424ALE604$
   - name: Western Digital Ultrastar DC HC590
@@ -266,38 +291,60 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { ACTIVE: 7.62, IDLE_A: 4.35 }
-  - name_match: ^Seagate Exos X16 SAS$
+  - name_match: ^HPE SATA HDD$
     power_mgmt: unknown
     notes: >-
-      The standard 3.5-inch Exos X16 SAS models have separate 12 Gb/s idle and stopped standby
-      measurements. The manual describes reduced-RPM Standby Y but omits its power figure.
-      These catalog values are for SCSI power conditions. SpinWatch does not poll native SAS
-      power states, and SED and FIPS models have different power requirements.
+      HPE's LFF SATA model matrix and firmware documentation identify these exact 7200 RPM
+      3.5-inch HDDs. HPE option numbers can correspond to multiple drive models.
     variants:
-      - match: ^ST1[46]000NM002G$
+      - match: *hpe-sata-1tb
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.27, IDLE_A: 5.31, IDLE_B: 3.51, IDLE_C: 2.75, STANDBY_Z: 1.34 }
-      - match: ^ST12000NM002G$
+      - match: *hpe-sata-2tb
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.96, IDLE_A: 5.02, IDLE_B: 3.25, IDLE_C: 2.55, STANDBY_Z: 1.23 }
-      - match: ^ST10000NM002G$
+      - match: *hpe-sata-3tb
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.98, IDLE_A: 5.03, IDLE_B: 3.22, IDLE_C: 2.5, STANDBY_Z: 1.2 }
-  - name_match: ^Western Digital Ultrastar DC HC530 SAS$
+      - match: *hpe-sata-4tb
+        rpm: 7200
+        source: datasheet
+      - match: *hpe-sata-6tb
+        rpm: 7200
+        source: datasheet
+      - match: *hpe-sata-8tb
+        rpm: 7200
+        source: datasheet
+      - match: *hpe-sata-10tb
+        rpm: 7200
+        source: datasheet
+      - match: *hpe-sata-12tb
+        rpm: 7200
+        source: datasheet
+      - match: *hpe-sata-14tb
+        rpm: 7200
+        source: datasheet
+  - name_match: '^Seagate Constellation ES(?: \(SATA 6Gb/s\)|\.2 \(SATA 6Gb/s\)|\.3)$'
+    model_match: MB(1000(GCEEK|GCWCV)|3000EBKAB|4000GCWDC)
     power_mgmt: unknown
     notes: >-
-      The base 14TB model uses the SAS manual's dual-port 12 Gb/s table at a drive temperature
-      of 40°C. Active power is the 4KB QD4 random read/write average. Idle_0 is omitted because
-      its published total and rail currents disagree. SpinWatch does not poll native SAS power
-      states.
+      HPE's LFF SATA model matrix establishes the spindle speed of these OEM model codes.
+      Drive-model wattage and ATA command capabilities remain unverified.
     variants:
-      - match: ^(WDC  ?)?WUH721414AL5204$
+      - match: ^MB(1000(GCEEK|GCWCV)|3000EBKAB|4000GCWDC)$
         rpm: 7200
         source: datasheet
-        wattage: { ACTIVE: 8.5, IDLE_A: 5.9, IDLE_B: 4, IDLE_C: 3.4, STANDBY_Y: 3.4, STANDBY_Z: 1.5 }
+  - name_match: ^Seagate Exos X18$
+    model_match: ST(12000NM002J-2TY133|14000NM002J-2TX133|16000NM002J-2TW133|18000NM002J-2TV133)
+    power_mgmt: unknown
+    notes: >-
+      Dell lists these four 7200 RPM 3.5-inch SATA ISE parts in its PAL7 firmware package.
+      The standard Exos X18 table does not identify these part numbers, so model-specific watts
+      and ATA power-management behaviour remain unverified.
+    variants:
+      - match: ^ST(12000NM002J-2TY133|14000NM002J-2TX133|16000NM002J-2TW133|18000NM002J-2TV133)$
+        rpm: 7200
+        source: datasheet
   - name_match: ^Seagate Exos X18$
     model_match: (?:ST18000NM00[01]J-.+)|(?:ST16000NM00[01]J-.+)|(?:ST14000NM00[01]J-.+)|(?:ST12000NM00[01]J-.+)|(?:ST10000NM0(18|20)G-.+)
     power_mgmt: epc
@@ -1530,7 +1577,7 @@ overlays:
             ACTIVE: 6.6
           }
   - name_match: ^Western Digital Ultrastar DC HC550$
-    model_match: (WDC  ?)?WUH72181[68]ALE6L[14]
+    model_match: (WDC  ?)?WUH72181[468]ALE6L[14]
     power_mgmt: both
     states:
       IDLE_A:
@@ -1562,14 +1609,14 @@ overlays:
       prove that the spindle has stopped. CHECK POWER MODE leaves EPC timers running. Media-access
       commands stop them until completion; background work can pause them. With EPC disabled, a
       coarse active/idle report can hide reduced-RPM idle selected by APM; its full-speed tier
-      remains an unverified estimate. The documented 16/18TB ALE6L1/L4 SATA models share this
+      remains an unverified estimate. The documented 14/16/18TB ALE6L1/L4 SATA models share this
       reference power table: random 50/50 read/write 8KB QD1 at 39 IOPS, write cache disabled,
       40-degree-C enclosure and 6Gb/s link. Idle_0 and Idle_A have equal published watts but are
       separate conditions. Precise C/Y remain rotating at reduced RPM; generic ACTIVE/IDLE
       confidence remains unverified. Unlisted power-disable/security suffixes and SAS models do not
       inherit these figures.
     variants:
-      - match: ^(WDC  ?)?WUH72181[68]ALE6L[14]$
+      - match: ^(WDC  ?)?WUH72181[468]ALE6L[14]$
         rpm: 7200
         source: datasheet
         wattage:
@@ -4182,6 +4229,20 @@ overlays:
       - match: ^ST6000NM0215-.+$
         rpm: 7200
         source: datasheet
+  - name_match: ^Seagate Enterprise Capacity 3.5 HDD$
+    model_match: ST[12]000NM0055(?:-.+)?
+    power_mgmt: epc
+    states: *seagate-enterprise-capacity-3-5-hdd-states
+    notes: >-
+      HPE lists the 1TB and 2TB standard native-512 SATA models for the P2000 G3.
+      Seagate's v5 manual gives a shared 25°C, 6 Gb/s power table for these models and documents
+      PowerChoice. Idle B keeps full spindle speed, Idle C reduces speed and Standby Z stops
+      the spindle. The manual specifies separate operating workloads and gives no sleep watts.
+    variants:
+      - match: ^ST[12]000NM0055(?:-.+)?$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.25, IDLE_A: 4.22, IDLE_B: 3.57, IDLE_C: 2.56, STANDBY: 0.74, STANDBY_Z: 0.74 }
   - name_match: ^Seagate Enterprise Capacity 3.5 HDD$
     model_match: ST[12]000NM0008-.+
     power_mgmt: epc
