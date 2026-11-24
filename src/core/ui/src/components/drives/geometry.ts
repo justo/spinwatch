@@ -83,6 +83,27 @@ const rank = (s: RawPowerState) => {
 	return i < 0 ? POWER_ORDER.length : i;
 };
 
+// Where an unknown ACTIVE is drawn: this multiple of the drive's top idle level.
+// The median ACTIVE/IDLE across the 389 hdddb datasheets listing both (p10 1.13,
+// p90 1.93; Seagate, most of the models without one, 1.42). Placement only: no
+// energy figure uses it.
+export const ACTIVE_OVER_IDLE = 1.5;
+
+// The known level an unknown ACTIVE is drawn relative to: the highest awake one.
+function idleRef(levels: PowerLevel[]): number | null {
+	const awake = levels
+		.filter(l => l.watts !== null && l.state !== 'ACTIVE' && rank(l.state) <= rank('IDLE_C'))
+		.sort((a, b) => rank(a.state) - rank(b.state));
+	return awake[0]?.watts ?? null;
+}
+
+const activeGuess = (levels: PowerLevel[]) => {
+	const ref = idleRef(levels);
+	return levels.some(l => l.state === 'ACTIVE' && l.used && l.watts === null) && ref !== null
+		? ref * ACTIVE_OVER_IDLE
+		: null;
+};
+
 const shown = (levels: PowerLevel[], current: RawPowerState | null) =>
 	levels.filter(l => l.used || l.state === current).sort((a, b) => rank(a.state) - rank(b.state));
 
@@ -90,10 +111,13 @@ export function drawScale(bins: PowerBin[], levels: PowerLevel[]): number {
 	const values = bins.flatMap(b => [b.avg_w ?? 0, b.no_standby_avg_w ?? 0]);
 	const used = levels.filter(l => l.used);
 	const known = used.filter(l => l.watts !== null);
-	const top = Math.max(1, ...values, ...known.map(l => l.watts as number));
-	// Headroom when an unknown level ranks above every known one and so sits above them.
+	const guess = activeGuess(levels);
+	const top = Math.max(1, ...values, ...known.map(l => l.watts as number), guess ?? 0);
+	// Headroom when an unknown level ranks above every known one and has no ratio to sit at.
 	const topRank = Math.min(...known.map(l => rank(l.state)));
-	const unknownOnTop = used.some(l => l.watts === null && (known.length === 0 || rank(l.state) < topRank));
+	const unknownOnTop = used.some(
+		l => l.watts === null && (known.length === 0 || rank(l.state) < topRank) && !(l.state === 'ACTIVE' && guess),
+	);
 	return top * (unknownOnTop ? 1.35 : 1.08);
 }
 
@@ -130,7 +154,10 @@ export type LevelLine = { state: RawPowerState; watts: number | null; y: number;
 // level, up into the headroom; below the lowest, down toward 0 W.
 export function levelLines(levels: PowerLevel[], max: number, current: RawPowerState | null): LevelLine[] {
 	const list = shown(levels, current);
-	const ys = list.map(l => (l.watts === null ? null : yOf(l.watts, max)));
+	const guess = activeGuess(levels);
+	const ys = list.map(l =>
+		l.watts !== null ? yOf(l.watts, max) : l.state === 'ACTIVE' && guess !== null ? yOf(guess, max) : null,
+	);
 	const topY = yOf(max * 0.96, max);
 	const zeroY = yOf(0, max);
 	for (let i = 0; i < list.length; i++) {

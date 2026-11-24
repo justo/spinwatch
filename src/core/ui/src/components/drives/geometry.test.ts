@@ -98,16 +98,25 @@ test('processLanes gives the busiest names a lane and folds the rest', () => {
 
 describe('levels with no figure', () => {
 	const max = 10;
-	test('an unknown ACTIVE sits above every known level, in headroom', () => {
+	test('an unknown ACTIVE is drawn at 1.5× the top idle level', () => {
 		const levels = [
 			{ state: 'ACTIVE' as const, watts: null, used: true },
-			{ state: 'IDLE' as const, watts: 5, used: true },
+			{ state: 'IDLE_B' as const, watts: 4, used: true },
+			{ state: 'STANDBY_Z' as const, watts: 1, used: true },
 		];
 		const scaled = drawScale([], levels);
-		expect(scaled).toBeCloseTo(5 * 1.35);
-		const [active, idle] = levelLines(levels, scaled, 'IDLE');
+		expect(scaled).toBeCloseTo(6 * 1.08);
+		const [active] = levelLines(levels, scaled, 'IDLE_B');
 		expect(active!.watts).toBeNull();
-		expect(active!.y).toBeLessThan(idle!.y);
+		expect(active!.y).toBeCloseTo(yOf(6, scaled));
+	});
+
+	test('with no known idle level, an unknown ACTIVE falls back to headroom', () => {
+		const levels = [
+			{ state: 'ACTIVE' as const, watts: null, used: true },
+			{ state: 'STANDBY_Z' as const, watts: 1, used: true },
+		];
+		expect(drawScale([], levels)).toBeCloseTo(1.35);
 	});
 
 	test('an unknown STANDBY sits by order: below every awake level, above 0 W, with no headroom', () => {

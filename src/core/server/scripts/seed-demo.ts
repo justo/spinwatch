@@ -544,6 +544,9 @@ db.prepare('UPDATE disks SET last_seen_at = ? WHERE serial = ?').run(hoursAgo(8)
 			const n = noise(disk_id * 100_003 + (minuteOf(now) - t) / B);
 			let reads = 0;
 			let writes = 0;
+			// Busy ms in the minute. A scrub or backup saturates a disk; a wake's catch-up
+			// and a media stream keep it partly busy; housekeeping writes barely register.
+			let busy: number | null = null;
 			// tank-2's unreadable stretch: the platter still answers, so it follows its peers.
 			const tier = tierAt(tiers, t) === 'unreadable' ? tierAt(tank1, t) : tierAt(tiers, t);
 			const awake = tier !== 'sleep' && tier !== 'low_power';
@@ -553,14 +556,23 @@ db.prepare('UPDATE disks SET last_seen_at = ? WHERE serial = ?').run(hoursAgo(8)
 			} else if (awake && device === '/dev/sde') {
 				// Spinning with nothing to do: the drive ignoring its timer.
 			} else if (awake && device === '/dev/sdd') {
-				if (t >= BACKUP_FIRED && t < BACKUP_FIRED + 40 * 60) writes = 800 + Math.round(n * 400);
-				else if (t >= hoursAgo(3) && t < hoursAgo(2)) reads = 2 + Math.round(n * 6);
+				if (t >= BACKUP_FIRED && t < BACKUP_FIRED + 40 * 60) {
+					writes = 800 + Math.round(n * 400);
+					busy = 42_000 + Math.round(n * 15_000);
+				} else if (t >= hoursAgo(3) && t < hoursAgo(2)) reads = 2 + Math.round(n * 6);
 			} else if (awake) {
 				const sinceWake = Math.min(...tankWakes.map(w => (t >= w ? t - w : Infinity)));
-				if (t >= SCRUB_FIRED + 40) reads = 1500 + Math.round(n * 500);
-				else if (sinceWake < 12 * 60) {
+				if (t >= SCRUB_FIRED + 40) {
+					reads = 1500 + Math.round(n * 500);
+					busy = 52_000 + Math.round(n * 8_000);
+				} else if (sinceWake < 12 * 60) {
 					reads = 60 + Math.round(n * 200);
 					writes = Math.round(n * 80);
+					busy = Math.round((1 - sinceWake / (12 * 60)) * 35_000 + n * 6_000);
+				} else if (t >= hoursAgo(6) && t < hoursAgo(4)) {
+					// An evening's media stream: steady sequential reads.
+					reads = 250 + Math.round(n * 300);
+					busy = 14_000 + Math.round(n * 16_000);
 				} else if (n > 0.8 || ((minuteOf(now) - t) / B) % 20 === 0) writes = 1 + Math.round(n * 4);
 			}
 			const reset = device === '/dev/sda' && t === gapTo;
@@ -572,7 +584,7 @@ db.prepare('UPDATE disks SET last_seen_at = ? WHERE serial = ?').run(hoursAgo(8)
 				writes,
 				sectors_read: reads * 256,
 				sectors_written: writes * 64,
-				io_ticks: Math.min(60_000, (reads + writes) * 8),
+				io_ticks: Math.min(60_000, busy ?? (reads + writes) * 8),
 				sampled_from: t - 2,
 				sampled_to: t + B - 2,
 			});

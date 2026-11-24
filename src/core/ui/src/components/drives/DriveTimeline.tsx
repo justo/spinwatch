@@ -27,7 +27,7 @@ const LANE_H = 10;
 const LANE_COLORS = ['#c08cff', '#ffb35c', '#5ee6a8', '#8aa3d6'];
 const noFigure = (state: string) =>
 	state === 'ACTIVE'
-		? 'No datasheet figure for ACTIVE yet. The line is placed above the known levels; busy time is priced at idle, so the draw shown is a lower bound.'
+		? 'No datasheet figure for ACTIVE yet. The line is drawn at 1.5× idle, the median across drives that list both; busy time is still priced at idle, so the draw shown is a lower bound.'
 		: `No datasheet figure for ${state} yet. The line is placed by order among the known levels, not by value, and time in ${state} is left out of energy totals.`;
 
 const binTime = (b: PowerBin, range: DriveRange, hour12: boolean) =>
