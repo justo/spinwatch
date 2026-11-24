@@ -15,6 +15,7 @@ import {
 	DRAW_H,
 	drawPaths,
 	drawScale,
+	labelYs,
 	levelLines,
 	pricedState,
 	processLanes,
@@ -25,10 +26,17 @@ const POWER_H = 22;
 const ACTIVITY_H = 22;
 const LANE_H = 10;
 const LANE_COLORS = ['#c08cff', '#ffb35c', '#5ee6a8', '#8aa3d6'];
-const noFigure = (state: string) =>
-	state === 'ACTIVE'
-		? 'No datasheet figure for ACTIVE yet. The line is drawn at 1.5× idle, the median across drives that list both; busy time is still priced at idle, so the draw shown is a lower bound.'
-		: `No datasheet figure for ${state} yet. The line is placed by order among the known levels, not by value, and time in ${state} is left out of energy totals.`;
+function noFigure(l: { state: string; guess: number | null }): string {
+	const where =
+		l.guess !== null
+			? `Drawn at about ${l.guess.toFixed(1)} W, from the typical ${l.state}-to-idle ratio across the drive database.`
+			: `Placed by order among the known levels; the drive database has too few ${l.state} figures to estimate one.`;
+	const priced =
+		l.state === 'ACTIVE'
+			? 'Busy time is still priced at idle, so the draw shown is a lower bound.'
+			: `Time in ${l.state} is left out of energy totals.`;
+	return `No datasheet figure for ${l.state} on this drive. ${where} ${priced}`;
+}
 
 const binTime = (b: PowerBin, range: DriveRange, hour12: boolean) =>
 	range === 'day' ? fmtClock(b.from * 1000, hour12) : fmtDay(b.from * 1000);
@@ -95,6 +103,7 @@ export function DriveTimeline({
 	const max = drawScale(bins, power.levels);
 	const lines = levelLines(power.levels, max, pricedState(power.now.reading));
 	const paths = drawPaths(bins, box.from, max, lines);
+	const labels = labelYs(lines);
 	const columns = columnPaths(bins, box.from, POWER_H);
 	const busy = busyPath(bins, box.from, ACTIVITY_H);
 	const [hover, setHover] = useState<number | null>(null);
@@ -225,21 +234,15 @@ export function DriveTimeline({
 				</div>
 				<div className="sw-dd__levels" style={{ height: DRAW_H }}>
 					{!unsupported &&
-						lines.map(l => (
+						lines.map((l, i) => (
 							<span
 								key={l.state}
 								className={l.current ? 'is-current' : undefined}
-								style={{ top: `${(l.y / DRAW_H) * 100}%` }}
+								style={{ top: `${(labels[i]! / DRAW_H) * 100}%` }}
 							>
 								{l.watts === null ? (
 									<>
-										<span
-											className="sw-dd__q"
-											tabIndex={0}
-											role="note"
-											title={noFigure(l.state)}
-											aria-label={noFigure(l.state)}
-										>
+										<span className="sw-dd__q" tabIndex={0} role="note" title={noFigure(l)} aria-label={noFigure(l)}>
 											?
 										</span>{' '}
 										W <span className="sw-dd__lvname">{l.state}</span>

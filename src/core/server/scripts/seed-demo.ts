@@ -76,6 +76,9 @@ const disks: { device: string; label: string; pool: string | null; model: string
 	// A native SAS drive (#356): the probe reads no power state from it, so the
 	// pool it sits in must never read as asleep.
 	{ device: '/dev/sdg', label: 'tank-5', pool: 'tank', model: 'SEAGATE ST4000NM0023', serial: 'SERIAL123' },
+	// A model the drive database does not know (#564): no wattage at all, so its DRAW
+	// track is placed entirely from the database's typical drive.
+	{ device: '/dev/sdh', label: 'spare-2', pool: null, model: 'FAKEDRIVE FD8000NA' },
 ];
 // spare-1 left at TrueNAS' Always On default raises standby_disabled (#226).
 // EPC as the probe reports it (#20): tank-1 mirrors its 30 min into Standby Z,
@@ -180,6 +183,16 @@ const st = (device: string, tier: 'spinning' | 'low_power' | 'sleep', raw: strin
 	insertState(db, device, raw, tier, now - Math.round(hoursAgo * H));
 
 insertState(db, '/dev/sdg', 'UNSUPPORTED', 'unsupported', now - 24 * H);
+
+// spare-2: wakes a few times a day for a short job, then sleeps on its timer.
+st('/dev/sdh', 'spinning', 'ACTIVE', 24);
+st('/dev/sdh', 'sleep', 'STANDBY', 22);
+st('/dev/sdh', 'spinning', 'ACTIVE', 16);
+st('/dev/sdh', 'sleep', 'STANDBY', 15);
+st('/dev/sdh', 'spinning', 'ACTIVE', 9);
+st('/dev/sdh', 'sleep', 'STANDBY', 8.4);
+st('/dev/sdh', 'spinning', 'ACTIVE', 1.5);
+st('/dev/sdh', 'sleep', 'STANDBY', 0.9);
 
 // backup-1: sleeps most of the day.
 st('/dev/sdd', 'spinning', 'IDLE', 24);
@@ -555,6 +568,14 @@ db.prepare('UPDATE disks SET last_seen_at = ? WHERE serial = ?').run(hoursAgo(8)
 				writes = n > 0.6 ? Math.round(n * 30) : 0;
 			} else if (awake && device === '/dev/sde') {
 				// Spinning with nothing to do: the drive ignoring its timer.
+			} else if (awake && device === '/dev/sdh') {
+				// Busy for its job's first quarter hour after each wake, then idle until standby.
+				const woke = [24, 16, 9, 1.5].map(h => hoursAgo(h)).filter(w => t >= w);
+				const since = woke.length ? t - Math.max(...woke) : Infinity;
+				if (since < 15 * 60) {
+					reads = 200 + Math.round(n * 400);
+					busy = 30_000 + Math.round(n * 25_000);
+				}
 			} else if (awake && device === '/dev/sdd') {
 				if (t >= BACKUP_FIRED && t < BACKUP_FIRED + 40 * 60) {
 					writes = 800 + Math.round(n * 400);

@@ -1,0 +1,47 @@
+import type { TypicalPower } from '@spinwatch/hdddb';
+import { POWER_DRAW_ORDER, type PowerLevel, type PowerStateRow, type RawPowerState } from '@spinwatch/shared';
+
+// See the `src/power/` row in src/core/server/AGENTS.md.
+
+const rank = (s: RawPowerState) => {
+	const i = POWER_DRAW_ORDER.indexOf(s);
+	return i < 0 ? POWER_DRAW_ORDER.length : i;
+};
+
+// Every state the window used gets a level; one with no datasheet figure gets a
+// `guess` from the typical profile, scaled to this drive's own idle draw where a
+// known level gives it, and kept in order between its known neighbours.
+export function withGuesses(levels: PowerLevel[], states: PowerStateRow[], typical: TypicalPower): PowerLevel[] {
+	const out = new Map(levels.map(l => [l.state, { ...l }]));
+	for (const r of states) {
+		if (r.seconds <= 0 || out.has(r.priced_as)) continue;
+		out.set(r.priced_as, { state: r.priced_as, watts: null, used: true });
+	}
+	const ratio = (s: RawPowerState) => typical.ratios[s]?.ratio ?? null;
+	const known = [...out.values()].filter(l => l.watts !== null && ratio(l.state) !== null);
+	const anchor =
+		known.find(l => l.state === 'IDLE' || l.state === 'IDLE_A') ??
+		known.filter(l => rank(l.state) <= rank('IDLE_C')).sort((a, b) => rank(a.state) - rank(b.state))[0] ??
+		known[0];
+	const idle = anchor ? (anchor.watts as number) / ratio(anchor.state)! : typical.idle_w;
+	const sorted = [...out.values()].sort((a, b) => rank(a.state) - rank(b.state));
+	for (const l of sorted) {
+		if (l.watts !== null || !l.used) continue;
+		const r = ratio(l.state);
+		if (r === null || idle <= 0) {
+			l.guess = null;
+			continue;
+		}
+		let g = idle * r;
+		const above = sorted.filter(k => k.watts !== null && rank(k.state) < rank(l.state)).at(-1);
+		const below = sorted.find(k => k.watts !== null && rank(k.state) > rank(l.state));
+		const hi = above?.watts ?? Number.POSITIVE_INFINITY;
+		const lo = below?.watts ?? 0;
+		// A guess that would cross a known neighbour sits between them instead; with
+		// none above, just clear of the one below.
+		if (!Number.isFinite(hi)) g = Math.max(g, lo * 1.1);
+		else if (g >= hi || g <= lo) g = (hi + lo) / 2;
+		l.guess = Math.round(g * 100) / 100;
+	}
+	return sorted.sort((a, b) => (b.watts ?? b.guess ?? 0) - (a.watts ?? a.guess ?? 0));
+}

@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { describeDrive } from '@spinwatch/hdddb';
+import { describeDrive, typicalDrivePower } from '@spinwatch/hdddb';
 import {
 	type DrivePower,
 	type FleetPower,
@@ -12,6 +12,7 @@ import { observedCoverage } from '../changes/load';
 import { PLATTER_BUCKET_SECONDS } from '../db/queries/platterIo';
 import { type BusyChunk, computePower, type Reading, type Wattage } from './compute';
 import { stepEdges } from './edges';
+import { withGuesses } from './guess';
 
 const HOUR = 3600;
 const NOW_MINUTES = 5;
@@ -175,6 +176,7 @@ export function drivePower(
 		wattage_source: profile.source,
 		now: powerNow(db, diskId, profile.wattage, now),
 		...result,
+		levels: withGuesses(result.levels, result.states, typicalDrivePower()),
 	};
 }
 

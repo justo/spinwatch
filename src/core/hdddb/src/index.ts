@@ -16,6 +16,7 @@
 import type { DriveProfile, DriveSpec, DriveVariant, ProfileStateSource, RawPowerState, Tier } from '@spinwatch/shared';
 import { defaultPowerTier, normalizeRawPowerState } from '@spinwatch/shared';
 import { HDDDB, TIER_FINGERPRINT } from '../data/generated/hdddb';
+import { type TypicalPower, typicalPower } from './typical';
 
 export type { DriveProfile, DriveSpec, DriveVariant, Tier };
 
@@ -108,4 +109,12 @@ export function describeDrive(model: string | null | undefined): DriveProfile {
 	};
 	profiles.set(key, profile);
 	return profile;
+}
+
+// hdddb is fixed for the life of the process, so the typical profile is too.
+export { type TypicalPower, typicalPower };
+let typicalCache: TypicalPower | null = null;
+export function typicalDrivePower(): TypicalPower {
+	typicalCache ??= typicalPower(HDDDB.flatMap(spec => spec.variants ?? []));
+	return typicalCache;
 }

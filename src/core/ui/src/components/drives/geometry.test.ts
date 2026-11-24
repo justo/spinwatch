@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { PowerBin } from '@spinwatch/shared';
-import { binAt, columnPaths, drawPaths, drawScale, levelLines, processLanes, yOf } from './geometry';
+import { binAt, columnPaths, drawPaths, drawScale, labelYs, levelLines, processLanes, yOf } from './geometry';
 
 function bin(from: number, to: number, p: Partial<PowerBin> = {}): PowerBin {
 	return {
@@ -38,8 +38,8 @@ test('binAt finds the bin holding a time', () => {
 
 describe('drawPaths', () => {
 	const lines = [
-		{ state: 'IDLE' as const, watts: 5, y: yOf(5, 10), current: false },
-		{ state: 'STANDBY_Z' as const, watts: 1, y: yOf(1, 10), current: false },
+		{ state: 'IDLE' as const, watts: 5, guess: null, y: yOf(5, 10), current: false },
+		{ state: 'STANDBY_Z' as const, watts: 1, guess: null, y: yOf(1, 10), current: false },
 	];
 	test('one step per bin at its estimated watts, broken where a bin has nothing observed', () => {
 		const { trace } = drawPaths([bin(0, 10), bin(10, 20, { avg_w: null, by_state: {} }), bin(20, 30)], 0, 10, lines);
@@ -65,7 +65,7 @@ describe('drawPaths', () => {
 	});
 
 	test('time in a state with no figure pulls the solid line toward its ? level', () => {
-		const withActive = [{ state: 'ACTIVE' as const, watts: null, y: 20, current: false }, ...lines];
+		const withActive = [{ state: 'ACTIVE' as const, watts: null, guess: null, y: 20, current: false }, ...lines];
 		const { trace } = drawPaths([bin(0, 10, { by_state: { ACTIVE: 5, IDLE: 5 } })], 0, 10, withActive);
 		const mid = ((20 + yOf(5, 10)) / 2).toFixed(2);
 		expect(trace).toBe(`M0 ${mid}L10 ${mid}`);
@@ -98,20 +98,19 @@ test('processLanes gives the busiest names a lane and folds the rest', () => {
 
 describe('levels with no figure', () => {
 	const max = 10;
-	test('an unknown ACTIVE is drawn at 1.5× the top idle level', () => {
+	test('an unknown level with a guess is drawn at it, and the scale makes room', () => {
 		const levels = [
-			{ state: 'ACTIVE' as const, watts: null, used: true },
+			{ state: 'ACTIVE' as const, watts: null, used: true, guess: 6 },
 			{ state: 'IDLE_B' as const, watts: 4, used: true },
-			{ state: 'STANDBY_Z' as const, watts: 1, used: true },
 		];
 		const scaled = drawScale([], levels);
 		expect(scaled).toBeCloseTo(6 * 1.08);
 		const [active] = levelLines(levels, scaled, 'IDLE_B');
-		expect(active!.watts).toBeNull();
+		expect(active).toMatchObject({ watts: null, guess: 6 });
 		expect(active!.y).toBeCloseTo(yOf(6, scaled));
 	});
 
-	test('with no known idle level, an unknown ACTIVE falls back to headroom', () => {
+	test('an unknown level above every known one with no guess falls back to headroom', () => {
 		const levels = [
 			{ state: 'ACTIVE' as const, watts: null, used: true },
 			{ state: 'STANDBY_Z' as const, watts: 1, used: true },
@@ -142,4 +141,9 @@ describe('levels with no figure', () => {
 		expect(ys[1]).toBeCloseTo(yOf(6, max) + step);
 		expect(ys[2]).toBeCloseTo(yOf(6, max) + 2 * step);
 	});
+});
+
+test('labels that would overlap each other or the 0 W label move up, lines stay put', () => {
+	const line = (y: number) => ({ state: 'IDLE' as const, watts: 1, guess: null, y, current: false });
+	expect(labelYs([line(50), line(160), line(155)], 168, 11)).toEqual([50, 157, 146]);
 });

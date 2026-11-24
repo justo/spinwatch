@@ -63,7 +63,21 @@ export type PowerBin = {
 };
 
 // watts null: the drive used this state but the datasheet gives no figure for it.
-export type PowerLevel = { state: RawPowerState; watts: number | null; used: boolean };
+// guess: where to draw it, from the drive database's typical ratios; never priced.
+export type PowerLevel = { state: RawPowerState; watts: number | null; used: boolean; guess?: number | null };
+
+// Power states from the highest draw to the lowest.
+export const POWER_DRAW_ORDER: RawPowerState[] = [
+	'ACTIVE',
+	'IDLE',
+	'IDLE_A',
+	'IDLE_B',
+	'IDLE_C',
+	'STANDBY_Y',
+	'STANDBY',
+	'STANDBY_Z',
+	'SLEEP',
+];
 
 export type PowerNow = {
 	reading: RawPowerState | null;

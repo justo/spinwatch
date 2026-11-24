@@ -342,7 +342,7 @@ test('a used state with no datasheet figure is labelled ? W, with the reason on 
 		drivePower(id, {
 			levels: [
 				{ state: 'IDLE', watts: 7.3, used: true },
-				{ state: 'STANDBY', watts: null, used: true },
+				{ state: 'STANDBY', watts: null, used: true, guess: 1.1 },
 			],
 			now: { reading: 'STANDBY', since: NOW - 3600, watts: null, lower_bound: false },
 		}),
@@ -350,5 +350,7 @@ test('a used state with no datasheet figure is labelled ? W, with the reason on 
 	renderAt();
 	const label = await screen.findByText('STANDBY', { selector: '.sw-dd__levels .sw-dd__lvname' });
 	expect(label.parentElement).toHaveTextContent('? W STANDBY');
-	expect(screen.getByRole('note', { name: /No datasheet figure for STANDBY yet/ })).toHaveTextContent('?');
+	expect(
+		screen.getByRole('note', { name: /No datasheet figure for STANDBY on this drive. Drawn at about 1.1 W/ }),
+	).toHaveTextContent('?');
 });

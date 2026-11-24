@@ -134,6 +134,14 @@ export default function Drives() {
 		return () => ctl.abort();
 	}, [range, nowSec]);
 
+	// Clear what belongs to another drive or range as soon as the selection moves.
+	// Declared before the fetch below, so a value it sets at once (no pool) stays set.
+	useEffect(() => {
+		setPower(null);
+		setWakes(null);
+		setActivity(null);
+	}, [currentId, range]);
+
 	useEffect(() => {
 		if (currentId === null) return;
 		const ctl = new AbortController();
@@ -172,13 +180,6 @@ export default function Drives() {
 			.then(d => setCreatedAt((d as Disk & { created_at?: number }).created_at ?? null))
 			.catch(() => {});
 	}, [currentId]);
-
-	// Clear what belongs to another drive or range as soon as the selection moves.
-	useEffect(() => {
-		setPower(null);
-		setWakes(null);
-		setActivity(null);
-	}, [currentId, range]);
 
 	const fleetById = useMemo(
 		() => new Map<number, FleetPowerDrive>((fleet?.drives ?? []).map(d => [d.disk_id, d])),
