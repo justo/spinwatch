@@ -110,6 +110,7 @@ const PART_TAILS = [
 	['-3..103', '-3XX103'],
 	['-3..133', '-3XX133'],
 	['-3Y.103', '-3YX103'],
+	['[A-Z0-9]{8}LEN', 'EXAMPLE1LEN'],
 ] as const;
 
 function inputsFor(pattern: string): { input: string; base: string }[] {

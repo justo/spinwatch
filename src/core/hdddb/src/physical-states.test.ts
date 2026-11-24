@@ -474,6 +474,16 @@ test('MG09 published idle wattage does not claim an undocumented spindle speed o
 	}
 });
 
+test('Lenovo MG09 recognition follows the documented FRU and preserves the standard power table', () => {
+	const model = 'MG09ACA12TE          01GV181EXAMPLE1LEN';
+	const profile = describeDrive(model);
+	expect(profile.name).toBe('Toshiba MG09ACA... Enterprise Capacity HDD');
+	expect(profile.variant?.rpm).toBe(7200);
+	expect(profile.variant?.wattage).toBeUndefined();
+	expect(describeDrive(model.replace('01GV181', '99ZZ999')).variant).toBeNull();
+	expect(describeDrive('MG09ACA12TE').variant?.wattage?.IDLE_A).toBe(3.3);
+});
+
 test('MG08 uses the SATA idle row and does not inherit unestablished mode capabilities', () => {
 	for (const model of ['TOSHIBA MG08ACA14TE', 'TOSHIBA MG08ACA16TEY', 'TOSHIBA MG08ACP16TA', 'TOSHIBA MG08ACP16TE']) {
 		const spec = matchSpec(model);
@@ -1437,6 +1447,9 @@ test('HC320 has its own power table and precise rotating standby while coarse id
 	expect(resolveTierEntry('IDLE', spec).source).toBe('fallback');
 	expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 	expect(spec.notes).toContain('not EPC factory timers');
+	const ise = describeDrive('HGST HUS728T8TALE6L0');
+	expect(ise.variant?.rpm).toBe(7200);
+	expect(ise.variant?.wattage).toBeUndefined();
 	for (const other of [
 		'HGST HUS728T8TALE6L1',
 		'HGST HUS728T8TALA6L4',

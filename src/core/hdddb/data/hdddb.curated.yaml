@@ -116,6 +116,8 @@ matches:
     match: ^WDC WD[468]006FFBX-.+$
   - name: Western Digital Ultrastar DC HC570
     match: ^(WDC  ?)?WUH722222ALE6L1$
+  - name: HGST Ultrastar HC310/320
+    match: ^(HGST |WDC  ?)?HUS728T8TALE6L0$
   - name: Western Digital Ultrastar DC HC550
     match: ^(WDC  ?)?WUH721814ALE6L[14]$
   - name: Western Digital Ultrastar DC HC580
@@ -2979,6 +2981,17 @@ overlays:
         source: datasheet
         wattage: { ACTIVE: 11.3 }
   - name_match: ^Toshiba MG09ACA
+    model_match: '(TOSHIBA )?MG09ACA12TE          01GV181[A-Z0-9]{8}LEN'
+    power_mgmt: unknown
+    notes: >-
+      Lenovo's 12TB 3.5-inch SATA option lists 7200 RPM. The reported model identifies
+      the MG09ACA12TE with Lenovo FRU 01GV181. Power measurements for the Lenovo firmware
+      variant remain unverified.
+    variants:
+      - match: '^(TOSHIBA )?MG09ACA12TE          01GV181[A-Z0-9]{8}LEN$'
+        rpm: 7200
+        source: datasheet
+  - name_match: ^Toshiba MG09ACA
     model_match: (?:(TOSHIBA )?MG09ACA1[68]T[AE]Y?)|(?:(TOSHIBA )?MG09ACA14T[AE]Y?)|(?:(TOSHIBA )?MG09ACA1[02]T[AE]Y?)
     power_mgmt: unknown
     states:
@@ -3810,6 +3823,16 @@ overlays:
         source: datasheet
         wattage: { ACTIVE: 3.3, IDLE: 2.3, STANDBY: 0.4, SLEEP: 0.4 }
         rpm: 5400
+  - name_match: ^HGST Ultrastar HC310/320$
+    model_match: (HGST |WDC  ?)?HUS728T8TALE6L0
+    power_mgmt: unknown
+    notes: >-
+      Dell identifies this 8TB 3.5-inch SATA ISE model at 7200 RPM. The base ALE6L4 power table
+      does not establish wattage or command behaviour for this variant.
+    variants:
+      - match: ^(HGST |WDC  ?)?HUS728T8TALE6L0$
+        rpm: 7200
+        source: datasheet
   - name_match: ^HGST Ultrastar HC310/320$
     model_match: HGST HUS728T8TALE6L4
     power_mgmt: both
