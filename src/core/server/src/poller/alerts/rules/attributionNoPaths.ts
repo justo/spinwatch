@@ -33,7 +33,7 @@ export const attributionNoPathsRule: AlertRule = {
 				severity: 'warn',
 				title: 'Wake attribution has no watched paths',
 				detail:
-					"fatrace is enabled but the probe reports no watched pool mounts — wakes will be recorded without file attribution. Add each pool to SpinWatch's storage in the TrueNAS app settings; the System page lists which pools it was given.",
+					"Wakes are recorded without file attribution. Add each pool to SpinWatch's storage in the TrueNAS app settings.",
 			},
 		];
 	},

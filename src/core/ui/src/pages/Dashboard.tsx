@@ -129,13 +129,15 @@ export default function Dashboard() {
 			)}
 
 			{/* Renders only when a knowledge-base change actually identified something. */}
-			<KnowledgeDigestCard />
-			<TierNoticeCard />
+			<div className="sw-dash-notices">
+				<KnowledgeDigestCard />
+				<TierNoticeCard />
+			</div>
 
 			{/* ── Secondary row: Wake causes + Alerts ── */}
 			<div className="sw-grid-2" style={{ marginTop: 12 }}>
 				<WakeCausesCard group={DASHBOARD_GROUP} />
-				<Card title="ALERTS" meta={`${alertCounts.unacked} unacked · ${alertCounts.total} total`}>
+				<Card title="ALERTS" meta={`${alertCounts.unacked} new · ${alertCounts.total} total`}>
 					<AlertList />
 				</Card>
 			</div>

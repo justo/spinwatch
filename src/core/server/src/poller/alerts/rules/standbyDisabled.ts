@@ -58,7 +58,7 @@ function poolDraft(pool: string): RuleDraft {
 		key: `pool:${pool}`,
 		severity: 'warn',
 		title: `${pool} is set never to spin down`,
-		detail: `Every drive in ${pool} has HDD Standby set to Always On in TrueNAS, so the pool will not spin down however quiet it gets. Set a standby time on each drive to let it sleep.`,
+		detail: `Every drive in ${pool} has HDD Standby set to Always On. Set a standby time to let it sleep.`,
 		pool,
 		context: { pool, scope: 'pool', hdd_standby: ALWAYS_ON },
 	};
@@ -80,7 +80,7 @@ function diskDraft(m: Member, members: Member[]): RuleDraft {
 		key: `disk:${m.diskId}`,
 		severity: 'warn',
 		title: 'Set never to spin down',
-		detail: `HDD Standby is Always On in TrueNAS, so ${m.name} will not spin down however quiet its pool gets. Set a standby time on the drive to let it sleep.${mates}`,
+		detail: `${m.name} has HDD Standby set to Always On. Set a standby time to let it sleep.${mates}`,
 		diskId: m.diskId,
 		pool: m.pool || null,
 		surface: 'inline',

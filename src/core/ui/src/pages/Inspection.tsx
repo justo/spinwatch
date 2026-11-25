@@ -13,11 +13,9 @@ import { api } from '../api';
 import { Badge } from '../components/ui/Badge';
 import { fmtDatetime, useTimeFormat } from '../hooks/useTimeFormat';
 
-const ISSUE_URL = 'https://github.com/justo/spinwatch/issues/';
-
 const VERDICT: Record<InspectionVerdict, { label: string; tone: 'warn' | 'ok' | 'info' | 'neutral' }> = {
-	flag: { label: 'Costing sleep', tone: 'warn' },
-	ok: { label: 'Clear', tone: 'ok' },
+	flag: { label: 'Warning', tone: 'warn' },
+	ok: { label: 'Pass', tone: 'ok' },
 	info: { label: 'Info', tone: 'info' },
 	unknown: { label: 'Unknown', tone: 'neutral' },
 	none: { label: 'Nothing', tone: 'neutral' },
@@ -87,14 +85,7 @@ function CheckRow({ check }: { check: InspectionCheck }) {
 					</span>
 				</summary>
 				<div className="sw-insp__body">
-					<div className="sw-insp__summary">
-						{check.summary}{' '}
-						{check.issues.map(n => (
-							<a key={n} className="sw-insp__issue" href={`${ISSUE_URL}${n}`} target="_blank" rel="noreferrer">
-								#{n}
-							</a>
-						))}
-					</div>
+					<div className="sw-insp__summary">{check.summary}</div>
 					{check.remedy && (
 						<div className="sw-insp__remedy">
 							<span className="sw-insp__remedy-title">What to do</span> {check.remedy.text}
@@ -143,12 +134,7 @@ function DiskSection({ disk }: { disk: InspectionDisk }) {
 					{disk.model && <span className="sw-insp__model">{disk.model}</span>}
 					<span className="sw-insp__tier">{TIER.unsupported}</span>
 				</summary>
-				<div className="sw-insp__summary">
-					Power state not supported — excluded from sleep checks.{' '}
-					<a className="sw-insp__issue" href={`${ISSUE_URL}355`} target="_blank" rel="noreferrer">
-						#355
-					</a>
-				</div>
+				<div className="sw-insp__summary">Power state not supported — excluded from sleep checks.</div>
 			</details>
 		);
 	}
@@ -219,10 +205,7 @@ export default function Inspection() {
 	return (
 		<div className="sw-insp">
 			<header className="sw-insp__intro">
-				<p className="sw-sysnote">
-					Why a pool isn't sleeping and what to change. Anything costing sleep is listed first, biggest cost first, with
-					what to do about it. The rest is every other signal SpinWatch reads, including inputs not built yet.
-				</p>
+				<p className="sw-sysnote">Why a pool isn't sleeping and what to change. Warnings come first.</p>
 				{data && (
 					<div className="sw-insp__meta">
 						<span>Observed {Math.round(data.coverage_24h * 100)}% of the last 24h</span>

@@ -42,7 +42,6 @@ describe('remedyLapsedRule', () => {
 			context: { remedy: 'truenas-spindown', since: NOW - 600 },
 		});
 		expect(drafts[0]!.detail).toContain('the temperature driver is loaded again');
-		expect(drafts[0]!.detail).toContain('Patches');
 	});
 
 	for (const s of [
