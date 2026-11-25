@@ -168,12 +168,12 @@ func TestScheduledTasks_DecodesTheCapturedRegistry(t *testing.T) {
 	}
 }
 
-// rsync, cloud sync and cloud backup rows as the READONLY_ADMIN key reads them on 25.10.7 and 27.0.0-RC.1 (#323),
+// rsync, cloud sync and cloud backup rows as the READONLY_ADMIN key reads them on 25.04.2.6, 25.10.7 and 27.0.0-RC.1 (#323, #486),
 // read through ScheduledTasks so each reader's method and name field are pinned with its decode.
 func TestScheduledTasks_DecodesTheCapturedPathTasks(t *testing.T) {
 	yearly := Cron{Minute: "0", Hour: "0", Dom: "1", Month: "1", Dow: "*"}
-	backupAt := map[string]string{"25.10": "29", "27": "37"}
-	for _, release := range []string{"25.10", "27"} {
+	backupAt := map[string]string{"25.04": "41", "25.10": "29", "27": "37"}
+	for _, release := range []string{"25.04", "25.10", "27"} {
 		want := map[string]struct {
 			name, path string
 			schedule   Cron

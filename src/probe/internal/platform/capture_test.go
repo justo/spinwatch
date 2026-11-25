@@ -66,6 +66,7 @@ func TestAppsConfig_Captured(t *testing.T) {
 		file string
 		want AppsConfig
 	}{
+		{"docker-config-25.04.json", AppsConfig{Pool: "pool1", Dataset: "pool1/ix-apps"}},
 		{"docker-config-25.10.json", AppsConfig{Pool: "pool1", Dataset: "pool1/ix-apps"}},
 		{"docker-config-27.json", AppsConfig{Pool: "pool1", Dataset: "pool1/ix-apps"}},
 		{"docker-config-unset-25.10.json", AppsConfig{}},

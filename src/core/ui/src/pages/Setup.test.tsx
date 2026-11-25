@@ -107,6 +107,12 @@ describe('step 2 — connecting to TrueNAS', () => {
 		expect(steps.textContent).not.toMatch(/Groups|Privileges/);
 	});
 
+	test('25.04, whose Add User has no TrueNAS Access, is told to use Auxiliary Groups', async () => {
+		render(<ConnectPlatform onDone={vi.fn()} />);
+		await screen.findByRole('tabpanel', { name: 'Read-only key' });
+		expect(screen.getByText(/TrueNAS 25\.04 has no/).textContent).toMatch(/Auxiliary Groups/);
+	});
+
 	test('a stored key unlocks the finish button', async () => {
 		getPlatformStatus.mockResolvedValue({
 			credential: {

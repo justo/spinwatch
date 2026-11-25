@@ -13,6 +13,9 @@ an off-guest client could not reach port 445.
 | `j-two-sessions-27.json` | 27.0.0-RC.1, 4.24.4-truenas | as the 25.10 file. Same envelope, plus two additive keys: `channels[].transport` (`"tcp"`) and `access_mask.WRITE_OWNER` |
 | `j-service-stopped-27.json` | 27.0.0-RC.1, 4.24.4-truenas | as the 25.10 file |
 
+On 25.04.2.6 (Samba 4.21.9-truenas, 2026-11-22, #486), both states gave the same envelope as
+25.10, so neither was kept.
+
 What these pin:
 
 - `sessions` and each session's `channels` are objects keyed by id.

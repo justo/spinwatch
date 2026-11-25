@@ -143,7 +143,7 @@ func TestAdoptClearsAStaleKeyStatus(t *testing.T) {
 }
 
 func TestAPIKeyQuery_Captured(t *testing.T) {
-	for _, release := range []string{"25.10", "27"} {
+	for _, release := range []string{"25.04", "25.10", "27"} {
 		var rows []apiKeyEntry
 		if err := json.Unmarshal(midcltCapture(t, "api-key-query-"+release+".json"), &rows); err != nil {
 			t.Fatalf("%s: unmarshal: %v", release, err)

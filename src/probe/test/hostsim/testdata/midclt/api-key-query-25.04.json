@@ -1,0 +1,30 @@
+[
+  {
+    "id": 1,
+    "name": "spinwatch-probe",
+    "username": "spinwatch",
+    "user_identifier": 71,
+    "keyhash": "********",
+    "created_at": {
+      "$date": 1794805969000
+    },
+    "expires_at": null,
+    "local": true,
+    "revoked": false
+  },
+  {
+    "id": 3,
+    "name": "sw-expiry-capture",
+    "username": "spinwatch",
+    "user_identifier": 71,
+    "keyhash": "********",
+    "created_at": {
+      "$date": 1795325251000
+    },
+    "expires_at": {
+      "$date": 1796616058000
+    },
+    "local": true,
+    "revoked": false
+  }
+]

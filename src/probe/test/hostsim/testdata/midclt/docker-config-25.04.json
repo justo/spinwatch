@@ -1,0 +1,1 @@
+{"id": 1, "enable_image_updates": true, "dataset": "pool1/ix-apps", "pool": "pool1", "nvidia": false, "address_pools": [{"base": "172.17.0.0/12", "size": 24}, {"base": "fdd0::/48", "size": 64}], "cidr_v6": "fdd0::/64"}

@@ -34,8 +34,9 @@ export const restic: Program = {
 			id: 'task-run',
 			process: 'restic',
 			commandLine: /--json\s+-r\s/,
-			verifiedIn: ['TS-25.10.5', 'TS-27.0.0-RC.1'],
+			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.5', 'TS-27.0.0-RC.1'],
 			source: [
+				'https://github.com/truenas/middleware/blob/TS-25.04.2.6/src/middlewared/middlewared/plugins/cloud_backup/restic.py#L27',
 				'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/middlewared/plugins/cloud_backup/restic.py#L32',
 				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/plugins/cloud_backup/restic.py#L31',
 			],

@@ -1,0 +1,48 @@
+[
+  {
+    "description": "sw323 backup",
+    "path": "/mnt/pool1/foobar",
+    "credentials": {
+      "id": 6,
+      "name": "sw323s3",
+      "provider": {
+        "type": "S3",
+        "access_key_id": "********",
+        "secret_access_key": "********",
+        "endpoint": "http://127.0.0.1:8333/",
+        "region": "********",
+        "skip_region": "********",
+        "signatures_v2": "********",
+        "max_upload_parts": "********"
+      }
+    },
+    "attributes": {
+      "bucket": "sw323bucket",
+      "folder": "restic",
+      "region": "",
+      "encryption": null,
+      "fast_list": false
+    },
+    "schedule": {
+      "minute": "41",
+      "hour": "21",
+      "dom": "*",
+      "month": "*",
+      "dow": "*"
+    },
+    "pre_script": "",
+    "post_script": "",
+    "snapshot": false,
+    "include": [],
+    "exclude": [],
+    "args": "",
+    "enabled": true,
+    "password": "********",
+    "keep_last": 2,
+    "transfer_setting": "DEFAULT",
+    "absolute_paths": false,
+    "id": 1,
+    "job": null,
+    "locked": false
+  }
+]
