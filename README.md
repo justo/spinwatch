@@ -14,9 +14,10 @@ nothing on the NAS unless you ask it to.
 - **A timeline per pool and drive.** Active, idle and standby, each wake, the processes
   doing I/O, scrubs and scheduled tasks, all on one axis. Drives that report EPC states
   (`IDLE_A/B/C`, `STANDBY_Y`) show those too.
-- **Model-specific drive power.** The drive database has wattage data for roughly 900
-  HDD models. Pairing those figures with time spent active, idle, in low-power modes,
-  and asleep makes it possible to graph realistic power and energy use for each drive.
+- **A page per drive with its power use.** The drive database has wattage data for
+  roughly 900 HDD models. The Drives page prices each drive's time active, idle, in
+  low-power modes and in standby to estimate its draw and the energy standby saved, by
+  day, month or all time, next to the processes doing I/O on its pool.
 - **A cause for every wake.** The process that touched the pool, the file it opened, and
   the TrueNAS app or container it runs in. Wakes with no file access are traced to a
   scrub, resilver or trim, a snapshot, a SMART test, a host daemon, or a TrueNAS
