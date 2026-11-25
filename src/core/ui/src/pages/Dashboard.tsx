@@ -135,7 +135,7 @@ export default function Dashboard() {
 			{/* ── Secondary row: Wake causes + Alerts ── */}
 			<div className="sw-grid-2" style={{ marginTop: 12 }}>
 				<WakeCausesCard group={DASHBOARD_GROUP} />
-				<Card title="ALERTS" meta={`${alertCounts.unacked} unacked · ${alertCounts.total} total`}>
+				<Card title="ALERTS" meta={`${alertCounts.unacked} new · ${alertCounts.total} total`}>
 					<AlertList />
 				</Card>
 			</div>
