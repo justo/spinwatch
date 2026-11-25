@@ -3056,8 +3056,24 @@ a:focus-visible {
 
 @media (max-width: 768px) {
 	/* Shell: single column; sidebar lifts out into an overlay drawer. */
+	/* The document scrolls on a phone, not .sw-content: an inner scroller keeps
+	   Safari's toolbar from collapsing and from drawing content behind it. */
 	.sw-app {
 		grid-template-columns: 1fr;
+		height: auto;
+		min-height: 100dvh;
+	}
+	.sw-main {
+		overflow: visible;
+		overflow-x: clip;
+	}
+	.sw-content {
+		overflow: visible;
+	}
+	.sw-topbar {
+		position: sticky;
+		top: 0;
+		z-index: 50;
 	}
 
 	.sw-sidebar {
