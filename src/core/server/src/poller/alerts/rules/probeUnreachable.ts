@@ -50,7 +50,7 @@ export const probeUnreachableRule: AlertRule = {
 				key: 'probe',
 				severity: 'critical',
 				title: 'Probe unreachable',
-				detail: 'The poll loop is getting no response from the probe. Drive states and wakes are not being recorded.',
+				detail: 'Drive states and wakes are not being recorded.',
 				context: { last_contact: intOrNull(ctx.config.probe_last_contact) },
 			},
 		];

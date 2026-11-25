@@ -322,3 +322,27 @@ errors: No known data errors
 		t.Errorf("broken spare = %+v, want /dev/sdh1 UNAVAIL spare, note \"cannot open\"", spare)
 	}
 }
+
+func TestParsePoolStatus_GUIDLeafKeepsItsVdevGroup(t *testing.T) {
+	status := "  pool: tank\n state: DEGRADED\nconfig:\n\n" +
+		"\tNAME                      STATE     READ WRITE CKSUM\n" +
+		"\ttank                      DEGRADED     0     0     0\n" +
+		"\t  raidz2-0                DEGRADED     0     0     0\n" +
+		"\t    /dev/sda1             ONLINE       0     0     0\n" +
+		"\t    1234567890123456789   UNAVAIL      0     0     0  was /dev/sdb1\n" +
+		"\t    /dev/sdc1             ONLINE       0     0     0\n" +
+		"\nerrors: No known data errors\n"
+	got, _ := parsePoolStatus("tank", status)
+	if len(got.Vdevs) != 3 {
+		t.Fatalf("vdevs = %+v, want two paths and one GUID", got.Vdevs)
+	}
+	for _, vdev := range got.Vdevs {
+		if vdev.Group != "raidz2-0" {
+			t.Errorf("%s group = %q, want raidz2-0", vdev.Device, vdev.Group)
+		}
+	}
+	removed := got.Vdevs[1]
+	if removed.Device != "1234567890123456789" || removed.State != "UNAVAIL" || removed.Class != ClassData {
+		t.Errorf("removed leaf = %+v, want the GUID as an UNAVAIL data leaf", removed)
+	}
+}

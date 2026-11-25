@@ -31,7 +31,10 @@ function detailScreen(pathname: string): ScreenMeta | undefined {
 	if (pathname.startsWith('/drives/')) return SCREENS['/drives'];
 	if (!pathname.startsWith(DETAIL_PREFIX)) return undefined;
 	const id = pathname.slice(DETAIL_PREFIX.length);
-	return { title: 'Processes', subtitle: /^\d+$/.test(id) ? 'Process detail' : 'Cause detail' };
+	return {
+		title: 'Processes',
+		subtitle: /^\d+$/.test(id) || id.startsWith('name/') ? 'Process detail' : 'Cause detail',
+	};
 }
 
 const FALLBACK: ScreenMeta = { title: 'SpinWatch', subtitle: 'Disk sleep monitor' };

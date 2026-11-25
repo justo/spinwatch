@@ -198,6 +198,13 @@ describe('selecting a drive', () => {
 		await waitFor(() => expect(power).toHaveBeenLastCalledWith(2, expect.anything(), expect.anything()));
 	});
 
+	test('the header names the drive’s vdev beside its pool', async () => {
+		mockApi([disk({ vdev_class: 'data', vdev_group: 'raidz2-0' })]);
+		renderAt();
+		const head = (await screen.findByRole('heading', { name: 'tank-1' })).closest('.sw-dd__head')!;
+		expect(head).toHaveTextContent('pool tank · raidz2-0');
+	});
+
 	test('the URL names the drive', async () => {
 		mockApi([disk({ id: 1, label: 'a' }), disk({ id: 2, label: 'b' })]);
 		renderAt('/drives/2');

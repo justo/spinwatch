@@ -8,6 +8,9 @@ export type DetailTarget = { kind: 'process'; id: number } | { kind: 'cause'; so
 
 export const processPath = (id: number): string => `/processes/${id}`;
 
+// Every process listed under one name (#573), a route of its own beside the two above.
+export const processGroupPath = (name: string): string => `/processes/name/${encodeURIComponent(name)}`;
+
 export const causePath = (source: CauseSource, name: string): string =>
 	`/processes/${source}:${encodeURIComponent(name)}`;
 

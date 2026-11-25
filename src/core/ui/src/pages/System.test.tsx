@@ -159,7 +159,7 @@ describe('System page', () => {
 		render(<System />);
 
 		await waitFor(() => expect(screen.getByText('Incompatible')).toBeTruthy());
-		expect(screen.getByText(/recording nothing until these are fixed/)).toBeTruthy();
+		expect(screen.getByText(/Recording is stopped/)).toBeTruthy();
 		expect(screen.getByText('Must fix (1)')).toBeTruthy();
 	});
 
@@ -170,7 +170,7 @@ describe('System page', () => {
 		render(<System />);
 
 		await waitFor(() => expect(screen.getByText('No report yet')).toBeTruthy());
-		expect(screen.getByText(/predates host-compatibility checks/)).toBeTruthy();
+		expect(screen.getByText(/Not reported yet/)).toBeTruthy();
 		expect(screen.queryByText('Incompatible')).toBeNull();
 	});
 });

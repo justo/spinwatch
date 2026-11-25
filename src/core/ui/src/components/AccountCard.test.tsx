@@ -17,9 +17,9 @@ beforeEach(() => {
 });
 
 describe('AccountCard (#492)', () => {
-	test('says that a new password signs out every other session, and offers no sign-out of its own', () => {
+	test('says that a new password signs out other sessions, and offers no sign-out of its own', () => {
 		render(<AccountCard />);
-		expect(screen.getByText(/signs out every other session/)).toBeInTheDocument();
+		expect(screen.getByText(/signs out other sessions/)).toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: /sign out/i })).toBeNull();
 	});
 

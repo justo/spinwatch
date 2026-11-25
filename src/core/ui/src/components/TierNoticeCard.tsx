@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { TierNotice, TierNoticeDisk } from '../api';
-import { Button } from './ui/Button';
+import { CloseButton } from './ui/CloseButton';
 import { Card } from './ui/Card';
 
 const TIER_WORD: Record<string, string> = {
@@ -48,15 +48,7 @@ export function TierNoticeCard() {
 	const drives = notice.disks.length;
 
 	return (
-		<Card
-			title="Drive database updated"
-			accent
-			meta={
-				<Button variant="ghost" onClick={dismiss} aria-label="Dismiss">
-					dismiss
-				</Button>
-			}
-		>
+		<Card title="Drive database updated" accent meta={<CloseButton onClick={dismiss} aria-label="Dismiss" />}>
 			<div className="sw-kbdigest">
 				<p className="sw-kbdigest__intro">
 					{drives} {drives === 1 ? 'drive' : 'drives'} had power states reclassified. History now reads the way new

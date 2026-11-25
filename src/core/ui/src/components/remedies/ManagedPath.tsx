@@ -1,11 +1,51 @@
 import { useState } from 'react';
-import { remedyTag, type ManagedPreview, type RemedyActionResult, type RemedyView } from '@spinwatch/shared';
+import { type ManagedPreview, type RemedyActionResult, type RemedyView } from '@spinwatch/shared';
 import { api } from '../../api';
 import { Modal } from '../ui/Modal';
 import { DeleteWriteKey, PausedNote, RootWarning } from './WriteKeyControls';
 
 // The managed path (#430): SpinWatch makes the TrueNAS entries itself, after the
 // operator has seen them exactly and confirmed.
+
+function WriteKeyHelp() {
+	const [open, setOpen] = useState(false);
+	const close = () => setOpen(false);
+	return (
+		<>
+			<RootWarning>
+				<button type="button" className="sw-remedy__how" onClick={() => setOpen(true)}>
+					How?
+				</button>
+			</RootWarning>
+			<Modal
+				open={open}
+				title="Create a SYSTEM_CRON_WRITE key"
+				confirmLabel="Done"
+				hideCancel
+				onConfirm={close}
+				onCancel={close}
+			>
+				<p>A key carries its user's roles, so give it a user of its own:</p>
+				<ol className="sw-remedy__how-steps">
+					<li>
+						<strong>Credentials → Users → Add</strong>: name it, e.g. <code>spinwatch-cron</code>, and tick{' '}
+						<strong>Disable Password</strong>. Leave the access toggles off and the group as <strong>New group</strong>.
+					</li>
+					<li>
+						<strong>Credentials → Privileges → Add</strong> (on 25.10,{' '}
+						<strong>Credentials → Groups → Privileges</strong>
+						): choose that group under <strong>Local Groups</strong>, add the role <strong>System Cron Write</strong>,
+						and leave <strong>Web Shell Access</strong> off.
+					</li>
+					<li>
+						Back in <strong>Credentials → Users</strong>, select that user → <strong>Add API Key</strong>. Copy the key,
+						which TrueNAS shows once, and paste it here with that username.
+					</li>
+				</ol>
+			</Modal>
+		</>
+	);
+}
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -32,7 +72,7 @@ function WriteKey({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => 
 
 	return (
 		<div className="sw-remedy__key" data-section="write-key">
-			<RootWarning />
+			<WriteKeyHelp />
 			{key.configured && (
 				<div className="sw-remedy__key-row">
 					<span className="sw-remedy__text">
@@ -181,40 +221,68 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 		}
 	};
 
+	const active = m.recorded !== null;
+	const keyUsable = m.key.configured && m.key.paused_for === undefined;
+	const applyButton = (label: string) => (
+		<button
+			type="button"
+			className="sw-btn sw-btn--secondary"
+			disabled={!m.available || busy}
+			onClick={() => void showPreview()}
+		>
+			{label}
+		</button>
+	);
+	const removeButton = m.can_undo && (
+		<button
+			type="button"
+			className="sw-btn sw-btn--secondary"
+			disabled={busy}
+			onClick={() => {
+				setResult(null);
+				setStage('undo');
+			}}
+		>
+			Remove fix
+		</button>
+	);
+
 	return (
 		<div className="sw-remedy__managed">
-			<WriteKey remedy={remedy} onChanged={onChanged} />
-
-			{m.recorded && (
-				<p className="sw-remedy__text">
-					SpinWatch created {m.recorded.init_ids.length + m.recorded.cron_ids.length} TrueNAS entries for this.
-					{!m.key.configured && ' Removing it needs a write key, or delete the entries in TrueNAS yourself.'}
-				</p>
+			{active ? (
+				<>
+					<p className="sw-remedy__text" data-section="managed-active">
+						{remedy.status.state === 'applied_by_spinwatch'
+							? 'SpinWatch is managing this fix.'
+							: 'SpinWatch is managing this fix, but it is not fully in place.'}
+					</p>
+					{keyUsable ? (
+						<>
+							<div className="sw-remedy__actions">
+								{remedy.status.state !== 'applied_by_spinwatch' && applyButton('Re-apply fix')}
+								{removeButton}
+								<DeleteWriteKey onDeleted={onChanged} onError={setError} />
+							</div>
+							<RootWarning />
+						</>
+					) : (
+						<>
+							<p className="sw-remedy__text sw-remedy__text--dim">
+								Removing it needs a write key, or delete the entries in TrueNAS yourself.
+							</p>
+							<WriteKey remedy={remedy} onChanged={onChanged} />
+						</>
+					)}
+				</>
+			) : (
+				<>
+					<WriteKey remedy={remedy} onChanged={onChanged} />
+					<div className="sw-remedy__actions">
+						{applyButton('Apply fix')}
+						{removeButton}
+					</div>
+				</>
 			)}
-
-			<div className="sw-remedy__actions">
-				<button
-					type="button"
-					className="sw-btn sw-btn--secondary"
-					disabled={!m.available || busy}
-					onClick={() => void showPreview()}
-				>
-					Apply fix
-				</button>
-				{m.can_undo && (
-					<button
-						type="button"
-						className="sw-btn sw-btn--secondary"
-						disabled={busy}
-						onClick={() => {
-							setResult(null);
-							setStage('undo');
-						}}
-					>
-						Remove fix
-					</button>
-				)}
-			</div>
 			{!m.available && m.reason && <p className="sw-remedy__text sw-remedy__text--dim">{m.reason}</p>}
 
 			<Modal
@@ -228,14 +296,10 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 				onCancel={() => setStage('idle')}
 			>
 				<div className="sw-remedy__stage">
-					<p className="sw-remedy__text">
-						SpinWatch will create these entries, then run the cron job once. A tagged entry it did not create stops the
-						change.
-					</p>
+					<p className="sw-remedy__text">SpinWatch will create these entries, then run the cron job once.</p>
 					{preview && <PlanEntries preview={preview} />}
 					<p className="sw-remedy__text sw-remedy__text--warn" role="note" data-section="outlives-warning">
-						Removing or stopping SpinWatch will not remove or stop this fix. Remove it here first, or delete the “
-						{remedyTag(remedy.id)}…” entries in TrueNAS.
+						Stopping or uninstalling SpinWatch leaves this fix in place. Remove it here first.
 					</p>
 				</div>
 			</Modal>
@@ -249,8 +313,7 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 				onCancel={() => setStage('idle')}
 			>
 				<p className="sw-remedy__text">
-					Deletes only the entries SpinWatch created. Temperatures return after a reboot or{' '}
-					<code>sudo modprobe drivetemp</code>. The SMART alert pause ends on its own within about 67 minutes.
+					Deletes only the entries SpinWatch created. Temperatures return after a reboot.
 				</p>
 			</Modal>
 

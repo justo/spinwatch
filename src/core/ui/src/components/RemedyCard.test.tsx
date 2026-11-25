@@ -24,11 +24,11 @@ beforeEach(() => {
 describe('RemedyCard', () => {
 	test('says where it was seen, what it changes and what it costs', () => {
 		const { container } = show(remedyFixture());
-		expect(screen.getAllByText('Observed on your drives').length).toBeGreaterThan(0);
+		expect(screen.getAllByText('Seen on').length).toBeGreaterThan(0);
 		const why = container.querySelector('[data-section="why"]') as HTMLElement;
 		expect(within(why).getByText(/backup-1/)).toBeInTheDocument();
 		expect(within(why).getByText(/beyond the expected standby window for its 30 min timer/)).toBeInTheDocument();
-		expect(within(why).getByRole('link', { name: 'See the Sleep inspection' })).toHaveAttribute('href', '/inspection');
+		expect(within(why).getByRole('link', { name: 'Details' })).toHaveAttribute('href', '/inspection');
 		expect(screen.getByText(/Unloads the drivetemp/)).toBeInTheDocument();
 		expect(screen.getByText('No SATA disk temperatures in TrueNAS.')).toBeInTheDocument();
 		expect(screen.getByRole('link', { name: 'NAS-137887 (upstream bug)' })).toHaveAttribute(
@@ -78,8 +78,9 @@ describe('RemedyCard', () => {
 		expect(screen.getByText('Script location')).toBeInTheDocument();
 	});
 
-	test('the two paths are tabs, do-it-yourself first', async () => {
+	test('the two paths are tabs, managed first; unavailable opens on do-it-yourself', async () => {
 		show(remedyFixture());
+		expect(screen.getAllByRole('tab').map(t => t.textContent)).toEqual(['SpinWatch managed', 'Do it yourself']);
 		expect(screen.getByRole('tab', { name: 'Do it yourself' })).toHaveAttribute('aria-selected', 'true');
 		expect(screen.queryByRole('button', { name: 'Apply fix' })).toBeNull();
 		await userEvent.click(screen.getByRole('tab', { name: 'SpinWatch managed' }));
@@ -119,7 +120,7 @@ describe('RemedyCard', () => {
 				evidence: [],
 			}),
 		);
-		expect(screen.queryByText('Observed on your drives')).not.toBeInTheDocument();
+		expect(screen.queryByText('Seen on')).not.toBeInTheDocument();
 		expect(screen.getByText('SpinWatch has not yet observed a drive’s idle timer being reset.')).toBeInTheDocument();
 		expect(container.querySelector('[data-section="why"]')).toBeNull();
 		expect(container.querySelector('[data-section="changes"]')).not.toBeNull();
@@ -152,8 +153,7 @@ describe('RemedyCard', () => {
 				remedyFixture({ status: { state, summary: '', facts: [], in_effect: null, confirmed: false } }),
 			);
 			const note = container.querySelector('[data-section="outlives"]') as HTMLElement;
-			expect(note).toHaveTextContent('Removing SpinWatch does not remove this fix.');
-			expect(note).toHaveTextContent('SpinWatch:truenas-spindown');
+			expect(note).toHaveTextContent('Stopping or uninstalling SpinWatch leaves this fix in place.');
 			unmount();
 		}
 	});

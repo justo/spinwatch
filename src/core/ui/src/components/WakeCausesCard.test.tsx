@@ -41,13 +41,14 @@ describe('WakeCausesCard', () => {
 		expect(screen.getByRole('link', { name: 'middlewared' })).toHaveAttribute('href', '/processes/42');
 	});
 
-	test('passes the identity count through, so the page can qualify itself', async () => {
-		// A cause is grouped by process *name*; several processes can share one.
-		vi.spyOn(api, 'getWakeCauses').mockResolvedValue([cause({ identity_id: 42, identity_count: 3 })]);
+	test('links to every process under the name when the server names it (#573)', async () => {
+		vi.spyOn(api, 'getWakeCauses').mockResolvedValue([
+			cause({ identity_id: 42, identity_count: 3, group_name: 'middlewared' }),
+		]);
 		show();
 
 		await waitFor(() => expect(screen.getByText('middlewared')).toBeInTheDocument());
-		expect(screen.getByRole('link', { name: 'middlewared' })).toHaveAttribute('href', '/processes/42?siblings=3');
+		expect(screen.getByRole('link', { name: 'middlewared' })).toHaveAttribute('href', '/processes/name/middlewared');
 	});
 
 	test('a non-file cause has no identity but still has a page (#210)', async () => {
