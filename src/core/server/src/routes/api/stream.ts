@@ -36,6 +36,12 @@ export function streamRoutes(stream: EventStream, auth?: AuthConfig, pingMs = PI
 			cleanup();
 			controller.close();
 		};
+		// A stalled client gets an abort: a graceful close waits on a socket it never drains.
+		const drop = () => {
+			if (closed) return;
+			cleanup();
+			controller.error(new Error('event stream client stopped reading'));
+		};
 		const readable = new ReadableStream<Uint8Array>(
 			{
 				start(c) {
@@ -59,7 +65,7 @@ export function streamRoutes(stream: EventStream, auth?: AuthConfig, pingMs = PI
 		);
 		const send = (event: string, data: unknown) => {
 			if (closed) return;
-			if (queue.length - head >= MAX_PENDING_WRITES) return close();
+			if (queue.length - head >= MAX_PENDING_WRITES) return drop();
 			const chunk = enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 			if (waiting) {
 				waiting = false;
@@ -72,7 +78,7 @@ export function streamRoutes(stream: EventStream, auth?: AuthConfig, pingMs = PI
 		};
 		const unsub = stream.subscribe(send);
 		const ping = setInterval(async () => {
-			if (head < queue.length && Date.now() - lastProgress > pingMs * STALL_PINGS) return close();
+			if (head < queue.length && Date.now() - lastProgress > pingMs * STALL_PINGS) return drop();
 			if (auth && !(await stillAuthorised(c, auth))) return close();
 			send('ping', { ts: Math.floor(Date.now() / 1000) });
 		}, pingMs);

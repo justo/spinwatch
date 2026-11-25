@@ -16,7 +16,13 @@ function binOf(edges: number[], t: number): number {
 	return lo;
 }
 
-export function driveIo(db: Database, diskId: number, edges: number[], top = TOP_PROCESSES): DriveIo | null {
+export function driveIo(
+	db: Database,
+	diskId: number,
+	edges: number[],
+	top = TOP_PROCESSES,
+	now = Math.floor(Date.now() / 1000),
+): DriveIo | null {
 	const disk = db.prepare('SELECT id FROM disks WHERE id = ?').get(diskId);
 	if (!disk) return null;
 	const pool =
@@ -78,15 +84,17 @@ export function driveIo(db: Database, diskId: number, edges: number[], top = TOP
 			last_at: number;
 		}>;
 		for (const r of rows) {
+			// The current hour holds only the IO up to now, so it spreads over that much.
+			const span = Math.max(1, Math.min(HOUR, now - r.hour_start));
 			const start = Math.max(r.hour_start, membership.from);
-			const stop = Math.min(r.hour_start + HOUR, membership.to);
+			const stop = Math.min(r.hour_start + span, membership.to);
 			if (stop <= start || r.last_at < start) continue;
 			const p = proc(r.proc_key, r.process_name, r.identity_id);
 			if (r.last_at >= p.nameAt) {
 				p.name = r.process_name;
 				p.nameAt = r.last_at;
 			}
-			const share = (stop - start) / HOUR;
+			const share = (stop - start) / span;
 			p.active_seconds += r.active_seconds * share;
 			p.reads += r.read_count * share;
 			p.writes += r.write_count * share;
@@ -94,7 +102,7 @@ export function driveIo(db: Database, diskId: number, edges: number[], top = TOP
 			p.last_seen = Math.max(p.last_seen ?? 0, Math.min(r.last_at, stop));
 			for (let b = binOf(edges, start); b < nBins && edges[b]! < stop; b++) {
 				const seconds = Math.min(stop, edges[b + 1]!) - Math.max(start, edges[b]!);
-				p.bins[b]! += (r.active_seconds * seconds) / HOUR;
+				p.bins[b]! += (r.active_seconds * seconds) / span;
 			}
 		}
 

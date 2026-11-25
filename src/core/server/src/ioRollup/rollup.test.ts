@@ -142,6 +142,15 @@ describe('driveIo', () => {
 		expect(io.processes[0]).toMatchObject({ name: 'rsync', active_seconds: 1500, sessions: 0, bins: [1500] });
 	});
 
+	test('the current hour spreads its IO over the part that has passed', () => {
+		const db = openMemoryDb();
+		const id = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' });
+		db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE disk_id = ?').run(T0, id);
+		flushIoSessions(db, [session({ started_at: T0, ended_at: T0 + 600, active_seconds: 540, open: false })]);
+		const io = driveIo(db, id, [T0 + 300, T0 + 600], undefined, T0 + 600)!;
+		expect(io.processes[0]).toMatchObject({ name: 'rsync', active_seconds: 270, bins: [270] });
+	});
+
 	test('follows pool membership over time and splits hours at display bin boundaries', () => {
 		const db = openMemoryDb();
 		const id = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' });

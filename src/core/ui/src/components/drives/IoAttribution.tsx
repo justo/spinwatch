@@ -20,8 +20,8 @@ export function IoAttribution({ diskId, range, nowSec }: { diskId: number; range
 	const [io, setIo] = useState<DriveIo | 'error' | null>(null);
 
 	useEffect(() => {
+		// The parent keys this on drive and range, so a refresh keeps the rows it has.
 		const ctl = new AbortController();
-		setIo(null);
 		api
 			.getDriveIo(diskId, { ...rangeQuery(range, nowSec), bin: BIN[range] }, ctl.signal)
 			// A response without the table's shape reads as nothing to show.
@@ -30,7 +30,7 @@ export function IoAttribution({ diskId, range, nowSec }: { diskId: number; range
 				setIo(Array.isArray(r?.processes) ? r : 'error');
 			})
 			.catch(() => {
-				if (!ctl.signal.aborted) setIo('error');
+				if (!ctl.signal.aborted) setIo(prev => (prev && prev !== 'error' ? prev : 'error'));
 			});
 		return () => ctl.abort();
 	}, [diskId, range, nowSec]);

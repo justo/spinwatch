@@ -8,6 +8,7 @@ import Drives from './Drives';
 import { api } from '../api';
 import type { Disk } from '../api';
 import { GENERIC_PROFILE } from '../test/profileFixture';
+import { IoAttribution } from '../components/drives/IoAttribution';
 
 const NOW = Math.floor(Date.now() / 1000);
 
@@ -334,6 +335,21 @@ test('IO attribution follows the range and lists processes with wakes caused', a
 	expect(await screen.findByRole('link', { name: 'rsync' })).toHaveAttribute('href', '/processes/3');
 	expect(screen.getByText('4 more processes:', { exact: false })).toBeInTheDocument();
 	expect(io).toHaveBeenLastCalledWith(1, expect.objectContaining({ from: 'all', bin: 'week' }), expect.anything());
+});
+
+test('IO attribution keeps its rows while a refresh is in flight', async () => {
+	mockApi([disk()]);
+	const at = (nowSec: number) => (
+		<MemoryRouter>
+			<IoAttribution diskId={1} range="day" nowSec={nowSec} />
+		</MemoryRouter>
+	);
+	const { rerender } = render(at(NOW));
+	await screen.findByRole('link', { name: 'rsync' });
+	vi.mocked(api.getDriveIo).mockReturnValue(new Promise(() => {}));
+	rerender(at(NOW + 60));
+	expect(screen.getByRole('link', { name: 'rsync' })).toBeInTheDocument();
+	expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
 });
 
 test('a used state with no datasheet figure is labelled ? W, with the reason on the ?', async () => {
