@@ -17,6 +17,7 @@ function setup(model = 'ST18000NT001-3LU101') {
 		T0,
 	);
 	db.prepare('INSERT INTO power_poll_spans (started_at, last_at) VALUES (?, ?)').run(T0, NOW + 60);
+	db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES ('probe_last_contact', ?)").run(String(NOW));
 	const state = db.prepare('INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at) VALUES (1, ?, ?, ?)');
 	state.run('ACTIVE', 'spinning', T0);
 	state.run('STANDBY', 'sleep', T0 + H);
@@ -64,6 +65,17 @@ describe('GET /disks/:id/power', () => {
 		expect(body.totals.used_wh).toBeCloseTo((60 * 7.5) / H + (2 * H - 60) * (5.2 / H) + 2);
 		expect(body.now.reading).toBe('ACTIVE');
 		expect(body.now.since).toBe(T0 + 3 * H);
+	});
+
+	test('a pulled drive, or any drive while the probe is not recording, has no draw now', async () => {
+		const { db, api } = setup();
+		db.prepare('UPDATE disks SET last_seen_at = ? WHERE id = 1').run(NOW - 86_400);
+		const pulled = (await (await api.request(`http://x/disks/1/power?from=${T0}&to=${T0 + H}`)).json()) as DrivePower;
+		expect(pulled.now).toEqual({ reading: null, since: null, watts: null, lower_bound: false });
+		db.prepare('UPDATE disks SET last_seen_at = ? WHERE id = 1').run(NOW);
+		db.prepare("UPDATE config SET value = ? WHERE key = 'probe_last_contact'").run(String(NOW - 3600));
+		const offline = (await (await api.request(`http://x/disks/1/power?from=${T0}&to=${T0 + H}`)).json()) as DrivePower;
+		expect(offline.now.reading).toBeNull();
 	});
 
 	test('prices ATA active-or-idle using the published Idle A figure from hdddb', async () => {
@@ -126,6 +138,27 @@ describe('GET /power', () => {
 		expect(body.drives).toHaveLength(1);
 		expect(body.drives[0]!.day).toHaveLength(24);
 		expect(body.drives[0]!.totals.saved_wh).toBeCloseTo(2 * 4.2);
+	});
+});
+
+describe('GET /disks/:id/io', () => {
+	test('serves hourly, daily and weekly bins, and refuses anything else', async () => {
+		const { api } = setup();
+		const hourly = (await (await api.request(`http://x/disks/1/io?from=${T0}&to=${T0 + 4 * H}`)).json()) as {
+			edges: number[];
+			pool: string;
+		};
+		expect(hourly.edges).toHaveLength(5);
+		expect(hourly.pool).toBe('tank');
+		const weekly = (await (
+			await api.request(`http://x/disks/1/io?from=${T0}&to=${T0 + 60 * 86_400}&bin=week&tz=UTC`)
+		).json()) as { edges: number[] };
+		expect(weekly.edges.length).toBeGreaterThanOrEqual(9);
+		expect(weekly.edges.length).toBeLessThanOrEqual(11);
+		for (const q of ['bin=day&tz=Nowhere/Place', 'bin=month', `from=0&to=${T0}`]) {
+			expect((await api.request(`http://x/disks/1/io?${q}`)).status).toBe(400);
+		}
+		expect((await api.request('http://x/disks/9/io')).status).toBe(404);
 	});
 });
 

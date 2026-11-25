@@ -122,6 +122,8 @@ function assignBusy(ps: Piece[], chunks: BusyChunk[]): void {
 		}
 		const awakeSeconds = hits.reduce((s, h) => s + h.ov, 0);
 		if (awakeSeconds <= 0) continue;
+		// Only the share of the chunk inside the window and coverage: an hourly chunk
+		// straddling the window start must not pour its whole hour into the part inside.
 		const busy = Math.min((c.busyMs / 1000) * Math.min(1, inside / span), awakeSeconds);
 		for (const h of hits) h.p.busy += busy * (h.ov / awakeSeconds);
 	}
@@ -169,7 +171,7 @@ function standbyPeriods(ps: Piece[], input: PowerInput): Period[] {
 	for (const p of ps) {
 		while (ri < input.readings.length && input.readings[ri]!.at <= p.from) {
 			const r = input.readings[ri]!;
-			if (r.tier !== 'sleep') lastAwake = r;
+			if (awake(r.tier)) lastAwake = r;
 			ri++;
 		}
 		if (p.tier !== 'sleep') continue;
@@ -254,6 +256,7 @@ export function computePower(input: PowerInput): PowerResult {
 		avg_w: null,
 		no_standby_avg_w: null,
 		wakes: 0,
+		by_state: {},
 	}));
 	const binObserved = new Array<number>(nBins).fill(0);
 	const rowMap = new Map<string, PowerStateRow>();
@@ -281,6 +284,7 @@ export function computePower(input: PowerInput): PowerResult {
 		}
 		const priced = price(p, w);
 		for (const r of priced.rows) {
+			b.by_state[r.as] = (b.by_state[r.as] ?? 0) + r.seconds;
 			const key = `${p.raw}|${r.as}`;
 			const row = rowMap.get(key) ?? {
 				reading: p.raw,
@@ -353,7 +357,10 @@ export function computePower(input: PowerInput): PowerResult {
 	return {
 		levels: w
 			? [
-					...(assumedActive ? [{ state: 'ACTIVE' as RawPowerState, watts: null, used: true }] : []),
+					// Used states with no figure, ACTIVE included when busy time was priced at idle.
+					...[...new Set<RawPowerState>([...(assumedActive ? (['ACTIVE'] as RawPowerState[]) : []), ...unpriced])].map(
+						state => ({ state, watts: null, used: true }),
+					),
 					...(Object.entries(w) as [RawPowerState, number][])
 						.map(([state, watts]) => ({ state, watts, used: usedStates.has(state) }))
 						.sort((a, b) => b.watts - a.watts),

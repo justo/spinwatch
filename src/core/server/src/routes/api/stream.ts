@@ -15,38 +15,75 @@ export function streamRoutes(stream: EventStream, auth?: AuthConfig, pingMs = PI
 	const app = new Hono();
 
 	app.get('/stream', c => {
-		const { readable, writable } = new TransformStream();
-		const writer = writable.getWriter();
 		const enc = new TextEncoder();
+		const signal = c.req.raw.signal;
 		let closed = false;
-		let pending = 0;
+		let waiting = false;
+		let queue: Uint8Array[] = [];
+		let head = 0;
 		let lastProgress = Date.now();
-		// abort, not close: close queues behind the backlog a stalled client never drains.
-		const close = () => {
+		let controller: ReadableStreamDefaultController<Uint8Array>;
+		const cleanup = () => {
 			if (closed) return;
 			closed = true;
 			unsub();
 			clearInterval(ping);
-			writer.abort().catch(() => {});
+			signal.removeEventListener('abort', close);
+			queue = [];
 		};
+		const close = () => {
+			if (closed) return;
+			cleanup();
+			controller.close();
+		};
+		// A stalled client gets an abort: a graceful close waits on a socket it never drains.
+		const drop = () => {
+			if (closed) return;
+			cleanup();
+			controller.error(new Error('event stream client stopped reading'));
+		};
+		const readable = new ReadableStream<Uint8Array>(
+			{
+				start(c) {
+					controller = c;
+				},
+				pull(c) {
+					if (head === queue.length) {
+						waiting = true;
+						return;
+					}
+					c.enqueue(queue[head++]!);
+					lastProgress = Date.now();
+					if (head === queue.length || head >= 1024) {
+						queue = queue.slice(head);
+						head = 0;
+					}
+				},
+				cancel: cleanup,
+			},
+			{ highWaterMark: 0 },
+		);
 		const send = (event: string, data: unknown) => {
 			if (closed) return;
-			if (pending >= MAX_PENDING_WRITES) return close();
+			if (queue.length - head >= MAX_PENDING_WRITES) return drop();
 			const chunk = enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-			if (pending === 0) lastProgress = Date.now();
-			pending++;
-			writer.write(chunk).then(() => {
-				pending--;
+			if (waiting) {
+				waiting = false;
+				controller.enqueue(chunk);
 				lastProgress = Date.now();
-			}, close);
+			} else {
+				if (head === queue.length) lastProgress = Date.now();
+				queue.push(chunk);
+			}
 		};
 		const unsub = stream.subscribe(send);
 		const ping = setInterval(async () => {
-			if (pending > 0 && Date.now() - lastProgress > pingMs * STALL_PINGS) return close();
+			if (head < queue.length && Date.now() - lastProgress > pingMs * STALL_PINGS) return drop();
 			if (auth && !(await stillAuthorised(c, auth))) return close();
 			send('ping', { ts: Math.floor(Date.now() / 1000) });
 		}, pingMs);
-		c.req.raw.signal.addEventListener('abort', close);
+		if (signal.aborted) close();
+		else signal.addEventListener('abort', close, { once: true });
 		return new Response(readable, {
 			headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' },
 		});

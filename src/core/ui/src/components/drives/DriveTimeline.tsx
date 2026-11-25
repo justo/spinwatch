@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router';
 import type { DrivePower, PowerBin } from '@spinwatch/shared';
 import type { ActivityItemDTO, WakeEvent } from '../../api';
@@ -6,12 +6,17 @@ import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { fmtClock, fmtDay, fmtDur } from '../timeline/lib/format';
 import {
 	axisTicks,
+	binAt,
+	busyPath,
+	unknownIn,
 	binSpan,
+	type ColumnKey,
+	columnPaths,
 	DRAW_H,
 	drawPaths,
 	drawScale,
+	labelYs,
 	levelLines,
-	powerColumns,
 	pricedState,
 	processLanes,
 } from './geometry';
@@ -21,11 +26,20 @@ const POWER_H = 22;
 const ACTIVITY_H = 22;
 const LANE_H = 10;
 const LANE_COLORS = ['#c08cff', '#ffb35c', '#5ee6a8', '#8aa3d6'];
-const NO_FIGURE =
-	'No datasheet figure for this state yet. Busy time is priced at idle, so the draw shown is a lower bound.';
+function noFigure(l: { state: string; guess: number | null }): string {
+	const where =
+		l.guess !== null
+			? `Drawn at about ${l.guess.toFixed(1)} W, from the typical ${l.state}-to-idle ratio across the drive database.`
+			: `Placed by order among the known levels; the drive database has too few ${l.state} figures to estimate one.`;
+	const priced =
+		l.state === 'ACTIVE'
+			? 'Busy time is still priced at idle, so the draw shown is a lower bound.'
+			: `Time in ${l.state} is left out of energy totals.`;
+	return `No datasheet figure for ${l.state} on this drive. ${where} ${priced}`;
+}
 
 const binTime = (b: PowerBin, range: DriveRange, hour12: boolean) =>
-	range === 'day' ? `${fmtClock(b.from * 1000, hour12)}–${fmtClock(b.to * 1000, hour12)}` : fmtDay(b.from * 1000);
+	range === 'day' ? fmtClock(b.from * 1000, hour12) : fmtDay(b.from * 1000);
 
 function activityItems(items: ActivityItemDTO[]) {
 	return items.flatMap(it => {
@@ -33,6 +47,39 @@ function activityItems(items: ActivityItemDTO[]) {
 		if (it.type === 'wake') return [{ name: it.process_name, from: it.first_event_at, to: it.last_event_at }];
 		return [{ name: `ZFS ${it.kind}`, from: it.started_at, to: it.ended_at ?? Math.floor(Date.now() / 1000) }];
 	});
+}
+
+function Readout({
+	bin: b,
+	range,
+	hour12,
+	unknown,
+}: {
+	bin: PowerBin;
+	range: DriveRange;
+	hour12: boolean;
+	unknown: string[];
+}) {
+	const span = binSpan(b) || 1;
+	const s = b.seconds;
+	const parts = [
+		binTime(b, range, hour12),
+		b.avg_w === null ? 'no estimate' : `${b.avg_w.toFixed(2)} W est.`,
+		s.standby > 0 && b.no_standby_avg_w !== null ? `${b.no_standby_avg_w.toFixed(2)} W without standby` : null,
+		`standby ${fmtPct(s.standby / span)}`,
+		s.low_power > 0 ? `low power ${fmtPct(s.low_power / span)}` : null,
+		`busy ${fmtDur(s.busy * 1000)}`,
+		s.unobserved > 0 ? `unobserved ${fmtPct(s.unobserved / span)}` : null,
+		b.wakes ? `${b.wakes} wake${b.wakes === 1 ? '' : 's'}` : null,
+	].filter(Boolean);
+	return (
+		<span>
+			{parts.join(' · ')}
+			{unknown.length > 0 && (
+				<span className="sw-dd__warm"> · line placed using ? W for {unknown.join(', ')}: position, not watts</span>
+			)}
+		</span>
+	);
 }
 
 export function DriveTimeline({
@@ -54,15 +101,26 @@ export function DriveTimeline({
 	const bins = power.bins;
 	const t = power.totals;
 	const max = drawScale(bins, power.levels);
-	const paths = useMemo(() => drawPaths(bins, box.from, max), [bins, box.from, max]);
 	const lines = levelLines(power.levels, max, pricedState(power.now.reading));
-	const columns = powerColumns(bins, box.from, POWER_H, b => {
-		const s = binSpan(b) || 1;
-		const standby = fmtPct(b.seconds.standby / s);
-		return `${binTime(b, range, hour12)} · standby ${standby}${b.wakes ? ` · ${b.wakes} wake${b.wakes === 1 ? '' : 's'}` : ''}`;
-	});
+	const paths = drawPaths(bins, box.from, max, lines);
+	const labels = labelYs(lines);
+	const columns = columnPaths(bins, box.from, POWER_H);
+	const busy = busyPath(bins, box.from, ACTIVITY_H);
+	const [hover, setHover] = useState<number | null>(null);
+	const hovered = hover === null ? null : (bins[hover] ?? null);
+	// One readout for every track instead of a tooltip per bin per track.
+	const track = {
+		onPointerMove: (e: React.PointerEvent<Element>) => {
+			const r = e.currentTarget.getBoundingClientRect();
+			const i = binAt(bins, box.from + ((e.clientX - r.left) / Math.max(1, r.width)) * span);
+			setHover(i < 0 ? null : i);
+		},
+		onPointerLeave: () => setHover(null),
+	};
 	const lanes = activity ? processLanes(activityItems(activity), box) : [];
 	const day = range === 'day';
+	// Past ~5.5 years of history the server bins All time by week instead of day.
+	const weekly = !day && bins.length > 1 && binSpan(bins[0]!) > 3 * 86_400;
 	const ticks = axisTicks(box, day ? 6 : 5);
 	const observed = t.observed_seconds + t.unobserved_seconds;
 	const standbyShare = observed > 0 ? t.standby_seconds / Math.max(1, t.observed_seconds) : null;
@@ -73,7 +131,7 @@ export function DriveTimeline({
 			<div className="sw-dd__bar">
 				<div className="sw-dd__bar-title">
 					<span className="eyebrow">Timeline · {rangeLabel(range, box.from)}</span>
-					<span className="sw-dd__chip">{day ? '5-min bins' : 'daily bins'}</span>
+					<span className="sw-dd__chip">{day ? '1-min bins' : weekly ? 'weekly bins' : 'daily bins'}</span>
 				</div>
 				<div className="sw-dd__bar-stats">
 					<span>
@@ -126,24 +184,28 @@ export function DriveTimeline({
 					height={POWER_H}
 					role="img"
 					aria-label={`Power state, standby ${fmtPct(standbyShare)}`}
+					{...track}
 				>
-					{columns.map(c => (
-						<g key={c.x}>
-							<title>{c.tip}</title>
-							{c.parts.map(p => (
-								<rect key={p.key} className={`sw-dd__p--${p.key}`} x={c.x} y={p.y} width={c.w} height={p.h} />
-							))}
-						</g>
+					{(Object.keys(columns) as ColumnKey[]).map(k => (
+						<path key={k} className={`sw-dd__p--${k}`} d={columns[k]} />
 					))}
 				</svg>
-				<span className="sw-dd__note">{day ? 'state share / 5 min' : 'state share / day'}</span>
+				<span className="sw-dd__note">
+					{day ? 'state share / min' : weekly ? 'state share / week' : 'state share / day'}
+				</span>
 
 				<span className="sw-dd__label sw-dd__label--top">
 					DRAW
 					<br />
 					<span className="sw-dd__sub">estimated</span>
 				</span>
-				<div className="sw-dd__draw" style={{ height: DRAW_H }}>
+				<div className="sw-dd__draw" style={{ height: DRAW_H }} {...track}>
+					{hovered && (
+						<span
+							className="sw-dd__cursor"
+							style={{ left: pct(hovered.from), width: `max(1px, ${(binSpan(hovered) / span) * 100}%)` }}
+						/>
+					)}
 					{unsupported ? (
 						<span className="sw-dd__empty">No power state reading for this drive.</span>
 					) : (
@@ -166,41 +228,23 @@ export function DriveTimeline({
 							<path className="sw-dd__saved" d={paths.saved} />
 							<path className="sw-dd__estimate" d={paths.estimate} />
 							<path className="sw-dd__trace" d={paths.trace} />
-							{bins.map(b => (
-								<rect
-									key={b.from}
-									className="sw-dd__hit"
-									x={b.from - box.from}
-									y={0}
-									width={binSpan(b)}
-									height={DRAW_H}
-								>
-									<title>
-										{`${binTime(b, range, hour12)} · ${b.avg_w === null ? 'no estimate' : `${b.avg_w.toFixed(2)} W est.`}${
-											b.seconds.standby > 0 && b.no_standby_avg_w !== null
-												? ` · ${b.no_standby_avg_w.toFixed(2)} W without standby`
-												: ''
-										}`}
-									</title>
-								</rect>
-							))}
 						</svg>
 					)}
 				</div>
 				<div className="sw-dd__levels" style={{ height: DRAW_H }}>
 					{!unsupported &&
-						lines.map(l => (
+						lines.map((l, i) => (
 							<span
 								key={l.state}
 								className={l.current ? 'is-current' : undefined}
-								style={{ top: `${(l.y / DRAW_H) * 100}%` }}
+								style={{ top: `${(labels[i]! / DRAW_H) * 100}%` }}
 							>
 								{l.watts === null ? (
 									<>
-										<span className="sw-dd__lvname">{l.state}</span>{' '}
-										<span className="sw-dd__q" tabIndex={0} role="note" title={NO_FIGURE} aria-label={NO_FIGURE}>
-											(?)
-										</span>
+										<span className="sw-dd__q" tabIndex={0} role="note" title={noFigure(l)} aria-label={noFigure(l)}>
+											?
+										</span>{' '}
+										W <span className="sw-dd__lvname">{l.state}</span>
 									</>
 								) : (
 									<>
@@ -220,24 +264,9 @@ export function DriveTimeline({
 					height={ACTIVITY_H}
 					role="img"
 					aria-label="Measured disk busy time"
+					{...track}
 				>
-					{bins.map(b => {
-						const share = Math.min(1, b.seconds.busy / (binSpan(b) || 1));
-						if (share <= 0) return null;
-						const h = Math.max(1.5, share * ACTIVITY_H);
-						return (
-							<rect
-								key={b.from}
-								className="sw-dd__busy"
-								x={b.from - box.from}
-								y={ACTIVITY_H - h}
-								width={binSpan(b)}
-								height={h}
-							>
-								<title>{`${binTime(b, range, hour12)} · busy ${fmtDur(b.seconds.busy * 1000)}`}</title>
-							</rect>
-						);
-					})}
+					<path className="sw-dd__busy" d={busy} />
 				</svg>
 				<span className="sw-dd__note">disk busy</span>
 
@@ -274,6 +303,16 @@ export function DriveTimeline({
 					{ticks.map(x => (
 						<span key={x}>{day ? fmtClock(x * 1000, hour12) : fmtDay(x * 1000)}</span>
 					))}
+				</div>
+				<span />
+
+				<span />
+				<div className="sw-dd__readout" aria-live="polite">
+					{hovered ? (
+						<Readout bin={hovered} range={range} hour12={hour12} unknown={unknownIn(hovered, lines)} />
+					) : (
+						<span className="sw-fg-3">Point at a track for that {day ? 'minute' : 'day'}'s figures.</span>
+					)}
 				</div>
 				<span />
 			</div>

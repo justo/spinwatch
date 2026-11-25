@@ -46,7 +46,9 @@ function sum(xs: (number | null)[]): { value: number; missing: number } {
 }
 
 function FleetSummary({ disks, fleet, range }: { disks: Disk[]; fleet: FleetPower | null; range: DriveRange }) {
-	const drives = fleet?.drives ?? [];
+	// A missing drive draws nothing now and its totals are history; leave it out.
+	const absent = new Set(disks.filter(d => d.present === false).map(d => d.id));
+	const drives = (fleet?.drives ?? []).filter(d => !absent.has(d.disk_id));
 	const watts = sum(drives.map(d => d.now.watts));
 	const used = sum(drives.map(d => d.totals.used_wh));
 	const saved = sum(drives.map(d => d.totals.saved_wh));
@@ -94,6 +96,8 @@ export default function Drives() {
 	const range: DriveRange = isRange(search.get('range')) ? (search.get('range') as DriveRange) : 'day';
 	const tick = useNow(REFRESH_MS);
 	const nowSec = Math.floor(tick / 1000);
+	// Month and All time recompute whole histories, so they refresh every 10 minutes, not every minute.
+	const fetchSec = range === 'day' ? nowSec : Math.floor(nowSec / 600) * 600;
 
 	const [order, setOrder] = useState<Disk[]>([]);
 	const [loading, setLoading] = useState(true);
@@ -128,34 +132,42 @@ export default function Drives() {
 	useEffect(() => {
 		const ctl = new AbortController();
 		api
-			.getFleetPower(fleetQuery(range, nowSec), ctl.signal)
+			.getFleetPower(fleetQuery(range, fetchSec), ctl.signal)
 			.then(setFleet)
 			.catch(() => {});
 		return () => ctl.abort();
-	}, [range, nowSec]);
+	}, [range, fetchSec]);
+
+	// Clear what belongs to another drive or range as soon as the selection moves.
+	// Declared before the fetch below, so a value it sets at once (no pool) stays set.
+	useEffect(() => {
+		setPower(null);
+		setWakes(null);
+		setActivity(null);
+	}, [currentId, range]);
 
 	useEffect(() => {
 		if (currentId === null) return;
 		const ctl = new AbortController();
 		api
-			.getDrivePower(currentId, rangeQuery(range, nowSec), ctl.signal)
+			.getDrivePower(currentId, rangeQuery(range, fetchSec), ctl.signal)
 			.then(setPower)
 			.catch(() => {});
 		if (range === 'day') {
-			const from = nowSec - 86_400;
+			const from = fetchSec - 86_400;
 			api
-				.getEvents({ disk_id: currentId, from, to: nowSec, limit: 500 }, ctl.signal)
+				.getEvents({ disk_id: currentId, from, to: fetchSec, limit: 500 }, ctl.signal)
 				.then(setWakes)
 				.catch(() => {});
 			if (currentPool) {
 				api
-					.getActivity({ pool: currentPool, from, to: nowSec }, ctl.signal)
+					.getActivity({ pool: currentPool, from, to: fetchSec }, ctl.signal)
 					.then(setActivity)
 					.catch(() => {});
 			} else setActivity([]);
 		}
 		return () => ctl.abort();
-	}, [currentId, currentPool, range, nowSec]);
+	}, [currentId, currentPool, range, fetchSec]);
 
 	useEffect(() => {
 		api
@@ -178,13 +190,6 @@ export default function Drives() {
 			stale = true;
 		};
 	}, [currentId]);
-
-	// Clear what belongs to another drive or range as soon as the selection moves.
-	useEffect(() => {
-		setPower(null);
-		setWakes(null);
-		setActivity(null);
-	}, [currentId, range]);
 
 	const fleetById = useMemo(
 		() => new Map<number, FleetPowerDrive>((fleet?.drives ?? []).map(d => [d.disk_id, d])),
@@ -245,7 +250,7 @@ export default function Drives() {
 						<div className="sw-dd__loading">Loading…</div>
 					)}
 					{shown && <PowerSection power={shown} range={range} />}
-					<IoAttribution diskId={current.id} pool={current.pool} nowSec={nowSec} />
+					<IoAttribution key={`${current.id}:${range}`} diskId={current.id} range={range} nowSec={fetchSec} />
 					<div className="sw-dd__panels">
 						<InspectionPanel inspection={inspected} disk={current} />
 						<div className="sw-dd__panels-side">

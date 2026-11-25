@@ -6,6 +6,14 @@ import { prepareMigration, type MigrationBackup } from './premigrate';
 import { prepareDatabaseFile, restrictBackupDirectory } from './files';
 import { upsertIdentity, type IdentityFields } from './identities';
 import { recordStandbyChange } from './queries/changeMarkers';
+import { addGrowth, addSession, pruneRollup, storedSession } from '../ioRollup/rollup';
+
+const pick = (s: IoSession) => ({
+	ended_at: s.ended_at,
+	read_count: s.read_count,
+	write_count: s.write_count,
+	active_seconds: s.active_seconds,
+});
 
 // One process observed touching the pool around a wake event.
 export type WakeAttribution = {
@@ -402,6 +410,7 @@ export function pruneRetention(
 		// when retention matters most.
 		const vdevStates = db.prepare('DELETE FROM vdev_state_history WHERE recorded_at < ?').run(cutoff).changes;
 		db.prepare('DELETE FROM platter_busy_hourly WHERE hour_start + 3600 <= ?').run(cutoff);
+		pruneRollup(db, cutoff);
 		// Count wake_events explicitly rather than via `.changes`: a wake's member
 		// rows (wake_event_disks) and attributions cascade-delete, and bun's
 		// `.changes` includes those cascaded rows — which would overcount wakes.
@@ -469,7 +478,8 @@ export type IoSessionRow = Omit<IoSession, 'id' | 'open' | 'identity'> & {
 // is the common idle case. Returns the number of rows written.
 export function flushIoSessions(db: Database, sessions: IoSession[]): number {
 	if (sessions.length === 0) return 0;
-	return db.transaction(() => {
+	const createdIds = new Map<IoSession, number>();
+	db.transaction(() => {
 		const insert = db.prepare(`
       INSERT INTO io_sessions
         (process_name, container_id, container_name, pool, dataset,
@@ -484,7 +494,9 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
       WHERE id = ?
     `);
 		for (const s of sessions) {
-			if (s.id === null) {
+			const id = s.id ?? createdIds.get(s);
+			if (id === undefined) {
+				const identityId = s.identity ? upsertIdentity(db, s.identity, s.started_at) : null;
 				const r = insert.run(
 					s.process_name,
 					s.container_id,
@@ -498,15 +510,19 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
 					s.sample_count,
 					s.active_seconds,
 					s.open ? 1 : 0,
-					s.identity ? upsertIdentity(db, s.identity, s.started_at) : null,
+					identityId,
 				);
-				s.id = Number(r.lastInsertRowid);
+				createdIds.set(s, Number(r.lastInsertRowid));
+				addSession(db, { ...s, identity_id: identityId });
 			} else {
-				update.run(s.ended_at, s.read_count, s.write_count, s.sample_count, s.active_seconds, s.open ? 1 : 0, s.id);
+				const before = storedSession(db, id);
+				update.run(s.ended_at, s.read_count, s.write_count, s.sample_count, s.active_seconds, s.open ? 1 : 0, id);
+				if (before) addGrowth(db, before, { ...before, ...pick(s) });
 			}
 		}
-		return sessions.length;
 	})();
+	for (const [session, id] of createdIds) session.id = id;
+	return sessions.length;
 }
 
 // reconcileOpenIoSessions finalizes any session left open=1 by an unclean

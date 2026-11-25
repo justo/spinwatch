@@ -8,6 +8,7 @@ import Drives from './Drives';
 import { api } from '../api';
 import type { Disk } from '../api';
 import { GENERIC_PROFILE } from '../test/profileFixture';
+import { IoAttribution } from '../components/drives/IoAttribution';
 
 const NOW = Math.floor(Date.now() / 1000);
 
@@ -42,6 +43,7 @@ function bin(from: number, to: number, p: Partial<PowerBin> = {}): PowerBin {
 		avg_w: 1,
 		no_standby_avg_w: 4,
 		wakes: 0,
+		by_state: { STANDBY_Z: to - from },
 		...p,
 	};
 }
@@ -110,6 +112,27 @@ function mockApi(disks: Disk[], f?: FleetPower) {
 	const power = vi.spyOn(api, 'getDrivePower').mockImplementation(async id => drivePower(id));
 	vi.spyOn(api, 'getEvents').mockResolvedValue([]);
 	vi.spyOn(api, 'getActivity').mockResolvedValue([]);
+	vi.spyOn(api, 'getDriveIo').mockResolvedValue({
+		pool: 'tank',
+		from: NOW - 86_400,
+		to: NOW,
+		edges: [NOW - 86_400, NOW - 43_200, NOW],
+		processes: [
+			{
+				key: 'i:3',
+				name: 'rsync',
+				identity_id: 3,
+				active_seconds: 600,
+				reads: 10,
+				writes: 0,
+				sessions: 2,
+				wakes: 1,
+				last_seen: NOW - 100,
+				bins: [0, 600],
+			},
+		],
+		others: { processes: 4, active_seconds: 30, wakes: 0 },
+	});
 	vi.spyOn(api, 'getDisk').mockImplementation(async id => disks.find(d => d.id === id)!);
 	vi.spyOn(api, 'getInspection').mockResolvedValue({ generated_at: 0, recording: true, coverage_24h: 1, pools: [] });
 	return { power };
@@ -247,7 +270,7 @@ describe('selecting a drive', () => {
 	test('the timeline shows standby share, wakes and only the power levels used', async () => {
 		mockApi([disk()]);
 		renderAt();
-		await screen.findByText('5-min bins');
+		await screen.findByText('1-min bins');
 		expect(screen.getByText('50%')).toBeInTheDocument();
 		expect(screen.getByText('2 in range')).toBeInTheDocument();
 		expect(document.querySelector('.sw-dd__levels .is-current')).toHaveTextContent('STANDBY_Z');
@@ -329,4 +352,61 @@ describe('below the timeline', () => {
 		expect(await screen.findByText('An alert about this drive')).toBeInTheDocument();
 		expect(screen.getByText('A drive database note.')).toBeInTheDocument();
 	});
+});
+
+test('IO attribution follows the range and lists processes with wakes caused', async () => {
+	mockApi([disk()]);
+	const io = vi.mocked(api.getDriveIo);
+	renderAt('/drives?range=all');
+	expect(await screen.findByRole('link', { name: 'rsync' })).toHaveAttribute('href', '/processes/3');
+	expect(screen.getByText('4 more processes:', { exact: false })).toBeInTheDocument();
+	expect(io).toHaveBeenLastCalledWith(1, expect.objectContaining({ from: 'all', bin: 'week' }), expect.anything());
+});
+
+test('IO attribution keeps its rows while a refresh is in flight', async () => {
+	mockApi([disk()]);
+	const at = (nowSec: number) => (
+		<MemoryRouter>
+			<IoAttribution diskId={1} range="day" nowSec={nowSec} />
+		</MemoryRouter>
+	);
+	const { rerender } = render(at(NOW));
+	await screen.findByRole('link', { name: 'rsync' });
+	vi.mocked(api.getDriveIo).mockReturnValue(new Promise(() => {}));
+	rerender(at(NOW + 60));
+	expect(screen.getByRole('link', { name: 'rsync' })).toBeInTheDocument();
+	expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+});
+
+test('a used state with no datasheet figure is labelled ? W, with the reason on the ?', async () => {
+	const { power } = mockApi([disk()]);
+	power.mockImplementation(async id =>
+		drivePower(id, {
+			levels: [
+				{ state: 'IDLE', watts: 7.3, used: true },
+				{ state: 'STANDBY', watts: null, used: true, guess: 1.1 },
+			],
+			now: { reading: 'STANDBY', since: NOW - 3600, watts: null, lower_bound: false },
+		}),
+	);
+	renderAt();
+	const label = await screen.findByText('STANDBY', { selector: '.sw-dd__levels .sw-dd__lvname' });
+	expect(label.parentElement).toHaveTextContent('? W STANDBY');
+	expect(
+		screen.getByRole('note', { name: /No datasheet figure for STANDBY on this drive. Drawn at about 1.1 W/ }),
+	).toHaveTextContent('?');
+});
+
+test('the header follows the live state, not an older power fetch', async () => {
+	const { power } = mockApi([
+		disk({ current_raw_state: 'STANDBY_Z', current_tier: 'sleep', last_state_change: NOW - 600 }),
+	]);
+	power.mockImplementation(async id =>
+		drivePower(id, { now: { reading: 'ACTIVE', since: NOW - 3 * 3600, watts: 5, lower_bound: false } }),
+	);
+	renderAt();
+	await screen.findByText('1-min bins');
+	const head = screen.getByRole('heading', { name: 'tank-1' }).parentElement!;
+	expect(head).toHaveTextContent('STANDBY_Z · for 10m');
+	expect(head).not.toHaveTextContent('ACTIVE');
 });

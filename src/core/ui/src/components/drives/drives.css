@@ -411,12 +411,6 @@
 	fill: rgba(94, 230, 168, 0.2);
 	stroke: none;
 }
-.sw-dd__hit {
-	fill: transparent;
-}
-.sw-dd__hit:hover {
-	fill: rgba(124, 231, 255, 0.06);
-}
 .sw-dd__levels {
 	position: relative;
 	font-size: 10px;
@@ -690,10 +684,13 @@
 }
 .sw-dd__strip {
 	display: inline-flex;
-	gap: 2px;
+	gap: 1px;
+	width: 168px;
+	max-width: 100%;
 }
 .sw-dd__strip > span {
-	width: 14px;
+	flex: 1 1 0;
+	min-width: 1px;
 	height: 10px;
 	background: var(--ink-3);
 }
@@ -775,4 +772,16 @@
 	.sw-dd__bars {
 		grid-template-columns: 90px minmax(0, 1fr) 70px;
 	}
+}
+.sw-dd__cursor {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	background: rgba(124, 231, 255, 0.18);
+	pointer-events: none;
+}
+.sw-dd__readout {
+	min-height: 16px;
+	font-size: 11px;
+	color: var(--fg-1);
 }

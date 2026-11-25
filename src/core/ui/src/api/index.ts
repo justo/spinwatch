@@ -1,5 +1,6 @@
 import type {
 	ChangeComparison,
+	DriveIo,
 	DrivePower,
 	FleetPower,
 	ChangeMarker,
@@ -184,6 +185,8 @@ export const api = {
 	getDisk: (id: number) => request<Disk>(`/api/disks/${id}`),
 	getFleetPower: (params: { from: string; to: string }, signal?: AbortSignal) =>
 		request<FleetPower>(`/api/power?${new URLSearchParams(params)}`, { signal }),
+	getDriveIo: (id: number, params: Record<string, string>, signal?: AbortSignal) =>
+		request<DriveIo>(`/api/disks/${id}/io?${new URLSearchParams(params)}`, { signal }),
 	getDrivePower: (id: number, params: Record<string, string>, signal?: AbortSignal) =>
 		request<DrivePower>(`/api/disks/${id}/power?${new URLSearchParams(params)}`, { signal }),
 	// The four timeline reads take an optional AbortSignal: the loader fires a fresh
