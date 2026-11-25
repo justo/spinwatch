@@ -244,7 +244,7 @@ export default function Drives() {
 						<div className="sw-dd__loading">Loading…</div>
 					)}
 					{shown && <PowerSection power={shown} range={range} />}
-					<IoAttribution diskId={current.id} pool={current.pool} range={range} nowSec={nowSec} />
+					<IoAttribution key={`${current.id}:${range}`} diskId={current.id} range={range} nowSec={fetchSec} />
 					<div className="sw-dd__panels">
 						<InspectionPanel inspection={inspected} disk={current} />
 						<div className="sw-dd__panels-side">

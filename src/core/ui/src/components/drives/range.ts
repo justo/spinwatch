@@ -13,8 +13,9 @@ export const isRange = (v: string | null): v is DriveRange => v === 'day' || v =
 
 const DAY = 86_400;
 
-function localMidnight(sec: number): number {
+function monthStart(sec: number): number {
 	const d = new Date(sec * 1000);
+	d.setDate(d.getDate() - 29);
 	d.setHours(0, 0, 0, 0);
 	return Math.floor(d.getTime() / 1000);
 }
@@ -32,7 +33,7 @@ export function viewerTimeZone(): string {
 export function rangeQuery(range: DriveRange, now: number, tz = viewerTimeZone()): Record<string, string> {
 	const to = String(now);
 	if (range === 'day') return { from: String(now - DAY), to, bin: '60' };
-	const from = range === 'month' ? String(localMidnight(now - 29 * DAY)) : 'all';
+	const from = range === 'month' ? String(monthStart(now)) : 'all';
 	return { from, to, bin: 'day', tz };
 }
 

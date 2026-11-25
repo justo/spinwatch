@@ -478,7 +478,8 @@ export type IoSessionRow = Omit<IoSession, 'id' | 'open' | 'identity'> & {
 // is the common idle case. Returns the number of rows written.
 export function flushIoSessions(db: Database, sessions: IoSession[]): number {
 	if (sessions.length === 0) return 0;
-	return db.transaction(() => {
+	const createdIds = new Map<IoSession, number>();
+	db.transaction(() => {
 		const insert = db.prepare(`
       INSERT INTO io_sessions
         (process_name, container_id, container_name, pool, dataset,
@@ -493,7 +494,8 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
       WHERE id = ?
     `);
 		for (const s of sessions) {
-			if (s.id === null) {
+			const id = s.id ?? createdIds.get(s);
+			if (id === undefined) {
 				const identityId = s.identity ? upsertIdentity(db, s.identity, s.started_at) : null;
 				const r = insert.run(
 					s.process_name,
@@ -510,16 +512,17 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
 					s.open ? 1 : 0,
 					identityId,
 				);
-				s.id = Number(r.lastInsertRowid);
+				createdIds.set(s, Number(r.lastInsertRowid));
 				addSession(db, { ...s, identity_id: identityId });
 			} else {
-				const before = storedSession(db, s.id);
-				update.run(s.ended_at, s.read_count, s.write_count, s.sample_count, s.active_seconds, s.open ? 1 : 0, s.id);
+				const before = storedSession(db, id);
+				update.run(s.ended_at, s.read_count, s.write_count, s.sample_count, s.active_seconds, s.open ? 1 : 0, id);
 				if (before) addGrowth(db, before, { ...before, ...pick(s) });
 			}
 		}
-		return sessions.length;
 	})();
+	for (const [session, id] of createdIds) session.id = id;
+	return sessions.length;
 }
 
 // reconcileOpenIoSessions finalizes any session left open=1 by an unclean

@@ -50,13 +50,23 @@ export function driveIo(db: Database, diskId: number, edges: number[], top = TOP
 		return p;
 	};
 
-	if (pool) {
-		const rows = db
-			.prepare(
-				`SELECT hour_start, proc_key, identity_id, process_name, active_seconds, read_count, write_count, sessions, last_at
-           FROM io_rollup_hourly WHERE pool = ? AND hour_start >= ? AND hour_start < ?`,
-			)
-			.iterate(pool, Math.floor(from / HOUR) * HOUR, to) as Iterable<{
+	const memberships = db
+		.prepare(`
+      SELECT pool, MAX(joined_at, ?2) AS "from", MIN(COALESCE(left_at, ?3), ?3) AS "to"
+        FROM pool_memberships
+       WHERE disk_id = ?1 AND pool != '' AND joined_at < ?3 AND (left_at IS NULL OR left_at > ?2)
+       ORDER BY joined_at`)
+		.all(diskId, from, to) as { pool: string; from: number; to: number }[];
+	const hours = db.prepare(`
+      SELECT hour_start, proc_key, identity_id, process_name, active_seconds, read_count, write_count, sessions, last_at
+        FROM io_rollup_hourly WHERE pool = ? AND hour_start >= ? AND hour_start < ?`);
+	const spans = db.prepare(`
+      SELECT kind, started_at, COALESCE(ended_at, last_seen_at) AS ended_at
+        FROM maintenance_spans
+       WHERE pool = ? AND started_at < ? AND COALESCE(ended_at, last_seen_at) > ?`);
+	for (const membership of memberships) {
+		const firstHour = Math.floor(membership.from / HOUR) * HOUR;
+		const rows = hours.iterate(membership.pool, firstHour, membership.to) as Iterable<{
 			hour_start: number;
 			proc_key: string;
 			identity_id: number | null;
@@ -68,45 +78,41 @@ export function driveIo(db: Database, diskId: number, edges: number[], top = TOP
 			last_at: number;
 		}>;
 		for (const r of rows) {
+			const start = Math.max(r.hour_start, membership.from);
+			const stop = Math.min(r.hour_start + HOUR, membership.to);
+			if (stop <= start || r.last_at < start) continue;
 			const p = proc(r.proc_key, r.process_name, r.identity_id);
-			// The newest hour names the process: an identity's display name can change.
-			if (r.hour_start >= p.nameAt) {
+			if (r.last_at >= p.nameAt) {
 				p.name = r.process_name;
-				p.nameAt = r.hour_start;
+				p.nameAt = r.last_at;
 			}
-			// An hour straddling either end of the range counts only its share inside.
-			const share = (Math.min(r.hour_start + HOUR, to) - Math.max(r.hour_start, from)) / HOUR;
-			if (share <= 0) continue;
-			const active = r.active_seconds * share;
-			p.active_seconds += active;
+			const share = (stop - start) / HOUR;
+			p.active_seconds += r.active_seconds * share;
 			p.reads += r.read_count * share;
 			p.writes += r.write_count * share;
-			if (r.hour_start >= from) p.sessions += r.sessions;
-			if (r.last_at > 0) p.last_seen = Math.max(p.last_seen ?? 0, r.last_at);
-			const b = binOf(edges, Math.max(r.hour_start, from));
-			if (b >= 0) p.bins[b]! += active;
+			if (r.hour_start >= membership.from) p.sessions += r.sessions;
+			p.last_seen = Math.max(p.last_seen ?? 0, Math.min(r.last_at, stop));
+			for (let b = binOf(edges, start); b < nBins && edges[b]! < stop; b++) {
+				const seconds = Math.min(stop, edges[b + 1]!) - Math.max(start, edges[b]!);
+				p.bins[b]! += (r.active_seconds * seconds) / HOUR;
+			}
 		}
-	}
 
-	// ZFS maintenance is recorded as spans, not sessions: a scrub reads the whole
-	// pool, so it counts as IO for as long as it ran.
-	if (pool) {
-		const spans = db
-			.prepare(
-				`SELECT kind, started_at, COALESCE(ended_at, last_seen_at) AS ended_at FROM maintenance_spans
-          WHERE pool = ? AND started_at < ? AND COALESCE(ended_at, last_seen_at) >= ?`,
-			)
-			.all(pool, to, from) as { kind: string; started_at: number; ended_at: number }[];
-		for (const m of spans) {
+		for (const m of spans.iterate(membership.pool, membership.to, membership.from) as Iterable<{
+			kind: string;
+			started_at: number;
+			ended_at: number;
+		}>) {
+			const start = Math.max(m.started_at, membership.from);
+			const stop = Math.min(m.ended_at, membership.to);
+			if (stop <= start) continue;
 			const name = `ZFS ${m.kind}`;
 			const p = proc(procKey(null, name), name, null);
-			p.sessions++;
-			p.last_seen = Math.max(p.last_seen ?? 0, m.ended_at);
-			for (let b = 0; b < nBins; b++) {
-				const ov = Math.min(m.ended_at, edges[b + 1]!) - Math.max(m.started_at, edges[b]!);
-				if (ov <= 0) continue;
-				p.bins[b]! += ov;
-				p.active_seconds += ov;
+			if (m.started_at >= membership.from) p.sessions++;
+			p.last_seen = Math.max(p.last_seen ?? 0, stop);
+			p.active_seconds += stop - start;
+			for (let b = binOf(edges, start); b < nBins && edges[b]! < stop; b++) {
+				p.bins[b]! += Math.min(stop, edges[b + 1]!) - Math.max(start, edges[b]!);
 			}
 		}
 	}

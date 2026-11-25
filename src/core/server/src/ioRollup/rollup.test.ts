@@ -61,6 +61,24 @@ describe('the rollup', () => {
 		expect(total).toBeCloseTo(70);
 	});
 
+	test('a rolled-back write leaves new sessions ready to retry', () => {
+		const db = openMemoryDb();
+		const first = session({ active_seconds: 10 });
+		const second = session({ process_name: 'smbd', active_seconds: 20 });
+		db.exec(`
+			CREATE TRIGGER fail_rollup BEFORE INSERT ON io_rollup_hourly
+			WHEN NEW.process_name = 'smbd'
+			BEGIN SELECT RAISE(ABORT, 'test rollup failure'); END
+		`);
+		expect(() => flushIoSessions(db, [first, second])).toThrow('test rollup failure');
+		expect(first.id).toBeNull();
+		expect(second.id).toBeNull();
+		expect(rollup(db)).toEqual([]);
+		db.exec('DROP TRIGGER fail_rollup');
+		flushIoSessions(db, [first, second]);
+		expect(rollup(db)).toHaveLength(2);
+	});
+
 	test('outlives io_sessions retention', () => {
 		const db = openMemoryDb();
 		flushIoSessions(db, [session({ active_seconds: 30, open: false })]);
@@ -82,6 +100,7 @@ describe('driveIo', () => {
 	test('ranks processes on the drive’s pool by wakes of that drive, then IO, with others folded', () => {
 		const db = openMemoryDb();
 		const id = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' });
+		db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE disk_id = ?').run(T0, id);
 		flushIoSessions(db, [
 			session({ process_name: 'rsync', active_seconds: 600 }),
 			session({ process_name: 'smbd', started_at: T0 + H, ended_at: T0 + H, active_seconds: 30 }),
@@ -117,14 +136,36 @@ describe('driveIo', () => {
 	test('an hour straddling the range start counts only its share inside', () => {
 		const db = openMemoryDb();
 		const id = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' });
+		db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE disk_id = ?').run(T0, id);
 		flushIoSessions(db, [session({ started_at: T0, ended_at: T0 + H, active_seconds: 3000, open: false })]);
 		const io = driveIo(db, id, [T0 + H / 2, T0 + H])!;
 		expect(io.processes[0]).toMatchObject({ name: 'rsync', active_seconds: 1500, sessions: 0, bins: [1500] });
 	});
 
+	test('follows pool membership over time and splits hours at display bin boundaries', () => {
+		const db = openMemoryDb();
+		const id = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' });
+		db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE disk_id = ?').run(T0 + H, id);
+		db.prepare(
+			"INSERT INTO pool_memberships (disk_id, pool, device, joined_at, left_at) VALUES (?, 'backup', '/dev/sda', ?, ?)",
+		).run(id, T0, T0 + H);
+		flushIoSessions(db, [
+			session({ pool: 'backup', process_name: 'cp', started_at: T0, ended_at: T0 + H, active_seconds: 120 }),
+			session({ pool: 'tank', process_name: 'unrelated', started_at: T0, ended_at: T0 + H, active_seconds: 180 }),
+			session({ pool: 'tank', started_at: T0 + H, ended_at: T0 + 2 * H, active_seconds: 240 }),
+		]);
+
+		const io = driveIo(db, id, [T0, T0 + H / 2, T0 + 2 * H])!;
+		expect(io.processes.map(p => [p.name, p.bins])).toEqual([
+			['rsync', [0, 240]],
+			['cp', [60, 60]],
+		]);
+	});
+
 	test('ZFS maintenance spans count as IO for as long as they ran', () => {
 		const db = openMemoryDb();
 		const id = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' });
+		db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE disk_id = ?').run(T0, id);
 		db.prepare(
 			"INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, last_seen_at) VALUES ('tank', 'scrub', ?, ?, ?)",
 		).run(T0 + 1800, T0 + H + 600, T0 + H + 600);

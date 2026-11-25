@@ -6,7 +6,6 @@ import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { fmtDateTime, fmtDay, fmtDur } from '../timeline/lib/format';
 import { type DriveRange, rangeLabel, rangeQuery } from './range';
 
-const HOUR = 3600;
 const BIN: Record<DriveRange, string> = { day: '3600', month: 'day', all: 'week' };
 const CELL: Record<DriveRange, string> = { day: 'hour', month: 'day', all: 'week' };
 
@@ -16,48 +15,45 @@ export function shade(active: number, span: number): number {
 	return share <= 0 ? 0 : share < 0.01 ? 1 : share < 0.05 ? 2 : share < 0.25 ? 3 : 4;
 }
 
-export function IoAttribution({
-	diskId,
-	pool,
-	range,
-	nowSec,
-}: {
-	diskId: number;
-	pool: string | null;
-	range: DriveRange;
-	nowSec: number;
-}) {
+export function IoAttribution({ diskId, range, nowSec }: { diskId: number; range: DriveRange; nowSec: number }) {
 	const { hour12 } = useTimeFormat();
-	const [io, setIo] = useState<DriveIo | null>(null);
-	// Hourly steps: the rollup moves by the hour, so a per-minute refetch reads the same rows.
-	const to = Math.ceil(nowSec / HOUR) * HOUR;
+	const [io, setIo] = useState<DriveIo | 'error' | null>(null);
 
 	useEffect(() => {
 		const ctl = new AbortController();
 		setIo(null);
 		api
-			.getDriveIo(diskId, { ...rangeQuery(range, to), bin: BIN[range] }, ctl.signal)
+			.getDriveIo(diskId, { ...rangeQuery(range, nowSec), bin: BIN[range] }, ctl.signal)
 			// A response without the table's shape reads as nothing to show.
-			.then(r =>
-				setIo(Array.isArray(r?.processes) ? r : { pool: null, from: 0, to: 0, edges: [], processes: [], others: null }),
-			)
-			.catch(() => {});
+			.then(r => {
+				if (ctl.signal.aborted) return;
+				setIo(Array.isArray(r?.processes) ? r : 'error');
+			})
+			.catch(() => {
+				if (!ctl.signal.aborted) setIo('error');
+			});
 		return () => ctl.abort();
-	}, [diskId, range, to]);
+	}, [diskId, range, nowSec]);
 
 	const cellLabel = (i: number) =>
-		io ? (range === 'day' ? fmtDateTime(io.edges[i]! * 1000, hour12) : fmtDay(io.edges[i]! * 1000)) : '';
+		io && io !== 'error'
+			? range === 'day'
+				? fmtDateTime(io.edges[i]! * 1000, hour12)
+				: fmtDay(io.edges[i]! * 1000)
+			: '';
 
 	return (
 		<div className="sw-dd__section">
 			<div className="sw-dd__section-head">
-				<span className="eyebrow">IO attribution · {rangeLabel(range, io?.from ?? null)}</span>
+				<span className="eyebrow">IO attribution · {rangeLabel(range, io && io !== 'error' ? io.from : null)}</span>
 				<span className="sw-fg-3">
-					IO on pool {pool ?? '—'} by process, one cell per {CELL[range]}, and the wakes of this drive each caused
+					Pool IO during this drive’s membership, by process and {CELL[range]}, with wakes caused
 				</span>
 			</div>
 			{io === null ? (
 				<p className="sw-dd__para sw-fg-3">Loading…</p>
+			) : io === 'error' ? (
+				<p className="sw-dd__para">IO attribution could not be loaded.</p>
 			) : io.processes.length === 0 ? (
 				<p className="sw-dd__para">No attributed IO in this range.</p>
 			) : (

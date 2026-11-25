@@ -77,6 +77,34 @@ describe('GET /disks/:id/power', () => {
 		expect(offline.now.reading).toBeNull();
 	});
 
+	test('prices ATA active-or-idle using the published Idle A figure from hdddb', async () => {
+		const { db, api } = setup('TOSHIBA MN10ACA20T');
+		db.exec("DELETE FROM disk_states WHERE raw_state = 'STANDBY'");
+		insertPlatterIo(db, [minute(T0, 60_000)]);
+		const query = `from=${T0}&to=${T0 + H}`;
+
+		const response = await api.request(`http://x/disks/1/power?${query}`);
+		expect(response.status).toBe(200);
+		const drive = (await response.json()) as DrivePower;
+		expect(drive.totals.used_wh).toBeCloseTo((8.02 * 60 + 4.41 * (H - 60)) / H);
+		expect(drive.totals.unpriced).toEqual([]);
+		expect(drive.levels).toContainEqual({ state: 'IDLE', watts: 4.41, used: true });
+		expect(drive.now.watts).toBe(4.41);
+
+		const fleet = (await (await api.request(`http://x/power?${query}`)).json()) as FleetPower;
+		expect(fleet.drives[0]!.totals.used_wh).toBeCloseTo(drive.totals.used_wh!);
+	});
+
+	test('stops charging energy after the drive was last observed', async () => {
+		const { db, api } = setup();
+		db.prepare('UPDATE disks SET last_seen_at = ? WHERE id = 1').run(T0 + 2 * H);
+		const res = await api.request(`http://x/disks/1/power?from=${T0}&to=${T0 + 4 * H}`);
+		const body = (await res.json()) as DrivePower;
+		expect(body.totals.observed_seconds).toBe(2 * H);
+		expect(body.totals.standby_seconds).toBe(H);
+		expect(body.totals.used_wh).toBeCloseTo(6.2);
+	});
+
 	test('from=all starts at the first reading; day bins follow the time zone', async () => {
 		const { api } = setup();
 		const body = (await (
@@ -89,7 +117,13 @@ describe('GET /disks/:id/power', () => {
 
 	test('refuses bad parameters', async () => {
 		const { api } = setup();
-		for (const q of ['bin=10', 'bin=day&tz=Nowhere/Place', `from=${T0}&to=${T0}`, `from=0&to=${T0}&bin=60`]) {
+		for (const q of [
+			'bin=10',
+			'bin=day&to=8640000000001',
+			'bin=day&tz=Nowhere/Place',
+			`from=${T0}&to=${T0}`,
+			`from=0&to=${T0}&bin=60`,
+		]) {
 			expect((await api.request(`http://x/disks/1/power?${q}`)).status).toBe(400);
 		}
 		expect((await api.request('http://x/disks/9/power')).status).toBe(404);

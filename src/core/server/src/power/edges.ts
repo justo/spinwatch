@@ -54,10 +54,10 @@ export function dayEdges(from: number, to: number, tz: string): number[] {
 	const out = [from];
 	// 26h clears a DST day; the next midnight is then found from inside it.
 	let m = localMidnight(from, fmt);
-	// Bounded only against a nonsense range; a caller decides what is too many bins.
-	while (out.length <= 100 * 366) {
-		m = localMidnight(m + 26 * 3600, fmt);
-		if (m >= to) break;
+	for (let days = 0; days < 100 * 366; days++) {
+		const next = localMidnight(m + 26 * 3600, fmt);
+		if (!Number.isFinite(next) || next <= m || next >= to) break;
+		m = next;
 		if (m > out[out.length - 1]!) out.push(m);
 	}
 	out.push(to);
@@ -66,15 +66,18 @@ export function dayEdges(from: number, to: number, tz: string): number[] {
 
 // Every seventh local midnight; past `maxBins` weeks the stride widens to stay under it.
 export function weekEdges(from: number, to: number, tz: string, maxBins = 200): number[] {
-	const days = dayEdges(from, to, tz);
+	return weeklyEdges(dayEdges(from, to, tz), maxBins);
+}
+
+function weeklyEdges(days: number[], maxBins: number): number[] {
 	const stride = 7 * Math.max(1, Math.ceil((days.length - 1) / 7 / maxBins));
 	const out = days.filter((_, i) => i % stride === 0 && i < days.length - 1);
-	out.push(to);
+	out.push(days.at(-1)!);
 	return out;
 }
 
 // Local days, or weeks once a range holds more than MAX_BINS days.
 export function dayOrWeekEdges(from: number, to: number, tz: string): number[] {
 	const days = dayEdges(from, to, tz);
-	return days.length - 1 > MAX_BINS ? weekEdges(from, to, tz, MAX_BINS) : days;
+	return days.length - 1 > MAX_BINS ? weeklyEdges(days, MAX_BINS) : days;
 }
