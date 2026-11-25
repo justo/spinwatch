@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 import type { InspectionDisk } from '@spinwatch/shared';
 import type { Alert, Disk } from '../../api';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
-import { CheckRow, Facts, ISSUE_URL } from '../inspection/CheckRow';
+import { CheckRow, Facts } from '../inspection/CheckRow';
 import { fmtDateTime } from '../timeline/lib/format';
 import { fmtWatts } from './range';
 
@@ -25,12 +25,7 @@ export function InspectionPanel({ inspection, disk }: { inspection: InspectionDi
 	if (disk.current_tier === 'unsupported') {
 		return (
 			<Panel title="Sleep inspection">
-				<p className="sw-dd__para">
-					Power state not supported — excluded from sleep checks.{' '}
-					<a href={`${ISSUE_URL}355`} target="_blank" rel="noreferrer">
-						#355
-					</a>
-				</p>
+				<p className="sw-dd__para">Power state not supported — excluded from sleep checks.</p>
 			</Panel>
 		);
 	}

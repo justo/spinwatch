@@ -4,8 +4,6 @@ import { Badge } from '../ui/Badge';
 
 // One Sleep inspection row, shared by the Sleep inspection page and the Drives page.
 
-export const ISSUE_URL = 'https://github.com/justo/spinwatch/issues/';
-
 export const VERDICT: Record<InspectionVerdict, { label: string; tone: 'warn' | 'ok' | 'info' | 'neutral' }> = {
 	flag: { label: 'Warning', tone: 'warn' },
 	ok: { label: 'Pass', tone: 'ok' },
