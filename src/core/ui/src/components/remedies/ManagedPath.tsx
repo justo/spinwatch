@@ -7,6 +7,46 @@ import { DeleteWriteKey, PausedNote, RootWarning } from './WriteKeyControls';
 // The managed path (#430): SpinWatch makes the TrueNAS entries itself, after the
 // operator has seen them exactly and confirmed.
 
+function WriteKeyHelp() {
+	const [open, setOpen] = useState(false);
+	const close = () => setOpen(false);
+	return (
+		<>
+			<RootWarning>
+				<button type="button" className="sw-remedy__how" onClick={() => setOpen(true)}>
+					How?
+				</button>
+			</RootWarning>
+			<Modal
+				open={open}
+				title="Create a SYSTEM_CRON_WRITE key"
+				confirmLabel="Done"
+				hideCancel
+				onConfirm={close}
+				onCancel={close}
+			>
+				<p>A key carries its user's roles, so give it a user of its own:</p>
+				<ol className="sw-remedy__how-steps">
+					<li>
+						<strong>Credentials → Users → Add</strong>: name it, e.g. <code>spinwatch-cron</code>, and tick{' '}
+						<strong>Disable Password</strong>. Leave the access toggles off and the group as <strong>New group</strong>.
+					</li>
+					<li>
+						<strong>Credentials → Privileges → Add</strong> (on 25.10,{' '}
+						<strong>Credentials → Groups → Privileges</strong>
+						): choose that group under <strong>Local Groups</strong>, add the role <strong>System Cron Write</strong>,
+						and leave <strong>Web Shell Access</strong> off.
+					</li>
+					<li>
+						Back in <strong>Credentials → Users</strong>, select that user → <strong>Add API Key</strong>. Copy the key,
+						which TrueNAS shows once, and paste it here with that username.
+					</li>
+				</ol>
+			</Modal>
+		</>
+	);
+}
+
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function WriteKey({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => void }) {
@@ -32,7 +72,7 @@ function WriteKey({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => 
 
 	return (
 		<div className="sw-remedy__key" data-section="write-key">
-			<RootWarning />
+			<WriteKeyHelp />
 			{key.configured && (
 				<div className="sw-remedy__key-row">
 					<span className="sw-remedy__text">

@@ -156,3 +156,22 @@ test('the preview table never scrolls the page sideways on a phone', async ({ pa
 	});
 	expect(overflow).toBeLessThanOrEqual(1);
 });
+
+test('the key help returns focus to its trigger after Escape or Done', async ({ page, consoleErrors }) => {
+	await stub(page, { key: false, recorded: false });
+	const m = await openManaged(page);
+	const help = m.getByRole('button', { name: 'How?' });
+	const dialog = page.getByRole('dialog', { name: 'Create a SYSTEM_CRON_WRITE key' });
+
+	await help.click();
+	await expect(dialog).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(dialog).toBeHidden();
+	await expect(help).toBeFocused();
+
+	await help.click();
+	await dialog.getByRole('button', { name: 'Done' }).click();
+	await expect(dialog).toBeHidden();
+	await expect(help).toBeFocused();
+	expect(consoleErrors).toEqual([]);
+});
