@@ -187,13 +187,13 @@ func main() {
 			if err != nil {
 				return status, err
 			}
-			// `zpool status -L` cannot resolve the link of a device that is
-			// gone, so a failed member arrives named by partition UUID (#287).
 			for i := range status.Vdevs {
-				status.Vdevs[i].Device = drives.ResolveMemberPath(status.Vdevs[i].Device, discovered.Aliases())
-				if rotational, known := drives.Rotational(status.Vdevs[i].Device); known {
-					status.Vdevs[i].Rotational = &rotational
+				vdev := &status.Vdevs[i]
+				// A remembered alias can point to a different disk after unplug.
+				if rotational, known := drives.Rotational(vdev.Device); known {
+					vdev.Rotational = &rotational
 				}
+				vdev.Device = drives.ResolveMemberPath(vdev.Device, discovered.Aliases())
 			}
 			return status, nil
 		},

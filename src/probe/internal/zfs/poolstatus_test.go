@@ -323,8 +323,7 @@ errors: No known data errors
 	}
 }
 
-// Not yet captured, so pinned as a literal (#310): a removed leaf zpool names by
-// GUID must not end its raidz's group for the leaves after it.
+// The GUID row's indentation still needs a capture (#563).
 func TestParsePoolStatus_GUIDLeafKeepsItsVdevGroup(t *testing.T) {
 	status := "  pool: tank\n state: DEGRADED\nconfig:\n\n" +
 		"\tNAME                      STATE     READ WRITE CKSUM\n" +
@@ -335,7 +334,16 @@ func TestParsePoolStatus_GUIDLeafKeepsItsVdevGroup(t *testing.T) {
 		"\t    /dev/sdc1             ONLINE       0     0     0\n" +
 		"\nerrors: No known data errors\n"
 	got, _ := parsePoolStatus("tank", status)
-	if len(got.Vdevs) != 2 || got.Vdevs[0].Group != "raidz2-0" || got.Vdevs[1].Group != "raidz2-0" {
-		t.Errorf("vdevs = %+v, want sda1 and sdc1 both in raidz2-0", got.Vdevs)
+	if len(got.Vdevs) != 3 {
+		t.Fatalf("vdevs = %+v, want two paths and one GUID", got.Vdevs)
+	}
+	for _, vdev := range got.Vdevs {
+		if vdev.Group != "raidz2-0" {
+			t.Errorf("%s group = %q, want raidz2-0", vdev.Device, vdev.Group)
+		}
+	}
+	removed := got.Vdevs[1]
+	if removed.Device != "1234567890123456789" || removed.State != "UNAVAIL" || removed.Class != ClassData {
+		t.Errorf("removed leaf = %+v, want the GUID as an UNAVAIL data leaf", removed)
 	}
 }

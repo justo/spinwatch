@@ -154,12 +154,6 @@ func parseSection(status, wanted string) string {
 	return strings.Join(parts, " ")
 }
 
-// A leaf is identified by its name being an absolute path — what -LP guarantees
-// for a device that is present. Its group is the row above it at top-level depth,
-// so groups do read indentation (relative, not absolute) and transientVdev.
-//
-// The tradeoff: a fully removed device, which zpool names by GUID, produces no
-// row. The pool's `state:` line still reports DEGRADED, so it is never silent.
 func parseVdevs(status string) (vdevs []Vdev, idleSpares []string) {
 	var (
 		inConfigBlock bool
@@ -202,9 +196,9 @@ func parseVdevs(status string) (vdevs []Vdev, idleSpares []string) {
 		if topIndent < 0 {
 			topIndent = indent
 		}
-		// UNVALIDATED(#563): a removed leaf's GUID row is assumed to sit at leaf depth;
-		// at vdev depth, the leaves after it would take the GUID as their vdev.
-		if !strings.HasPrefix(fields[0], "/") {
+		// UNVALIDATED(#563): a nested GUID row sits at its siblings' depth.
+		// At vdev depth it would clear the group for the remaining siblings.
+		if !strings.HasPrefix(fields[0], "/") && !vdevGUID.MatchString(fields[0]) {
 			if indent <= topIndent {
 				topIndent, group = indent, fields[0]
 				if transientVdev.MatchString(group) {
@@ -243,7 +237,10 @@ func parseVdevs(status string) (vdevs []Vdev, idleSpares []string) {
 	return vdevs, idleSpares
 }
 
-var transientVdev = regexp.MustCompile(`^(spare|replacing)-\d+$`)
+var (
+	transientVdev = regexp.MustCompile(`^(spare|replacing)-\d+$`)
+	vdevGUID      = regexp.MustCompile(`^[0-9]+$`)
+)
 
 // Any parenthesised group mentioning trim: "(untrimmed)", "(trim
 // unsupported)", "(trimming)", "(73% trimmed, started at ...)". Matching the
