@@ -2698,20 +2698,31 @@ a:focus-visible {
 	align-items: flex-start;
 	gap: 6px;
 }
-.sw-alert__ack {
+.sw-close {
 	flex-shrink: 0;
 	display: inline-flex;
 	padding: 1px;
-	margin-top: -1px;
 	color: var(--fg-3);
 	background: transparent;
 	border: 0;
 	border-radius: var(--r-sm);
 	cursor: pointer;
 }
-.sw-alert__ack:hover {
+.sw-close:hover {
 	color: var(--fg-1);
 	background: var(--ink-2);
+}
+.sw-alert__ack {
+	margin-top: -1px;
+}
+.sw-dash-notices {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin-top: 12px;
+}
+.sw-dash-notices:empty {
+	display: none;
 }
 .sw-alerts--empty {
 	padding: 16px 12px;
@@ -3315,9 +3326,9 @@ a:focus-visible {
 		width: 40px;
 		height: 40px;
 	}
-	.sw-alert__ack {
+	.sw-close {
 		padding: 6px;
-		margin: -6px -6px 0 0;
+		margin: -6px -6px -6px 0;
 	}
 }
 /* ── Login ───────────────────────────────────────────── */

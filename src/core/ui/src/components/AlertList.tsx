@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { useStore, selectAlerts } from '../store';
 import { api, type AlertSeverity } from '../api';
+import { CloseButton } from './ui/CloseButton';
 
 function AlertIcon({ tone }: { tone: AlertSeverity }) {
 	const common = {
@@ -77,27 +78,13 @@ export function AlertList() {
 					<div className="sw-alert__side">
 						<div className="sw-alert__ts">{ago(a.raised_at)}</div>
 						{a.acked_at === null && (
-							<button
+							<CloseButton
 								className="sw-alert__ack"
-								title="Acknowledge"
-								aria-label="Acknowledge alert"
+								aria-label="Acknowledge"
 								onClick={() => {
 									api.ackAlert(a.id).catch(() => {});
 								}}
-							>
-								<svg
-									width="12"
-									height="12"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									strokeWidth={2}
-									strokeLinecap="round"
-									aria-hidden="true"
-								>
-									<path d="M18 6 6 18M6 6l12 12" />
-								</svg>
-							</button>
+							/>
 						)}
 					</div>
 				</div>
