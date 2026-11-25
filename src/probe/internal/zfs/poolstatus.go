@@ -196,8 +196,8 @@ func parseVdevs(status string) (vdevs []Vdev, idleSpares []string) {
 		if topIndent < 0 {
 			topIndent = indent
 		}
-		// UNVALIDATED(#563): a nested GUID row sits at its siblings' depth.
-		// At vdev depth it would clear the group for the remaining siblings.
+		// OpenZFS computes child indentation independently of the vdev name.
+		// https://github.com/openzfs/zfs/blob/zfs-2.3.4/cmd/zpool/zpool_main.c#L3019-L3022
 		if !strings.HasPrefix(fields[0], "/") && !vdevGUID.MatchString(fields[0]) {
 			if indent <= topIndent {
 				topIndent, group = indent, fields[0]

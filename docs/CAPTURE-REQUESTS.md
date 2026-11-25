@@ -492,19 +492,6 @@ over `wss://<rig>/api/current`, authenticated with the probe's key, and send the
 answer. The job must be listed and `RUNNING`. That is what `jobs.Store.Seeded`
 relies on when it marks an unlisted job `LOST` on each reconnect.
 
-## 21. A fully removed leaf named by GUID — #563
-
-| | |
-|---|---|
-| Source | **The rig**: a hot-unplugged virtual disk |
-| Wakes drives | **No** |
-| Run as | root in the guest |
-
-Hot-unplug one pool1 raidz2 member (`echo 1 > /sys/block/<sdX>/device/delete`) and
-capture `zpool status -LP -t pool1` while the GUID row is showing (detach the spare
-first if ZED activates it). `parseVdevs` assumes that row sits at its siblings' depth,
-so it neither starts nor ends the vdev's group (#310).
-
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

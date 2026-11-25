@@ -323,7 +323,6 @@ errors: No known data errors
 	}
 }
 
-// The GUID row's indentation still needs a capture (#563).
 func TestParsePoolStatus_GUIDLeafKeepsItsVdevGroup(t *testing.T) {
 	status := "  pool: tank\n state: DEGRADED\nconfig:\n\n" +
 		"\tNAME                      STATE     READ WRITE CKSUM\n" +
