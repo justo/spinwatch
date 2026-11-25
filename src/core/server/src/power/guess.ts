@@ -1,5 +1,6 @@
 import type { TypicalPower } from '@spinwatch/hdddb';
 import { POWER_DRAW_ORDER, type PowerLevel, type PowerStateRow, type RawPowerState } from '@spinwatch/shared';
+import type { Wattage } from './compute';
 
 // See the `src/power/` row in src/core/server/AGENTS.md.
 
@@ -41,8 +42,17 @@ export function withGuesses(levels: PowerLevel[], states: PowerStateRow[], typic
 		// A guess that would cross a known neighbour sits between them instead; with
 		// none above, just clear of the one below.
 		if (!Number.isFinite(hi)) g = Math.max(g, lo * 1.1);
-		else if (g >= hi || g <= lo) g = (hi + lo) / 2;
+		else if (g > hi || g < lo) g = (hi + lo) / 2;
 		l.guess = Math.round(g * 100) / 100;
 	}
 	return sorted.sort((a, b) => (b.watts ?? b.guess ?? 0) - (a.watts ?? a.guess ?? 0));
+}
+
+export function withTypicalWattage(wattage: Wattage | null, typical: TypicalPower): Wattage | null {
+	const levels = POWER_DRAW_ORDER.map(state => ({ state, watts: wattage?.[state] ?? null, used: true }));
+	const estimated = { ...wattage };
+	for (const { state, guess } of withGuesses(levels, [], typical)) {
+		if (guess != null) estimated[state] = guess;
+	}
+	return Object.keys(estimated).length > 0 ? estimated : null;
 }

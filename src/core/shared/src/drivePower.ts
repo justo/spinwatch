@@ -1,8 +1,8 @@
 import type { RawPowerState, Tier } from './power';
 
 // Per-drive energy estimate (#564), served on GET /api/disks/:id/power and
-// GET /api/power. Every watt figure comes from hdddb datasheet wattage; none is
-// measured. A null figure means the window holds time we cannot price.
+// GET /api/power. Wattage comes from model profiles and, when requested,
+// typical-drive estimates. A null figure means the window holds time we cannot price.
 
 // One recorded reading as priced. 'ACTIVE' readings are ATA 0xFF ("active or
 // idle"): their time is split by measured busy time into an ACTIVE row and an
@@ -14,6 +14,7 @@ export type PowerStateRow = {
 	split: boolean;
 	// No datasheet ACTIVE figure: busy time is priced at the reading's idle wattage.
 	assumed: boolean;
+	typical?: boolean;
 	seconds: number;
 	watts: number | null;
 	wh: number | null;
@@ -63,8 +64,14 @@ export type PowerBin = {
 };
 
 // watts null: the drive used this state but the datasheet gives no figure for it.
-// guess: where to draw it, from the drive database's typical ratios; never priced.
-export type PowerLevel = { state: RawPowerState; watts: number | null; used: boolean; guess?: number | null };
+// guess: where to draw an unpriced level. typical: the plotted watts use a typical-drive estimate.
+export type PowerLevel = {
+	state: RawPowerState;
+	watts: number | null;
+	used: boolean;
+	guess?: number | null;
+	typical?: boolean;
+};
 
 // Power states from the highest draw to the lowest.
 export const POWER_DRAW_ORDER: RawPowerState[] = [

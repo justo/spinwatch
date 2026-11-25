@@ -96,6 +96,38 @@ describe('GET /disks/:id/power', () => {
 		expect(fleet.drives[0]!.totals.used_wh).toBeCloseTo(drive.totals.used_wh!);
 	});
 
+	test.each(['HGST HDN724040ALE640', 'MODEL-UNKNOWN'])(
+		'estimates missing watts across fleet and drive for %s',
+		async model => {
+			const { db, api } = setup(model);
+			db.prepare('DELETE FROM disk_states WHERE recorded_at = ?').run(T0 + 3 * H);
+			insertPlatterIo(db, [minute(T0, 60_000)]);
+			const query = `from=${T0}&to=${T0 + 3 * H}`;
+			const strict = (await (await api.request(`http://x/disks/1/power?${query}`)).json()) as DrivePower;
+			expect(strict.totals.saved_wh).toBeNull();
+			expect(strict.now.watts).toBeNull();
+
+			const drive = (await (await api.request(`http://x/disks/1/power?${query}&estimate=1`)).json()) as DrivePower;
+			const fleet = (await (await api.request(`http://x/power?${query}&estimate=1`)).json()) as FleetPower;
+			const standby = drive.states.find(r => r.priced_as === 'STANDBY')!;
+			const idle = drive.states.find(r => r.priced_as === 'IDLE')!;
+			const active = drive.states.find(r => r.priced_as === 'ACTIVE')!;
+			expect(standby.typical).toBe(true);
+			expect(drive.levels).toContainEqual({ state: 'STANDBY', watts: standby.watts, used: true, typical: true });
+			expect(drive.now.watts).toBe(standby.watts);
+			expect(drive.totals.saved_wh).toBeGreaterThan(0);
+			expect(drive.totals.saved_wh).toBeCloseTo(2 * (idle.watts! - standby.watts!));
+			expect(fleet.drives[0]?.now).toEqual(drive.now);
+			expect(fleet.drives[0]?.totals.used_wh).toBeCloseTo(drive.totals.used_wh!);
+			expect(fleet.drives[0]?.totals.saved_wh).toBeCloseTo(drive.totals.saved_wh!);
+			if (model.startsWith('HGST')) {
+				expect(idle).toMatchObject({ watts: 6.9 });
+				expect(active).toMatchObject({ watts: 8.8 });
+				expect(active.typical).toBeUndefined();
+			}
+		},
+	);
+
 	test('stops charging energy after the drive was last observed', async () => {
 		const { db, api } = setup();
 		db.prepare('UPDATE disks SET last_seen_at = ? WHERE id = 1').run(T0 + 2 * H);

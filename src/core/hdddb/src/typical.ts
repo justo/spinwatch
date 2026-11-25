@@ -1,7 +1,6 @@
 import type { DriveVariant, RawPowerState } from '@spinwatch/shared';
 
-// Median state-to-idle ratios across hdddb, for placing a level a datasheet lacks.
-// Never used to price energy; see the `src/power/` row in the server's AGENTS.md.
+// Median state-to-idle ratios across hdddb for states without model-specific wattage.
 
 export type TypicalPower = {
 	idle_w: number; // median idle draw across variants

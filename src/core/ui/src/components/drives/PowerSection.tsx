@@ -52,7 +52,7 @@ function stateLabel(r: PowerStateRow): string {
 	return r.reading;
 }
 
-export function PowerSection({ power, range }: { power: DrivePower; range: DriveRange }) {
+export function PowerSection({ power, range, estimate }: { power: DrivePower; range: DriveRange; estimate: boolean }) {
 	const t = power.totals;
 	const segs = segments(power.states);
 	const scale = Math.max(t.no_standby_wh ?? 0, t.used_wh ?? 0, ...segs.map(s => s.wh), 1e-9);
@@ -76,7 +76,9 @@ export function PowerSection({ power, range }: { power: DrivePower; range: Drive
 			<div className="sw-dd__section-head">
 				<span className="eyebrow">Power · {rangeLabel(range, power.from)}</span>
 				<span className="sw-fg-3">
-					Estimated: time in each recorded state × {power.wattage_source ?? 'datasheet'} wattage from the drive database
+					{estimate
+						? 'Ballpark estimates use typical-drive wattage for missing states. Approximate watts are marked ≈.'
+						: 'Estimated from time in each recorded state and model-specific wattage'}
 				</span>
 			</div>
 
@@ -186,7 +188,7 @@ export function PowerSection({ power, range }: { power: DrivePower; range: Drive
 									)}
 								</td>
 								<td className="sw-table__num sw-tnum" data-label="Watts">
-									{r.watts === null ? '—' : `${r.watts} W`}
+									{r.watts === null ? '—' : `${r.typical ? '≈' : ''}${r.watts} W`}
 									{r.assumed && (
 										<>
 											{' '}

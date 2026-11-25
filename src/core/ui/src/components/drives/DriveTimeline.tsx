@@ -265,6 +265,7 @@ export function DriveTimeline({
 									</>
 								) : (
 									<>
+										{l.typical ? '≈' : ''}
 										{l.watts} W <span className="sw-dd__lvname">{l.state}</span>
 									</>
 								)}
