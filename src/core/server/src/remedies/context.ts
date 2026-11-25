@@ -34,7 +34,7 @@ function evidenceSummary(o: TimerResetObservation, now: number): string {
 	const s = o.longestQuiet;
 	if (o.qualifying.length === 0 || !s || o.timerSeconds === null) return '';
 	if (o.outcome === 'raises') return timerResetCheck(o, now).summary;
-	const lead = `Spinning with no platter I/O for ${s.truncated ? 'at least ' : ''}${elapsed(s.seconds)}, beyond the expected standby window for its ${elapsed(o.timerSeconds)} timer`;
+	const lead = `Spinning with no platter I/O for ${s.truncated ? 'at least ' : ''}${elapsed(s.seconds)}, past its ${elapsed(o.timerSeconds)} standby timer`;
 	return `${lead}, measured before the probe stopped recording.`;
 }
 

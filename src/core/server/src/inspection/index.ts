@@ -446,7 +446,7 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 		c = check({
 			...base,
 			verdict: top ? 'info' : 'none',
-			summary: 'This pool hosts the system dataset, so the busy check stands aside until that moves (#225).',
+			summary: 'This pool hosts the system dataset, so the busy check stands aside until that moves.',
 			facts,
 		});
 	else if (top?.raises)
@@ -889,7 +889,7 @@ function diskAlwaysOn(ctx: Ctx, pool: string, m: Member, members: Member[]): Ins
 			summary: unsupported
 				? `${NOT_READ} HDD Standby is not checked for it.`
 				: m.standby === null
-					? 'TrueNAS has not reported this drive’s HDD Standby (no platform key, or a probe predating #291).'
+					? 'TrueNAS has not reported this drive’s HDD Standby yet.'
 					: m.standby === ALWAYS_ON
 						? 'TrueNAS is told never to spin this drive down.'
 						: `Configured to spin down after ${standbyLabel(m.standby)} of quiet. Whether the drive honours it is not readable.`,

@@ -74,7 +74,7 @@ describe('gatherEvidence', () => {
 		expect(byDisk.get(flagged)).toMatchObject({ kind: 'timer_reset', outcome: 'raises', pool: 'tank' });
 		expect(byDisk.get(flagged)!.qualifyingSeconds).toBeGreaterThan(41.5 * 60);
 		expect(byDisk.get(flagged)!.summary).toMatch(
-			/^Spinning with no platter I\/O for 1h 29m, beyond the expected standby window for its 30 min/,
+			/^Spinning with no platter I\/O for 1h 29m, past its 30 min standby timer/,
 		);
 		// Unmeasured hours before the 90 minutes leave it unresolved, which is no offer either.
 		expect(byDisk.get(busy)).toMatchObject({ outcome: 'unresolved', qualifyingSeconds: null, summary: '' });

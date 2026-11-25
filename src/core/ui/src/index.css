@@ -4241,15 +4241,6 @@ a:focus-visible {
 	font-weight: 500;
 	color: var(--fg-1);
 }
-.sw-insp__issue {
-	font-family: var(--font-mono);
-	font-size: var(--t-xs);
-	color: var(--fg-3);
-	text-decoration: none;
-}
-.sw-insp__issue:hover {
-	color: var(--accent);
-}
 .sw-insp__status {
 	font-family: var(--font-mono);
 	font-size: var(--t-xs);
@@ -4359,9 +4350,6 @@ a:focus-visible {
 }
 .sw-insp__body {
 	margin-top: 4px;
-}
-.sw-insp__body .sw-insp__issue + .sw-insp__issue {
-	margin-left: 6px;
 }
 .sw-insp__pool > summary {
 	cursor: pointer;
