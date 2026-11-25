@@ -71,7 +71,11 @@ function minutes(db: Database, diskId: number, from: number, to: number): BusyCh
 			`SELECT bucket_start, io_ticks, reset FROM platter_io
         WHERE disk_id = ? AND bucket_start >= ? AND bucket_start < ? ORDER BY bucket_start`,
 		)
-		.all(diskId, from, to) as { bucket_start: number; io_ticks: number; reset: number }[];
+		.all(diskId, Math.floor(from / PLATTER_BUCKET_SECONDS) * PLATTER_BUCKET_SECONDS, to) as {
+		bucket_start: number;
+		io_ticks: number;
+		reset: number;
+	}[];
 	return rows.map(r => ({
 		from: r.bucket_start,
 		to: r.bucket_start + PLATTER_BUCKET_SECONDS,
@@ -87,8 +91,11 @@ function busyChunks(db: Database, diskId: number, from: number, to: number, fine
 	const first = (
 		db.prepare('SELECT MIN(bucket_start) AS t FROM platter_io WHERE disk_id = ?').get(diskId) as { t: number | null }
 	).t;
-	const split = first === null ? to : Math.max(from, Math.ceil(first / HOUR) * HOUR);
-	return [...hourly(db, diskId, from, Math.min(split, to)), ...minutes(db, diskId, Math.max(from, split), to)];
+	const split = first === null ? to : Math.min(to, Math.max(from, Math.ceil(first / HOUR) * HOUR));
+	return [
+		...(from < split ? hourly(db, diskId, from, split) : []),
+		...(split < to ? minutes(db, diskId, split, to) : []),
+	];
 }
 
 function wakes(db: Database, diskId: number, from: number, to: number): number[] {
@@ -136,20 +143,38 @@ function powerNow(db: Database, diskId: number, wattage: Wattage | null, now: nu
 }
 
 function profileOf(db: Database, diskId: number) {
-	const disk = db.prepare('SELECT model FROM disks WHERE id = ?').get(diskId) as { model: string | null } | null;
+	const disk = db.prepare('SELECT model, last_seen_at FROM disks WHERE id = ?').get(diskId) as {
+		model: string | null;
+		last_seen_at: number | null;
+	} | null;
 	if (!disk) return null;
 	const variant = describeDrive(disk.model).variant;
-	const wattage = variant?.wattage && Object.keys(variant.wattage).length > 0 ? (variant.wattage as Wattage) : null;
-	return { wattage, source: wattage ? (variant?.source ?? null) : null };
+	const published = variant?.wattage;
+	// Some datasheets give their full-speed idle figure under the named Idle A state.
+	const wattage: Wattage | null =
+		published?.IDLE === undefined && published?.IDLE_A !== undefined
+			? { ...published, IDLE: published.IDLE_A }
+			: published && Object.keys(published).length > 0
+				? published
+				: null;
+	return { wattage, source: wattage ? (variant?.source ?? null) : null, lastSeen: disk.last_seen_at };
 }
 
-function inputFor(db: Database, diskId: number, from: number, to: number, now: number, fine: boolean) {
+function inputFor(
+	db: Database,
+	diskId: number,
+	from: number,
+	to: number,
+	now: number,
+	fine: boolean,
+	lastSeen: number | null,
+) {
 	return {
 		window: { from, to },
 		now,
 		readings: readings(db, diskId, from, to),
 		priorAwake: priorAwake(db, diskId, from),
-		covered: observedCoverage(db, from, Math.min(to, now)).intervals,
+		covered: observedCoverage(db, from, Math.min(to, now, lastSeen ?? now)).intervals,
 		busy: busyChunks(db, diskId, from, to, fine),
 		wakes: wakes(db, diskId, from, to),
 	};
@@ -164,7 +189,7 @@ export function drivePower(
 	const profile = profileOf(db, diskId);
 	if (!profile) return null;
 	const result = computePower({
-		...inputFor(db, diskId, q.from, q.to, now, true),
+		...inputFor(db, diskId, q.from, q.to, now, true, profile.lastSeen),
 		wattage: profile.wattage,
 		edges: q.edges,
 	});
@@ -200,12 +225,12 @@ export function fleetPower(
 		const profile = profileOf(db, diskId);
 		if (!profile) return [];
 		const range = computePower({
-			...inputFor(db, diskId, q.from, q.to, now, false),
+			...inputFor(db, diskId, q.from, q.to, now, q.to - q.from <= 24 * HOUR, profile.lastSeen),
 			wattage: profile.wattage,
 			edges: [q.from, q.to],
 		});
 		const day = computePower({
-			...inputFor(db, diskId, dayEdges[0]!, dayEdges.at(-1)!, now, false),
+			...inputFor(db, diskId, dayEdges[0]!, dayEdges.at(-1)!, now, true, profile.lastSeen),
 			wattage: profile.wattage,
 			edges: dayEdges,
 		});

@@ -77,6 +77,18 @@ func (r *StatusReader) recent(pool string) (string, error) {
 	return r.refresh(pool)
 }
 
+// Cached returns the last successful read and when it was taken, without running zpool.
+func (r *StatusReader) Cached(pool string) (PoolStatus, time.Time, bool) {
+	r.mu.Lock()
+	read, ok := r.latest[pool]
+	r.mu.Unlock()
+	if !ok {
+		return PoolStatus{}, time.Time{}, false
+	}
+	status, ok := parsePoolStatus(pool, read.out)
+	return status, read.at, ok
+}
+
 // PoolStatus returns the pool's health and vdev tree (#209), from the sampler's
 // latest read when it is fresh enough.
 func (r *StatusReader) PoolStatus(pool string) (PoolStatus, error) {

@@ -151,6 +151,7 @@ test('all counted inputs agree with the compiled runtime lookup', () => {
 	const report = countResearchCoverage(upstream, overlays, matches);
 	expect(report.diagnostics.unsupportedPatterns).toEqual([]);
 	expect(report.diagnostics.shadowed).toEqual([]);
+	expect(report.families.rows).toContainEqual({ name: 'Synology Plus', models: 6, complete: 0, partial: 6 });
 	for (const model of report.models) {
 		const spec = matchSpec(model.example);
 		const variant = resolveVariant(model.example, spec);

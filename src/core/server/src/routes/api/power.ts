@@ -7,6 +7,8 @@ import { drivePower, firstReading, fleetPower } from '../../power/load';
 import { diskAbsenceCutoff } from '../../presence';
 
 const DAY = 86_400;
+const MAX_UNIX_SECOND = 8_640_000_000_000 - 2 * DAY;
+const isUnixSecond = (t: number) => Number.isSafeInteger(t) && t >= 0 && t <= MAX_UNIX_SECOND;
 
 type Window = { from: number; to: number } | { error: string };
 
@@ -14,12 +16,13 @@ type Window = { from: number; to: number } | { error: string };
 function parseWindow(q: (k: string) => string | undefined, first: () => number | null, now: number): Window {
 	const toRaw = q('to');
 	const to = toRaw === undefined ? now : Number(toRaw);
-	if (!Number.isInteger(to)) return { error: 'to must be unix seconds' };
+	if (!isUnixSecond(to)) return { error: 'to must be unix seconds' };
 	const fromRaw = q('from');
-	const from = fromRaw === 'all' ? (first() ?? to - DAY) : fromRaw === undefined ? to - DAY : Number(fromRaw);
-	if (!Number.isInteger(from)) return { error: "from must be unix seconds or 'all'" };
+	const from =
+		fromRaw === 'all' ? Math.min(first() ?? to - DAY, to - 1) : fromRaw === undefined ? to - DAY : Number(fromRaw);
+	if (!isUnixSecond(from)) return { error: "from must be unix seconds or 'all'" };
 	if (from >= to) return { error: 'from must be before to' };
-	return { from: Math.min(from, to - 1), to };
+	return { from, to };
 }
 
 export function powerRoutes(db: Database) {
