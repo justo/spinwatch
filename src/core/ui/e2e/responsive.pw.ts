@@ -45,6 +45,23 @@ const IDENTITIES = [
 	},
 ];
 
+const PROCESS_GROUPS = [
+	{
+		name: 'a-process-name-long-enough-to-crowd-a-phone-row',
+		members: 2,
+		raw_processes: ['proc'],
+		apps: [{ container_name: '', compose_project: 'ix-foobar', compose_service: 'a-service-name-that-also-runs-long' }],
+		first_seen: 1_700_000_000,
+		last_seen: 1_700_000_000,
+		wakes: 1234,
+		sessions: 56,
+		reads: 7890,
+		writes: 12,
+		pools: ['tank', 'pool2'],
+		programs: [{ id: 'x', label: 'A recognised program with a long label' }],
+	},
+];
+
 const DISKS = [
 	{
 		id: 1,
@@ -121,6 +138,7 @@ async function stubData(page: Page) {
 	await page.route(/\/api\/disks$/, r => r.fulfill({ json: DISKS }));
 	await page.route(/\/api\/events(\?|$)/, r => r.fulfill({ json: EVENTS }));
 	await page.route(/\/api\/identities$/, r => r.fulfill({ json: IDENTITIES }));
+	await page.route(/\/api\/process-groups$/, r => r.fulfill({ json: PROCESS_GROUPS }));
 	await page.route(/\/api\/alerts/, r => r.fulfill({ json: { alerts: [], unacked: 0, total: 0 } }));
 	await page.route(/\/api\/config$/, r => r.fulfill({ json: {} }));
 	await page.route(/\/api\/inspection$/, r => r.fulfill({ json: INSPECTION }));
@@ -181,12 +199,12 @@ test('the old probe-only Logs URL lands on the merged Logs page', async ({ page 
 test('dense tables stack into labelled cards on a phone', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 780 });
 	await stubData(page);
-	await page.goto('/drives', { waitUntil: 'domcontentloaded' });
-	const cell = page.locator('.sw-table--stack td[data-label="Model"]').first();
+	await page.goto('/processes', { waitUntil: 'domcontentloaded' });
+	const cell = page.locator('.sw-table--stack td[data-label="Process"]').first();
 	await expect(cell).toBeVisible();
 	// The header row is what the per-cell data-label replaces.
 	await expect(page.locator('.sw-table--stack thead')).toBeHidden();
-	expect(await cell.evaluate(el => getComputedStyle(el, '::before').content)).toContain('Model');
+	expect(await cell.evaluate(el => getComputedStyle(el, '::before').content)).toContain('Process');
 	// A stacked row is a block, not a table row: that is what lets it wrap.
 	expect(await cell.evaluate(el => getComputedStyle(el.parentElement!).display)).toBe('block');
 });

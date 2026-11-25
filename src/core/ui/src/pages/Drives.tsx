@@ -1,36 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
+import type { DrivePower, FleetPower, FleetPowerDrive } from '@spinwatch/shared';
 import { api } from '../api';
+import type { ActivityItemDTO, Disk, WakeEvent } from '../api';
 import { useStore } from '../store';
-import type { Disk, Tier } from '../api';
-import { Card } from '../components/ui/Card';
-import { PALETTES, DEFAULT_PALETTE_KEY, tierToPowerState } from '../lib/powerStates';
-import { vdevRoleLabel } from '../components/timeline/lib/vdevRole';
+import { useNow } from '../hooks/useNow';
+import { FleetStrip } from '../components/drives/FleetStrip';
+import { DriveHead } from '../components/drives/DriveHead';
+import { DriveTimeline } from '../components/drives/DriveTimeline';
+import {
+	type DriveRange,
+	fleetQuery,
+	fmtEnergy,
+	isRange,
+	RANGES,
+	rangeQuery,
+	rangeShort,
+} from '../components/drives/range';
+import '../components/drives/drives.css';
 
-const TIER_LABEL: Record<Tier, string> = {
-	spinning: 'Spinning',
-	low_power: 'Low Power',
-	sleep: 'Asleep',
-	unreadable: 'Unreadable',
-	unsupported: 'Not supported',
-};
-
-const UNSUPPORTED_NOTE = 'SAS/Other · power state not supported yet';
-const SAS_ISSUE_URL = 'https://github.com/justo/spinwatch/issues/355';
-
-const palette = PALETTES[DEFAULT_PALETTE_KEY];
-
-// Null is no disk_states row at all — the drive has never been observed, which
-// is not the same as observing it asleep. It reads with the same name and
-// colour the timeline gives that state. A tier this build has no label for
-// names itself rather than rendering a bare dot with nothing beside it.
-function tierLabel(tier: Tier | null): string {
-	if (!tier) return palette.nodata.label;
-	return TIER_LABEL[tier] ?? tier;
-}
-
-function stateColor(tier: Tier | null): string {
-	return palette[tierToPowerState(tier)].color;
-}
+const REFRESH_MS = 60_000;
 
 // A state SSE delivered while the fetch was in flight is newer than the fetched row.
 function newerState(fetched: Disk, live: Disk | undefined): Disk {
@@ -39,11 +28,70 @@ function newerState(fetched: Disk, live: Disk | undefined): Disk {
 	return { ...fetched, current_raw_state, current_tier, last_state_change, last_seen_at, present };
 }
 
+function sum(xs: (number | null)[]): { value: number; missing: number } {
+	return xs.reduce<{ value: number; missing: number }>(
+		(acc, v) => (v === null ? { ...acc, missing: acc.missing + 1 } : { ...acc, value: acc.value + v }),
+		{ value: 0, missing: 0 },
+	);
+}
+
+function FleetSummary({ disks, fleet, range }: { disks: Disk[]; fleet: FleetPower | null; range: DriveRange }) {
+	const drives = fleet?.drives ?? [];
+	const watts = sum(drives.map(d => d.now.watts));
+	const used = sum(drives.map(d => d.totals.used_wh));
+	const saved = sum(drives.map(d => d.totals.saved_wh));
+	const missing = disks.filter(d => d.present === false).length;
+	const spinning = disks.filter(
+		d => d.present !== false && (d.current_tier === 'spinning' || d.current_tier === 'low_power'),
+	).length;
+	const none = (x: { missing: number }) => !fleet || x.missing === drives.length;
+	const partial = (n: number) =>
+		n > 0 ? `${n} drive${n === 1 ? '' : 's'} without power figures are left out` : undefined;
+	return (
+		<div className="sw-dd__summary" role="group" aria-label="All drives summary">
+			<span>
+				<b>{disks.length}</b> drives
+				{missing > 0 && (
+					<>
+						{' · '}
+						<b className="sw-dd__warm">{missing}</b> missing
+					</>
+				)}
+			</span>
+			<span title={partial(watts.missing)}>
+				<b>{none(watts) ? '—' : `${watts.value.toFixed(1)} W`}</b> now{watts.missing && !none(watts) ? '*' : ''}
+			</span>
+			<span title={partial(used.missing)}>
+				<b>{none(used) ? '—' : fmtEnergy(used.value)}</b> used · {rangeShort(range)}
+				{used.missing && !none(used) ? '*' : ''}
+			</span>
+			<span title={partial(saved.missing)}>
+				<b className="sw-dd__saved-text">{none(saved) ? '—' : fmtEnergy(saved.value)}</b> saved by standby
+				{saved.missing && !none(saved) ? '*' : ''}
+			</span>
+			<span>
+				<b className="sw-dd__warm">{spinning}</b> spinning
+			</span>
+			<span className="sw-fg-3">all figures estimated from datasheet wattage</span>
+		</div>
+	);
+}
+
 export default function Drives() {
+	const params = useParams();
+	const [search, setSearch] = useSearchParams();
+	const navigate = useNavigate();
+	const range: DriveRange = isRange(search.get('range')) ? (search.get('range') as DriveRange) : 'day';
+	const tick = useNow(REFRESH_MS);
+	const nowSec = Math.floor(tick / 1000);
+
 	const [order, setOrder] = useState<Disk[]>([]);
 	const [loading, setLoading] = useState(true);
-	// Rendered from the store, which SSE keeps live (#528).
 	const live = useStore(s => s.drives);
+	const [fleet, setFleet] = useState<FleetPower | null>(null);
+	const [power, setPower] = useState<DrivePower | null>(null);
+	const [wakes, setWakes] = useState<WakeEvent[] | null>(null);
+	const [activity, setActivity] = useState<ActivityItemDTO[] | null>(null);
 
 	useEffect(() => {
 		api
@@ -57,71 +105,106 @@ export default function Drives() {
 			.finally(() => setLoading(false));
 	}, []);
 
+	const disks = useMemo(() => order.map(d => live[d.id] ?? d), [order, live]);
+	const requested = Number(params.id);
+	const current = disks.find(d => d.id === requested) ?? disks[0] ?? null;
+	const currentId = current?.id ?? null;
+	const currentPool = current?.pool ?? null;
+
+	useEffect(() => {
+		const ctl = new AbortController();
+		api
+			.getFleetPower(fleetQuery(range, nowSec), ctl.signal)
+			.then(setFleet)
+			.catch(() => {});
+		return () => ctl.abort();
+	}, [range, nowSec]);
+
+	useEffect(() => {
+		if (currentId === null) return;
+		const ctl = new AbortController();
+		api
+			.getDrivePower(currentId, rangeQuery(range, nowSec), ctl.signal)
+			.then(setPower)
+			.catch(() => {});
+		if (range === 'day') {
+			const from = nowSec - 86_400;
+			api
+				.getEvents({ disk_id: currentId, from, to: nowSec, limit: 500 }, ctl.signal)
+				.then(setWakes)
+				.catch(() => {});
+			if (currentPool) {
+				api
+					.getActivity({ pool: currentPool, from, to: nowSec }, ctl.signal)
+					.then(setActivity)
+					.catch(() => {});
+			} else setActivity([]);
+		}
+		return () => ctl.abort();
+	}, [currentId, currentPool, range, nowSec]);
+
+	// Clear what belongs to another drive or range as soon as the selection moves.
+	useEffect(() => {
+		setPower(null);
+		setWakes(null);
+		setActivity(null);
+	}, [currentId, range]);
+
+	const fleetById = useMemo(
+		() => new Map<number, FleetPowerDrive>((fleet?.drives ?? []).map(d => [d.disk_id, d])),
+		[fleet],
+	);
+
 	if (loading) return <div className="loading">Loading…</div>;
+	if (disks.length === 0) return <div className="sw-sysempty">No monitored drives yet.</div>;
 
-	const disks = order.map(d => live[d.id] ?? d);
-
-	const missing = disks.filter(d => d.present === false).length;
+	const setRange = (r: DriveRange) => {
+		const next = new URLSearchParams(search);
+		if (r === 'day') next.delete('range');
+		else next.set('range', r);
+		setSearch(next, { replace: true });
+	};
+	const select = (id: number) => navigate({ pathname: `/drives/${id}`, search: search.toString() });
+	const shown = power && power.disk_id === currentId ? power : null;
 
 	return (
-		<Card title="Drives" meta={missing > 0 ? `${disks.length} drives · ${missing} missing` : `${disks.length} drives`}>
-			<div className="sw-table-wrap">
-				<table className="sw-table sw-table--stack">
-					<thead>
-						<tr>
-							<th>State</th>
-							<th>Dev</th>
-							<th>Pool</th>
-							<th>Model</th>
-							<th className="sw-table__num">Wakes / 24h</th>
-						</tr>
-					</thead>
-					<tbody>
-						{disks.map(disk => {
-							const tier = disk.current_tier;
-							// An absent drive keeps its last observed tier in the database.
-							// Rendering it would say "Spinning" about a drive that is not in
-							// the machine (#286).
-							const gone = disk.present === false;
-							return (
-								<tr key={disk.id}>
-									<td data-label="State">
-										<span title={!gone && tier === 'unsupported' ? UNSUPPORTED_NOTE : undefined}>
-											<span className="sw-dot" style={{ background: gone ? palette.nodata.color : stateColor(tier) }} />
-											{gone ? 'Missing' : tierLabel(tier)}
-										</span>
-										{!gone && tier === 'unsupported' && (
-											<span className="sw-fg-3" style={{ fontSize: 11, marginLeft: 8 }}>
-												{UNSUPPORTED_NOTE} ·{' '}
-												<a href={SAS_ISSUE_URL} target="_blank" rel="noreferrer">
-													#355
-												</a>
-											</span>
-										)}
-									</td>
-									<td className="sw-mono" data-label="Dev">
-										{disk.label ?? disk.device}
-									</td>
-									<td className="sw-fg-3" data-label="Pool">
-										{disk.pool ?? '—'}
-										{disk.pool && vdevRoleLabel(disk) && ` · ${vdevRoleLabel(disk)}`}
-									</td>
-									<td className="sw-fg-3" data-label="Model">
-										{disk.model ?? '—'}
-									</td>
-									<td
-										className="sw-tnum sw-table__num"
-										data-label="Wakes / 24h"
-										style={{ color: disk.wake_count_24h > 100 ? 'var(--warn)' : undefined }}
-									>
-										{disk.wake_count_24h}
-									</td>
-								</tr>
-							);
-						})}
-					</tbody>
-				</table>
+		<div className="sw-dd">
+			<div className="sw-dd__top">
+				<FleetSummary disks={disks} fleet={fleet} range={range} />
+				<div className="sw-dd__range" role="radiogroup" aria-label="Time range for this page">
+					{RANGES.map(r => (
+						<button
+							key={r.key}
+							type="button"
+							role="radio"
+							aria-checked={r.key === range}
+							className={r.key === range ? 'is-on' : undefined}
+							onClick={() => setRange(r.key)}
+						>
+							{r.label}
+						</button>
+					))}
+				</div>
 			</div>
-		</Card>
+
+			<FleetStrip disks={disks} power={fleetById} selected={currentId} onSelect={select} />
+
+			{current && (
+				<section className="sw-dd__detail" aria-label="Selected drive">
+					<DriveHead disk={current} now={shown?.now ?? null} nowSec={nowSec} />
+					{shown ? (
+						<DriveTimeline
+							power={shown}
+							range={range}
+							wakes={range === 'day' ? wakes : null}
+							activity={range === 'day' ? activity : null}
+							unsupported={current.current_tier === 'unsupported'}
+						/>
+					) : (
+						<div className="sw-dd__loading">Loading…</div>
+					)}
+				</section>
+			)}
+		</div>
 	);
 }

@@ -1,5 +1,7 @@
 import type {
 	ChangeComparison,
+	DrivePower,
+	FleetPower,
 	ChangeMarker,
 	NewOperatorMarker,
 	LogLevelName,
@@ -180,6 +182,10 @@ export type PoolStatus = {
 export const api = {
 	getDisks: () => request<Disk[]>('/api/disks'),
 	getDisk: (id: number) => request<Disk>(`/api/disks/${id}`),
+	getFleetPower: (params: { from: string; to: string }, signal?: AbortSignal) =>
+		request<FleetPower>(`/api/power?${new URLSearchParams(params)}`, { signal }),
+	getDrivePower: (id: number, params: Record<string, string>, signal?: AbortSignal) =>
+		request<DrivePower>(`/api/disks/${id}/power?${new URLSearchParams(params)}`, { signal }),
 	// The four timeline reads take an optional AbortSignal: the loader fires a fresh
 	// batch on every window commit (each pan/zoom) and every clock tick, and aborts
 	// the superseded one rather than leaving it to land out of order.
