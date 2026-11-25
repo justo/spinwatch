@@ -84,7 +84,8 @@ same moment; a test holds the table to reproducing every entry the command gave.
 It settles #281 on both: `/var/db/system` is `<pool>/.system`, `/mnt/.ix-apps` is
 `<pool>/ix-apps`, and the Docker data-root is a dataset of its own one level
 inside it. **25.04.2.6 captured 2026-11-17** (#486) with the same three paths, so
-#281's marker is gone; #277's NVMe naming is what remains here.
+#281's marker is gone. #277's NVMe and mmcblk naming was captured 2026-11-25
+(`testdata/zpool/status-{nvme,mmcblk}-*.txt`), and its marker with it.
 
 ## 4. journalctl — #278
 

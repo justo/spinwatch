@@ -2,12 +2,8 @@ import type { Database } from 'bun:sqlite';
 import type { PoolHealth } from './probe-client';
 
 // `zpool status` names members by partition; SpinWatch keys drives by whole
-// disk. This is the join, and it must agree with the probe's Go helper of the
-// same name (src/probe/internal/drives/device.go) or a vdev never finds its
-// drive.
-//
-// UNVALIDATED(#283): the two implementations are kept in step by review, not by
-// a shared fixture list, and neither has seen this array's real device names.
+// disk. This is the join, and it must agree with the probe's Go ParentDevice or a
+// vdev never finds its drive; both are tested against one case list (#277).
 export function parentDevice(device: string): string {
 	// NVMe first: a namespace ends in digits without being a partition.
 	// /dev/nvme0n1 IS the disk, and blind digit-stripping turns it into

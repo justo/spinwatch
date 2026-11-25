@@ -1,4 +1,6 @@
 import { describe, test, expect } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { openMemoryDb, registerDisk } from '../db';
 import { parentDevice, vdevReadingsByDisk, applyVdevState, openPoolMembers } from './vdevState';
 import type { PoolHealth } from './probe-client';
@@ -13,25 +15,19 @@ const reading = (state: string, note = '', counts: Partial<{ read: number; write
 	cksum: counts.cksum ?? 0,
 });
 
+// One case list with the probe's Go twin: a disagreement means a vdev never
+// finds its drive, and the whole feature silently does nothing.
+const parentDeviceCases: { device: string; parent: string }[] = JSON.parse(
+	readFileSync(join(import.meta.dir, '../../../../probe/internal/drives/testdata/parent-device.json'), 'utf8'),
+).cases;
+
 describe('parentDevice', () => {
-	// zpool names members by partition; SpinWatch keys drives by whole disk.
-	test.each([
-		['/dev/sda1', '/dev/sda'],
-		['/dev/sdf1', '/dev/sdf'],
-		['/dev/sda', '/dev/sda'],
-		['/dev/nvme0n1p2', '/dev/nvme0n1'],
-		['/dev/nvme0n1', '/dev/nvme0n1'],
-		['/dev/mmcblk0p1', '/dev/mmcblk0'],
-		['/dev/md0p1', '/dev/md0'],
-		['/dev/loop0p1', '/dev/loop0'],
-	])('%s → %s', (input, want) => {
-		expect(parentDevice(input)).toBe(want);
+	test('reads the shared case list', () => {
+		expect(parentDeviceCases.length).toBeGreaterThan(0);
 	});
 
-	// Must agree with the probe's Go helper of the same name, or a vdev never
-	// finds its drive and the whole feature silently does nothing.
-	test('matches the probe: a bare disk is left alone', () => {
-		expect(parentDevice('/dev/sdaa')).toBe('/dev/sdaa');
+	test.each(parentDeviceCases.map(c => [c.device, c.parent]))('%p → %p', (device, parent) => {
+		expect(parentDevice(device)).toBe(parent);
 	});
 });
 

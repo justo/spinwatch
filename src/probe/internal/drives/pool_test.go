@@ -1,9 +1,11 @@
 package drives
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -128,44 +130,40 @@ func mountpointsOf(table map[string]string) []string {
 
 // --- parentDevice ---
 
+// The case list is shared with core's twin (vdevState.ts), so the two cannot
+// drift apart unseen. A captured case must still appear in its capture.
 func TestParentDevice(t *testing.T) {
-	tests := []struct {
-		in   string
-		want string
-	}{
-		// No trailing digits — returned as-is.
-		{"/dev/sda", "/dev/sda"},
-		// SATA partition: strip trailing digits.
-		{"/dev/sda1", "/dev/sda"},
-		{"/dev/sda12", "/dev/sda"},
-		// SATA multi-digit disk number.
-		{"/dev/sdb3", "/dev/sdb"},
-		// NVMe partition: "p" preceded by a digit is the partition separator.
-		{"/dev/nvme0n1p1", "/dev/nvme0n1"},
-		{"/dev/nvme0n1p12", "/dev/nvme0n1"},
-		// NVMe namespace with no partition suffix: this IS the whole device and
-		// must be returned unchanged — a pool built on raw disks names members
-		// this way in zpool vdevs (#209).
-		{"/dev/nvme0n1", "/dev/nvme0n1"},
-		{"/dev/nvme12n3", "/dev/nvme12n3"},
-		// Other schemes that separate the partition with `p` after a digit. The
-		// NVMe rule above is a regexp, so these need the general guard too.
-		{"/dev/mmcblk0p1", "/dev/mmcblk0"},
-		{"/dev/md0p1", "/dev/md0"},
-		{"/dev/loop0p1", "/dev/loop0"},
-		// Empty string is safe.
-		{"", ""},
-		// Device with no digits at end.
-		{"/dev/loop", "/dev/loop"},
-		// All-digit suffix.
-		{"/dev/md127", "/dev/md"},
+	body, err := os.ReadFile(filepath.Join("testdata", "parent-device.json"))
+	if err != nil {
+		t.Fatalf("read cases: %v", err)
 	}
-
-	for _, tc := range tests {
-		t.Run(tc.in, func(t *testing.T) {
-			got := ParentDevice(tc.in)
-			if got != tc.want {
-				t.Errorf("ParentDevice(%q) = %q, want %q", tc.in, got, tc.want)
+	var fixture struct {
+		Cases []struct {
+			Device  string `json:"device"`
+			Parent  string `json:"parent"`
+			Capture string `json:"capture"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(body, &fixture); err != nil {
+		t.Fatalf("decode cases: %v", err)
+	}
+	if len(fixture.Cases) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, tc := range fixture.Cases {
+		t.Run(tc.Device, func(t *testing.T) {
+			if got := ParentDevice(tc.Device); got != tc.Parent {
+				t.Errorf("ParentDevice(%q) = %q, want %q", tc.Device, got, tc.Parent)
+			}
+			if tc.Capture == "" {
+				return
+			}
+			capture, err := os.ReadFile(filepath.Join("..", "..", "test", "hostsim", "testdata", tc.Capture))
+			if err != nil {
+				t.Fatalf("read capture: %v", err)
+			}
+			if !regexp.MustCompile(regexp.QuoteMeta(tc.Device) + `\s`).Match(capture) {
+				t.Errorf("%s does not name %s", tc.Capture, tc.Device)
 			}
 		})
 	}

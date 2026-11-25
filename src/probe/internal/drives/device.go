@@ -15,11 +15,8 @@ var nvmeNamespace = regexp.MustCompile(`^(.*nvme\d+n\d+)(?:p\d+)?$`)
 // joins zpool vdevs to drives (#209), where a raw-disk pool names a namespace
 // with no partition suffix.
 //
-// Kept in step with parentDevice in src/core/server/src/poller/vdevState.ts.
-//
-// UNVALIDATED(#277): `sdX1` and `vdaN` are observed (testdata/zpool); the NVMe
-// and mmcblk shapes are still the ones we expect TrueNAS to present. Must agree
-// with the TypeScript twin; neither side is driven by a shared fixture.
+// Shares its case list with parentDevice in src/core/server/src/poller/vdevState.ts
+// (testdata/parent-device.json). NVMe and mmcblk shapes are captured (#277).
 func ParentDevice(device string) string {
 	if match := nvmeNamespace.FindStringSubmatch(device); match != nil {
 		return match[1]
