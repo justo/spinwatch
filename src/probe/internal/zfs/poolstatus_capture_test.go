@@ -3,6 +3,7 @@ package zfs
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -68,6 +69,9 @@ func TestParsePoolStatus_CapturedSpareIsSkipped(t *testing.T) {
 		if v.Device == "/dev/sdf1" {
 			t.Errorf("the AVAIL spare was counted as a member: %+v", v)
 		}
+	}
+	if !reflect.DeepEqual(got.IdleSpares, []string{"/dev/sdf1"}) {
+		t.Errorf("IdleSpares = %v, want [/dev/sdf1]", got.IdleSpares)
 	}
 }
 
@@ -175,6 +179,9 @@ func TestParsePoolStatus_CapturedSpareInUse(t *testing.T) {
 	// device than the pool has members until the next discovery pass.
 	if len(got.Vdevs) != 8 {
 		t.Errorf("got %d vdevs, want 8 (5 raidz2 mid-replacement, 2 log, 1 cache)", len(got.Vdevs))
+	}
+	if len(got.IdleSpares) != 0 {
+		t.Errorf("IdleSpares = %v, want none: an INUSE spare is working", got.IdleSpares)
 	}
 }
 
