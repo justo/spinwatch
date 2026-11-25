@@ -26,18 +26,18 @@ function HowToCreateKey() {
 				<p>A key carries its user's roles, so give it a user of its own:</p>
 				<ol className="sw-remedy__how-steps">
 					<li>
-						<strong>Credentials → Users → Add</strong>: name it, e.g. <code>spinwatch-cron</code>, leave{' '}
-						<strong>Create New Primary Group</strong> on, tick <strong>Disable Password</strong> and untick{' '}
-						<strong>SMB Access</strong>.
+						<strong>Credentials → Users → Add</strong>: name it, e.g. <code>spinwatch-cron</code>, and tick{' '}
+						<strong>Disable Password</strong>. Leave the access toggles off and the group as <strong>New group</strong>.
 					</li>
 					<li>
-						<strong>Credentials → Groups → Privileges → Add</strong>: choose that group under{' '}
-						<strong>Local Groups</strong>, add the role <code>SYSTEM_CRON_WRITE</code>, leave{' '}
-						<strong>Web Shell Access</strong> off.
+						<strong>Credentials → Privileges → Add</strong> (on 25.10,{' '}
+						<strong>Credentials → Groups → Privileges</strong>
+						): choose that group under <strong>Local Groups</strong>, add the role <strong>System Cron Write</strong>,
+						and leave <strong>Web Shell Access</strong> off.
 					</li>
 					<li>
-						Profile menu → <strong>My API Keys</strong> → <strong>Add</strong>: choose that user under{' '}
-						<strong>Username</strong>. Copy the key, which TrueNAS shows once, and paste it here with that username.
+						Back in <strong>Credentials → Users</strong>, select that user → <strong>Add API Key</strong>. Copy the key,
+						which TrueNAS shows once, and paste it here with that username.
 					</li>
 				</ol>
 			</Modal>
