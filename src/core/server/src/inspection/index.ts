@@ -13,12 +13,7 @@ import { loadScheduledTasks, type StoredTask } from '../db/queries/scheduledTask
 import { monitoredPools } from '../poller/alerts/monitoredPools';
 import type { AlertContext } from '../poller/alerts/types';
 import { unsupportedDiskIds } from '../poller/alerts/unsupported';
-import {
-	MIN_SLEEPS_BEFORE_BOOT,
-	observeStandbyLoss,
-	sleepCount,
-	type StandbyLossReason,
-} from '../poller/alerts/rules/driveNeverSleeps';
+import { observeStandbyLoss, sleepCount, type StandbyLossReason } from '../poller/alerts/rules/driveNeverSleeps';
 import {
 	dedupePlacement,
 	describeDataset,
@@ -126,7 +121,7 @@ function check(c: Omit<InspectionCheck, 'facts' | 'alerts'> & { facts?: Inspecti
 }
 
 const HDD_STANDBY_SCREEN = 'Storage → Disks → Edit → HDD Standby';
-const RESTART_REMEDY = `TrueNAS reapplies the standby timer only at boot or when the HDD Standby value changes. Change that value (${HDD_STANDBY_SCREEN}), or reboot, to restore it.`;
+const RESTART_REMEDY = `Change HDD Standby (${HDD_STANDBY_SCREEN}), or reboot, to restore it.`;
 
 // Flagged rows lead (#533). Placement is first by rule, since nothing else matters
 // until the data moves (#220); then by measured cost; the rest keep the listed order.
@@ -446,7 +441,7 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 		c = check({
 			...base,
 			verdict: top ? 'info' : 'none',
-			summary: 'This pool hosts the system dataset, so the busy check stands aside until that moves (#225).',
+			summary: 'This pool hosts the system dataset, so the busy check stands aside until that moves.',
 			facts,
 		});
 	else if (top?.raises)
@@ -783,7 +778,7 @@ const RESTART_COPY: Record<StandbyLossReason, { verdict: InspectionCheck['verdic
 	},
 	few_sleeps_before_restart: {
 		verdict: 'info',
-		summary: `Has not slept since a SpinWatch restart, but slept fewer than ${MIN_SLEEPS_BEFORE_BOOT} times in the 14 days before it, so the restart is not the likely cause.`,
+		summary: 'Rarely slept before the last restart either.',
 	},
 };
 
@@ -889,7 +884,7 @@ function diskAlwaysOn(ctx: Ctx, pool: string, m: Member, members: Member[]): Ins
 			summary: unsupported
 				? `${NOT_READ} HDD Standby is not checked for it.`
 				: m.standby === null
-					? 'TrueNAS has not reported this drive’s HDD Standby (no platform key, or a probe predating #291).'
+					? 'TrueNAS has not reported this drive’s HDD Standby yet.'
 					: m.standby === ALWAYS_ON
 						? 'TrueNAS is told never to spin this drive down.'
 						: `Configured to spin down after ${standbyLabel(m.standby)} of quiet. Whether the drive honours it is not readable.`,

@@ -71,10 +71,7 @@ export function ApiKeysCard() {
 	return (
 		<Card title="API Access">
 			<p className="sw-key-intro">
-				Tokens for scripts and programmatic access. Send as <code>Authorization: Bearer &lt;token&gt;</code> or{' '}
-				<code>X-API-Key: &lt;token&gt;</code>. A token is read-only unless it is created with writes allowed. No token
-				can manage tokens, change the TrueNAS keys, apply or undo a system change, or export, import or reset the
-				database: those need you signed in here.
+				Send as <code>Authorization: Bearer &lt;token&gt;</code>. Read-only unless writes are allowed.
 			</p>
 
 			{fresh && (

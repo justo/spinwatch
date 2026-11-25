@@ -65,8 +65,7 @@ function Events({ events, hour12 }: { events: IdentityEvent[]; hour12: boolean }
 	if (events.length === 0) {
 		return (
 			<p className="sw-detail-prose sw-detail-empty">
-				No events recorded. Wakes attributed to this process are counted above; continuous attribution has to be on for
-				individual runs to be recorded.
+				No events recorded. Turn on Track pool activity in Settings to record them.
 			</p>
 		);
 	}

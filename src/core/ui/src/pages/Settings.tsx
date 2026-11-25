@@ -161,9 +161,7 @@ export default function Settings() {
 				<div className="sw-set-row">
 					<div>
 						<div className="sw-set-label">Heartbeat interval</div>
-						<div className="sw-set-help">
-							How often the poll loop stamps a liveness heartbeat for the sidebar indicator
-						</div>
+						<div className="sw-set-help">How often the sidebar status updates</div>
 					</div>
 					<div className="sw-set-control">
 						<input
@@ -182,11 +180,7 @@ export default function Settings() {
 				<div className="sw-set-row">
 					<div>
 						<div className="sw-set-label">EPC timer recheck</div>
-						<div className="sw-set-help">
-							How long a drive's power-timer reading stays good before it is read again. Only a reboot or a TrueNAS disk
-							change moves these, so raising it costs nothing; the re-read runs in the background and never wakes a
-							sleeping drive.
-						</div>
+						<div className="sw-set-help">How often to re-read each drive's power timers</div>
 					</div>
 					<div className="sw-set-control">
 						<input
@@ -217,7 +211,7 @@ export default function Settings() {
 				<div className="sw-set-row">
 					<div>
 						<div className="sw-set-label">Attribution window</div>
-						<div className="sw-set-help">Time window around a wake to search for writes</div>
+						<div className="sw-set-help">Time around a wake to search</div>
 					</div>
 					<div className="sw-set-control">
 						<input
@@ -239,10 +233,7 @@ export default function Settings() {
 				<div className="sw-set-row">
 					<div>
 						<div className="sw-set-label">Track pool activity</div>
-						<div className="sw-set-help">
-							Record read/write activity at the pool level as activity sessions — answers "what's keeping this pool busy
-							/ why won't it sleep?" Off by default; adds no probe overhead until enabled.
-						</div>
+						<div className="sw-set-help">Record what keeps each pool busy</div>
 					</div>
 					<div className="sw-set-control">
 						<Toggle
@@ -255,7 +246,7 @@ export default function Settings() {
 				<div className="sw-set-row">
 					<div>
 						<div className="sw-set-label">Sample interval</div>
-						<div className="sw-set-help">How often to drain new IO events into activity sessions</div>
+						<div className="sw-set-help">How often to read new I/O</div>
 					</div>
 					<div className="sw-set-control">
 						<input
@@ -275,9 +266,7 @@ export default function Settings() {
 				<div className="sw-set-row">
 					<div>
 						<div className="sw-set-label">Session gap</div>
-						<div className="sw-set-help">
-							Idle gap that ends a session; activity within the gap extends one session, a longer pause starts a new one
-						</div>
+						<div className="sw-set-help">Idle time that ends a session</div>
 					</div>
 					<div className="sw-set-control">
 						<input
@@ -297,9 +286,7 @@ export default function Settings() {
 				<div className="sw-set-row">
 					<div>
 						<div className="sw-set-label">Session retention</div>
-						<div className="sw-set-help">
-							How long to keep activity sessions — kept short, this data is dense (0 = keep forever)
-						</div>
+						<div className="sw-set-help">0 = forever</div>
 					</div>
 					<div className="sw-set-control">
 						<input
@@ -324,7 +311,7 @@ export default function Settings() {
 				<div className="sw-set-row">
 					<div>
 						<div className="sw-set-label">Retention period</div>
-						<div className="sw-set-help">How long to keep state history and wake events (0 = keep forever)</div>
+						<div className="sw-set-help">0 = forever</div>
 					</div>
 					<div className="sw-set-control">
 						<input
@@ -346,9 +333,7 @@ export default function Settings() {
 				<div className="sw-set-row">
 					<div>
 						<div className="sw-set-label">Platter I/O retention</div>
-						<div className="sw-set-help">
-							How long to keep each drive's per-minute disk I/O — dense, a row per drive per minute
-						</div>
+						<div className="sw-set-help">Per-minute disk I/O</div>
 					</div>
 					<div className="sw-set-control">
 						<input
@@ -372,10 +357,7 @@ export default function Settings() {
 				<div className="sw-set-row">
 					<div>
 						<div className="sw-set-label">Show System Patches</div>
-						<div className="sw-set-help">
-							Fixes for the NAS that SpinWatch offers when it has measured the problem they solve. Switched off, the
-							page and its menu entry are hidden.
-						</div>
+						<div className="sw-set-help">Fixes SpinWatch can apply to the NAS</div>
 					</div>
 					<div className="sw-set-control">
 						<Toggle

@@ -112,8 +112,7 @@ export default function System() {
 				{pools && pools.length > 0 && (
 					<>
 						<p className="sw-sysnote">
-							SpinWatch sees only the pools added to its storage in the TrueNAS app settings. Wakes on the rest are
-							still recorded, but cannot say which file or process caused them.
+							Wakes on pools outside the app’s storage are recorded without file attribution.
 						</p>
 						<PoolAccessList pools={pools} monitoring={monitoring} />
 					</>
@@ -127,18 +126,9 @@ export default function System() {
 			>
 				{compat === null && <div className="sw-sysempty">Loading…</div>}
 
-				{compat?.ok === null && (
-					<div className="sw-sysempty">
-						The probe has not reported a compatibility verdict. Either the poll loop has not completed a tick yet, or
-						this probe predates host-compatibility checks.
-					</div>
-				)}
+				{compat?.ok === null && <div className="sw-sysempty">Not reported yet.</div>}
 
-				{compat?.ok === false && (
-					<p className="sw-sysnote">
-						The probe is up but recording nothing until these are fixed. Restart the probe once the host is corrected.
-					</p>
-				)}
+				{compat?.ok === false && <p className="sw-sysnote">Recording is stopped. Fix these, then restart the probe.</p>}
 
 				{compat && compat.ok !== null && compat.checks.length === 0 && (
 					<div className="sw-sysempty">The probe reported a verdict but no check detail.</div>

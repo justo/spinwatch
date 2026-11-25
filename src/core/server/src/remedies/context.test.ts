@@ -73,9 +73,7 @@ describe('gatherEvidence', () => {
 		const byDisk = new Map(ev.map(e => [e.diskId, e]));
 		expect(byDisk.get(flagged)).toMatchObject({ kind: 'timer_reset', outcome: 'raises', pool: 'tank' });
 		expect(byDisk.get(flagged)!.qualifyingSeconds).toBeGreaterThan(41.5 * 60);
-		expect(byDisk.get(flagged)!.summary).toMatch(
-			/^Spinning with no platter I\/O for 1h 29m, beyond the expected standby window for its 30 min/,
-		);
+		expect(byDisk.get(flagged)!.summary).toMatch(/^Spinning with no I\/O for 1h 29m \(30 min timer\)$/);
 		// Unmeasured hours before the 90 minutes leave it unresolved, which is no offer either.
 		expect(byDisk.get(busy)).toMatchObject({ outcome: 'unresolved', qualifyingSeconds: null, summary: '' });
 
@@ -87,7 +85,7 @@ describe('gatherEvidence', () => {
 		expect(verdicts.get(busy)).toBe('unknown');
 	});
 
-	test('a stretch measured before the probe stopped recording still counts, and says so', () => {
+	test('a stretch measured before the probe stopped recording still counts', () => {
 		const db = openMemoryDb();
 		recording(db, NOW - 3600);
 		const id = drive(db, '/dev/sda', 'tank');
@@ -95,7 +93,7 @@ describe('gatherEvidence', () => {
 		const [e] = gatherEvidence(db, NOW, 30);
 		expect(e).toMatchObject({ outcome: 'not_recording' });
 		expect(e!.qualifyingSeconds).toBeGreaterThan(0);
-		expect(e!.summary).toContain('measured before the probe stopped recording');
+		expect(e!.summary).toMatch(/^Spinning with no I\/O for /);
 	});
 
 	test('a drive in a pool switched off in Settings is not evidence', () => {

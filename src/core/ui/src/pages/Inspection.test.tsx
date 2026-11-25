@@ -62,7 +62,7 @@ describe('Sleep inspection', () => {
 
 		await waitFor(() => expect(screen.getByText('Pool · tank')).toBeInTheDocument());
 		expect(screen.getByText('not built yet')).toBeInTheDocument();
-		expect(screen.getByText('#77')).toHaveAttribute('href', 'https://github.com/justo/spinwatch/issues/77');
+		expect(screen.queryByText('#77')).toBeNull();
 		expect(screen.getByText('Always On')).toBeInTheDocument();
 		expect(screen.getByText('Alert active: Set never to spin down')).toBeInTheDocument();
 		expect(screen.getAllByText('1 flagged')).toHaveLength(2);
@@ -111,7 +111,7 @@ describe('Sleep inspection', () => {
 		expect(container.querySelector('.sw-insp__disk')).toHaveAttribute('open');
 		const row = container.querySelector('[data-check="always_on"] > details');
 		expect(row).toHaveAttribute('open');
-		expect(row?.querySelector('summary')).toHaveTextContent('HDD Standby set to Always OnCosting sleep');
+		expect(row?.querySelector('summary')).toHaveTextContent('HDD Standby set to Always OnWarning');
 		expect(container.querySelector('[data-check="atime"] > details')).not.toHaveAttribute('open');
 	});
 

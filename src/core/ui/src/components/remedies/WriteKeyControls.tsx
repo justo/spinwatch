@@ -3,8 +3,7 @@ import type { RemedyWriteKeyInfo } from '@spinwatch/shared';
 import { api } from '../../api';
 
 export const ROOT_WARNING =
-	'A SYSTEM_CRON_WRITE key can run any command as root on your NAS. SpinWatch uses it only for changes you confirm here. ' +
-	'Deleting it here does not revoke it in TrueNAS.';
+	'A SYSTEM_CRON_WRITE key can run any command as root on your NAS. Deleting it here does not revoke it in TrueNAS.';
 
 export function RootWarning() {
 	return (

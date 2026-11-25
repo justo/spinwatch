@@ -21,8 +21,7 @@ export function spindownApplies(evidence: Evidence[]): Evidence[] {
 export const spindown: Remedy = {
 	id: 'truenas-spindown',
 	title: 'TrueNAS 25.10 spin-down workaround',
-	summary:
-		'TrueNAS 25.10 reads drive temperatures every few minutes and runs a SMART alert check every 90 minutes; both keep some HDDs awake. This script stops both.',
+	summary: 'Stops the temperature reads and SMART alert checks that keep HDDs awake on TrueNAS 25.10.',
 	targets: [{ release: '25.10', verifiedIn: 'TS-25.10.7' }],
 	changes: [
 		'Unloads the drivetemp driver at boot and hourly.',
@@ -34,10 +33,7 @@ export const spindown: Remedy = {
 		'SMART health alerts only weekly.',
 		'Opening Storage › Disks still wakes every HDD.',
 	],
-	links: [
-		{ label: 'NAS-137887 (upstream bug)', url: 'https://ixsystems.atlassian.net/browse/NAS-137887' },
-		{ label: 'SpinWatch #424', url: 'https://github.com/justo/spinwatch/issues/424' },
-	],
+	links: [{ label: 'NAS-137887 (upstream bug)', url: 'https://ixsystems.atlassian.net/browse/NAS-137887' }],
 	applies: spindownApplies,
 	notOffered: 'Not yet observed on your drives.',
 	plan: planSpindown,

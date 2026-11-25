@@ -11,10 +11,9 @@ import { DurationCell, EMPTY, Field, GuidanceBlock, EventTableWrap, PoolTag, Sec
 const SOURCE_LABEL: Record<CauseSource, string> = { zfs: 'ZFS', txg: 'TXG', journal: 'JOURNAL' };
 
 export const CAUSE_EXPLANATION: Record<CauseSource, string> = {
-	zfs: 'ZFS maintenance runs inside the kernel: it has no process, no command line and touches no files, so it cannot be attributed the way an application can. What is known is when it ran, on which pool, and whether it is what spun the pool up.',
-	txg: 'ZFS gathers writes into transaction groups and flushes them together. The write that caused this may have finished seconds earlier — the flush is what actually reached the disk, so it is what the wake is attributed to.',
-	journal:
-		'Recognised from a line this daemon wrote to the system journal rather than from a file access, so what is known is the daemon, when it spoke, and the line itself.',
+	zfs: 'ZFS maintenance runs inside the kernel, so it has no process or files to show.',
+	txg: 'A ZFS write flush. The write behind it may have finished seconds earlier.',
+	journal: 'Recognised from a system journal line, not a file access.',
 };
 
 export function CauseSourceBadge({ source }: { source: CauseSource }) {
@@ -30,10 +29,7 @@ export function CauseExplanation({ detail, heading = null }: { detail: CauseDeta
 		<Section title={heading}>
 			<p className="sw-detail-prose">{CAUSE_EXPLANATION[detail.source]}</p>
 			{detail.kind === 'attribution' && (
-				<div className="sw-detail-field-note">
-					Each event below is the window of a wake this was blamed for, not a run of its own — nothing watches this
-					cause between wakes.
-				</div>
+				<div className="sw-detail-field-note">Each event is a wake this was blamed for.</div>
 			)}
 		</Section>
 	);
