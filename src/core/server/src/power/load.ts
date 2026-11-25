@@ -45,7 +45,8 @@ function priorAwake(db: Database, diskId: number, from: number): Reading | null 
 	return row ? reading(row) : null;
 }
 
-function hourly(db: Database, diskId: number, from: number, to: number): BusyChunk[] {
+// The current hour's row holds only the minutes stored so far, so its chunk ends at now.
+function hourly(db: Database, diskId: number, from: number, to: number, now: number): BusyChunk[] {
 	const rows = db
 		.prepare(
 			`SELECT hour_start, io_ticks, measured_seconds FROM platter_busy_hourly
@@ -58,7 +59,7 @@ function hourly(db: Database, diskId: number, from: number, to: number): BusyChu
 	}[];
 	return rows.map(r => ({
 		from: r.hour_start,
-		to: r.hour_start + HOUR,
+		to: Math.max(r.hour_start + 1, Math.min(r.hour_start + HOUR, now)),
 		busyMs: r.io_ticks,
 		measuredSeconds: r.measured_seconds,
 		fine: false,
@@ -86,14 +87,14 @@ function minutes(db: Database, diskId: number, from: number, to: number): BusyCh
 }
 
 // Minutes where platter_io still has them, whole hours of the rollup before that.
-function busyChunks(db: Database, diskId: number, from: number, to: number, fine: boolean): BusyChunk[] {
-	if (!fine) return hourly(db, diskId, from, to);
+function busyChunks(db: Database, diskId: number, from: number, to: number, now: number, fine: boolean): BusyChunk[] {
+	if (!fine) return hourly(db, diskId, from, to, now);
 	const first = (
 		db.prepare('SELECT MIN(bucket_start) AS t FROM platter_io WHERE disk_id = ?').get(diskId) as { t: number | null }
 	).t;
 	const split = first === null ? to : Math.min(to, Math.max(from, Math.ceil(first / HOUR) * HOUR));
 	return [
-		...(from < split ? hourly(db, diskId, from, split) : []),
+		...(from < split ? hourly(db, diskId, from, split, now) : []),
 		...(split < to ? minutes(db, diskId, split, to) : []),
 	];
 }
@@ -175,7 +176,7 @@ function inputFor(
 		readings: readings(db, diskId, from, to),
 		priorAwake: priorAwake(db, diskId, from),
 		covered: observedCoverage(db, from, Math.min(to, now, lastSeen ?? now)).intervals,
-		busy: busyChunks(db, diskId, from, to, fine),
+		busy: busyChunks(db, diskId, from, to, now, fine),
 		wakes: wakes(db, diskId, from, to),
 	};
 }
