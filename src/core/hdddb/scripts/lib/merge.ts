@@ -1,15 +1,19 @@
 import type { DriveSpec } from '@spinwatch/shared';
 
 export type FamilyMatch = Pick<DriveSpec, 'name' | 'match'>;
+export type LocalMatch = FamilyMatch & { local_family?: true };
 export type Overlay = Omit<DriveSpec, 'name' | 'match'> & { name_match: string; model_match?: string };
 
 // Local corrections run first; upstream order is preserved for every other model.
-export function mergeFamilies(upstream: FamilyMatch[], overlays: Overlay[], matches: FamilyMatch[] = []) {
+export function mergeFamilies(upstream: FamilyMatch[], overlays: Overlay[], matches: LocalMatch[] = []) {
 	const names = new Set(upstream.map(entry => entry.name));
 	for (const [i, entry] of matches.entries()) {
-		if (Object.keys(entry).some(key => key !== 'name' && key !== 'match'))
-			throw Error(`matches[${i}]: only name and match are allowed; power data belongs in overlays`);
-		if (!names.has(entry.name)) throw Error(`matches[${i}]: unknown upstream family ${entry.name}`);
+		if (Object.keys(entry).some(key => key !== 'name' && key !== 'match' && key !== 'local_family'))
+			throw Error(`matches[${i}]: only name, match and local_family are allowed; power data belongs in overlays`);
+		if (entry.local_family !== undefined && entry.local_family !== true)
+			throw Error(`matches[${i}]: local_family must be true when specified`);
+		if (!entry.local_family && !names.has(entry.name))
+			throw Error(`matches[${i}]: unknown upstream family ${entry.name}`);
 		if (typeof entry.match !== 'string' || !entry.match.startsWith('^') || !entry.match.endsWith('$'))
 			throw Error(`matches[${i}]: local model regex must be anchored`);
 		new RegExp(entry.match, 'i');
