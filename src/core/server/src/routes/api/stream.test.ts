@@ -65,6 +65,19 @@ describe('GET /api/stream re-checks auth on each ping (#528)', () => {
 		expect(await endsWithin(res, PING_MS * 5)).toBe(false);
 	});
 
+	test('a disconnected request closes its body and unsubscribes', async () => {
+		const { app, events } = await makeApp();
+		const cookie = await login(app);
+		const request = new AbortController();
+		const res = await app.fetch(req('/api/stream', { headers: { Cookie: cookie }, signal: request.signal }));
+		const reader = res.body!.getReader();
+		const read = reader.read();
+		request.abort();
+		expect(await read).toMatchObject({ done: true });
+		events.emit('wake', { i: 0 });
+		expect(await reader.read()).toMatchObject({ done: true });
+	});
+
 	test('ends after logout', async () => {
 		const { app } = await makeApp();
 		const cookie = await login(app);
