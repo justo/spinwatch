@@ -93,6 +93,7 @@ describe('the write key', () => {
 		await userEvent.click(screen.getByRole('button', { name: 'How?' }));
 		const done = await inDialog('Done');
 		const dialog = document.querySelector('dialog') as HTMLElement;
+		expect(dialog.closest('[data-warning="root"]')).toBeNull();
 		expect(dialog).toHaveTextContent('SYSTEM_CRON_WRITE');
 		expect(within(dialog).getAllByRole('listitem')).toHaveLength(3);
 		expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();

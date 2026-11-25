@@ -7,14 +7,16 @@ import { DeleteWriteKey, PausedNote, RootWarning } from './WriteKeyControls';
 // The managed path (#430): SpinWatch makes the TrueNAS entries itself, after the
 // operator has seen them exactly and confirmed.
 
-function HowToCreateKey() {
+function WriteKeyHelp() {
 	const [open, setOpen] = useState(false);
 	const close = () => setOpen(false);
 	return (
 		<>
-			<button type="button" className="sw-remedy__how" onClick={() => setOpen(true)}>
-				How?
-			</button>
+			<RootWarning>
+				<button type="button" className="sw-remedy__how" onClick={() => setOpen(true)}>
+					How?
+				</button>
+			</RootWarning>
 			<Modal
 				open={open}
 				title="Create a SYSTEM_CRON_WRITE key"
@@ -70,9 +72,7 @@ function WriteKey({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => 
 
 	return (
 		<div className="sw-remedy__key" data-section="write-key">
-			<RootWarning>
-				<HowToCreateKey />
-			</RootWarning>
+			<WriteKeyHelp />
 			{key.configured && (
 				<div className="sw-remedy__key-row">
 					<span className="sw-remedy__text">
