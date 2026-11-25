@@ -16,6 +16,8 @@ type Props = {
 	// database restore must not be abandoned halfway by an Escape keypress.
 	busy?: boolean;
 	busyLabel?: string;
+	// For a modal that only informs: the confirm button alone closes it.
+	hideCancel?: boolean;
 	onConfirm: () => void;
 	onCancel: () => void;
 	children: ReactNode;
@@ -33,6 +35,7 @@ export function Modal({
 	confirmDisabled,
 	busy,
 	busyLabel,
+	hideCancel,
 	onConfirm,
 	onCancel,
 	children,
@@ -70,9 +73,11 @@ export function Modal({
 			</h2>
 			<div className="sw-modal__body">{children}</div>
 			<div className="sw-modal__actions">
-				<Button variant="ghost" onClick={onCancel} disabled={busy}>
-					Cancel
-				</Button>
+				{!hideCancel && (
+					<Button variant="ghost" onClick={onCancel} disabled={busy}>
+						Cancel
+					</Button>
+				)}
 				<Button
 					variant="primary"
 					className={danger ? 'sw-btn--danger' : undefined}

@@ -4711,6 +4711,24 @@ a:focus-visible {
 .sw-remedy__links a:hover {
 	color: var(--accent-bright);
 }
+.sw-remedy__how {
+	background: none;
+	border: 0;
+	padding: 0;
+	font: inherit;
+	color: var(--accent);
+	cursor: pointer;
+}
+.sw-remedy__how:hover {
+	color: var(--accent-bright);
+}
+.sw-remedy__how-steps {
+	margin: 0 0 8px;
+	padding-left: 18px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
 .sw-remedy__key,
 .sw-remedy__stage {
 	display: flex;

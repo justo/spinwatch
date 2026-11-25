@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { RemedyWriteKeyInfo } from '@spinwatch/shared';
 import { api } from '../../api';
 
@@ -6,10 +6,10 @@ export const ROOT_WARNING =
 	'A SYSTEM_CRON_WRITE key can run any command as root on your NAS. SpinWatch uses it only for changes you confirm here. ' +
 	'Deleting it here does not revoke it in TrueNAS.';
 
-export function RootWarning() {
+export function RootWarning({ children }: { children?: ReactNode }) {
 	return (
 		<p className="sw-remedy__text sw-remedy__text--warn" role="note" data-warning="root">
-			{ROOT_WARNING}
+			{ROOT_WARNING} {children}
 		</p>
 	);
 }

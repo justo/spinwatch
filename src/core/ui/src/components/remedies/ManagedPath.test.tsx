@@ -88,6 +88,18 @@ describe('the write key', () => {
 		expect(screen.getByText(/swremedy/)).toBeInTheDocument();
 	});
 
+	test('"How?" opens the steps for creating the key, and Done closes them', async () => {
+		show({ key: { configured: false }, available: false });
+		await userEvent.click(screen.getByRole('button', { name: 'How?' }));
+		const done = await inDialog('Done');
+		const dialog = document.querySelector('dialog') as HTMLElement;
+		expect(dialog).toHaveTextContent('SYSTEM_CRON_WRITE');
+		expect(within(dialog).getAllByRole('listitem')).toHaveLength(3);
+		expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();
+		await userEvent.click(done);
+		await waitFor(() => expect(document.querySelector('dialog')).toBeNull());
+	});
+
 	test('saving says what the probe said when the key is refused', async () => {
 		vi.spyOn(api, 'saveRemedyWriteKey').mockRejectedValue(new Error('the key’s user lacks SYSTEM_CRON_WRITE'));
 		const { onChanged } = show({ key: { configured: false }, available: false });
