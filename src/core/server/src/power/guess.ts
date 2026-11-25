@@ -21,10 +21,14 @@ export function withGuesses(levels: PowerLevel[], states: PowerStateRow[], typic
 	const ratio = (s: RawPowerState) => typical.ratios[s]?.ratio ?? null;
 	const known = [...out.values()].filter(l => l.watts !== null && ratio(l.state) !== null);
 	const anchor =
-		known.find(l => l.state === 'IDLE' || l.state === 'IDLE_A') ??
+		known.find(l => l.state === 'IDLE') ??
+		known.find(l => l.state === 'IDLE_A') ??
 		known.filter(l => rank(l.state) <= rank('IDLE_C')).sort((a, b) => rank(a.state) - rank(b.state))[0] ??
 		known[0];
 	const idle = anchor ? (anchor.watts as number) / ratio(anchor.state)! : typical.idle_w;
+	const idleBasis = anchor
+		? `model’s ${anchor.state} (${anchor.watts} W)${anchor.state !== 'IDLE' ? `, giving a ${idle.toFixed(2)} W idle baseline` : ''}`
+		: `${typical.idleBasis === 'family' ? 'family' : typical.idleBasis === 'rpm' ? 'same-RPM' : 'global'} median idle (${idle} W)`;
 	const sorted = [...out.values()].sort((a, b) => rank(a.state) - rank(b.state));
 	for (const l of sorted) {
 		if (l.watts !== null || !l.used) continue;
@@ -41,18 +45,28 @@ export function withGuesses(levels: PowerLevel[], states: PowerStateRow[], typic
 		const lo = below?.watts ?? 0;
 		// A guess that would cross a known neighbour sits between them instead; with
 		// none above, just clear of the one below.
+		const unbounded = g;
 		if (!Number.isFinite(hi)) g = Math.max(g, lo * 1.1);
 		else if (g > hi || g < lo) g = (hi + lo) / 2;
 		l.guess = Math.round(g * 100) / 100;
+		const sample = typical.ratios[l.state]!;
+		const cohort = sample.family ? 'same-family' : 'global';
+		l.estimate_basis = `${cohort} ratio ${r.toFixed(3)} (${sample.n} profiles), scaled from ${idleBasis}${g !== unbounded ? ', adjusted to preserve state order' : ''}.`;
 	}
 	return sorted.sort((a, b) => (b.watts ?? b.guess ?? 0) - (a.watts ?? a.guess ?? 0));
 }
 
-export function withTypicalWattage(wattage: Wattage | null, typical: TypicalPower): Wattage | null {
+export function withTypicalWattage(
+	wattage: Wattage | null,
+	typical: TypicalPower,
+): { wattage: Wattage | null; basis: Partial<Record<RawPowerState, string>> } {
 	const levels = POWER_DRAW_ORDER.map(state => ({ state, watts: wattage?.[state] ?? null, used: true }));
 	const estimated = { ...wattage };
-	for (const { state, guess } of withGuesses(levels, [], typical)) {
-		if (guess != null) estimated[state] = guess;
+	const basis: Partial<Record<RawPowerState, string>> = {};
+	for (const { state, guess, estimate_basis } of withGuesses(levels, [], typical)) {
+		if (guess == null) continue;
+		estimated[state] = guess;
+		basis[state] = estimate_basis;
 	}
-	return Object.keys(estimated).length > 0 ? estimated : null;
+	return { wattage: Object.keys(estimated).length > 0 ? estimated : null, basis };
 }

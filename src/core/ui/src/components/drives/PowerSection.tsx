@@ -188,7 +188,17 @@ export function PowerSection({ power, range, estimate }: { power: DrivePower; ra
 									)}
 								</td>
 								<td className="sw-table__num sw-tnum" data-label="Watts">
-									{r.watts === null ? '—' : `${r.typical ? '≈' : ''}${r.watts} W`}
+									{r.typical && (
+										<InfoPopover
+											icon="≈"
+											label={`How ${r.priced_as} wattage is estimated`}
+											dialogLabel={`${r.priced_as} estimate`}
+											width={280}
+										>
+											{r.estimate_basis}
+										</InfoPopover>
+									)}
+									{r.watts === null ? '—' : `${r.watts} W`}
 									{r.assumed && (
 										<>
 											{' '}

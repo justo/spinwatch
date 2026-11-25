@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { describeDrive, typicalDrivePower } from '@spinwatch/hdddb';
+import { comparableDrivePower, describeDrive } from '@spinwatch/hdddb';
 import {
 	type DrivePower,
 	type FleetPower,
@@ -175,7 +175,12 @@ function profileOf(db: Database, diskId: number) {
 			: published && Object.keys(published).length > 0
 				? published
 				: null;
-	return { wattage, source: wattage ? (variant?.source ?? null) : null, lastSeen: disk.last_seen_at };
+	return {
+		wattage,
+		model: disk.model,
+		source: wattage ? (variant?.source ?? null) : null,
+		lastSeen: disk.last_seen_at,
+	};
 }
 
 function inputFor(
@@ -206,8 +211,9 @@ export function drivePower(
 ): DrivePower | null {
 	const profile = profileOf(db, diskId);
 	if (!profile) return null;
-	const typical = typicalDrivePower();
-	const wattage = q.estimate ? withTypicalWattage(profile.wattage, typical) : profile.wattage;
+	const typical = comparableDrivePower(profile.model);
+	const estimates = q.estimate ? withTypicalWattage(profile.wattage, typical) : null;
+	const wattage = estimates?.wattage ?? profile.wattage;
 	const result = computePower({
 		...inputFor(db, diskId, q.from, q.to, now, true, profile.lastSeen),
 		wattage,
@@ -221,11 +227,13 @@ export function drivePower(
 		now: powerNow(db, diskId, wattage, now),
 		...result,
 		levels: withGuesses(result.levels, result.states, typical).map(level =>
-			level.watts !== null && profile.wattage?.[level.state] === undefined ? { ...level, typical: true } : level,
+			level.watts !== null && profile.wattage?.[level.state] === undefined
+				? { ...level, typical: true, estimate_basis: estimates?.basis[level.state] }
+				: level,
 		),
 		states: result.states.map(row =>
 			row.watts !== null && profile.wattage?.[row.priced_as] === undefined && !row.assumed
-				? { ...row, typical: true }
+				? { ...row, typical: true, estimate_basis: estimates?.basis[row.priced_as] }
 				: row,
 		),
 	};
@@ -252,7 +260,9 @@ export function fleetPower(
 	const drives = diskIds.flatMap(diskId => {
 		const profile = profileOf(db, diskId);
 		if (!profile) return [];
-		const wattage = q.estimate ? withTypicalWattage(profile.wattage, typicalDrivePower()) : profile.wattage;
+		const wattage = q.estimate
+			? withTypicalWattage(profile.wattage, comparableDrivePower(profile.model)).wattage
+			: profile.wattage;
 		const range = computePower({
 			...inputFor(db, diskId, q.from, q.to, now, q.to - q.from <= 24 * HOUR, profile.lastSeen),
 			wattage,

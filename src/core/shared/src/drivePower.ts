@@ -15,6 +15,7 @@ export type PowerStateRow = {
 	// No datasheet ACTIVE figure: busy time is priced at the reading's idle wattage.
 	assumed: boolean;
 	typical?: boolean;
+	estimate_basis?: string;
 	seconds: number;
 	watts: number | null;
 	wh: number | null;
@@ -71,6 +72,7 @@ export type PowerLevel = {
 	used: boolean;
 	guess?: number | null;
 	typical?: boolean;
+	estimate_basis?: string;
 };
 
 // Power states from the highest draw to the lowest.

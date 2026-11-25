@@ -113,7 +113,14 @@ describe('GET /disks/:id/power', () => {
 			const idle = drive.states.find(r => r.priced_as === 'IDLE')!;
 			const active = drive.states.find(r => r.priced_as === 'ACTIVE')!;
 			expect(standby.typical).toBe(true);
-			expect(drive.levels).toContainEqual({ state: 'STANDBY', watts: standby.watts, used: true, typical: true });
+			expect(standby.estimate_basis).toContain('ratio');
+			expect(drive.levels).toContainEqual({
+				state: 'STANDBY',
+				watts: standby.watts,
+				used: true,
+				typical: true,
+				estimate_basis: standby.estimate_basis,
+			});
 			expect(drive.now.watts).toBe(standby.watts);
 			expect(drive.totals.saved_wh).toBeGreaterThan(0);
 			expect(drive.totals.saved_wh).toBeCloseTo(2 * (idle.watts! - standby.watts!));

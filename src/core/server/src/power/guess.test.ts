@@ -38,13 +38,13 @@ describe('withGuesses', () => {
 			typical,
 		);
 		expect(at(levels, 'ACTIVE')!.guess).toBe(12);
-		expect(at(levels, 'STANDBY')).toEqual({ state: 'STANDBY', watts: null, used: true, guess: 1.2 });
+		expect(at(levels, 'STANDBY')).toMatchObject({ state: 'STANDBY', watts: null, used: true, guess: 1.2 });
 		expect(levels.map(l => l.state)).toEqual(['ACTIVE', 'IDLE', 'STANDBY']);
 	});
 
 	test('a drive with no database entry is drawn from the typical drive', () => {
 		const levels = withGuesses([], [row('IDLE'), row('STANDBY')], typical);
-		expect(levels).toEqual([
+		expect(levels).toMatchObject([
 			{ state: 'IDLE', watts: null, used: true, guess: 5 },
 			{ state: 'STANDBY', watts: null, used: true, guess: 0.75 },
 		]);

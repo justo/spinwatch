@@ -16,7 +16,7 @@
 import type { DriveProfile, DriveSpec, DriveVariant, ProfileStateSource, RawPowerState, Tier } from '@spinwatch/shared';
 import { defaultPowerTier, normalizeRawPowerState } from '@spinwatch/shared';
 import { HDDDB, TIER_FINGERPRINT } from '../data/generated/hdddb';
-import { type TypicalPower, typicalPower } from './typical';
+import { comparablePower, distinctPowerProfiles, type TypicalPower, typicalPower } from './typical';
 
 export type { DriveProfile, DriveSpec, DriveVariant, Tier };
 
@@ -117,4 +117,27 @@ let typicalCache: TypicalPower | null = null;
 export function typicalDrivePower(): TypicalPower {
 	typicalCache ??= typicalPower(HDDDB.flatMap(spec => spec.variants ?? []));
 	return typicalCache;
+}
+
+const familyPowerCache = new Map<string, TypicalPower>();
+const rpmPowerCache = new Map<number, TypicalPower>();
+
+export function comparableDrivePower(model: string | null): TypicalPower {
+	const profile = describeDrive(model);
+	const global = typicalDrivePower();
+	if (profile.generic) return global;
+	let family = familyPowerCache.get(profile.name);
+	if (!family) {
+		const variants = HDDDB.filter(spec => spec.name === profile.name).flatMap(spec => spec.variants ?? []);
+		family = typicalPower(distinctPowerProfiles(variants));
+		familyPowerCache.set(profile.name, family);
+	}
+	const rpm = profile.variant?.rpm;
+	let rpmPower = rpm === undefined ? undefined : rpmPowerCache.get(rpm);
+	if (rpm !== undefined && !rpmPower) {
+		const variants = HDDDB.flatMap(spec => spec.variants ?? []).filter(variant => variant.rpm === rpm);
+		rpmPower = typicalPower(distinctPowerProfiles(variants));
+		rpmPowerCache.set(rpm, rpmPower);
+	}
+	return comparablePower(global, family, rpmPower);
 }

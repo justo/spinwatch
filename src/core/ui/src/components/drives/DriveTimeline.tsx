@@ -27,10 +27,10 @@ const POWER_H = 22;
 const ACTIVITY_H = 22;
 const LANE_H = 10;
 const LANE_COLORS = ['#c08cff', '#ffb35c', '#5ee6a8', '#8aa3d6'];
-function noFigure(l: { state: string; guess: number | null }): string {
+function noFigure(l: { state: string; guess: number | null; estimate_basis?: string }): string {
 	const where =
 		l.guess !== null
-			? `Drawn at about ${l.guess.toFixed(1)} W, from the typical ${l.state}-to-idle ratio across the drive database.`
+			? `Drawn at about ${l.guess.toFixed(1)} W, ${l.estimate_basis ?? 'from typical-drive wattage.'}`
 			: `Placed by order among the known levels; the drive database has too few ${l.state} figures to estimate one.`;
 	const priced =
 		l.state === 'ACTIVE'
@@ -265,7 +265,16 @@ export function DriveTimeline({
 									</>
 								) : (
 									<>
-										{l.typical ? '≈' : ''}
+										{l.typical && (
+											<InfoPopover
+												icon="≈"
+												label={`How ${l.state} is estimated`}
+												dialogLabel={`${l.state} estimate`}
+												width={280}
+											>
+												{l.estimate_basis}
+											</InfoPopover>
+										)}
 										{l.watts} W <span className="sw-dd__lvname">{l.state}</span>
 									</>
 								)}

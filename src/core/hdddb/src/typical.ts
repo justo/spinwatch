@@ -5,7 +5,8 @@ import type { DriveVariant, RawPowerState } from '@spinwatch/shared';
 export type TypicalPower = {
 	idle_w: number; // median idle draw across variants
 	variants: number; // variants the profile was derived from
-	ratios: Partial<Record<RawPowerState, { ratio: number; n: number }>>;
+	ratios: Partial<Record<RawPowerState, { ratio: number; n: number; family?: boolean }>>;
+	idleBasis?: 'family' | 'rpm';
 };
 
 // Fewer variants than this list a state, and no ratio is offered for it.
@@ -37,4 +38,33 @@ export function typicalPower(variants: DriveVariant[]): TypicalPower {
 		if (xs.length >= MIN_SAMPLES) ratios[state] = { ratio: median(xs), n: xs.length };
 	}
 	return { idle_w: refs.length ? median(refs) : 0, variants: refs.length, ratios };
+}
+
+// Several model codes can share a single manufacturer's power table.
+export function distinctPowerProfiles(variants: DriveVariant[]): DriveVariant[] {
+	const unique = new Map<string, DriveVariant>();
+	for (const variant of variants) {
+		const watts = variant.wattage;
+		if (!watts || !(watts.IDLE ?? watts.IDLE_A)) continue;
+		unique.set(JSON.stringify(Object.entries(watts).sort()), variant);
+	}
+	return [...unique.values()];
+}
+
+export function comparablePower(global: TypicalPower, family: TypicalPower, rpm?: TypicalPower): TypicalPower {
+	const idleBasis = family.variants >= MIN_SAMPLES ? 'family' : rpm && rpm.variants >= MIN_SAMPLES ? 'rpm' : undefined;
+	const ratios = { ...global.ratios };
+	for (const [state, ratio] of Object.entries(family.ratios) as [
+		RawPowerState,
+		NonNullable<TypicalPower['ratios'][RawPowerState]>,
+	][]) {
+		ratios[state] = { ...ratio, family: true };
+	}
+	return {
+		...global,
+		idle_w:
+			idleBasis === 'family' ? family.idle_w : idleBasis === 'rpm' ? (rpm?.idle_w ?? global.idle_w) : global.idle_w,
+		idleBasis,
+		ratios,
+	};
 }
