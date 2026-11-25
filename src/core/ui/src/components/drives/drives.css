@@ -115,8 +115,10 @@
 	min-height: 92px;
 	color: var(--fg-2);
 }
-.sw-dd__tile:hover {
-	background: var(--ink-2);
+@media (hover: hover) {
+	.sw-dd__tile:hover {
+		background: var(--ink-2);
+	}
 }
 .sw-dd__tile.is-selected {
 	border-color: var(--accent);
@@ -537,6 +539,13 @@
 	}
 	.sw-dd__axis > span:nth-child(even) {
 		display: none;
+	}
+	/* With the spacer cells hidden, these would fall into the label column. */
+	.sw-dd__axis {
+		grid-column: 2;
+	}
+	.sw-dd__readout {
+		grid-column: 1 / -1;
 	}
 }
 

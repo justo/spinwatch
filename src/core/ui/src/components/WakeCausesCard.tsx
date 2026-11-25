@@ -117,7 +117,11 @@ export function WakeCausesCard({ group }: { group: string }) {
 							return (
 								<tr
 									key={`${row.process}${row.source}`}
-									onPointerEnter={() => setCauseHighlight(group, { process: row.process, source: row.source })}
+									onPointerEnter={e => {
+										// On touch, enter fires as a scroll starts and the highlight would stick.
+										if (e.pointerType !== 'touch')
+											setCauseHighlight(group, { process: row.process, source: row.source });
+									}}
 									onPointerLeave={() => setCauseHighlight(group, null)}
 								>
 									<td style={{ paddingLeft: 14 }}>

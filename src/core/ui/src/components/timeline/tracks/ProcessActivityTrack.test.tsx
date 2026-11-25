@@ -277,12 +277,28 @@ describe('ProcessActivityTrack', () => {
 		expect(screen.queryByTestId('process-tooltip')).toBeNull();
 	});
 
-	// Touch has no enter/leave pair, so the tap itself has to open the readout —
-	// otherwise the process track is unreadable on a phone.
-	it('opens the tooltip on a touch tap', () => {
-		const { container } = renderTrack([ev(1, 0, 40, { containerName: 'pool2-app' })]);
-		fireEvent.pointerDown(container.querySelector('[data-testid="process-bar"]')!, { pointerType: 'touch' });
+	// Touch has no enter/leave pair, so a tap previews and a second tap opens.
+	it('previews on a touch tap and opens on the second', () => {
+		const onEmit = vi.fn();
+		const { container } = renderTrack([ev(1, 0, 40, { containerName: 'pool2-app' })], onEmit);
+		const bar = container.querySelector('[data-testid="process-bar"]')!;
+		const tap = () => {
+			fireEvent.pointerDown(bar, { pointerType: 'touch' });
+			fireEvent.click(bar);
+		};
+		tap();
 		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('pool2-app');
+		expect(onEmit).not.toHaveBeenCalled();
+		tap();
+		expect(onEmit).toHaveBeenCalledTimes(1);
+		expect(screen.queryByTestId('process-tooltip')).toBeNull();
+	});
+
+	// A swipe starts with a press; the tooltip must wait for the tap.
+	it('shows nothing on a touch press alone', () => {
+		const { container } = renderTrack([ev(1, 0, 40)]);
+		fireEvent.pointerDown(container.querySelector('[data-testid="process-bar"]')!, { pointerType: 'touch' });
+		expect(screen.queryByTestId('process-tooltip')).toBeNull();
 	});
 
 	it('merges pixel-adjacent sessions into a counted cluster', () => {

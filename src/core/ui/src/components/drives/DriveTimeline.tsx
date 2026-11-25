@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { DrivePower, PowerBin } from '@spinwatch/shared';
 import type { ActivityItemDTO, WakeEvent } from '../../api';
@@ -108,14 +108,27 @@ export function DriveTimeline({
 	const busy = busyPath(bins, box.from, ACTIVITY_H);
 	const [hover, setHover] = useState<number | null>(null);
 	const hovered = hover === null ? null : (bins[hover] ?? null);
-	// One readout for every track instead of a tooltip per bin per track.
+	const pick = (e: React.MouseEvent<Element>) => {
+		const r = e.currentTarget.getBoundingClientRect();
+		const i = binAt(bins, box.from + ((e.clientX - r.left) / Math.max(1, r.width)) * span);
+		setHover(i < 0 ? null : i);
+	};
+	// One readout for every track instead of a tooltip per bin per track. Touch picks
+	// on tap and keeps it: a moving touch is a scroll, and a lifted one has "left".
+	const touch = useRef(false);
 	const track = {
-		onPointerMove: (e: React.PointerEvent<Element>) => {
-			const r = e.currentTarget.getBoundingClientRect();
-			const i = binAt(bins, box.from + ((e.clientX - r.left) / Math.max(1, r.width)) * span);
-			setHover(i < 0 ? null : i);
+		onPointerDown: (e: React.PointerEvent<Element>) => {
+			touch.current = e.pointerType === 'touch';
 		},
-		onPointerLeave: () => setHover(null),
+		onPointerMove: (e: React.PointerEvent<Element>) => {
+			if (e.pointerType !== 'touch') pick(e);
+		},
+		onPointerLeave: (e: React.PointerEvent<Element>) => {
+			if (e.pointerType !== 'touch') setHover(null);
+		},
+		onClick: (e: React.MouseEvent<Element>) => {
+			if (touch.current) pick(e);
+		},
 	};
 	const lanes = activity ? processLanes(activityItems(activity), box) : [];
 	const day = range === 'day';
@@ -311,7 +324,10 @@ export function DriveTimeline({
 					{hovered ? (
 						<Readout bin={hovered} range={range} hour12={hour12} unknown={unknownIn(hovered, lines)} />
 					) : (
-						<span className="sw-fg-3">Point at a track for that {day ? 'minute' : 'day'}'s figures.</span>
+						<span className="sw-fg-3">
+							<span className="sw-hover-only">Point at</span>
+							<span className="sw-touch-only">Tap</span> a track for that {day ? 'minute' : 'day'}'s figures.
+						</span>
 					)}
 				</div>
 				<span />

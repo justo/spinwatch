@@ -5,6 +5,7 @@ import {
 	useMemo,
 	useRef,
 	useState,
+	type MouseEvent as ReactMouseEvent,
 	type PointerEvent as ReactPointerEvent,
 	type RefObject,
 } from 'react';
@@ -34,7 +35,7 @@ import { useTimelineInteractions } from '../hooks/useTimelineInteractions';
 import { useProcessHover } from '../ProcessHoverContext';
 import { useTimeFormat } from '../../../hooks/useTimeFormat';
 import { useStore, selectCauseHighlight, selectSelectedDetail, selectSelectedIdentityId } from '../../../store';
-import { causeFromDatum, identityFromDatum } from '../lib/processSelection';
+import { causeFromDatum, identityFromDatum, maintenanceFromDatum } from '../lib/processSelection';
 import { barMatchesCause } from '../lib/causeMatch';
 import { ClockIcon } from '../../ui/ClockIcon';
 import type { TrackRenderProps } from './TrackDefinition';
@@ -101,6 +102,8 @@ interface Tip {
 	/** The bar's viewport top and bottom: the tip sits above it, or below when there is no room. */
 	top: number;
 	bottom: number;
+	/** Opened by a tap on a bar that has a detail view: a second tap opens it. */
+	tapAgain?: boolean;
 }
 
 const TIP_GAP = 6;
@@ -173,7 +176,7 @@ export function ProcessActivityTrack({
 	}, [setHovered]);
 
 	const show = useCallback(
-		(bar: ProcessBar, target: Element, clientX: number) => {
+		(bar: ProcessBar, target: Element, clientX: number, tapAgain = false) => {
 			const r = target.getBoundingClientRect();
 			// Spotlighting the power track is a single-session affair; a cluster spans
 			// too much time for the scrim to mean anything.
@@ -182,7 +185,7 @@ export function ProcessActivityTrack({
 			// rather than something one drive did.
 			const only = bar.items.length === 1 ? bar.items[0] : null;
 			setHovered(only && isProcessBar(only) ? only : null);
-			setTip({ bar, left: tipLeft(clientX), top: r.top, bottom: r.bottom });
+			setTip({ bar, left: tipLeft(clientX), top: r.top, bottom: r.bottom, tapAgain });
 		},
 		[setHovered],
 	);
@@ -209,9 +212,19 @@ export function ProcessActivityTrack({
 	const onLeave = (e: ReactPointerEvent) => {
 		if (e.pointerType !== 'touch') close();
 	};
-	// Touch gets its tooltip on press; mouse already has one from pointerenter.
-	const onDown = (bar: ProcessBar) => (e: ReactPointerEvent) => {
-		if (e.pointerType === 'touch') show(bar, e.currentTarget, e.clientX);
+	// Touch previews on the first tap and opens on the second. Not on press: a swipe
+	// to pan or scroll starts with one, and would pop a tooltip on whatever it began over.
+	const pointerType = useRef('mouse');
+	const onDown = (e: ReactPointerEvent) => {
+		pointerType.current = e.pointerType;
+	};
+	const onTap = (bar: ProcessBar, datum: unknown, opens: boolean) => (e: ReactMouseEvent) => {
+		if (pointerType.current === 'touch' && tip?.bar.key !== bar.key) {
+			show(bar, e.currentTarget, e.clientX, opens);
+			return;
+		}
+		if (pointerType.current === 'touch') close();
+		emit({ trackId, panelId, datum, kind: 'click' });
 	};
 
 	return (
@@ -273,8 +286,8 @@ export function ProcessActivityTrack({
 						onPointerEnter={onEnter(bar)}
 						onPointerMove={onMove}
 						onPointerLeave={onLeave}
-						onPointerDown={onDown(bar)}
-						onClick={() => emit({ trackId, panelId, datum, kind: 'click' })}
+						onPointerDown={onDown}
+						onClick={onTap(bar, datum, !!(maintenanceFromDatum(datum) || cause || barIdentity !== null))}
 						style={{
 							position: 'absolute',
 							left: shapeX,
@@ -593,6 +606,7 @@ function ProcessTip({
 				    up here rather than keeping a row to itself. */}
 				{bar.open && <span style={{ color: 'var(--fg-3)' }}>· live</span>}
 			</div>
+			{tip.tapAgain && <div style={{ color: 'var(--accent)' }}>Tap again for details</div>}
 		</div>
 	);
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, lazy, Suspense, type ReactNode } from
 import { api } from './api';
 import { BrowserRouter, Navigate, Routes, Route, useLocation } from 'react-router';
 import { Tooltip } from 'react-tooltip';
+import { TouchTitles } from './components/TouchTitles';
 import { TimeFormatProvider } from './hooks/useTimeFormat';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { useSseConnection } from './hooks/useSseConnection';
@@ -210,6 +211,7 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 				<ShellDetailPanel />
 			</TimelineInteractionProvider>
 			<Tooltip id="sw-timeline-tip" float style={{ fontSize: '12px', padding: '4px 8px', zIndex: 9999 }} />
+			<TouchTitles />
 		</BrowserRouter>
 	);
 }
