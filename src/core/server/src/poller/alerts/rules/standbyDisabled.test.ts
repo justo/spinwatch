@@ -25,7 +25,7 @@ describe('standbyDisabledRule', () => {
 		expect(drafts[0]).toMatchObject({ key: `disk:${sda}`, diskId: sda, pool: 'tank', surface: 'inline' });
 		expect(drafts[0]!.title).toBe('Set never to spin down');
 		expect(drafts[0]!.detail).toBe(
-			'HDD Standby is Always On in TrueNAS, so /dev/sda will not spin down however quiet its pool gets. Set a standby time on the drive to let it sleep. The other pool members are set to 30 min.',
+			'/dev/sda has HDD Standby set to Always On. Set a standby time to let it sleep. The other pool members are set to 30 min.',
 		);
 	});
 

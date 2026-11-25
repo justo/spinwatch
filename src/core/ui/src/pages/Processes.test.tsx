@@ -2,17 +2,15 @@ import { describe, test, expect, vi, afterEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { api, type IdentityListItem } from '../api';
+import { api, type ProcessGroupItem } from '../api';
 import Processes from './Processes';
 
-function row(p: Partial<IdentityListItem>): IdentityListItem {
+function row(p: Partial<ProcessGroupItem>): ProcessGroupItem {
 	return {
-		id: 1,
-		process: 'proc',
-		raw_process: 'proc',
-		container_name: '',
-		compose_project: '',
-		compose_service: '',
+		name: 'proc',
+		members: 1,
+		raw_processes: ['proc'],
+		apps: [],
 		first_seen: 1_700_000_000,
 		last_seen: 1_700_000_000,
 		wakes: 0,
@@ -20,27 +18,29 @@ function row(p: Partial<IdentityListItem>): IdentityListItem {
 		reads: 0,
 		writes: 0,
 		pools: [],
-		program: null,
+		programs: [],
 		...p,
 	};
 }
 
 const ROWS = [
-	row({ id: 1, process: 'rsync', wakes: 3, last_seen: 1_700_000_100 }),
+	row({ name: 'rsync', wakes: 3, last_seen: 1_700_000_100 }),
 	row({
-		id: 2,
-		process: 'middlewared',
+		name: 'middlewared',
 		wakes: 9,
 		last_seen: 1_700_000_050,
-		program: { id: 'mw', label: 'TrueNAS middleware' },
+		programs: [{ id: 'mw', label: 'TrueNAS middleware' }],
 	}),
 	row({
-		id: 3,
-		process: 'smbd',
+		name: 'smbd',
+		members: 3,
+		raw_processes: ['smbd[192.0.2.1]', 'smbd[192.0.2.2]', 'smbd[192.0.2.3]'],
 		wakes: 0,
 		last_seen: 1_700_000_900,
-		compose_project: 'ix-foobar',
-		compose_service: 'web',
+		apps: [
+			{ container_name: 'foobar-web-1', compose_project: 'ix-foobar', compose_service: 'web' },
+			{ container_name: 'foobar-web-2', compose_project: 'ix-foobar', compose_service: 'web' },
+		],
 	}),
 ];
 
@@ -48,25 +48,30 @@ const names = () =>
 	screen
 		.getAllByRole('row')
 		.slice(1)
-		.map(r => within(r).getAllByRole('cell')[0]!.textContent);
+		.map(r => within(within(r).getAllByRole('cell')[0]!).getByRole('link').textContent);
 
 afterEach(() => vi.restoreAllMocks());
 
 describe('Processes page', () => {
-	test('lists every process by most wakes, each linking to its page', async () => {
-		vi.spyOn(api, 'listIdentities').mockResolvedValue(ROWS);
+	test('lists one row per process name by most wakes, each linking to its page', async () => {
+		vi.spyOn(api, 'listProcessGroups').mockResolvedValue(ROWS);
 		render(
 			<MemoryRouter>
 				<Processes />
 			</MemoryRouter>,
 		);
-		expect(await screen.findByRole('link', { name: 'middlewared' })).toHaveAttribute('href', '/processes/2');
+		expect(await screen.findByRole('link', { name: 'middlewared' })).toHaveAttribute(
+			'href',
+			'/processes/name/middlewared',
+		);
 		expect(names()).toEqual(['middlewared', 'rsync', 'smbd']);
+		expect(screen.getByText('×3')).toBeInTheDocument();
+		expect(screen.getByText('Foobar / web')).toBeInTheDocument();
 		expect(screen.getByRole('columnheader', { name: /Wakes/ })).toHaveAttribute('aria-sort', 'descending');
 	});
 
 	test('a header sorts by its column, and a second click reverses it', async () => {
-		vi.spyOn(api, 'listIdentities').mockResolvedValue(ROWS);
+		vi.spyOn(api, 'listProcessGroups').mockResolvedValue(ROWS);
 		render(
 			<MemoryRouter>
 				<Processes />
@@ -85,7 +90,7 @@ describe('Processes page', () => {
 	});
 
 	test('an empty column sorts last whichever way it is sorted', async () => {
-		vi.spyOn(api, 'listIdentities').mockResolvedValue(ROWS);
+		vi.spyOn(api, 'listProcessGroups').mockResolvedValue(ROWS);
 		render(
 			<MemoryRouter>
 				<Processes />

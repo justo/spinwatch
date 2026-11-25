@@ -3,7 +3,7 @@ import type { InspectionDisk, InspectionPool, SleepInspection } from '@spinwatch
 import { Link } from 'react-router';
 import { api } from '../api';
 import { Badge } from '../components/ui/Badge';
-import { CheckRow, ISSUE_URL } from '../components/inspection/CheckRow';
+import { CheckRow } from '../components/inspection/CheckRow';
 import { fmtDatetime, useTimeFormat } from '../hooks/useTimeFormat';
 
 const TIER: Record<string, string> = {
@@ -42,12 +42,7 @@ function DiskSection({ disk }: { disk: InspectionDisk }) {
 					{disk.model && <span className="sw-insp__model">{disk.model}</span>}
 					<span className="sw-insp__tier">{TIER.unsupported}</span>
 				</summary>
-				<div className="sw-insp__summary">
-					Power state not supported — excluded from sleep checks.{' '}
-					<a className="sw-insp__issue" href={`${ISSUE_URL}355`} target="_blank" rel="noreferrer">
-						#355
-					</a>
-				</div>
+				<div className="sw-insp__summary">Power state not supported — excluded from sleep checks.</div>
 			</details>
 		);
 	}
@@ -118,10 +113,7 @@ export default function Inspection() {
 	return (
 		<div className="sw-insp">
 			<header className="sw-insp__intro">
-				<p className="sw-sysnote">
-					Why a pool isn't sleeping and what to change. Anything costing sleep is listed first, biggest cost first, with
-					what to do about it. The rest is every other signal SpinWatch reads, including inputs not built yet.
-				</p>
+				<p className="sw-sysnote">Why a pool isn't sleeping and what to change. Warnings come first.</p>
 				{data && (
 					<div className="sw-insp__meta">
 						<span>Observed {Math.round(data.coverage_24h * 100)}% of the last 24h</span>

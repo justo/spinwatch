@@ -26,6 +26,12 @@ type Vdev struct {
 	Trim string `json:"trim,omitempty"`
 	// Which section of the config block the leaf sits in (#310).
 	Class Class `json:"class,omitempty"`
+	// The top-level vdev holding the leaf ("raidz2-0", "mirror-1"); empty for a
+	// single-disk vdev. A spare-N or replacing-N in between is not the vdev.
+	Group string `json:"group"`
+	// Whether the disk spins, so a consumer can name the SSDs it does not
+	// monitor (#310). Nil when the probe could not tell.
+	Rotational *bool `json:"rotational,omitempty"`
 }
 
 // Class is a leaf's role in its pool: what an event on it means differs by
@@ -109,8 +115,8 @@ var topLevelKeys = map[string]bool{
 	"expand": true,
 }
 
-// Indentation is deliberately not consulted: tabs versus spaces varies with how
-// the text was captured, which would make the parser depend on the transport.
+// Fields ignore indentation: tabs versus spaces varies with how the text was
+// captured, which would make field names depend on the transport.
 func fieldName(line string) (key, value string, isField bool) {
 	key, value, found := strings.Cut(strings.TrimSpace(line), ":")
 	if !found || !topLevelKeys[key] {
@@ -148,15 +154,13 @@ func parseSection(status, wanted string) string {
 	return strings.Join(parts, " ")
 }
 
-// A leaf is identified by its name being an absolute path — what -LP guarantees
-// for a device that is present — so this needs no list of container types.
-//
-// The tradeoff: a fully removed device, which zpool names by GUID, produces no
-// row. The pool's `state:` line still reports DEGRADED, so it is never silent.
 func parseVdevs(status string) (vdevs []Vdev, idleSpares []string) {
 	var (
 		inConfigBlock bool
+		sawPoolRow    bool
 		class         = ClassData
+		group         string
+		topIndent     = -1
 	)
 	for _, line := range strings.Split(status, "\n") {
 		key, _, isField := fieldName(line)
@@ -181,10 +185,30 @@ func parseVdevs(status string) (vdevs []Vdev, idleSpares []string) {
 			if class == "" {
 				class = ClassData
 			}
+			group, topIndent = "", -1
 			continue
 		}
-		if !strings.HasPrefix(fields[0], "/") {
+		indent := len(line) - len(strings.TrimLeft(line, " \t"))
+		if !sawPoolRow && !strings.HasPrefix(fields[0], "/") {
+			sawPoolRow = true
 			continue
+		}
+		if topIndent < 0 {
+			topIndent = indent
+		}
+		// OpenZFS computes child indentation independently of the vdev name.
+		// https://github.com/openzfs/zfs/blob/zfs-2.3.4/cmd/zpool/zpool_main.c#L3019-L3022
+		if !strings.HasPrefix(fields[0], "/") && !vdevGUID.MatchString(fields[0]) {
+			if indent <= topIndent {
+				topIndent, group = indent, fields[0]
+				if transientVdev.MatchString(group) {
+					group = ""
+				}
+			}
+			continue
+		}
+		if indent <= topIndent {
+			group = ""
 		}
 		state := strings.ToUpper(fields[1])
 		// AVAIL is a healthy idle spare, and an INUSE one is already reported as
@@ -196,7 +220,7 @@ func parseVdevs(status string) (vdevs []Vdev, idleSpares []string) {
 			}
 			continue
 		}
-		vdev := Vdev{Device: fields[0], State: state, Class: class}
+		vdev := Vdev{Device: fields[0], State: state, Class: class, Group: group}
 		if class == ClassSpare {
 			// No counters on a spare row: the note follows the state directly.
 			vdev.Note, vdev.Trim = splitTrimAnnotation(strings.Join(fields[2:], " "))
@@ -212,6 +236,11 @@ func parseVdevs(status string) (vdevs []Vdev, idleSpares []string) {
 	}
 	return vdevs, idleSpares
 }
+
+var (
+	transientVdev = regexp.MustCompile(`^(spare|replacing)-\d+$`)
+	vdevGUID      = regexp.MustCompile(`^[0-9]+$`)
+)
 
 // Any parenthesised group mentioning trim: "(untrimmed)", "(trim
 // unsupported)", "(trimming)", "(73% trimmed, started at ...)". Matching the

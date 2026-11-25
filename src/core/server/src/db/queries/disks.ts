@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { isPresent } from '../../presence';
 import { describeDrive } from '@spinwatch/hdddb';
+import { type PoolLeaf, memberLeaves } from './pools';
 
 // Active disks: those with an open pool membership (left_at IS NULL) in a pool
 // that is not switched off (#143), each annotated with its current state and
@@ -28,10 +29,27 @@ export function listActiveDisks(db: Database, presenceCutoff: number | null): un
     JOIN pool_memberships pm ON pm.disk_id=d.id AND pm.left_at IS NULL
     WHERE pm.pool NOT IN (SELECT pool FROM disabled_pools)
   `)
-		.all() as { last_seen_at: number | null; model: string | null }[];
+		.all() as { last_seen_at: number | null; model: string | null; device: string; pool: string | null }[];
+	const leaves = memberLeaves(db);
 	// `present` is derived, not stored: a membership stays open after a drive is
 	// pulled (#60), so it cannot answer whether the probe still sees the disk.
-	return rows.map(r => ({ ...r, present: isPresent(r.last_seen_at, presenceCutoff), profile: describeDrive(r.model) }));
+	return rows.map(r => ({
+		...r,
+		...vdevRole(leaves, r.pool, r.device),
+		present: isPresent(r.last_seen_at, presenceCutoff),
+		profile: describeDrive(r.model),
+	}));
+}
+
+// The drive's role and vdev in its pool (#310), read from the last `/pools`
+// snapshot. vdev_group is '' for a single-disk vdev and null when unknown.
+function vdevRole(
+	leaves: Map<string, PoolLeaf>,
+	pool: string | null,
+	device: string | null,
+): { vdev_class: string | null; vdev_group: string | null } {
+	const leaf = pool && device ? leaves.get(`${pool}\0${device}`) : undefined;
+	return { vdev_class: leaf?.class ?? null, vdev_group: leaf?.group ?? null };
 }
 
 // A single disk with its current device path and pool (NULL if not active).
@@ -46,9 +64,19 @@ export function getDiskById(db: Database, id: string | number, presenceCutoff: n
     LEFT JOIN pool_memberships pm ON pm.disk_id=d.id AND pm.left_at IS NULL
     WHERE d.id=?
   `)
-		.get(id) as { last_seen_at: number | null; model: string | null } | null;
+		.get(id) as {
+		last_seen_at: number | null;
+		model: string | null;
+		device: string | null;
+		pool: string | null;
+	} | null;
 	return row
-		? { ...row, present: isPresent(row.last_seen_at, presenceCutoff), profile: describeDrive(row.model) }
+		? {
+				...row,
+				...vdevRole(memberLeaves(db), row.pool, row.device),
+				present: isPresent(row.last_seen_at, presenceCutoff),
+				profile: describeDrive(row.model),
+			}
 		: null;
 }
 

@@ -100,12 +100,12 @@ export const poolAppDataRule: AlertRule = {
 			const remedy =
 				poolFacts.length > 0
 					? `Consider ${joinRemedies(poolFacts.map(f => placementCopy(f.kind).remedy))}.`
-					: `${b.pool} cannot sleep while it hosts active app data — consider moving this workload to an SSD pool.`;
+					: 'Consider moving it to an SSD pool.';
 			drafts.push({
 				key: `${b.pool}:${b.identity}`,
 				severity: 'warn',
 				title: `${b.identity} is keeping ${b.pool} awake`,
-				detail: `${b.identity}${b.isContainer ? ' (container)' : ''} has had near-continuous IO on ${b.pool} for the last ${hours}h (~${Math.round(share * 100)}% of the time). ${cause ? `${cause} ` : ''}${remedy}`,
+				detail: `${b.identity}${b.isContainer ? ' (container)' : ''} was busy on ${b.pool} ~${Math.round(share * 100)}% of the last ${hours}h. ${cause ? `${cause} ` : ''}${remedy}`,
 				pool: b.pool,
 				context: {
 					pool: b.pool,
@@ -131,7 +131,7 @@ export const poolAppDataRule: AlertRule = {
 					key: `placement:${f.kind}:${f.dataset}`,
 					severity: copy.severity,
 					title: `${pool} hosts ${copy.noun}`,
-					detail: `${describeDataset(f)} is on ${pool} — ${copy.keeps}, so ${pool} will not sleep for long while it is there. Consider ${copy.remedy}.`,
+					detail: `${describeDataset(f)} is on ${pool} and ${copy.keeps}. Consider ${copy.remedy}.`,
 					pool,
 					context: { pool, kind: f.kind, dataset: f.dataset, path: f.path },
 				});

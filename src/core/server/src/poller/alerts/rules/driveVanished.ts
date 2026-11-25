@@ -59,9 +59,9 @@ export const driveVanishedRule: AlertRule = {
 			key: String(r.disk_id),
 			severity: 'critical' as const,
 			title: `Drive missing: ${r.name}`,
-			detail: `${r.name}${r.serial ? ` (serial ${r.serial})` : ''} has an active membership in ${
+			detail: `${r.name}${r.serial ? ` (serial ${r.serial})` : ''} in ${
 				r.pool || 'no pool'
-			} but is no longer reported by the probe. Check power and cabling; if the drive was removed on purpose, acknowledge this alert.`,
+			} is no longer reported. Check power and cabling.`,
 			diskId: r.disk_id,
 			pool: r.pool || null,
 			context: { disk_id: r.disk_id, pool: r.pool || null, device: r.device, last_seen_at: r.last_seen_at },

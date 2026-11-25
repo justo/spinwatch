@@ -1,0 +1,20 @@
+  pool: pool4
+ state: ONLINE
+status: One or more devices is currently being resilvered.  The pool will
+	continue to function, possibly in a degraded state.
+action: Wait for the resilver to complete.
+  scan: resilver in progress since Sun Nov 22 22:06:58 2026
+	0B / 401M scanned, 0B / 401M issued
+	0B resilvered, 0.00% done, no estimated completion time
+config:
+
+	NAME             STATE     READ WRITE CKSUM
+	pool4            ONLINE       0     0     0
+	  mirror-0       ONLINE       0     0     0
+	    /dev/sdk     ONLINE       0     0     0  (untrimmed)
+	    /dev/sdl     ONLINE       0     0     0  (untrimmed)
+	    replacing-2  ONLINE       0     0     0
+	      /dev/sdm   ONLINE       0     0     0  (untrimmed)
+	      /dev/sdn   ONLINE       0     0     0  (untrimmed)
+
+errors: No known data errors

@@ -81,8 +81,13 @@ export type Vdev = {
 	write: number;
 	cksum: number;
 	note?: string;
-	// Absent from a probe predating #310: read as `data`.
+	// Absent from a probe predating #310: data to the peer check and SSD count,
+	// unknown to the role chip.
 	class?: VdevClass;
+	// The top-level vdev ("raidz2-0"), '' for a single-disk vdev, and whether the
+	// disk spins (#310). Absent from an older probe.
+	group?: string;
+	rotational?: boolean;
 };
 
 // The config-block section a leaf sits in (#310). A spare is sent only when

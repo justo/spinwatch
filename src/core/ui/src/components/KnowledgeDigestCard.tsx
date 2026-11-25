@@ -1,6 +1,6 @@
 import type { KbDigest } from '../api';
 import { Card } from './ui/Card';
-import { Button } from './ui/Button';
+import { CloseButton } from './ui/CloseButton';
 import { useKbDigest } from '../hooks/useKbDigest';
 
 // "Since you last looked, we identified 3 processes you were seeing as unknown,
@@ -101,15 +101,7 @@ export function KnowledgeDigestCard() {
 		: 'Since you last looked';
 
 	return (
-		<Card
-			title={title}
-			accent
-			meta={
-				<Button variant="ghost" onClick={dismiss} aria-label="Dismiss">
-					dismiss
-				</Button>
-			}
-		>
+		<Card title={title} accent meta={<CloseButton onClick={dismiss} aria-label="Dismiss" />}>
 			<div className="sw-kbdigest">
 				<p className="sw-kbdigest__intro">{intro}</p>
 				<ul className="sw-kbdigest__lines">{lines(digest)}</ul>

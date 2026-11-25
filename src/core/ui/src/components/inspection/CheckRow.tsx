@@ -7,8 +7,8 @@ import { Badge } from '../ui/Badge';
 export const ISSUE_URL = 'https://github.com/justo/spinwatch/issues/';
 
 export const VERDICT: Record<InspectionVerdict, { label: string; tone: 'warn' | 'ok' | 'info' | 'neutral' }> = {
-	flag: { label: 'Costing sleep', tone: 'warn' },
-	ok: { label: 'Clear', tone: 'ok' },
+	flag: { label: 'Warning', tone: 'warn' },
+	ok: { label: 'Pass', tone: 'ok' },
 	info: { label: 'Info', tone: 'info' },
 	unknown: { label: 'Unknown', tone: 'neutral' },
 	none: { label: 'Nothing', tone: 'neutral' },
@@ -67,14 +67,7 @@ export function CheckRow({ check }: { check: InspectionCheck }) {
 					</span>
 				</summary>
 				<div className="sw-insp__body">
-					<div className="sw-insp__summary">
-						{check.summary}{' '}
-						{check.issues.map(n => (
-							<a key={n} className="sw-insp__issue" href={`${ISSUE_URL}${n}`} target="_blank" rel="noreferrer">
-								#{n}
-							</a>
-						))}
-					</div>
+					<div className="sw-insp__summary">{check.summary}</div>
 					{check.remedy && (
 						<div className="sw-insp__remedy">
 							<span className="sw-insp__remedy-title">What to do</span> {check.remedy.text}

@@ -2695,26 +2695,34 @@ a:focus-visible {
 .sw-alert__side {
 	flex-shrink: 0;
 	display: flex;
-	flex-direction: column;
-	align-items: flex-end;
-	gap: 4px;
+	align-items: flex-start;
+	gap: 6px;
 }
-.sw-alert__ack {
+.sw-close {
 	flex-shrink: 0;
-	padding: 3px 6px 1px;
-	line-height: 1;
-	font-size: 9px;
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
+	display: inline-flex;
+	padding: 1px;
 	color: var(--fg-3);
 	background: transparent;
-	border: var(--border-1);
+	border: 0;
 	border-radius: var(--r-sm);
 	cursor: pointer;
 }
-.sw-alert__ack:hover {
+.sw-close:hover {
 	color: var(--fg-1);
-	border-color: var(--fg-3);
+	background: var(--ink-2);
+}
+.sw-alert__ack {
+	margin-top: -1px;
+}
+.sw-dash-notices {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin-top: 12px;
+}
+.sw-dash-notices:empty {
+	display: none;
 }
 .sw-alerts--empty {
 	padding: 16px 12px;
@@ -3318,8 +3326,9 @@ a:focus-visible {
 		width: 40px;
 		height: 40px;
 	}
-	.sw-alert__ack {
-		padding: 6px 10px;
+	.sw-close {
+		padding: 6px;
+		margin: -6px -6px -6px 0;
 	}
 }
 /* ── Login ───────────────────────────────────────────── */
@@ -4026,6 +4035,16 @@ a:focus-visible {
 	padding: 0;
 	border: 0;
 }
+.sw-detail-cmd-cell {
+	max-width: 32ch;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.sw-proc-members {
+	color: var(--fg-3);
+	margin-left: 6px;
+}
 
 /* Where the events actually fell. */
 .sw-strip {
@@ -4241,15 +4260,6 @@ a:focus-visible {
 	font-weight: 500;
 	color: var(--fg-1);
 }
-.sw-insp__issue {
-	font-family: var(--font-mono);
-	font-size: var(--t-xs);
-	color: var(--fg-3);
-	text-decoration: none;
-}
-.sw-insp__issue:hover {
-	color: var(--accent);
-}
 .sw-insp__status {
 	font-family: var(--font-mono);
 	font-size: var(--t-xs);
@@ -4359,9 +4369,6 @@ a:focus-visible {
 }
 .sw-insp__body {
 	margin-top: 4px;
-}
-.sw-insp__body .sw-insp__issue + .sw-insp__issue {
-	margin-left: 6px;
 }
 .sw-insp__pool > summary {
 	cursor: pointer;
@@ -4710,6 +4717,24 @@ a:focus-visible {
 .sw-remedy__more:hover,
 .sw-remedy__links a:hover {
 	color: var(--accent-bright);
+}
+.sw-remedy__how {
+	background: none;
+	border: 0;
+	padding: 0;
+	font: inherit;
+	color: var(--accent);
+	cursor: pointer;
+}
+.sw-remedy__how:hover {
+	color: var(--accent-bright);
+}
+.sw-remedy__how-steps {
+	margin: 0 0 8px;
+	padding-left: 18px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
 }
 .sw-remedy__key,
 .sw-remedy__stage {

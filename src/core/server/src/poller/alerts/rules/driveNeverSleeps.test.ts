@@ -45,7 +45,7 @@ describe('driveNeverSleepsRule', () => {
 		expect(drafts).toHaveLength(1);
 		expect(drafts[0]!.key).toBe('pool:tank');
 		expect(drafts[0]!.title).toBe('tank stopped sleeping after restart');
-		expect(drafts[0]!.detail).toContain('HDD Standby value');
+		expect(drafts[0]!.detail).toContain('Change HDD Standby');
 		expect(drafts[0]!.severity).toBe('warn');
 	});
 

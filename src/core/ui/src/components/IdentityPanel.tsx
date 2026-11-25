@@ -124,8 +124,7 @@ function MaintenanceBody({ sel, hour12 }: { sel: MaintenanceSelection; hour12: b
 	return (
 		<>
 			<div className="sw-detail-note" data-testid="maintenance-note">
-				ZFS maintenance runs inside the kernel: it has no process, no command line and touches no files, so it cannot be
-				attributed the way an application can. What is known is when it ran.
+				ZFS maintenance runs inside the kernel, so it has no process or files to show.
 			</div>
 			<Section title="FACTS">
 				<Field label="operation" mono>

@@ -84,22 +84,18 @@ const check = (db: Db, opts: Partial<TimerResetOptions> = {}, diskId = 1) =>
 const fact = (c: ReturnType<typeof check>, label: string) => c.facts.find(f => f.label === label)?.value;
 
 describe('timer reset row (#409)', () => {
-	test('flags a drive spinning through a quiet stretch past the bar, and names every candidate', () => {
+	test('flags a drive spinning through a quiet stretch past the bar', () => {
 		const db = setup();
 		const id = drive(db, '/dev/sda');
 		platter(db, id, day(`i${'q'.repeat(45)}i${'q'.repeat(9)}`));
 		const c = check(db);
 		expect(c).toMatchObject({ id: 'timer_reset', status: 'shipped', verdict: 'flag', issues: [409] });
-		expect(c.summary).toStartWith(
-			'Spinning with no platter I/O for 45 min, beyond the expected standby window for its 30 min timer.',
+		expect(c.summary).toBe(
+			'Spinning with no platter I/O for 45 min, past its 30 min standby timer. Something may be resetting the idle timer without moving data.',
 		);
-		expect(c.summary).toContain('Commands may be resetting its idle timer without moving data');
-		expect(c.summary).toContain('temperature or SMART polling');
-		expect(c.summary).toContain('a daily identity read and a 6-hourly EPC read');
-		expect(c.summary).toContain('#416');
-		expect(c.summary).toEndWith('SpinWatch’s per-tick poll is a single CHECK POWER MODE (#414).');
+		expect(c.summary).not.toContain('#');
 		expect(fact(c, 'HDD Standby')).toBe('30 min');
-		expect(fact(c, 'Flags past')).toBe('41 min 30 s (the timer, 10 min grace, one 30 s poll and one minute)');
+		expect(fact(c, 'Flags past')).toBe('41 min 30 s');
 		expect(fact(c, 'Longest quiet, spinning')).toBe('45 min, from 55 min ago to 10 min ago');
 		expect(fact(c, 'Ended by')).toBe('platter I/O');
 		expect(fact(c, 'Platter measured')).toBe('100% of the window');
@@ -186,11 +182,11 @@ describe('timer reset row (#409)', () => {
 		const db = setup();
 		platter(db, drive(db, '/dev/sda', '5'), day(`i${'q'.repeat(13)}i`));
 		const short = check(db);
-		expect(fact(short, 'Flags past')).toBe('11 min 30 s (the timer, 5 min grace, one 30 s poll and one minute)');
+		expect(fact(short, 'Flags past')).toBe('11 min 30 s');
 		expect(short.verdict).toBe('flag');
 		const long = setup();
 		platter(long, drive(long, '/dev/sda', '120'), day(`i${'q'.repeat(60)}i`));
-		expect(fact(check(long), 'Flags past')).toBe('2h 21m (the timer, 20 min grace, one 30 s poll and one minute)');
+		expect(fact(check(long), 'Flags past')).toBe('2h 21m');
 	});
 
 	test('a drive that slept late still flags, and says sleep ended the stretch', () => {
@@ -211,7 +207,6 @@ describe('timer reset row (#409)', () => {
 		insertState(db, '/dev/sda', 'ACTIVE', 'spinning', NOW - 20 * M);
 		const c = check(db);
 		expect(c.verdict).toBe('flag');
-		expect(c.summary).toContain('reduced-RPM idle, which is still awake');
 		expect(fact(c, 'Power state')).toBe('spinning and reduced-RPM idle, awake throughout');
 	});
 
@@ -222,7 +217,7 @@ describe('timer reset row (#409)', () => {
 		expect(check(db).verdict).toBe('flag');
 		const slow = check(db, { pollIntervalSeconds: 120 });
 		expect(slow.verdict).toBe('none');
-		expect(fact(slow, 'Flags past')).toBe('43 min (the timer, 10 min grace, one 2 min poll and one minute)');
+		expect(fact(slow, 'Flags past')).toBe('43 min');
 	});
 
 	test('busy device time counts as I/O even with no completed request', () => {
@@ -240,52 +235,20 @@ describe('timer reset row (#409)', () => {
 			return check(db);
 		};
 
-		test('disabled: preserves candidates without inferring that HDD Standby is disabled', () => {
+		test('disabled: still flags, and shows it as a fact', () => {
 			const c = quiet({ supported: true, standby_z: { enabled: false, ms: 0 } });
 			expect(c.verdict).toBe('flag');
-			expect(c.summary).toContain('The drive reports EPC Standby Z disabled; it may still honour HDD Standby.');
-			expect(c.summary).toContain('Candidates');
-			expect(c.summary).not.toContain('may never have taken');
 			expect(fact(c, 'Drive reports (EPC Standby Z)')).toBe('disabled');
 		});
 
-		test('a different value: names it', () => {
-			const c = quiet({ supported: true, standby_z: { enabled: true, ms: 3_600_000 } });
-			expect(c.summary).toContain(
-				'The drive reports EPC Standby Z as 1h; this does not verify the 30 min HDD Standby timer.',
-			);
-			expect(c.summary).toContain('Candidates');
-			expect(c.summary).not.toContain('may never have taken');
+		test('a value: shows it as a fact', () => {
+			expect(
+				fact(quiet({ supported: true, standby_z: { enabled: true, ms: 1_800_000 } }), 'Drive reports (EPC Standby Z)'),
+			).toBe('30 min');
 		});
 
-		test('the same value: the candidates stand', () => {
-			const c = quiet({ supported: true, standby_z: { enabled: true, ms: 1_800_000 } });
-			expect(c.summary).toContain('Candidates');
-			expect(fact(c, 'Drive reports (EPC Standby Z)')).toBe('30 min');
-		});
-
-		test('no EPC: the candidates stand, and nothing is claimed about the drive', () => {
-			const c = quiet({ supported: false });
-			expect(c.summary).toContain('Candidates');
-			expect(fact(c, 'Drive reports (EPC Standby Z)')).toBeUndefined();
-		});
-	});
-
-	describe('history from before the CHECK POWER MODE poll (#414)', () => {
-		test('a stretch older than the first light poll says it may be SpinWatch’s old IDENTIFY', () => {
-			const db = setup();
-			platter(db, drive(db, '/dev/sda'), day(`i${'q'.repeat(45)}i`));
-			const c = check(db, { powerPollSince: NOW - 10 * M });
-			expect(c.summary).toContain('This stretch predates SpinWatch’s CHECK POWER MODE poll (#414)');
-			expect(c.summary).toContain('IDENTIFY');
-		});
-
-		test('a probe that never advertised it may still be the cause', () => {
-			const db = setup();
-			platter(db, drive(db, '/dev/sda'), day(`i${'q'.repeat(45)}i`));
-			expect(check(db, { powerPollSince: null }).summary).toContain(
-				'This probe does not report the CHECK POWER MODE poll (#414)',
-			);
+		test('no EPC: nothing is claimed about the drive', () => {
+			expect(fact(quiet({ supported: false }), 'Drive reports (EPC Standby Z)')).toBeUndefined();
 		});
 	});
 

@@ -49,9 +49,7 @@ export default function ChangeMarkers() {
 
 	return (
 		<div className="sw-cmk">
-			<p className="sw-sysnote">
-				Changes SpinWatch detected, and ones you mark yourself, with how sleep and wakes compared before and after each.
-			</p>
+			<p className="sw-sysnote">Sleep and wakes before and after each change.</p>
 
 			<section className="sw-card">
 				<header className="sw-card__head">

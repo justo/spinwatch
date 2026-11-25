@@ -1,6 +1,13 @@
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
-import { getIdentityDetail, getIdentityEvents, listIdentities } from '../../db/queries/identities';
+import {
+	getIdentityDetail,
+	getIdentityEvents,
+	getProcessGroupDetail,
+	getProcessGroupEvents,
+	listIdentities,
+	listProcessGroups,
+} from '../../db/queries/identities';
 import { guidanceView, programById } from '../../poller/attribution/knowledge/registry';
 
 const DEFAULT_EVENTS = 500;
@@ -21,7 +28,7 @@ export function identitiesRoutes(db: Database) {
 
 	app.get('/identities', c =>
 		c.json(
-			listIdentities(db).map(({ known_cause, ...r }) => {
+			listIdentities(db).map(({ known_cause, command_line: _command, user_id: _user, cgroup_path: _cgroup, ...r }) => {
 				const program = known_cause ? programById(known_cause) : undefined;
 				return { ...r, program: program ? { id: program.id, label: program.label } : null };
 			}),
@@ -44,6 +51,7 @@ export function identitiesRoutes(db: Database) {
 			// panel says so rather than silently showing an unrecognised identity,
 			// since the two states have very different causes.
 			stale_cause: detail.identity.known_cause && !program ? detail.identity.known_cause : null,
+			group_size: detail.groupSize,
 			audit: detail.audit,
 			activity: detail.activity,
 			// Stored, unlike `program` above: a rename is a real change to what
@@ -53,13 +61,53 @@ export function identitiesRoutes(db: Database) {
 	});
 
 	// Capped rather than paged: the page draws the whole set at once.
+	const limitOf = (raw: string | undefined): number => {
+		const asked = Number.parseInt(raw ?? '', 10);
+		return Number.isFinite(asked) ? Math.min(Math.max(asked, 1), MAX_EVENTS) : DEFAULT_EVENTS;
+	};
+
 	app.get('/identities/:id/events', c => {
 		const id = Number.parseInt(c.req.param('id'), 10);
 		if (!Number.isFinite(id)) return c.json({ error: 'bad id' }, 400);
-		const asked = Number.parseInt(c.req.query('limit') ?? '', 10);
-		const limit = Number.isFinite(asked) ? Math.min(Math.max(asked, 1), MAX_EVENTS) : DEFAULT_EVENTS;
-		return c.json(getIdentityEvents(db, id, limit));
+		return c.json(getIdentityEvents(db, id, limitOf(c.req.query('limit'))));
 	});
+
+	// Every identity listed under one name (#573): what the Processes page shows by default.
+	app.get('/process-groups', c =>
+		c.json(
+			listProcessGroups(db).map(({ known_causes, ...g }) => ({
+				...g,
+				programs: known_causes.flatMap(id => {
+					const p = programById(id);
+					return p ? [{ id: p.id, label: p.label }] : [];
+				}),
+			})),
+		),
+	);
+
+	app.get('/process-groups/:name', c => {
+		const detail = getProcessGroupDetail(db, c.req.param('name'));
+		if (!detail) return c.json({ error: 'not found' }, 404);
+		const causes = [...new Set(detail.members.flatMap(m => (m.known_cause ? [m.known_cause] : [])))];
+		return c.json({
+			name: detail.name,
+			activity: detail.activity,
+			attachments: detail.attachments,
+			programs: causes.flatMap(id => {
+				const p = programById(id);
+				return p ? [guidanceView(p)] : [];
+			}),
+			stale_causes: causes.filter(id => !programById(id)),
+			members: detail.members.map(({ known_cause, ...m }) => {
+				const p = known_cause ? programById(known_cause) : undefined;
+				return { ...m, program: p ? { id: p.id, label: p.label } : null };
+			}),
+		});
+	});
+
+	app.get('/process-groups/:name/events', c =>
+		c.json(getProcessGroupEvents(db, c.req.param('name'), limitOf(c.req.query('limit')))),
+	);
 
 	return app;
 }
