@@ -151,7 +151,7 @@ async function stubData(page: Page) {
 	await page.route(/\/api\/compat$/, r => r.fulfill({ json: { ok: true, checks: [] } }));
 }
 
-// `.sw-main` is overflow:hidden, so content wider than the shell is cropped
+// `.sw-main` clips overflow, so content wider than the shell is cropped
 // rather than growing the document — measure the scrolling column too.
 async function overflow(page: Page) {
 	return page.evaluate(() => {

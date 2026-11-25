@@ -29,6 +29,7 @@ describe('RemedyCard', () => {
 		expect(within(why).getByText(/backup-1/)).toBeInTheDocument();
 		expect(within(why).getByText(/beyond the expected standby window for its 30 min timer/)).toBeInTheDocument();
 		expect(within(why).getByRole('link', { name: 'Details' })).toHaveAttribute('href', '/inspection');
+		expect(why.nextElementSibling).toHaveClass('sw-remedy__paths');
 		expect(screen.getByText(/Unloads the drivetemp/)).toBeInTheDocument();
 		expect(screen.getByText('No SATA disk temperatures in TrueNAS.')).toBeInTheDocument();
 		expect(screen.getByRole('link', { name: 'NAS-137887 (upstream bug)' })).toHaveAttribute(
@@ -102,7 +103,7 @@ describe('RemedyCard', () => {
 		await userEvent.click(screen.getByRole('tab', { name: 'SpinWatch managed' }));
 		const managed = container.querySelector('[data-path="managed"]') as HTMLElement;
 		expect(within(managed).getByRole('button', { name: 'Apply fix' })).toBeDisabled();
-		expect(within(managed).getByText(/SYSTEM_CRON_WRITE role, entered below/)).toBeInTheDocument();
+		expect(within(managed).getByText(/SYSTEM_CRON_WRITE role, entered above/)).toBeInTheDocument();
 	});
 
 	test('undo sits behind a disclosure and carries the reload command', () => {
@@ -142,6 +143,21 @@ describe('RemedyCard', () => {
 		expect(container.querySelector('[data-section="version"]')).toHaveTextContent('this NAS runs 26.0.0');
 	});
 
+	test('an applied fix is edged green, an offered one orange', () => {
+		const applied: RemedyView['status'] = {
+			state: 'applied_by_spinwatch',
+			summary: '',
+			facts: [],
+			in_effect: true,
+			confirmed: true,
+		};
+		const { container, unmount } = show(remedyFixture({ offered: true, status: applied }));
+		expect(container.querySelector('article')).toHaveClass('is-applied');
+		expect(container.querySelector('article')).not.toHaveClass('is-offered');
+		unmount();
+		expect(show(remedyFixture({ offered: true })).container.querySelector('article')).toHaveClass('is-offered');
+	});
+
 	test('names the status', () => {
 		show(remedyFixture());
 		expect(screen.getByText('Status unknown')).toBeInTheDocument();
@@ -154,6 +170,8 @@ describe('RemedyCard', () => {
 			);
 			const note = container.querySelector('[data-section="outlives"]') as HTMLElement;
 			expect(note).toHaveTextContent('Stopping or uninstalling SpinWatch leaves this fix in place.');
+			// Only the managed path: a fix applied by hand was never SpinWatch's to remove.
+			expect(note.closest('[role="tabpanel"]')).toHaveAttribute('data-path', 'managed');
 			unmount();
 		}
 	});

@@ -115,8 +115,10 @@
 	min-height: 92px;
 	color: var(--fg-2);
 }
-.sw-dd__tile:hover {
-	background: var(--ink-2);
+@media (hover: hover) {
+	.sw-dd__tile:hover {
+		background: var(--ink-2);
+	}
 }
 .sw-dd__tile.is-selected {
 	border-color: var(--accent);
@@ -153,16 +155,11 @@
 	color: var(--fg-0);
 }
 .sw-dd__mini {
-	display: flex;
-	height: 8px;
-	gap: 1px;
+	display: block;
 	width: 100%;
 	background: var(--ink-0);
 	border: 1px solid var(--ink-3);
-	overflow: hidden;
-}
-.sw-dd__mini > span {
-	flex: 1 1 0;
+	box-sizing: border-box;
 }
 
 .sw-dd__state {
@@ -293,15 +290,6 @@
 	align-items: center;
 	gap: 10px;
 }
-.sw-dd__chip {
-	font-size: 10px;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
-	color: var(--fg-2);
-	border: 1px dashed var(--ink-4);
-	border-radius: var(--r-sm);
-	padding: 1px 6px;
-}
 .sw-dd__bar-stats {
 	display: flex;
 	flex-wrap: wrap;
@@ -337,9 +325,6 @@
 	align-self: start;
 	padding-top: 4px;
 	line-height: 1.4;
-}
-.sw-dd__sub {
-	letter-spacing: 0;
 }
 .sw-dd__track {
 	display: block;
@@ -538,19 +523,18 @@
 	.sw-dd__axis > span:nth-child(even) {
 		display: none;
 	}
+	/* With the spacer cells hidden, these would fall into the label column. */
+	.sw-dd__axis {
+		grid-column: 2;
+	}
+	.sw-dd__readout {
+		grid-column: 1 / -1;
+	}
 }
 
 .sw-dd__level.is-unknown {
 	stroke: var(--warn);
 	stroke-dasharray: 2 4;
-}
-.sw-dd__q {
-	color: var(--warn);
-	cursor: help;
-	border-radius: var(--r-sm);
-}
-.sw-dd__q:focus-visible {
-	outline: 1px solid var(--accent);
 }
 
 /* Power, IO attribution and the panels below the timeline. */

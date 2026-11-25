@@ -209,8 +209,10 @@ a {
 	color: var(--accent);
 	text-decoration: none;
 }
-a:hover {
-	color: var(--accent-bright);
+@media (hover: hover) {
+	a:hover {
+		color: var(--accent-bright);
+	}
 }
 a:focus-visible {
 	outline: 1px solid var(--accent);
@@ -588,9 +590,11 @@ a:focus-visible {
 		background var(--dur-fast),
 		color var(--dur-fast);
 }
-.sw-nav-item:hover {
-	background: var(--ink-2);
-	color: var(--fg-1);
+@media (hover: hover) {
+	.sw-nav-item:hover {
+		background: var(--ink-2);
+		color: var(--fg-1);
+	}
 }
 .sw-nav-item.is-active {
 	background: var(--ink-2);
@@ -650,9 +654,11 @@ a:focus-visible {
 		color var(--dur-fast);
 	width: fit-content;
 }
-.sw-probe-link:hover {
-	background: var(--ink-2);
-	color: var(--accent);
+@media (hover: hover) {
+	.sw-probe-link:hover {
+		background: var(--ink-2);
+		color: var(--accent);
+	}
 }
 
 .sw-live-dot {
@@ -735,9 +741,11 @@ a:focus-visible {
 		background var(--dur-fast),
 		color var(--dur-fast);
 }
-.sw-menu-btn:hover {
-	background: var(--ink-2);
-	color: var(--fg-0);
+@media (hover: hover) {
+	.sw-menu-btn:hover {
+		background: var(--ink-2);
+		color: var(--fg-0);
+	}
 }
 .sw-menu-btn:focus-visible {
 	outline: 1px solid var(--accent);
@@ -903,25 +911,31 @@ a:focus-visible {
 	border: 1px solid var(--accent);
 	text-transform: uppercase;
 }
-.sw-btn--primary:hover:not(:disabled) {
-	background: var(--accent-bright);
+@media (hover: hover) {
+	.sw-btn--primary:hover:not(:disabled) {
+		background: var(--accent-bright);
+	}
 }
 .sw-btn--secondary {
 	background: var(--ink-2);
 	color: var(--fg-1);
 	border: var(--border-1);
 }
-.sw-btn--secondary:hover:not(:disabled) {
-	background: var(--ink-3);
+@media (hover: hover) {
+	.sw-btn--secondary:hover:not(:disabled) {
+		background: var(--ink-3);
+	}
 }
 .sw-btn--ghost {
 	background: transparent;
 	color: var(--fg-2);
 	border: 1px solid transparent;
 }
-.sw-btn--ghost:hover:not(:disabled) {
-	background: var(--ink-2);
-	color: var(--fg-1);
+@media (hover: hover) {
+	.sw-btn--ghost:hover:not(:disabled) {
+		background: var(--ink-2);
+		color: var(--fg-1);
+	}
 }
 
 /* ── Badges ──────────────────────────────────────────── */
@@ -1045,8 +1059,10 @@ a:focus-visible {
 	border-bottom: 1px solid rgba(51, 65, 85, 0.4);
 	vertical-align: middle;
 }
-.data-table tbody tr:hover {
-	background: rgba(255, 255, 255, 0.02);
+@media (hover: hover) {
+	.data-table tbody tr:hover {
+		background: rgba(255, 255, 255, 0.02);
+	}
 }
 .table-mono {
 	font-family: ui-monospace, monospace;
@@ -1194,8 +1210,10 @@ a:focus-visible {
 	font-weight: 600;
 	cursor: pointer;
 }
-.btn-primary:hover:not(:disabled) {
-	filter: brightness(0.88);
+@media (hover: hover) {
+	.btn-primary:hover:not(:disabled) {
+		filter: brightness(0.88);
+	}
 }
 .btn-primary:disabled {
 	opacity: 0.45;
@@ -1211,9 +1229,11 @@ a:focus-visible {
 	font-size: 13px;
 	cursor: pointer;
 }
-.btn-secondary:hover:not(:disabled) {
-	color: var(--color-text);
-	border-color: var(--color-text);
+@media (hover: hover) {
+	.btn-secondary:hover:not(:disabled) {
+		color: var(--color-text);
+		border-color: var(--color-text);
+	}
 }
 .btn-secondary:disabled {
 	opacity: 0.35;
@@ -1460,8 +1480,10 @@ a:focus-visible {
 	line-height: 1;
 	padding: 0 2px;
 }
-.sw-platform-advisory-dismiss:hover {
-	color: var(--fg-1);
+@media (hover: hover) {
+	.sw-platform-advisory-dismiss:hover {
+		color: var(--fg-1);
+	}
 }
 .sw-platform-advisory code {
 	font-family: var(--font-mono);
@@ -1548,9 +1570,11 @@ a:focus-visible {
 	padding: 7px 10px;
 	cursor: pointer;
 }
-.sw-tab:not(.sw-tab--on):hover {
-	color: var(--fg-1);
-	border-bottom-color: var(--ink-4);
+@media (hover: hover) {
+	.sw-tab:not(.sw-tab--on):hover {
+		color: var(--fg-1);
+		border-bottom-color: var(--ink-4);
+	}
 }
 .sw-tab--on {
 	color: var(--accent);
@@ -1650,8 +1674,10 @@ a:focus-visible {
 	color: var(--ink-0);
 	border: 1px solid var(--alert);
 }
-.sw-btn--danger:hover:not(:disabled) {
-	background: color-mix(in oklab, var(--alert) 80%, white);
+@media (hover: hover) {
+	.sw-btn--danger:hover:not(:disabled) {
+		background: color-mix(in oklab, var(--alert) 80%, white);
+	}
 }
 /* Outline sibling of --danger, for a destructive action that has not been
  * confirmed yet: it reads as available rather than as a warning being shouted,
@@ -1662,9 +1688,11 @@ a:focus-visible {
 	color: var(--alert);
 	border: 1px solid var(--alert-2);
 }
-.sw-btn--danger-outline:hover:not(:disabled) {
-	background: color-mix(in oklab, var(--alert) 12%, transparent);
-	border-color: var(--alert);
+@media (hover: hover) {
+	.sw-btn--danger-outline:hover:not(:disabled) {
+		background: color-mix(in oklab, var(--alert) 12%, transparent);
+		border-color: var(--alert);
+	}
 }
 .sw-account-form {
 	display: grid;
@@ -1701,8 +1729,10 @@ a:focus-visible {
 	margin-right: 10px;
 	cursor: pointer;
 }
-.sw-db-file::file-selector-button:hover {
-	background: var(--ink-3);
+@media (hover: hover) {
+	.sw-db-file::file-selector-button:hover {
+		background: var(--ink-3);
+	}
 }
 
 /* ── Modal ───────────────────────────────────────────────────────────────────
@@ -1900,9 +1930,11 @@ a:focus-visible {
 	color: var(--fg-3);
 	transition: all var(--dur-fast);
 }
-.prb-chip:hover {
-	background: var(--ink-2);
-	color: var(--fg-2);
+@media (hover: hover) {
+	.prb-chip:hover {
+		background: var(--ink-2);
+		color: var(--fg-2);
+	}
 }
 .prb-chip.is-on {
 	background: var(--ink-3);
@@ -1957,8 +1989,10 @@ a:focus-visible {
 	padding: 1px 12px;
 	cursor: pointer;
 }
-.prb-log-entry:hover {
-	background: var(--ink-2);
+@media (hover: hover) {
+	.prb-log-entry:hover {
+		background: var(--ink-2);
+	}
 }
 .prb-log-entry.is-expanded {
 	background: var(--ink-2);
@@ -1974,8 +2008,10 @@ a:focus-visible {
 .prb-log-entry--error {
 	background: color-mix(in oklab, var(--alert) 6%, transparent);
 }
-.prb-log-entry--error:hover {
-	background: color-mix(in oklab, var(--alert) 11%, transparent);
+@media (hover: hover) {
+	.prb-log-entry--error:hover {
+		background: color-mix(in oklab, var(--alert) 11%, transparent);
+	}
 }
 .prb-log-entry--warn {
 	background: color-mix(in oklab, var(--warn) 4%, transparent);
@@ -2156,8 +2192,10 @@ a:focus-visible {
 	padding: 10px 14px;
 	transition: background var(--dur-fast);
 }
-.ds-pool-head:hover {
-	background: var(--ink-2);
+@media (hover: hover) {
+	.ds-pool-head:hover {
+		background: var(--ink-2);
+	}
 }
 .ds-pool-title-row {
 	display: flex;
@@ -2328,8 +2366,10 @@ a:focus-visible {
 	transition: opacity var(--dur-fast);
 	opacity: 0.65;
 }
-.ds-wake-dot:hover {
-	opacity: 1;
+@media (hover: hover) {
+	.ds-wake-dot:hover {
+		opacity: 1;
+	}
 }
 
 .ds-wake-tip {
@@ -2418,8 +2458,10 @@ a:focus-visible {
 .sw-table tbody tr {
 	transition: background var(--dur-fast);
 }
-.sw-table tbody tr:hover td {
-	background: var(--ink-2);
+@media (hover: hover) {
+	.sw-table tbody tr:hover td {
+		background: var(--ink-2);
+	}
 }
 .sw-table__num,
 .sw-table th.sw-table__num {
@@ -2432,9 +2474,13 @@ a:focus-visible {
 	align-items: center;
 	gap: 4px;
 }
-.sw-sort:hover,
 .sw-sort.is-active {
 	color: var(--fg-0);
+}
+@media (hover: hover) {
+	.sw-sort:hover {
+		color: var(--fg-0);
+	}
 }
 .sw-sort:focus-visible {
 	outline: 1px solid var(--accent);
@@ -2574,8 +2620,10 @@ a:focus-visible {
 .sw-wake-table tbody tr {
 	cursor: default;
 }
-.sw-wake-table tbody tr:hover td {
-	background: transparent;
+@media (hover: hover) {
+	.sw-wake-table tbody tr:hover td {
+		background: transparent;
+	}
 }
 .sw-wake-pid {
 	font-size: 10px;
@@ -2708,9 +2756,11 @@ a:focus-visible {
 	border-radius: var(--r-sm);
 	cursor: pointer;
 }
-.sw-close:hover {
-	color: var(--fg-1);
-	background: var(--ink-2);
+@media (hover: hover) {
+	.sw-close:hover {
+		color: var(--fg-1);
+		background: var(--ink-2);
+	}
 }
 .sw-alert__ack {
 	margin-top: -1px;
@@ -2787,8 +2837,10 @@ a:focus-visible {
 	cursor: pointer;
 	user-select: none;
 	transition: background var(--dur-fast);
-	&:hover {
-		background: var(--ink-2);
+	@media (hover: hover) {
+		&:hover {
+			background: var(--ink-2);
+		}
 	}
 }
 .tlx-dot {
@@ -2860,9 +2912,11 @@ a:focus-visible {
 		background var(--dur-fast),
 		color var(--dur-fast);
 }
-.tlx-toolbar-btn:hover {
-	background: var(--ink-3);
-	color: var(--fg-1);
+@media (hover: hover) {
+	.tlx-toolbar-btn:hover {
+		background: var(--ink-3);
+		color: var(--fg-1);
+	}
 }
 
 /* Per-pool grouping inside the stack. */
@@ -2950,8 +3004,10 @@ a:focus-visible {
 	font-family: var(--font-mono);
 	font-size: 11px;
 }
-.tlx-ev:hover {
-	background: var(--ink-2);
+@media (hover: hover) {
+	.tlx-ev:hover {
+		background: var(--ink-2);
+	}
 }
 .tlx-ev + .tlx-ev {
 	border-top: 1px solid color-mix(in oklab, var(--ink-3) 55%, transparent);
@@ -3056,8 +3112,24 @@ a:focus-visible {
 
 @media (max-width: 768px) {
 	/* Shell: single column; sidebar lifts out into an overlay drawer. */
+	/* The document scrolls on a phone, not .sw-content: an inner scroller keeps
+	   Safari's toolbar from collapsing and from drawing content behind it. */
 	.sw-app {
 		grid-template-columns: 1fr;
+		height: auto;
+		min-height: 100dvh;
+	}
+	.sw-main {
+		overflow: visible;
+		overflow-x: clip;
+	}
+	.sw-content {
+		overflow: visible;
+	}
+	.sw-topbar {
+		position: sticky;
+		top: 0;
+		z-index: 50;
 	}
 
 	.sw-sidebar {
@@ -3243,8 +3315,10 @@ a:focus-visible {
 	.sw-table--stack tr + tr {
 		margin-top: 8px;
 	}
-	.sw-table--stack tbody tr:hover td {
-		background: transparent;
+	@media (hover: hover) {
+		.sw-table--stack tbody tr:hover td {
+			background: transparent;
+		}
 	}
 	/* A label gutter rather than space-between: a cell can hold several inline
 	   pieces (process · container, a value and its badge), and space-between
@@ -3522,8 +3596,10 @@ a:focus-visible {
 	text-decoration: none;
 	border-bottom: 1px solid var(--ink-4);
 }
-.sw-compat__banner-link:hover {
-	color: var(--fg-1);
+@media (hover: hover) {
+	.sw-compat__banner-link:hover {
+		color: var(--fg-1);
+	}
 }
 
 /* ── System page ─────────────────────────────────────── */
@@ -3719,9 +3795,11 @@ a:focus-visible {
 	text-decoration-color: var(--fg-4);
 	cursor: pointer;
 }
-.sw-drawer-name--link:hover {
-	color: var(--accent);
-	text-decoration-color: var(--accent);
+@media (hover: hover) {
+	.sw-drawer-name--link:hover {
+		color: var(--accent);
+		text-decoration-color: var(--accent);
+	}
 }
 
 .sw-drawer-name-row {
@@ -3769,9 +3847,11 @@ a:focus-visible {
 	cursor: pointer;
 	transition: color var(--dur-fast) var(--ease-out);
 }
-.sw-drawer-close:hover {
-	color: var(--fg-0);
-	border-color: var(--fg-4);
+@media (hover: hover) {
+	.sw-drawer-close:hover {
+		color: var(--fg-0);
+		border-color: var(--fg-4);
+	}
 }
 
 .sw-drawer-body {
@@ -3858,9 +3938,11 @@ a:focus-visible {
 	color: var(--accent);
 	text-decoration: none;
 }
-.sw-detail-links a:hover {
-	color: var(--accent-bright);
-	text-decoration: underline;
+@media (hover: hover) {
+	.sw-detail-links a:hover {
+		color: var(--accent-bright);
+		text-decoration: underline;
+	}
 }
 
 /* A #236 schedule match, set above the guidance it names. */
@@ -3958,9 +4040,11 @@ a:focus-visible {
 	border-radius: var(--r-sm);
 	cursor: pointer;
 }
-.sw-detail-copy:hover {
-	color: var(--accent);
-	border-color: var(--accent-dim);
+@media (hover: hover) {
+	.sw-detail-copy:hover {
+		color: var(--accent);
+		border-color: var(--accent-dim);
+	}
 }
 
 /* ── Activity ── */
@@ -4012,9 +4096,11 @@ a:focus-visible {
 	cursor: pointer;
 	text-align: left;
 }
-.sw-detail-switch:hover,
-.sw-detail-back:hover {
-	text-decoration: underline;
+@media (hover: hover) {
+	.sw-detail-switch:hover,
+	.sw-detail-back:hover {
+		text-decoration: underline;
+	}
 }
 .sw-detail-switch span {
 	color: var(--fg-3);
@@ -4195,10 +4281,12 @@ a:focus-visible {
 	cursor: pointer;
 	border-bottom: 1px dotted var(--fg-4);
 }
-.sw-linkish:hover,
-.sw-linkish:hover span {
-	color: var(--accent);
-	border-bottom-color: var(--accent);
+@media (hover: hover) {
+	.sw-linkish:hover,
+	.sw-linkish:hover span {
+		color: var(--accent);
+		border-bottom-color: var(--accent);
+	}
 }
 .sw-linkish:focus-visible {
 	outline: 1px solid var(--accent);
@@ -4452,13 +4540,16 @@ a:focus-visible {
 	list-style: none;
 	margin: 0;
 	padding: 0;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) max-content 24px;
 }
+/* Rows share the list's columns, so every source lines up. */
 .sw-cmk-item {
-	display: flex;
-	flex-wrap: wrap;
+	grid-column: 1 / -1;
+	display: grid;
+	grid-template-columns: subgrid;
 	align-items: center;
-	justify-content: space-between;
-	gap: 12px;
+	column-gap: 16px;
 	padding: 8px 14px;
 	border-bottom: 1px dashed var(--ink-3);
 }
@@ -4468,15 +4559,16 @@ a:focus-visible {
 }
 .sw-cmk-link {
 	display: flex;
-	flex: 1 1 240px;
 	flex-direction: column;
 	gap: 2px;
 	min-width: 0;
 	color: inherit;
 	text-decoration: none;
 }
-.sw-cmk-link:hover .sw-cmk-label {
-	color: var(--accent);
+@media (hover: hover) {
+	.sw-cmk-link:hover .sw-cmk-label {
+		color: var(--accent);
+	}
 }
 .sw-cmk-label {
 	color: var(--fg-1);
@@ -4489,11 +4581,27 @@ a:focus-visible {
 	font-family: var(--font-mono);
 	overflow-wrap: anywhere;
 }
-.sw-cmk-side {
+.sw-cmk-source {
+	color: var(--fg-3);
+	font-size: var(--t-xs);
+	font-family: var(--font-mono);
+}
+.sw-cmk-delete {
 	display: flex;
-	align-items: center;
-	gap: 8px;
-	flex-shrink: 0;
+	justify-content: center;
+}
+@media (max-width: 560px) {
+	.sw-cmk-list {
+		grid-template-columns: minmax(0, 1fr) 24px;
+	}
+	.sw-cmk-source {
+		grid-column: 1;
+		grid-row: 2;
+	}
+	.sw-cmk-delete {
+		grid-column: 2;
+		grid-row: 1 / span 2;
+	}
 }
 .sw-cmk-flag {
 	position: absolute;
@@ -4510,11 +4618,17 @@ a:focus-visible {
 	font: 500 9px / 14px var(--font-mono);
 	text-decoration: none;
 }
-.sw-cmk-flag:hover,
 .sw-cmk-flag:focus-visible {
 	background: var(--info-2);
 	max-width: none;
 	z-index: 4;
+}
+@media (hover: hover) {
+	.sw-cmk-flag:hover {
+		background: var(--info-2);
+		max-width: none;
+		z-index: 4;
+	}
 }
 
 .sw-cmp {
@@ -4575,8 +4689,10 @@ a:focus-visible {
 	cursor: pointer;
 	text-align: left;
 }
-.sw-cmp__subject:hover {
-	color: var(--accent);
+@media (hover: hover) {
+	.sw-cmp__subject:hover {
+		color: var(--accent);
+	}
 }
 .sw-cmp__delta {
 	display: inline-flex;
@@ -4605,26 +4721,41 @@ a:focus-visible {
 }
 
 .sw-insp__changes {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 6px 14px;
 	padding: 8px 0 4px;
 	font-size: var(--t-sm);
 }
 .sw-insp__changes-title {
+	margin: 0 0 4px;
 	color: var(--fg-3);
 	font-size: var(--t-xs);
+	font-weight: 400;
 	text-transform: uppercase;
 	letter-spacing: 0.08em;
 }
+.sw-insp__change-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
 .sw-insp__change {
-	color: var(--accent);
-	text-decoration: none;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 2px 12px;
+	padding: 3px 0;
+}
+.sw-insp__change-label {
+	color: var(--fg-1);
 	overflow-wrap: anywhere;
 }
-.sw-insp__change:hover {
-	color: var(--accent-bright);
+.sw-insp__change-link {
+	color: var(--accent);
+	text-decoration: none;
+}
+@media (hover: hover) {
+	.sw-insp__change-link:hover {
+		color: var(--accent-bright);
+	}
 }
 /* ── System changes (#426) ───────────────────────────── */
 .sw-remedies {
@@ -4639,6 +4770,9 @@ a:focus-visible {
 }
 .sw-remedy.is-offered {
 	border-left: 2px solid var(--warn);
+}
+.sw-remedy.is-applied {
+	border-left: 2px solid var(--ok);
 }
 .sw-remedy__badges {
 	display: flex;
@@ -4714,9 +4848,11 @@ a:focus-visible {
 	display: inline-block;
 	margin-top: 6px;
 }
-.sw-remedy__more:hover,
-.sw-remedy__links a:hover {
-	color: var(--accent-bright);
+@media (hover: hover) {
+	.sw-remedy__more:hover,
+	.sw-remedy__links a:hover {
+		color: var(--accent-bright);
+	}
 }
 .sw-remedy__how {
 	background: none;
@@ -4726,8 +4862,10 @@ a:focus-visible {
 	color: var(--accent);
 	cursor: pointer;
 }
-.sw-remedy__how:hover {
-	color: var(--accent-bright);
+@media (hover: hover) {
+	.sw-remedy__how:hover {
+		color: var(--accent-bright);
+	}
 }
 .sw-remedy__how-steps {
 	margin: 0 0 8px;
@@ -5039,4 +5177,65 @@ a:focus-visible {
 	color: var(--fg-3);
 	letter-spacing: 0.08em;
 	text-transform: uppercase;
+}
+
+/* Copy that names the gesture: "Point at" for a mouse, "Tap" for a finger. */
+@media (hover: hover) {
+	.sw-touch-only {
+		display: none;
+	}
+}
+@media not (hover: hover) {
+	.sw-hover-only {
+		display: none;
+	}
+}
+
+.sw-touch-title {
+	position: fixed;
+	top: 0;
+	left: 0;
+	z-index: 9999;
+	max-width: min(280px, calc(100vw - 16px));
+	padding: 7px 9px;
+	background: var(--ink-1);
+	border: 1px solid var(--ink-4);
+	border-radius: var(--r-sm, 3px);
+	box-shadow: var(--shadow-menu);
+	font-size: 11px;
+	line-height: 1.45;
+	color: var(--fg-1);
+	white-space: pre-line;
+	pointer-events: none;
+}
+
+.sw-info-btn {
+	display: inline-flex;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	font: inherit;
+	cursor: pointer;
+}
+.sw-info-btn:focus-visible {
+	outline: 1px solid var(--accent);
+	border-radius: var(--r-sm);
+}
+.sw-info-pop {
+	position: fixed;
+	z-index: 60;
+	max-width: calc(100vw - 16px);
+	overflow-y: auto;
+	outline: none;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 10px 12px;
+	background: var(--ink-1);
+	border: var(--border-1);
+	border-radius: var(--r-sm);
+	box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+	font-size: 11px;
+	line-height: 1.45;
+	color: var(--fg-1);
 }

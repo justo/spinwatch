@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { DrivePower, PowerBin } from '@spinwatch/shared';
 import type { ActivityItemDTO, WakeEvent } from '../../api';
@@ -21,6 +21,7 @@ import {
 	processLanes,
 } from './geometry';
 import { type DriveRange, fmtPct, rangeLabel } from './range';
+import { InfoPopover } from '../ui/InfoPopover';
 
 const POWER_H = 22;
 const ACTIVITY_H = 22;
@@ -108,14 +109,27 @@ export function DriveTimeline({
 	const busy = busyPath(bins, box.from, ACTIVITY_H);
 	const [hover, setHover] = useState<number | null>(null);
 	const hovered = hover === null ? null : (bins[hover] ?? null);
-	// One readout for every track instead of a tooltip per bin per track.
+	const pick = (e: React.MouseEvent<Element>) => {
+		const r = e.currentTarget.getBoundingClientRect();
+		const i = binAt(bins, box.from + ((e.clientX - r.left) / Math.max(1, r.width)) * span);
+		setHover(i < 0 ? null : i);
+	};
+	// One readout for every track instead of a tooltip per bin per track. Touch picks
+	// on tap and keeps it: a moving touch is a scroll, and a lifted one has "left".
+	const touch = useRef(false);
 	const track = {
-		onPointerMove: (e: React.PointerEvent<Element>) => {
-			const r = e.currentTarget.getBoundingClientRect();
-			const i = binAt(bins, box.from + ((e.clientX - r.left) / Math.max(1, r.width)) * span);
-			setHover(i < 0 ? null : i);
+		onPointerDown: (e: React.PointerEvent<Element>) => {
+			touch.current = e.pointerType === 'touch';
 		},
-		onPointerLeave: () => setHover(null),
+		onPointerMove: (e: React.PointerEvent<Element>) => {
+			if (e.pointerType !== 'touch') pick(e);
+		},
+		onPointerLeave: (e: React.PointerEvent<Element>) => {
+			if (e.pointerType !== 'touch') setHover(null);
+		},
+		onClick: (e: React.MouseEvent<Element>) => {
+			if (touch.current) pick(e);
+		},
 	};
 	const lanes = activity ? processLanes(activityItems(activity), box) : [];
 	const day = range === 'day';
@@ -130,8 +144,9 @@ export function DriveTimeline({
 		<div className="sw-dd__timeline">
 			<div className="sw-dd__bar">
 				<div className="sw-dd__bar-title">
-					<span className="eyebrow">Timeline · {rangeLabel(range, box.from)}</span>
-					<span className="sw-dd__chip">{day ? '1-min bins' : weekly ? 'weekly bins' : 'daily bins'}</span>
+					<span className="eyebrow">
+						Timeline · {rangeLabel(range, box.from)} · {day ? '1-min bins' : weekly ? 'weekly bins' : 'daily bins'}
+					</span>
 				</div>
 				<div className="sw-dd__bar-stats">
 					<span>
@@ -143,7 +158,6 @@ export function DriveTimeline({
 					<span>
 						longest standby <b>{t.longest_standby_seconds === null ? '—' : fmtDur(t.longest_standby_seconds * 1000)}</b>
 					</span>
-					<Link to="/timeline">Open in Timeline →</Link>
 				</div>
 			</div>
 
@@ -176,7 +190,7 @@ export function DriveTimeline({
 				</div>
 				<span className="sw-dd__note">{t.wakes ? `${t.wakes} in range` : 'none'}</span>
 
-				<span className="sw-dd__label">POWER</span>
+				<span className="sw-dd__label">STATE</span>
 				<svg
 					className="sw-dd__track"
 					viewBox={`0 0 ${span} ${POWER_H}`}
@@ -194,11 +208,7 @@ export function DriveTimeline({
 					{day ? 'state share / min' : weekly ? 'state share / week' : 'state share / day'}
 				</span>
 
-				<span className="sw-dd__label sw-dd__label--top">
-					DRAW
-					<br />
-					<span className="sw-dd__sub">estimated</span>
-				</span>
+				<span className="sw-dd__label sw-dd__label--top">DRAW</span>
 				<div className="sw-dd__draw" style={{ height: DRAW_H }} {...track}>
 					{hovered && (
 						<span
@@ -241,9 +251,16 @@ export function DriveTimeline({
 							>
 								{l.watts === null ? (
 									<>
-										<span className="sw-dd__q" tabIndex={0} role="note" title={noFigure(l)} aria-label={noFigure(l)}>
-											?
-										</span>{' '}
+										<InfoPopover
+											icon="?"
+											label={`Why ${l.state} has no wattage`}
+											dialogLabel={`${l.state} wattage`}
+											width={260}
+											color="var(--warn)"
+											testId="draw-level-info"
+										>
+											{noFigure(l)}
+										</InfoPopover>{' '}
 										W <span className="sw-dd__lvname">{l.state}</span>
 									</>
 								) : (
@@ -311,7 +328,10 @@ export function DriveTimeline({
 					{hovered ? (
 						<Readout bin={hovered} range={range} hour12={hour12} unknown={unknownIn(hovered, lines)} />
 					) : (
-						<span className="sw-fg-3">Point at a track for that {day ? 'minute' : 'day'}'s figures.</span>
+						<span className="sw-fg-3">
+							<span className="sw-hover-only">Point at</span>
+							<span className="sw-touch-only">Tap</span> a track for that {day ? 'minute' : 'day'}'s figures.
+						</span>
 					)}
 				</div>
 				<span />

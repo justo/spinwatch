@@ -50,7 +50,7 @@ const variant = (host: ScriptHost): RemedyVariant => ({
 export function remedyFixture(p: Partial<RemedyView> = {}): RemedyView {
 	return {
 		id: 'truenas-spindown',
-		title: 'TrueNAS 25.10 spin-down workaround',
+		title: 'Disable TrueNAS drivetemp polling',
 		summary: 'TrueNAS 25.10 reads drive temperatures every few minutes; this keeps some HDDs awake.',
 		offered: true,
 		not_offered: null,
@@ -95,7 +95,7 @@ export function remedyFixture(p: Partial<RemedyView> = {}): RemedyView {
 		},
 		managed: {
 			available: false,
-			reason: 'Needs a TrueNAS API key with the SYSTEM_CRON_WRITE role, entered below.',
+			reason: 'Needs a TrueNAS API key with the SYSTEM_CRON_WRITE role, entered above.',
 			key: { configured: false },
 			recorded: null,
 			can_undo: false,

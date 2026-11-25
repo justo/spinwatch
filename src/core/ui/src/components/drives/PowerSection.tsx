@@ -1,6 +1,7 @@
 import type { DrivePower, PowerStateRow, RawPowerState } from '@spinwatch/shared';
 import { fmtDur } from '../timeline/lib/format';
 import { pricedState } from './geometry';
+import { InfoPopover } from '../ui/InfoPopover';
 import { CAVEAT_TEXT, type DriveRange, fmtEnergy, fmtPct, fmtWatts, rangeLabel, rangeShort } from './range';
 
 const NO_ACTIVE = 'No datasheet figure for ACTIVE: busy time is priced at the idle wattage, so this is a lower bound.';
@@ -187,10 +188,18 @@ export function PowerSection({ power, range }: { power: DrivePower; range: Drive
 								<td className="sw-table__num sw-tnum" data-label="Watts">
 									{r.watts === null ? '—' : `${r.watts} W`}
 									{r.assumed && (
-										<span className="sw-dd__q" tabIndex={0} role="note" title={NO_ACTIVE} aria-label={NO_ACTIVE}>
+										<>
 											{' '}
-											(?)
-										</span>
+											<InfoPopover
+												icon="(?)"
+												label="Why this is a lower bound"
+												dialogLabel="ACTIVE wattage"
+												width={260}
+												color="var(--warn)"
+											>
+												{NO_ACTIVE}
+											</InfoPopover>
+										</>
 									)}
 								</td>
 								<td className="sw-table__num sw-tnum" data-label="Time">

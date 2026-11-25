@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ManagedPath } from './remedies/ManagedPath';
-import { ACTIVE_STATES, remedyTag, type RemedyArtefact, type RemedyState, type RemedyView } from '@spinwatch/shared';
+import { ACTIVE_STATES, type RemedyArtefact, type RemedyState, type RemedyView } from '@spinwatch/shared';
 import { Badge } from './ui/Badge';
 import { CopyButton } from './CopyButton';
 
@@ -147,8 +147,12 @@ function badgeFor(s: RemedyView['status']): (typeof STATE)[RemedyState] {
 
 export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyView; onChanged?: () => void }) {
 	const state = badgeFor(remedy.status);
+	const applied = remedy.status.state === 'applied_by_hand' || remedy.status.state === 'applied_by_spinwatch';
 	return (
-		<article className={`sw-card sw-remedy${remedy.offered ? ' is-offered' : ''}`} data-remedy={remedy.id}>
+		<article
+			className={`sw-card sw-remedy${applied ? ' is-applied' : remedy.offered ? ' is-offered' : ''}`}
+			data-remedy={remedy.id}
+		>
 			<header className="sw-card__head">
 				<span className="eyebrow">{remedy.title}</span>
 				<span className="sw-card__meta sw-remedy__badges">
@@ -160,28 +164,6 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 
 				{!remedy.offered && !ACTIVE_STATES.has(remedy.status.state) && (
 					<p className="sw-remedy__text sw-remedy__text--dim">{remedy.not_offered}</p>
-				)}
-
-				{remedy.evidence.length > 0 && (
-					<section className="sw-remedy__section sw-remedy__seen" data-section="why">
-						<h3 className="sw-remedy__section-title">Seen on</h3>
-						<ul className="sw-remedy__evidence">
-							{remedy.evidence.map(e => (
-								<li key={`${e.kind}:${e.cause ?? ''}:${e.disk_id}`}>
-									<span className="sw-remedy__drive">
-										{e.disk}
-										{e.pool && <span className="sw-remedy__dim"> · {e.pool}</span>}
-										{e.model && <span className="sw-remedy__dim"> · {e.model}</span>}
-										{e.cause && <span className="sw-remedy__dim"> · {e.cause.replace(/_/g, ' ')}</span>}
-									</span>
-									<span className="sw-remedy__text">{e.summary}</span>
-								</li>
-							))}
-						</ul>
-						<Link className="sw-remedy__more" to="/inspection">
-							Details
-						</Link>
-					</section>
 				)}
 
 				<div className="sw-remedy__cols">
@@ -217,16 +199,32 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 					)}
 				</section>
 
-				{/* Always shown: status cannot reliably tell whether a tagged entry is left (#485). */}
-				<p className="sw-remedy__text sw-remedy__text--dim" data-section="outlives">
-					Stopping or uninstalling SpinWatch leaves this fix in place. Remove it first. If SpinWatch is unavailable,
-					delete the “{remedyTag(remedy.id)}…” cron and init entries in TrueNAS System › Advanced Settings.
-				</p>
-
 				{remedy.version.note && (
 					<p className="sw-remedy__text sw-remedy__text--warn" data-section="version">
 						{remedy.version.note}
 					</p>
+				)}
+
+				{remedy.evidence.length > 0 && (
+					<section className="sw-remedy__section sw-remedy__seen" data-section="why">
+						<h3 className="sw-remedy__section-title">Seen on</h3>
+						<ul className="sw-remedy__evidence">
+							{remedy.evidence.map(e => (
+								<li key={`${e.kind}:${e.cause ?? ''}:${e.disk_id}`}>
+									<span className="sw-remedy__drive">
+										{e.disk}
+										{e.pool && <span className="sw-remedy__dim"> · {e.pool}</span>}
+										{e.model && <span className="sw-remedy__dim"> · {e.model}</span>}
+										{e.cause && <span className="sw-remedy__dim"> · {e.cause.replace(/_/g, ' ')}</span>}
+									</span>
+									<span className="sw-remedy__text">{e.summary}</span>
+								</li>
+							))}
+						</ul>
+						<Link className="sw-remedy__more" to="/inspection">
+							Details
+						</Link>
+					</section>
 				)}
 
 				<Paths remedy={remedy} onChanged={onChanged} />

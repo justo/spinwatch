@@ -7,7 +7,7 @@ import spinwatchIcon from '../assets/spinwatch-icon.svg';
 
 type IconName =
 	| 'dashboard'
-	| 'drives'
+	| 'power'
 	| 'timeline'
 	| 'inspection'
 	| 'changes'
@@ -40,7 +40,7 @@ const NAV_SECTIONS: { title: string; items: NavEntry[] }[] = [
 		title: 'Monitor',
 		items: [
 			{ to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
-			{ to: '/drives', label: 'Drives', icon: 'drives' },
+			{ to: '/drives', label: 'Power', icon: 'power' },
 			{ to: '/timeline', label: 'Timeline', icon: 'timeline' },
 			{ to: '/events', label: 'Events', icon: 'events' },
 			{ to: '/processes', label: 'Processes', icon: 'processes' },
@@ -84,14 +84,7 @@ function NavIcon({ name }: { name: IconName }) {
 			style={{ flexShrink: 0 }}
 		>
 			{name === 'dashboard' && <path d="M3 12 7 8l4 4 4-6 7 7M3 21h18" />}
-			{name === 'drives' && (
-				<>
-					<rect x="3" y="5" width="18" height="14" rx="1" />
-					<line x1="3" y1="9" x2="21" y2="9" />
-					<line x1="3" y1="13" x2="21" y2="13" />
-					<line x1="3" y1="17" x2="21" y2="17" />
-				</>
-			)}
+			{name === 'power' && <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />}
 			{name === 'timeline' && <path d="M3 12 L7 12 L9 7 L12 17 L15 9 L17 12 L21 12" />}
 			{name === 'inspection' && (
 				<>
@@ -102,8 +95,6 @@ function NavIcon({ name }: { name: IconName }) {
 			{name === 'changes' && (
 				<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z" />
 			)}
-			{/* A wake is a spin-up: the bolt reads as "something woke a drive", and
-			    stays distinct from the log page's document. */}
 			{/* A flag planted on a line: a moment marked, with history either side. */}
 			{name === 'markers' && (
 				<>
@@ -112,7 +103,15 @@ function NavIcon({ name }: { name: IconName }) {
 					<path d="M8 4h9l-2 3 2 3H8" />
 				</>
 			)}
-			{name === 'events' && <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />}
+			{/* A list of moments, each a dot: distinct from the log page's document. */}
+			{name === 'events' && (
+				<>
+					<circle cx="5" cy="6" r="1.5" />
+					<circle cx="5" cy="12" r="1.5" />
+					<circle cx="5" cy="18" r="1.5" />
+					<path d="M10 6h11M10 12h11M10 18h11" />
+				</>
+			)}
 			{name === 'processes' && (
 				<>
 					<rect x="6" y="6" width="12" height="12" rx="1" />

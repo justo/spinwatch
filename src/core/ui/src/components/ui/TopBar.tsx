@@ -9,7 +9,7 @@ interface ScreenMeta {
 
 const SCREENS: Record<string, ScreenMeta> = {
 	'/': { title: 'Dashboard', subtitle: 'Drive power overview' },
-	'/drives': { title: 'Drives', subtitle: 'Per-drive power, state and IO' },
+	'/drives': { title: 'Power', subtitle: 'Per-drive draw, standby and IO' },
 	'/timeline': { title: 'Timeline', subtitle: '24-hour power history' },
 	'/inspection': { title: 'Sleep inspection', subtitle: 'What could keep a pool awake' },
 	'/changes': { title: 'System Patches', subtitle: 'Fixes for drives that will not sleep' },

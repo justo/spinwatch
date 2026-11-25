@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import type { ChangeComparison, ComparisonSide, ComparisonSubject } from '@spinwatch/shared';
-import { Badge } from '../ui/Badge';
 import { fmtDatetime, useTimeFormat } from '../../hooks/useTimeFormat';
 import {
 	asleepTrend,
@@ -65,7 +64,11 @@ function SubjectRow({ s, selected, onSelect }: { s: ComparisonSubject; selected:
 				/>
 			</td>
 			<td className="sw-table__num sw-fg-3" data-col="observed">
-				{observed(s.before)} · {observed(s.after)}
+				{observed(s.before) === observed(s.after) ? (
+					`${observed(s.before)} each side`
+				) : (
+					<Delta before={observed(s.before)} after={observed(s.after)} trend="same" />
+				)}
 				{gaps >= NOTABLE_GAP_SECONDS && <span className="sw-cmp__gap"> ({span(gaps)} unobserved, left out)</span>}
 			</td>
 		</tr>
@@ -124,7 +127,7 @@ export function ChangeComparisonView({ comparison: c }: { comparison: ChangeComp
 				<div className="sw-cmp__meta">
 					<span>{fmtDatetime(c.marker.at, hour12)}</span>
 					{kindLabel(c.marker) && <span>{kindLabel(c.marker)}</span>}
-					<Badge tone={c.marker.source === 'operator' ? 'info' : 'neutral'}>{sourceLabel(c.marker)}</Badge>
+					<span>{sourceLabel(c.marker)}</span>
 				</div>
 			</header>
 			<p className="sw-cmp__window">

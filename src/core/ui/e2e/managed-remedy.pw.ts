@@ -44,7 +44,7 @@ async function stub(page: Page, state: State) {
 						},
 						managed: {
 							available: state.key,
-							reason: state.key ? '' : 'Needs a TrueNAS API key with the SYSTEM_CRON_WRITE role, entered below.',
+							reason: state.key ? '' : 'Needs a TrueNAS API key with the SYSTEM_CRON_WRITE role, entered above.',
 							key: state.key ? KEY : { configured: false },
 							recorded: state.recorded ? { init_ids: [1], cron_ids: [3, 4], applied_at: 1 } : null,
 							can_undo: state.recorded && state.key,

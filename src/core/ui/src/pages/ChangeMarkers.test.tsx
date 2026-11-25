@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import type { ChangeMarker } from '@spinwatch/shared';
 import ChangeMarkers from './ChangeMarkers';
@@ -46,6 +46,26 @@ describe('Change markers page', () => {
 		expect(labels).toEqual(['Moved a dataset', 'HDD Standby 10 min → 30 min']);
 		expect(screen.getByText('detected')).toBeInTheDocument();
 		expect(screen.getAllByRole('button', { name: /Delete marker/ })).toHaveLength(1);
+	});
+
+	test('the X asks before deleting, and Cancel keeps the marker', async () => {
+		HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
+			this.open = true;
+		});
+		vi.spyOn(api, 'getChangeMarkers').mockResolvedValue([
+			marker({ id: 2, kind: 'operator', source: 'operator', label: 'Moved a dataset' }),
+		]);
+		const del = vi.spyOn(api, 'deleteChangeMarker').mockResolvedValue(undefined);
+		page();
+		fireEvent.click(await screen.findByRole('button', { name: 'Delete marker Moved a dataset' }));
+		const dialog = document.querySelector('dialog') as HTMLElement;
+		expect(dialog).toHaveTextContent('Delete this marker?');
+		expect(del).not.toHaveBeenCalled();
+		fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+		expect(del).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole('button', { name: 'Delete marker Moved a dataset' }));
+		fireEvent.click(within(document.querySelector('dialog') as HTMLElement).getByRole('button', { name: 'Delete' }));
+		await waitFor(() => expect(del).toHaveBeenCalledWith(2));
 	});
 
 	test('opens the before/after for the marker in the URL', async () => {

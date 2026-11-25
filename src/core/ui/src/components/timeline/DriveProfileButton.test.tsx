@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import type { DriveProfile } from '@spinwatch/shared';
-import { DriveProfileButton, profileSummary } from './DriveProfileButton';
+import { DriveProfileButton } from './DriveProfileButton';
 
 const profile: DriveProfile = {
 	name: 'HGST Deskstar NAS',
@@ -40,25 +40,12 @@ test('Escape closes it', () => {
 	expect(screen.queryByTestId('drive-profile-popover')).toBeNull();
 });
 
-test('the copied summary carries the mapping and its sources', () => {
-	const text = profileSummary(profile, 'HGST HDN726060ALE614');
-	expect(text).toContain('power management: APM');
-	expect(text).toContain('IDLE_A → spinning [fallback]');
-	expect(text).toContain('STANDBY → sleep [researched] 0.8 W');
-});
-
-test('without clipboard access the details are offered as selectable text', () => {
-	const clip = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
-	Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
-	try {
-		render(<DriveProfileButton profile={profile} model="HGST HDN726060ALE614" currentState={null} />);
-		fireEvent.click(screen.getByTestId('drive-profile-button'));
-		fireEvent.click(screen.getByText('details as text'));
-		expect(screen.getByTestId('drive-profile-text').textContent).toContain('IDLE_A → spinning [fallback]');
-	} finally {
-		if (clip) Object.defineProperty(navigator, 'clipboard', clip);
-		else Reflect.deleteProperty(navigator, 'clipboard');
-	}
+test('is a plain readout: no match pattern and no copy action', () => {
+	render(<DriveProfileButton profile={profile} model="HGST HDN726060ALE614" currentState={null} />);
+	fireEvent.click(screen.getByTestId('drive-profile-button'));
+	const pop = screen.getByTestId('drive-profile-popover');
+	expect(pop.textContent).not.toContain(profile.match);
+	expect(pop.querySelector('button')).toBeNull();
 });
 
 test('focus moves into the dialog and returns to the button on close', () => {

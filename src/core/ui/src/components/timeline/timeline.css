@@ -131,9 +131,11 @@ body.dtp-dragging {
 	white-space: nowrap;
 	line-height: 1.3;
 }
-.dtp-chip:hover:not(:disabled) {
-	background: var(--ink-3);
-	color: var(--fg-1);
+@media (hover: hover) {
+	.dtp-chip:hover:not(:disabled) {
+		background: var(--ink-3);
+		color: var(--fg-1);
+	}
 }
 .dtp-chip[data-on] {
 	background: var(--ink-3);
@@ -212,10 +214,12 @@ body.dtp-dragging {
 		background var(--dur-fast),
 		border-color var(--dur-fast);
 }
-.sw-sleepbtn:hover {
-	color: var(--fg-0);
-	background: var(--ink-2);
-	border-color: var(--ink-4);
+@media (hover: hover) {
+	.sw-sleepbtn:hover {
+		color: var(--fg-0);
+		background: var(--ink-2);
+		border-color: var(--ink-4);
+	}
 }
 .sw-sleepbtn:focus-visible {
 	outline: 1px solid var(--accent);
@@ -257,17 +261,21 @@ body.dtp-dragging {
 	letter-spacing: 0.04em;
 	text-transform: uppercase;
 }
-.sw-sleepbtn__yes:hover {
-	background: var(--warn);
-	border-color: var(--warn);
-	color: var(--ink-0);
+@media (hover: hover) {
+	.sw-sleepbtn__yes:hover {
+		background: var(--warn);
+		border-color: var(--warn);
+		color: var(--ink-0);
+	}
 }
 .sw-sleepbtn__no {
 	color: var(--fg-3);
 }
-.sw-sleepbtn__no:hover {
-	color: var(--fg-0);
-	background: var(--ink-3);
+@media (hover: hover) {
+	.sw-sleepbtn__no:hover {
+		color: var(--fg-0);
+		background: var(--ink-3);
+	}
 }
 .sw-sleepbtn__yes:focus-visible,
 .sw-sleepbtn__no:focus-visible {

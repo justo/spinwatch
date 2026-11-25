@@ -1,6 +1,16 @@
 import { describe, expect, test } from 'vitest';
 import type { PowerBin } from '@spinwatch/shared';
-import { binAt, columnPaths, drawPaths, drawScale, labelYs, levelLines, processLanes, yOf } from './geometry';
+import {
+	binAt,
+	columnPaths,
+	drawPaths,
+	drawScale,
+	labelYs,
+	levelLines,
+	miniDrawPaths,
+	processLanes,
+	yOf,
+} from './geometry';
 
 function bin(from: number, to: number, p: Partial<PowerBin> = {}): PowerBin {
 	return {
@@ -146,4 +156,18 @@ describe('levels with no figure', () => {
 test('labels that would overlap each other or the 0 W label move up, lines stay put', () => {
 	const line = (y: number) => ({ state: 'IDLE' as const, watts: 1, guess: null, y, current: false });
 	expect(labelYs([line(50), line(160), line(155)], 168, 11)).toEqual([50, 157, 146]);
+});
+
+describe('miniDrawPaths', () => {
+	test('steps the average draw, bands the standby saving, and gaps unpriced bins', () => {
+		const bins = [
+			bin(0, 1, { avg_w: 10, no_standby_avg_w: 10 }),
+			bin(1, 2, { avg_w: 1, no_standby_avg_w: 10 }),
+			bin(2, 3, { avg_w: null, no_standby_avg_w: null }),
+			bin(3, 4, { avg_w: 10, no_standby_avg_w: 10 }),
+		];
+		const { trace, saved } = miniDrawPaths(bins, 22);
+		expect(trace).toBe('M0 2H1V20H2M3 2H4');
+		expect(saved).toBe('M1 2H2V20H1Z');
+	});
 });
