@@ -60,7 +60,7 @@ function FleetSummary({ disks, fleet, range }: { disks: Disk[]; fleet: FleetPowe
 	const partial = (n: number) =>
 		n > 0 ? `${n} drive${n === 1 ? '' : 's'} without power figures are left out` : undefined;
 	return (
-		<div className="sw-dd__summary" role="group" aria-label="Fleet summary">
+		<div className="sw-dd__summary" role="group" aria-label="All drives summary">
 			<span>
 				<b>{disks.length}</b> drives
 				{missing > 0 && (
