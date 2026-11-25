@@ -207,12 +207,7 @@ export function DriveTimeline({
 						/>
 					)}
 					{unsupported ? (
-						<span className="sw-dd__empty">
-							No power state reading for this drive.{' '}
-							<a href="https://github.com/justo/spinwatch/issues/355" target="_blank" rel="noreferrer">
-								#355
-							</a>
-						</span>
+						<span className="sw-dd__empty">No power state reading for this drive.</span>
 					) : (
 						<svg
 							viewBox={`0 0 ${span} ${DRAW_H}`}
