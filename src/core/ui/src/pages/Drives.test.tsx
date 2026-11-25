@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import type { DrivePower, FleetPower, PowerBin } from '@spinwatch/shared';
@@ -270,7 +270,7 @@ describe('selecting a drive', () => {
 	test('the timeline shows standby share, wakes and only the power levels used', async () => {
 		mockApi([disk()]);
 		renderAt();
-		await screen.findByText('1-min bins');
+		await screen.findByText(/· 1-min bins/);
 		expect(screen.getByText('50%')).toBeInTheDocument();
 		expect(screen.getByText('2 in range')).toBeInTheDocument();
 		expect(document.querySelector('.sw-dd__levels .is-current')).toHaveTextContent('STANDBY_Z');
@@ -306,7 +306,7 @@ describe('below the timeline', () => {
 		expect(screen.getByRole('img', { name: /No-standby estimate 96 Wh, actual 60 Wh/ })).toBeInTheDocument();
 	});
 
-	test('a busy row priced at idle carries a (?) that says why', async () => {
+	test('a busy row priced at idle carries a (?) that opens the reason', async () => {
 		const { power } = mockApi([disk()]);
 		power.mockImplementation(async id =>
 			drivePower(id, {
@@ -325,8 +325,8 @@ describe('below the timeline', () => {
 			}),
 		);
 		renderAt();
-		const q = await screen.findByRole('note', { name: /busy time is priced at the idle wattage/ });
-		expect(q).toHaveTextContent('(?)');
+		fireEvent.click(await screen.findByRole('button', { name: 'Why this is a lower bound' }));
+		expect(screen.getByRole('dialog')).toHaveTextContent(/busy time is priced at the idle wattage/);
 	});
 
 	test('the drive’s alerts and drive database notes are listed', async () => {
@@ -378,7 +378,7 @@ test('IO attribution keeps its rows while a refresh is in flight', async () => {
 	expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
 });
 
-test('a used state with no datasheet figure is labelled ? W, with the reason on the ?', async () => {
+test('a used state with no datasheet figure is labelled ? W, with the reason behind the ?', async () => {
 	const { power } = mockApi([disk()]);
 	power.mockImplementation(async id =>
 		drivePower(id, {
@@ -392,9 +392,10 @@ test('a used state with no datasheet figure is labelled ? W, with the reason on 
 	renderAt();
 	const label = await screen.findByText('STANDBY', { selector: '.sw-dd__levels .sw-dd__lvname' });
 	expect(label.parentElement).toHaveTextContent('? W STANDBY');
-	expect(
-		screen.getByRole('note', { name: /No datasheet figure for STANDBY on this drive. Drawn at about 1.1 W/ }),
-	).toHaveTextContent('?');
+	fireEvent.click(screen.getByRole('button', { name: 'Why STANDBY has no wattage' }));
+	expect(screen.getByRole('dialog')).toHaveTextContent(
+		/No datasheet figure for STANDBY on this drive. Drawn at about 1.1 W/,
+	);
 });
 
 test('the header follows the live state, not an older power fetch', async () => {
@@ -405,7 +406,7 @@ test('the header follows the live state, not an older power fetch', async () => 
 		drivePower(id, { now: { reading: 'ACTIVE', since: NOW - 3 * 3600, watts: 5, lower_bound: false } }),
 	);
 	renderAt();
-	await screen.findByText('1-min bins');
+	await screen.findByText(/· 1-min bins/);
 	const head = screen.getByRole('heading', { name: 'tank-1' }).parentElement!;
 	expect(head).toHaveTextContent('STANDBY_Z · for 10m');
 	expect(head).not.toHaveTextContent('ACTIVE');

@@ -12,7 +12,7 @@ export const binSpan = (b: Pick<PowerBin, 'from' | 'to'>) => Math.max(0, b.to - 
 
 export type ColumnKey = 'awake' | 'low_power' | 'standby' | 'unobserved';
 
-// The POWER track as one path per state, stacked top to bottom (awake, busy
+// The STATE track as one path per state, stacked top to bottom (awake, busy
 // included; low power; standby; unobserved), each bin's heights its shares. One
 // path per state keeps the element count flat whatever the bin count.
 export function columnPaths(bins: PowerBin[], origin: number, height: number): Record<ColumnKey, string> {
@@ -245,4 +245,28 @@ export function labelYs(lines: LevelLine[], height = DRAW_H, gap = 11): number[]
 		floor = at - gap;
 	}
 	return out;
+}
+
+export const MINI_H = 22;
+
+// A tile's sparkline: one unit per bin, the average draw as a step line and the
+// standby saving as the band up to the no-standby estimate. An unpriced bin is a gap.
+export function miniDrawPaths(bins: PowerBin[], height = MINI_H): { trace: string; saved: string } {
+	const max = Math.max(0.1, ...bins.flatMap(b => [b.avg_w ?? 0, b.no_standby_avg_w ?? 0]));
+	const y = (w: number) => +(height - (w / max) * (height - 2)).toFixed(2);
+	let trace = '';
+	let saved = '';
+	let open = false;
+	bins.forEach((b, i) => {
+		if (b.avg_w === null) {
+			open = false;
+			return;
+		}
+		const ya = y(b.avg_w);
+		trace += open ? `V${ya}H${i + 1}` : `M${i} ${ya}H${i + 1}`;
+		open = true;
+		if (b.no_standby_avg_w !== null && b.no_standby_avg_w > b.avg_w)
+			saved += `M${i} ${y(b.no_standby_avg_w)}H${i + 1}V${ya}H${i}Z`;
+	});
+	return { trace, saved };
 }

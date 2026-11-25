@@ -1,6 +1,6 @@
 import type { FleetPowerDrive, PowerBin } from '@spinwatch/shared';
 import type { Disk, Tier } from '../../api';
-import { binSpan, type ColumnKey } from './geometry';
+import { MINI_H, miniDrawPaths } from './geometry';
 import { fmtEnergy, fmtWatts } from './range';
 
 export const driveName = (d: Pick<Disk, 'label' | 'device'>) => d.label ?? d.device.replace(/^\/dev\//, '');
@@ -23,17 +23,20 @@ export function stateWord(tier: Tier | null, present: boolean): { word: string; 
 	}
 }
 
-// The class holding most of an hour, so the 24h bar reads at a glance.
-function dominant(b: PowerBin): ColumnKey {
-	const s = b.seconds;
-	const span = binSpan(b) || 1;
-	const known: [ColumnKey, number][] = [
-		['awake', s.busy + s.awake],
-		['low_power', s.low_power],
-		['standby', s.standby],
-	];
-	const [key, v] = known.reduce((a, c) => (c[1] > a[1] ? c : a));
-	return v >= span / 2 || v > span - (s.busy + s.awake + s.low_power + s.standby) ? key : 'unobserved';
+function MiniDraw({ bins }: { bins: PowerBin[] }) {
+	const { trace, saved } = miniDrawPaths(bins);
+	return (
+		<svg
+			className="sw-dd__mini"
+			viewBox={`0 0 ${Math.max(1, bins.length)} ${MINI_H}`}
+			preserveAspectRatio="none"
+			height={MINI_H}
+			aria-hidden
+		>
+			<path className="sw-dd__saved" d={saved} />
+			<path className="sw-dd__trace" d={trace} />
+		</svg>
+	);
 }
 
 function Tile({
@@ -65,11 +68,7 @@ function Tile({
 					{st.glyph} {st.word}
 				</span>
 			</span>
-			<span className="sw-dd__mini" aria-hidden>
-				{(power?.day ?? []).map(b => (
-					<span key={b.from} className={`sw-dd__p--${dominant(b)}`} />
-				))}
-			</span>
+			<MiniDraw bins={power?.day ?? []} />
 			<span className="sw-dd__tile-foot">
 				<span title={power?.now.lower_bound ? 'lower bound: no recent busy-time record' : 'estimated draw now'}>
 					{power?.now.lower_bound && power.now.watts !== null ? '≥ ' : ''}

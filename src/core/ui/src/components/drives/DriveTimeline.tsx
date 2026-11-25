@@ -21,6 +21,7 @@ import {
 	processLanes,
 } from './geometry';
 import { type DriveRange, fmtPct, rangeLabel } from './range';
+import { InfoPopover } from '../ui/InfoPopover';
 
 const POWER_H = 22;
 const ACTIVITY_H = 22;
@@ -143,8 +144,9 @@ export function DriveTimeline({
 		<div className="sw-dd__timeline">
 			<div className="sw-dd__bar">
 				<div className="sw-dd__bar-title">
-					<span className="eyebrow">Timeline · {rangeLabel(range, box.from)}</span>
-					<span className="sw-dd__chip">{day ? '1-min bins' : weekly ? 'weekly bins' : 'daily bins'}</span>
+					<span className="eyebrow">
+						Timeline · {rangeLabel(range, box.from)} · {day ? '1-min bins' : weekly ? 'weekly bins' : 'daily bins'}
+					</span>
 				</div>
 				<div className="sw-dd__bar-stats">
 					<span>
@@ -156,7 +158,6 @@ export function DriveTimeline({
 					<span>
 						longest standby <b>{t.longest_standby_seconds === null ? '—' : fmtDur(t.longest_standby_seconds * 1000)}</b>
 					</span>
-					<Link to="/timeline">Open in Timeline →</Link>
 				</div>
 			</div>
 
@@ -189,7 +190,7 @@ export function DriveTimeline({
 				</div>
 				<span className="sw-dd__note">{t.wakes ? `${t.wakes} in range` : 'none'}</span>
 
-				<span className="sw-dd__label">POWER</span>
+				<span className="sw-dd__label">STATE</span>
 				<svg
 					className="sw-dd__track"
 					viewBox={`0 0 ${span} ${POWER_H}`}
@@ -207,11 +208,7 @@ export function DriveTimeline({
 					{day ? 'state share / min' : weekly ? 'state share / week' : 'state share / day'}
 				</span>
 
-				<span className="sw-dd__label sw-dd__label--top">
-					DRAW
-					<br />
-					<span className="sw-dd__sub">estimated</span>
-				</span>
+				<span className="sw-dd__label sw-dd__label--top">DRAW</span>
 				<div className="sw-dd__draw" style={{ height: DRAW_H }} {...track}>
 					{hovered && (
 						<span
@@ -254,9 +251,16 @@ export function DriveTimeline({
 							>
 								{l.watts === null ? (
 									<>
-										<span className="sw-dd__q" tabIndex={0} role="note" title={noFigure(l)} aria-label={noFigure(l)}>
-											?
-										</span>{' '}
+										<InfoPopover
+											icon="?"
+											label={`Why ${l.state} has no wattage`}
+											dialogLabel={`${l.state} wattage`}
+											width={260}
+											color="var(--warn)"
+											testId="draw-level-info"
+										>
+											{noFigure(l)}
+										</InfoPopover>{' '}
 										W <span className="sw-dd__lvname">{l.state}</span>
 									</>
 								) : (

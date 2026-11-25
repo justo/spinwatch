@@ -5174,3 +5174,34 @@ a:focus-visible {
 	white-space: pre-line;
 	pointer-events: none;
 }
+
+.sw-info-btn {
+	display: inline-flex;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	font: inherit;
+	cursor: pointer;
+}
+.sw-info-btn:focus-visible {
+	outline: 1px solid var(--accent);
+	border-radius: var(--r-sm);
+}
+.sw-info-pop {
+	position: fixed;
+	z-index: 60;
+	max-width: calc(100vw - 16px);
+	overflow-y: auto;
+	outline: none;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 10px 12px;
+	background: var(--ink-1);
+	border: var(--border-1);
+	border-radius: var(--r-sm);
+	box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+	font-size: 11px;
+	line-height: 1.45;
+	color: var(--fg-1);
+}

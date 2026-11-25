@@ -40,7 +40,7 @@ const NAV_SECTIONS: { title: string; items: NavEntry[] }[] = [
 		title: 'Monitor',
 		items: [
 			{ to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
-			{ to: '/drives', label: 'Drives', icon: 'drives' },
+			{ to: '/drives', label: 'Power', icon: 'drives' },
 			{ to: '/timeline', label: 'Timeline', icon: 'timeline' },
 			{ to: '/events', label: 'Events', icon: 'events' },
 			{ to: '/processes', label: 'Processes', icon: 'processes' },
