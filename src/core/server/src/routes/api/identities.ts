@@ -28,7 +28,7 @@ export function identitiesRoutes(db: Database) {
 
 	app.get('/identities', c =>
 		c.json(
-			listIdentities(db).map(({ known_cause, ...r }) => {
+			listIdentities(db).map(({ known_cause, command_line: _command, user_id: _user, cgroup_path: _cgroup, ...r }) => {
 				const program = known_cause ? programById(known_cause) : undefined;
 				return { ...r, program: program ? { id: program.id, label: program.label } : null };
 			}),

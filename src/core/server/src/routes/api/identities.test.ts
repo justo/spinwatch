@@ -88,6 +88,9 @@ describe('GET /identities', () => {
 		expect(rows).toHaveLength(1);
 		expect(rows[0]).toMatchObject({ id, sessions: 1, program: null });
 		expect(rows[0]).not.toHaveProperty('known_cause');
+		expect(rows[0]).not.toHaveProperty('command_line');
+		expect(rows[0]).not.toHaveProperty('user_id');
+		expect(rows[0]).not.toHaveProperty('cgroup_path');
 	});
 });
 

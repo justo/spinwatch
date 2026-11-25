@@ -96,7 +96,7 @@ export function getIdentityAudit(db: Database, id: number): IdentityAuditEntry[]
 }
 
 // The name an identity is listed under (#573): the KB's display name, or the comm when nothing set one.
-export const IDENTITY_NAME_SQL = "COALESCE(NULLIF(process, ''), raw_process)";
+const IDENTITY_NAME_SQL = "COALESCE(NULLIF(process, ''), raw_process)";
 const I_NAME_SQL = "COALESCE(NULLIF(i.process, ''), i.raw_process)";
 
 // Which identities a read covers: one row, or every row listed under one name.
@@ -277,6 +277,9 @@ export type IdentityListRow = {
 // Every identity with getIdentityActivity's totals, so a row's numbers match its detail page.
 // Each side aggregates before the join for the reason given above getIdentityActivity.
 export function listIdentities(db: Database, name?: string): IdentityListRow[] {
+	const historyFilter = name === undefined ? 'identity_id IS NOT NULL' : namedGroup(name).where;
+	const identityFilter = name === undefined ? '' : `WHERE ${I_NAME_SQL} = ?1`;
+	const params = name === undefined ? [] : [name];
 	const rows = db
 		.prepare(
 			`SELECT i.id, i.process, i.raw_process, i.command_line, i.user_id, i.cgroup_path,
@@ -287,26 +290,26 @@ export function listIdentities(db: Database, name?: string): IdentityListRow[] {
          FROM attribution_identities i
          LEFT JOIN (SELECT identity_id, COUNT(*) AS sessions,
                            SUM(read_count) AS reads, SUM(write_count) AS writes
-                      FROM io_sessions WHERE identity_id IS NOT NULL GROUP BY identity_id) s
+                      FROM io_sessions WHERE ${historyFilter} GROUP BY identity_id) s
                 ON s.identity_id = i.id
          LEFT JOIN (SELECT identity_id, COUNT(DISTINCT wake_event_id) AS wakes
-                      FROM wake_attributions WHERE identity_id IS NOT NULL GROUP BY identity_id) w
+                      FROM wake_attributions WHERE ${historyFilter} GROUP BY identity_id) w
                 ON w.identity_id = i.id
-        WHERE ?1 IS NULL OR ${I_NAME_SQL} = ?1
+        ${identityFilter}
         ORDER BY wakes DESC, i.last_seen DESC, i.id`,
 		)
-		.all(name ?? null) as Omit<IdentityListRow, 'pools'>[];
+		.all(...params) as Omit<IdentityListRow, 'pools'>[];
 
 	const pools = new Map<number, string[]>();
 	for (const r of db
 		.prepare(
 			`SELECT identity_id, pool FROM (
-           SELECT identity_id, pool FROM io_sessions       WHERE identity_id IS NOT NULL
+           SELECT identity_id, pool FROM io_sessions       WHERE ${historyFilter}
            UNION
-           SELECT identity_id, pool FROM wake_attributions WHERE identity_id IS NOT NULL
+           SELECT identity_id, pool FROM wake_attributions WHERE ${historyFilter}
          ) WHERE pool IS NOT NULL AND pool <> '' ORDER BY identity_id, pool`,
 		)
-		.all() as { identity_id: number; pool: string }[]) {
+		.all(...params) as { identity_id: number; pool: string }[]) {
 		const list = pools.get(r.identity_id);
 		if (list) list.push(r.pool);
 		else pools.set(r.identity_id, [r.pool]);
@@ -380,7 +383,12 @@ export function listProcessGroups(db: Database): ProcessGroupRow[] {
 		for (const p of r.pools) addUnique(g.pools, p);
 		if (
 			(r.container_name || r.compose_project) &&
-			!g.apps.some(a => a.container_name === r.container_name && a.compose_project === r.compose_project)
+			!g.apps.some(
+				a =>
+					a.container_name === r.container_name &&
+					a.compose_project === r.compose_project &&
+					a.compose_service === r.compose_service,
+			)
 		)
 			g.apps.push({
 				container_name: r.container_name,

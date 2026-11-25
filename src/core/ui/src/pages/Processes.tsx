@@ -9,8 +9,9 @@ import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 type Row = ProcessGroupItem & { app: string | null; program: string | null };
 
 function summarise(values: string[], noun: string): string | null {
-	if (values.length === 0) return null;
-	return values.length === 1 ? values[0]! : `${values.length} ${noun}`;
+	const distinct = [...new Set(values)];
+	if (distinct.length === 0) return null;
+	return distinct.length === 1 ? distinct[0]! : `${distinct.length} ${noun}`;
 }
 
 type SortKey =

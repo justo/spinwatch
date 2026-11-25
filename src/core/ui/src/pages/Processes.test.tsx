@@ -37,7 +37,10 @@ const ROWS = [
 		raw_processes: ['smbd[192.0.2.1]', 'smbd[192.0.2.2]', 'smbd[192.0.2.3]'],
 		wakes: 0,
 		last_seen: 1_700_000_900,
-		apps: [{ container_name: '', compose_project: 'ix-foobar', compose_service: 'web' }],
+		apps: [
+			{ container_name: 'foobar-web-1', compose_project: 'ix-foobar', compose_service: 'web' },
+			{ container_name: 'foobar-web-2', compose_project: 'ix-foobar', compose_service: 'web' },
+		],
 	}),
 ];
 
@@ -63,6 +66,7 @@ describe('Processes page', () => {
 		);
 		expect(names()).toEqual(['middlewared', 'rsync', 'smbd']);
 		expect(screen.getByText('×3')).toBeInTheDocument();
+		expect(screen.getByText('Foobar / web')).toBeInTheDocument();
 		expect(screen.getByRole('columnheader', { name: /Wakes/ })).toHaveAttribute('aria-sort', 'descending');
 	});
 
