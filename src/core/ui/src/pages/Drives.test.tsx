@@ -201,6 +201,25 @@ describe('selecting a drive', () => {
 		await waitFor(() => expect(power).toHaveBeenLastCalledWith(2, expect.anything(), expect.anything()));
 	});
 
+	test('a late answer for the previous drive does not set First seen', async () => {
+		mockApi([disk({ id: 1, label: 'a' }), disk({ id: 2, label: 'b' })]);
+		let answerA: (d: Disk) => void = () => {};
+		vi.spyOn(api, 'getDisk').mockImplementation(id =>
+			id === 1
+				? new Promise<Disk>(resolve => {
+						answerA = resolve;
+					})
+				: Promise.resolve({ ...disk({ id: 2, label: 'b' }), created_at: null } as Disk),
+		);
+		renderAt();
+		await screen.findByRole('heading', { name: 'a' });
+		await userEvent.click(fleetStrip().getByRole('button', { name: /^b/ }));
+		await screen.findByRole('heading', { name: 'b' });
+		await act(async () => answerA({ ...disk({ id: 1, label: 'a' }), created_at: NOW - 86_400 } as Disk));
+		const firstSeen = screen.getByText('First seen').nextElementSibling;
+		expect(firstSeen).toHaveTextContent('—');
+	});
+
 	test('the URL names the drive', async () => {
 		mockApi([disk({ id: 1, label: 'a' }), disk({ id: 2, label: 'b' })]);
 		renderAt('/drives/2');

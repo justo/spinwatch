@@ -166,11 +166,17 @@ export default function Drives() {
 
 	useEffect(() => {
 		if (currentId === null) return;
+		let stale = false;
 		setCreatedAt(null);
 		api
 			.getDisk(currentId)
-			.then(d => setCreatedAt((d as Disk & { created_at?: number }).created_at ?? null))
+			.then(d => {
+				if (!stale) setCreatedAt((d as Disk & { created_at?: number }).created_at ?? null);
+			})
 			.catch(() => {});
+		return () => {
+			stale = true;
+		};
 	}, [currentId]);
 
 	// Clear what belongs to another drive or range as soon as the selection moves.
