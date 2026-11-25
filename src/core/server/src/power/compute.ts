@@ -233,6 +233,11 @@ function timerTail(ps: Piece[], periods: Period[], chunks: BusyChunk[], input: P
 	return count === 0 ? null : { seconds, wh, periods: count };
 }
 
+function baseline(replaced: Map<RawPowerState, number>, w: Wattage | null) {
+	const top = [...replaced.entries()].sort((a, b) => b[1] - a[1])[0];
+	return top ? { state: top[0], watts: w?.[top[0]] ?? null } : null;
+}
+
 export function computePower(input: PowerInput): PowerResult {
 	const end = Math.min(input.window.to, Math.max(input.window.from, input.now));
 	const w = input.wattage && Object.keys(input.wattage).length > 0 ? input.wattage : null;
@@ -301,8 +306,13 @@ export function computePower(input: PowerInput): PowerResult {
 	let saved: number | null = 0;
 	let standbySeconds = 0;
 	const binSaved = new Array<number | null>(nBins).fill(0);
+	const replaced = new Map<RawPowerState, number>();
 	for (const period of periods) {
 		const replW = replacementWatts(period.replacement, w);
+		if (period.replacement && awake(period.replacement.tier)) {
+			const s = baseState(period.replacement.raw);
+			replaced.set(s, (replaced.get(s) ?? 0) + len(period));
+		}
 		for (const p of period.pieces) {
 			standbySeconds += len(p);
 			const sleepW = w?.[p.raw] ?? null;
@@ -363,6 +373,7 @@ export function computePower(input: PowerInput): PowerResult {
 			saved_pct: w && noStandby && saved !== null ? saved / noStandby : null,
 			avg_w: w && used !== null && observed > 0 ? used / (observed / 3600) : null,
 			timer_tail: timerTail(ps, periods, input.busy, input),
+			baseline: baseline(replaced, w),
 			unpriced: [...unpriced],
 			caveats,
 		},

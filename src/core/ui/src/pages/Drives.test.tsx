@@ -73,6 +73,7 @@ function drivePower(diskId: number, p: Partial<DrivePower> = {}): DrivePower {
 			saved_pct: 0.375,
 			avg_w: 2.5,
 			timer_tail: null,
+			baseline: { state: 'IDLE', watts: 4 },
 			unpriced: [],
 			caveats: [],
 		},
@@ -109,6 +110,8 @@ function mockApi(disks: Disk[], f?: FleetPower) {
 	const power = vi.spyOn(api, 'getDrivePower').mockImplementation(async id => drivePower(id));
 	vi.spyOn(api, 'getEvents').mockResolvedValue([]);
 	vi.spyOn(api, 'getActivity').mockResolvedValue([]);
+	vi.spyOn(api, 'getDisk').mockImplementation(async id => disks.find(d => d.id === id)!);
+	vi.spyOn(api, 'getInspection').mockResolvedValue({ generated_at: 0, recording: true, coverage_24h: 1, pools: [] });
 	return { power };
 }
 
@@ -198,6 +201,25 @@ describe('selecting a drive', () => {
 		await waitFor(() => expect(power).toHaveBeenLastCalledWith(2, expect.anything(), expect.anything()));
 	});
 
+	test('a late answer for the previous drive does not set First seen', async () => {
+		mockApi([disk({ id: 1, label: 'a' }), disk({ id: 2, label: 'b' })]);
+		let answerA: (d: Disk) => void = () => {};
+		vi.spyOn(api, 'getDisk').mockImplementation(id =>
+			id === 1
+				? new Promise<Disk>(resolve => {
+						answerA = resolve;
+					})
+				: Promise.resolve({ ...disk({ id: 2, label: 'b' }), created_at: null } as Disk),
+		);
+		renderAt();
+		await screen.findByRole('heading', { name: 'a' });
+		await userEvent.click(fleetStrip().getByRole('button', { name: /^b/ }));
+		await screen.findByRole('heading', { name: 'b' });
+		await act(async () => answerA({ ...disk({ id: 1, label: 'a' }), created_at: NOW - 86_400 } as Disk));
+		const firstSeen = screen.getByText('First seen').nextElementSibling;
+		expect(firstSeen).toHaveTextContent('—');
+	});
+
 	test('the header names the drive’s vdev beside its pool', async () => {
 		mockApi([disk({ vdev_class: 'data', vdev_group: 'raidz2-0' })]);
 		renderAt();
@@ -228,8 +250,8 @@ describe('selecting a drive', () => {
 		await screen.findByText('5-min bins');
 		expect(screen.getByText('50%')).toBeInTheDocument();
 		expect(screen.getByText('2 in range')).toBeInTheDocument();
-		expect(screen.getByText('STANDBY_Z').parentElement).toHaveClass('is-current');
-		expect(screen.queryByText('ACTIVE')).not.toBeInTheDocument();
+		expect(document.querySelector('.sw-dd__levels .is-current')).toHaveTextContent('STANDBY_Z');
+		expect(document.querySelector('.sw-dd__levels')).not.toHaveTextContent('ACTIVE');
 	});
 });
 
@@ -249,5 +271,62 @@ describe('live updates (#528)', () => {
 		renderAt();
 		await screen.findByRole('region', { name: 'All drives' });
 		expect(await fleetStrip().findByText(/missing/)).toBeInTheDocument();
+	});
+});
+
+describe('below the timeline', () => {
+	test('the power section leads with saved energy and its share of the estimate', async () => {
+		mockApi([disk()]);
+		renderAt();
+		expect(await screen.findByText('36 Wh')).toBeInTheDocument();
+		expect(screen.getByText('38%')).toBeInTheDocument();
+		expect(screen.getByRole('img', { name: /No-standby estimate 96 Wh, actual 60 Wh/ })).toBeInTheDocument();
+	});
+
+	test('a busy row priced at idle carries a (?) that says why', async () => {
+		const { power } = mockApi([disk()]);
+		power.mockImplementation(async id =>
+			drivePower(id, {
+				states: [
+					{
+						reading: 'ACTIVE',
+						priced_as: 'ACTIVE',
+						tier: 'spinning',
+						split: false,
+						assumed: true,
+						seconds: 60,
+						watts: 4,
+						wh: 0.07,
+					},
+				],
+			}),
+		);
+		renderAt();
+		const q = await screen.findByRole('note', { name: /busy time is priced at the idle wattage/ });
+		expect(q).toHaveTextContent('(?)');
+	});
+
+	test('the drive’s alerts and drive database notes are listed', async () => {
+		const d = disk({ profile: { ...GENERIC_PROFILE, notes: 'A drive database note.' } });
+		mockApi([d]);
+		useStore.getState().setAlerts([
+			{
+				id: 9,
+				key: 'k',
+				rule: 'r',
+				severity: 'warn',
+				title: 'An alert about this drive',
+				detail: null,
+				context: null,
+				disk_id: 1,
+				raised_at: NOW,
+				updated_at: NOW,
+				acked_at: null,
+				cleared_at: null,
+			},
+		]);
+		renderAt();
+		expect(await screen.findByText('An alert about this drive')).toBeInTheDocument();
+		expect(screen.getByText('A drive database note.')).toBeInTheDocument();
 	});
 });

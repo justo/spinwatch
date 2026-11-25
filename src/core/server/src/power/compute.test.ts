@@ -70,6 +70,7 @@ describe('computePower', () => {
 		expect(busy.totals.saved_wh).toBeCloseTo(2 * (3 - 1));
 		expect(quiet.totals.standby_periods).toBe(1);
 		expect(quiet.totals.longest_standby_seconds).toBe(2 * H);
+		expect(quiet.totals.baseline).toEqual({ state: 'IDLE_C', watts: 3 });
 		expect(quiet.totals.no_standby_wh).toBeCloseTo((quiet.totals.used_wh ?? 0) + 4);
 	});
 
