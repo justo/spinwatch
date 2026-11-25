@@ -52,7 +52,7 @@ export function powerRoutes(db: Database) {
 			edges = stepEdges(w.from, w.to, step);
 		}
 		if (edges.length - 1 > MAX_BINS) return c.json({ error: `more than ${MAX_BINS} bins` }, 400);
-		const result = drivePower(db, id, { ...w, edges }, now);
+		const result = drivePower(db, id, { ...w, edges, estimate: c.req.query('estimate') === '1' }, now);
 		return result ? c.json(result) : c.json({ error: 'not found' }, 404);
 	});
 
@@ -92,7 +92,7 @@ export function powerRoutes(db: Database) {
 		);
 		if ('error' in w) return c.json({ error: w.error }, 400);
 		const ids = (listActiveDisks(db, diskAbsenceCutoff(getConfig(db), now)) as { id: number }[]).map(d => d.id);
-		return c.json(fleetPower(db, ids, w, now));
+		return c.json(fleetPower(db, ids, { ...w, estimate: c.req.query('estimate') === '1' }, now));
 	});
 
 	return app;

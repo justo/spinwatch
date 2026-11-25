@@ -1,5 +1,6 @@
 import type { TypicalPower } from '@spinwatch/hdddb';
 import { POWER_DRAW_ORDER, type PowerLevel, type PowerStateRow, type RawPowerState } from '@spinwatch/shared';
+import type { Wattage } from './compute';
 
 // See the `src/power/` row in src/core/server/AGENTS.md.
 
@@ -20,10 +21,14 @@ export function withGuesses(levels: PowerLevel[], states: PowerStateRow[], typic
 	const ratio = (s: RawPowerState) => typical.ratios[s]?.ratio ?? null;
 	const known = [...out.values()].filter(l => l.watts !== null && ratio(l.state) !== null);
 	const anchor =
-		known.find(l => l.state === 'IDLE' || l.state === 'IDLE_A') ??
+		known.find(l => l.state === 'IDLE') ??
+		known.find(l => l.state === 'IDLE_A') ??
 		known.filter(l => rank(l.state) <= rank('IDLE_C')).sort((a, b) => rank(a.state) - rank(b.state))[0] ??
 		known[0];
 	const idle = anchor ? (anchor.watts as number) / ratio(anchor.state)! : typical.idle_w;
+	const idleBasis = anchor
+		? `model’s ${anchor.state} (${anchor.watts} W)${anchor.state !== 'IDLE' ? `, giving a ${idle.toFixed(2)} W idle baseline` : ''}`
+		: `${typical.idleBasis === 'family' ? 'family' : typical.idleBasis === 'rpm' ? 'same-RPM' : 'global'} median idle (${idle} W)`;
 	const sorted = [...out.values()].sort((a, b) => rank(a.state) - rank(b.state));
 	for (const l of sorted) {
 		if (l.watts !== null || !l.used) continue;
@@ -40,9 +45,32 @@ export function withGuesses(levels: PowerLevel[], states: PowerStateRow[], typic
 		const lo = below?.watts ?? 0;
 		// A guess that would cross a known neighbour sits between them instead; with
 		// none above, just clear of the one below.
+		const unbounded = g;
 		if (!Number.isFinite(hi)) g = Math.max(g, lo * 1.1);
-		else if (g >= hi || g <= lo) g = (hi + lo) / 2;
+		else if (g > hi || g < lo) g = (hi + lo) / 2;
 		l.guess = Math.round(g * 100) / 100;
+		const sample = typical.ratios[l.state]!;
+		const cohort = sample.family ? (typical.familyName ?? 'same family') : 'global';
+		l.estimate_source = sample.family ? `${cohort} median` : `Global ${l.state} median`;
+		l.estimate_basis = `${cohort} ratio ${r.toFixed(3)} (${sample.n} profiles), scaled from ${idleBasis}${g !== unbounded ? ', adjusted to preserve state order' : ''}.`;
 	}
 	return sorted.sort((a, b) => (b.watts ?? b.guess ?? 0) - (a.watts ?? a.guess ?? 0));
+}
+
+export function withTypicalWattage(
+	wattage: Wattage | null,
+	typical: TypicalPower,
+): {
+	wattage: Wattage | null;
+	details: Partial<Record<RawPowerState, Pick<PowerLevel, 'estimate_basis' | 'estimate_source'>>>;
+} {
+	const levels = POWER_DRAW_ORDER.map(state => ({ state, watts: wattage?.[state] ?? null, used: true }));
+	const estimated = { ...wattage };
+	const details: Partial<Record<RawPowerState, Pick<PowerLevel, 'estimate_basis' | 'estimate_source'>>> = {};
+	for (const { state, guess, estimate_basis, estimate_source } of withGuesses(levels, [], typical)) {
+		if (guess == null) continue;
+		estimated[state] = guess;
+		details[state] = { estimate_basis, estimate_source };
+	}
+	return { wattage: Object.keys(estimated).length > 0 ? estimated : null, details };
 }

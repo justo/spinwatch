@@ -158,6 +158,43 @@ beforeEach(() => {
 });
 
 describe('the fleet strip', () => {
+	test('opts both power requests into typical wattage and keeps the choice when selecting a drive', async () => {
+		const user = userEvent.setup();
+		mockApi([disk(), disk({ id: 2, label: 'tank-2' })]);
+		renderAt();
+		const toggle = await screen.findByRole('checkbox', { name: 'Use typical wattage for missing states' });
+		expect(toggle).not.toBeChecked();
+		await user.click(toggle);
+		expect(await screen.findByText(/Ballpark figures include typical-drive wattage/)).toBeInTheDocument();
+		await waitFor(() => {
+			expect(api.getFleetPower).toHaveBeenLastCalledWith(expect.objectContaining({ estimate: '1' }), expect.anything());
+			expect(api.getDrivePower).toHaveBeenLastCalledWith(
+				1,
+				expect.objectContaining({ estimate: '1' }),
+				expect.anything(),
+			);
+		});
+		await user.click(screen.getByRole('button', { name: /tank-2/ }));
+		await waitFor(() => {
+			expect(api.getDrivePower).toHaveBeenLastCalledWith(
+				2,
+				expect.objectContaining({ estimate: '1' }),
+				expect.anything(),
+			);
+		});
+		await user.click(toggle);
+		await waitFor(() => {
+			expect(api.getFleetPower).toHaveBeenLastCalledWith(
+				expect.not.objectContaining({ estimate: '1' }),
+				expect.anything(),
+			);
+			expect(api.getDrivePower).toHaveBeenLastCalledWith(
+				2,
+				expect.not.objectContaining({ estimate: '1' }),
+				expect.anything(),
+			);
+		});
+	});
 	test('names every tier the server can store', async () => {
 		mockApi([
 			disk({ id: 1, label: 'a', current_tier: 'spinning' }),

@@ -115,6 +115,8 @@ export type LevelLine = {
 	state: RawPowerState;
 	watts: number | null;
 	guess: number | null;
+	typical?: boolean;
+	estimate_basis?: string;
 	y: number;
 	current: boolean;
 };
@@ -144,6 +146,8 @@ export function levelLines(levels: PowerLevel[], max: number, current: RawPowerS
 		state: l.state,
 		watts: l.watts,
 		guess: l.watts === null ? (l.guess ?? null) : null,
+		...(l.typical ? { typical: true } : {}),
+		...(l.estimate_basis ? { estimate_basis: l.estimate_basis } : {}),
 		y: ys[i]!,
 		current: l.state === current,
 	}));
