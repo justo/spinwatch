@@ -2695,26 +2695,23 @@ a:focus-visible {
 .sw-alert__side {
 	flex-shrink: 0;
 	display: flex;
-	flex-direction: column;
-	align-items: flex-end;
-	gap: 4px;
+	align-items: flex-start;
+	gap: 6px;
 }
 .sw-alert__ack {
 	flex-shrink: 0;
-	padding: 3px 6px 1px;
-	line-height: 1;
-	font-size: 9px;
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
+	display: inline-flex;
+	padding: 1px;
+	margin-top: -1px;
 	color: var(--fg-3);
 	background: transparent;
-	border: var(--border-1);
+	border: 0;
 	border-radius: var(--r-sm);
 	cursor: pointer;
 }
 .sw-alert__ack:hover {
 	color: var(--fg-1);
-	border-color: var(--fg-3);
+	background: var(--ink-2);
 }
 .sw-alerts--empty {
 	padding: 16px 12px;
@@ -3319,7 +3316,8 @@ a:focus-visible {
 		height: 40px;
 	}
 	.sw-alert__ack {
-		padding: 6px 10px;
+		padding: 6px;
+		margin: -6px -6px 0 0;
 	}
 }
 /* ── Login ───────────────────────────────────────────── */
