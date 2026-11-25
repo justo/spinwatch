@@ -12,6 +12,7 @@ import {
 	zoomWindow,
 	panWindow,
 	overscanWindow,
+	rulerMarks,
 } from './timeWindow';
 
 describe('makeScale', () => {
@@ -216,5 +217,36 @@ describe('panWindow', () => {
 		const p = panWindow(w, -120, 240);
 		expect(p.start).toBe(12 * HOUR);
 		expect(p.end).toBe(36 * HOUR);
+	});
+});
+
+describe('rulerMarks', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+	const at = (start: number, span: number, width: number) => {
+		vi.stubEnv('TZ', 'UTC');
+		return rulerMarks(start, start + span, width);
+	};
+	const START = Date.UTC(2026, 10, 20, 0, 0);
+
+	it('subdivides an hour into minutes between the labelled ticks', () => {
+		const marks = at(START, HOUR, 1540);
+		const minutes = marks.map(m => (m.t - START) / MIN).sort((a, b) => a - b);
+		expect(minutes).toEqual(Array.from({ length: 61 }, (_, i) => i));
+		expect(marks.filter(m => m.level === 0).every(m => ((m.t - START) / MIN) % 5 === 0)).toBe(true);
+	});
+
+	it('subdivides a week of daily labels, with noon as the half step', () => {
+		const marks = at(START, 7 * DAY, 770);
+		expect(marks.every(m => (m.t - START) % (3 * HOUR) === 0)).toBe(true);
+		expect(marks.find(m => m.t === START + DAY)?.level).toBe(0);
+		const noon = marks.find(m => m.t === START + 12 * HOUR);
+		expect(noon?.level).toBe(1);
+	});
+
+	it('draws nothing finer than a minute at the zoom floor', () => {
+		const marks = at(START, MIN_SPAN, 1540);
+		expect(marks.every(m => m.level === 0 && (m.t - START) % MIN === 0)).toBe(true);
 	});
 });

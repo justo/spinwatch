@@ -149,3 +149,38 @@ const SUNDAY_OFFSET = 4;
 function localDayNumber(d: Date): number {
 	return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY);
 }
+
+// Finest recorded interval (platter I/O buckets); nothing is drawn below it.
+export const RESOLUTION_MS = MIN;
+
+export function axisTarget(width: number): number {
+	return Math.max(4, Math.round(width / 110));
+}
+
+const MINOR_STEPS = [MIN, 5 * MIN, 10 * MIN, 15 * MIN, 30 * MIN, HOUR, 3 * HOUR, 6 * HOUR, DAY];
+const MINOR_MIN_PX = 6;
+
+export interface RulerMark {
+	t: number;
+	level: 0 | 1 | 2; // labelled tick, half step, minor
+}
+
+// The axis ruler's marks: the labelled ticks plus the largest even subdivision
+// still MINOR_MIN_PX apart. The axis and the future grid both draw from this.
+export function rulerMarks(start: number, end: number, width: number): RulerMark[] {
+	const span = end - start;
+	if (span <= 0 || width <= 0) return [];
+	const target = axisTarget(width);
+	const ticks = axisTicks(start, end, target);
+	const out: RulerMark[] = ticks.map(tk => ({ t: tk.t, level: 0 }));
+	const step = chooseStep(span, target);
+	const minor = MINOR_STEPS.find(c => c < step && step % c === 0 && (c * width) / span >= MINOR_MIN_PX);
+	if (!minor || ticks.length === 0) return out;
+	const anchor = ticks[0].t;
+	for (let t = anchor - step; t <= end; t += minor) {
+		if (t < start) continue;
+		const off = (((t - anchor) % step) + step) % step;
+		if (off !== 0) out.push({ t, level: off === step / 2 ? 1 : 2 });
+	}
+	return out;
+}
