@@ -1,12 +1,15 @@
 package server
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/drives"
+	"github.com/justo/spinwatch/src/probe/internal/zfs"
 )
 
 // The value is passed through verbatim; "30" is the shape disk.query returns
@@ -94,5 +97,117 @@ func TestHandleDrives_ReportsExcludedPools(t *testing.T) {
 	want := []map[string]bool{{"pool2": true, "boot-pool": true}, {}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ExcludedPools calls = %v, want %v", got, want)
+	}
+}
+
+func TestHandleDrives_IdleSpareIsInNoPool(t *testing.T) {
+	opts := defaultOpts()
+	opts.Pools = poolsOf("/dev/sda", "/dev/sdf")
+	opts.CachedIdleSpares = func(string) ([]string, time.Time, bool) { return []string{"/dev/sdf1"}, time.Now(), true }
+	got := drivePools(t, opts)
+	if got["/dev/sda"] != "tank" || got["/dev/sdf"] != "" {
+		t.Errorf("pools = %v, want sda in tank and the idle spare sdf in none", got)
+	}
+}
+
+func TestHandleDrives_CachedSpareKeepsItsNewPool(t *testing.T) {
+	opts := defaultOpts()
+	opts.Pools = func() map[string]string {
+		return map[string]string{"/dev/sda": "tank", "/dev/sdf": "pool2"}
+	}
+	readAt := time.Now()
+	opts.CachedIdleSpares = func(pool string) ([]string, time.Time, bool) {
+		if pool == "tank" {
+			return []string{"/dev/sdf1"}, readAt, true
+		}
+		return nil, readAt, true
+	}
+	if got := drivePools(t, opts); got["/dev/sdf"] != "pool2" {
+		t.Errorf("pools = %v, want sdf in pool2", got)
+	}
+}
+
+func TestHandleDrives_UnreadPoolKeepsDiskQueryMembershipAndReadsInBackground(t *testing.T) {
+	opts := defaultOpts()
+	opts.Pools = poolsOf("/dev/sdf")
+	opts.CachedIdleSpares = func(string) ([]string, time.Time, bool) { return nil, time.Time{}, false }
+	asked := make(chan string, 1)
+	opts.PoolStatus = func(pool string) (zfs.PoolStatus, error) {
+		asked <- pool
+		return zfs.PoolStatus{}, errors.New("zpool failed")
+	}
+	if got := drivePools(t, opts); got["/dev/sdf"] != "tank" {
+		t.Errorf("pools = %v, want sdf kept in tank", got)
+	}
+	select {
+	case pool := <-asked:
+		if pool != "tank" {
+			t.Errorf("background read of %q, want tank", pool)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no background read of the unread pool")
+	}
+}
+
+func TestHandleDrives_FailedReadKeepsTheLastKnownSpares(t *testing.T) {
+	opts := defaultOpts()
+	opts.Pools = poolsOf("/dev/sda", "/dev/sdf")
+	reads := 0
+	opts.CachedIdleSpares = func(string) ([]string, time.Time, bool) {
+		reads++
+		return []string{"/dev/sdf1"}, time.Now(), reads == 1
+	}
+	srv := buildServer(opts).Handler()
+	for tick := 1; tick <= 2; tick++ {
+		var list []Drive
+		mustDecodeJSON(t, doGet(t, srv, "/drives"), &list)
+		for _, d := range list {
+			if d.Device == "/dev/sdf" && d.Pool != "" {
+				t.Errorf("tick %d: idle spare in pool %q, want none", tick, d.Pool)
+			}
+		}
+	}
+}
+
+func TestHandleDrives_SwitchingAPoolOffKeepsItsIdleSpare(t *testing.T) {
+	opts := defaultOpts()
+	opts.Pools = poolsOf("/dev/sda", "/dev/sdf")
+	opts.CachedIdleSpares = func(string) ([]string, time.Time, bool) { return []string{"/dev/sdf1"}, time.Now(), true }
+	var list []Drive
+	mustDecodeJSON(t, doGet(t, buildServer(opts).Handler(), "/drives?exclude_pools=tank"), &list)
+	if len(list) != 1 || list[0].Device != "/dev/sdf" || list[0].Pool != "" {
+		t.Errorf("drives = %+v, want only the idle spare sdf, in no pool", list)
+	}
+}
+
+func drivePools(t *testing.T, opts Config) map[string]string {
+	t.Helper()
+	var list []Drive
+	mustDecodeJSON(t, doGet(t, buildServer(opts).Handler(), "/drives"), &list)
+	got := map[string]string{}
+	for _, d := range list {
+		got[d.Device] = d.Pool
+	}
+	return got
+}
+
+func TestHandleDrives_AnOldReadNoLongerMarksASpare(t *testing.T) {
+	opts := defaultOpts()
+	opts.Pools = poolsOf("/dev/sdf")
+	opts.CachedIdleSpares = func(string) ([]string, time.Time, bool) {
+		return []string{"/dev/sdf1"}, time.Now().Add(-time.Hour), true
+	}
+	asked := make(chan string, 1)
+	opts.PoolStatus = func(pool string) (zfs.PoolStatus, error) {
+		asked <- pool
+		return zfs.PoolStatus{}, nil
+	}
+	if got := drivePools(t, opts); got["/dev/sdf"] != "tank" {
+		t.Errorf("pools = %v, want sdf back on disk.query's pool once the read is stale", got)
+	}
+	select {
+	case <-asked:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a stale read was not refreshed")
 	}
 }

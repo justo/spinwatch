@@ -55,8 +55,9 @@ export function dayEdges(from: number, to: number, tz: string): number[] {
 	// 26h clears a DST day; the next midnight is then found from inside it.
 	let m = localMidnight(from, fmt);
 	while (out.length <= MAX_BINS) {
-		m = localMidnight(m + 26 * 3600, fmt);
-		if (m >= to) break;
+		const next = localMidnight(m + 26 * 3600, fmt);
+		if (!Number.isFinite(next) || next <= m || next >= to) break;
+		m = next;
 		if (m > out[out.length - 1]!) out.push(m);
 	}
 	out.push(to);

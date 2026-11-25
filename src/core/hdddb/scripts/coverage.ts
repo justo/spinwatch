@@ -29,7 +29,7 @@ else {
 			`| Minimum-complete individual models | ${individual.complete} |`,
 			`| Partial individual models | ${individual.partial} |`,
 			`| Reachable model groups | ${groups.total} (${groups.complete} minimum-complete, ${groups.partial} partial) |`,
-			`| Upstream HDD family names with researched models | ${families.withData}/${families.total} |`,
+			`| HDD family names with researched models | ${families.withData}/${families.total} |`,
 			'',
 			'Minimum-complete: RPM, known APM/EPC capability, IDLE/STANDBY watts, and own ACTIVE/IDLE/STANDBY/SLEEP mappings.',
 			'Family reach means some models have data. There is no known total-model denominator or US market-share estimate.',

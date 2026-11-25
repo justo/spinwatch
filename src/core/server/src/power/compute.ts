@@ -60,12 +60,15 @@ function pieces(input: PowerInput, end: number): Piece[] {
 	const { readings, edges } = input;
 	const covered = clipIntervals(input.covered, { from: input.window.from, to: end });
 	const out: Piece[] = [];
+	let firstCovered = 0;
 	for (let i = 0; i < readings.length; i++) {
 		const r = readings[i]!;
 		const from = Math.max(r.at, input.window.from);
 		const to = Math.min(readings[i + 1]?.at ?? end, end);
 		if (to <= from) continue;
-		for (const c of covered) {
+		while (firstCovered < covered.length && covered[firstCovered]!.to <= from) firstCovered++;
+		for (let j = firstCovered; j < covered.length && covered[j]!.from < to; j++) {
+			const c = covered[j]!;
 			const a = Math.max(from, c.from);
 			const b = Math.min(to, c.to);
 			if (b <= a) continue;
@@ -79,7 +82,6 @@ function pieces(input: PowerInput, end: number): Piece[] {
 			}
 		}
 	}
-	out.sort((x, y) => x.from - y.from);
 	out.forEach((p, i) => {
 		p.idx = i;
 	});
@@ -108,16 +110,19 @@ function assignBusy(ps: Piece[], chunks: BusyChunk[]): void {
 		if (span <= 0) continue;
 		while (start < ps.length && ps[start]!.to <= c.from) start++;
 		const hits: { p: Piece; ov: number }[] = [];
+		let inside = 0;
 		for (let i = start; i < ps.length && ps[i]!.from < c.to; i++) {
 			const p = ps[i]!;
 			const ov = Math.min(p.to, c.to) - Math.max(p.from, c.from);
-			if (ov <= 0 || !awake(p.tier)) continue;
+			if (ov <= 0) continue;
+			inside += ov;
+			if (!awake(p.tier)) continue;
 			hits.push({ p, ov });
 			p.measured += Math.min(c.measuredSeconds, span) * (ov / span);
 		}
 		const awakeSeconds = hits.reduce((s, h) => s + h.ov, 0);
 		if (awakeSeconds <= 0) continue;
-		const busy = Math.min(c.busyMs / 1000, awakeSeconds);
+		const busy = Math.min((c.busyMs / 1000) * Math.min(1, inside / span), awakeSeconds);
 		for (const h of hits) h.p.busy += busy * (h.ov / awakeSeconds);
 	}
 	for (const p of ps) {
@@ -360,11 +365,11 @@ export function computePower(input: PowerInput): PowerResult {
 			busy_seconds: busyTotal,
 			standby_seconds: standbySeconds,
 			standby_periods: periods.length,
-			longest_standby_seconds: periods.length ? Math.max(...periods.map(len)) : null,
+			longest_standby_seconds: periods.length ? periods.reduce((max, p) => Math.max(max, len(p)), 0) : null,
 			wakes: inWindow.length,
-			used_wh: w ? used : null,
-			no_standby_wh: w ? noStandby : null,
-			saved_wh: w ? saved : null,
+			used_wh: w && observed > 0 ? used : null,
+			no_standby_wh: w && observed > 0 ? noStandby : null,
+			saved_wh: w && observed > 0 ? saved : null,
 			saved_pct: w && noStandby && saved !== null ? saved / noStandby : null,
 			avg_w: w && used !== null && observed > 0 ? used / (observed / 3600) : null,
 			timer_tail: timerTail(ps, periods, input.busy, input),
