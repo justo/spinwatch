@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { DrivePower, FleetPower } from '@spinwatch/shared';
 import { openMemoryDb } from '../../db';
 import { insertPlatterIo, prunePlatterIo } from '../../db/queries/platterIo';
+import { fleetPower } from '../../power/load';
 import { EventStream } from '../../stream';
 import { apiRoutes } from './index';
 
@@ -125,5 +126,26 @@ describe('GET /power', () => {
 		expect(body.drives).toHaveLength(1);
 		expect(body.drives[0]!.day).toHaveLength(24);
 		expect(body.drives[0]!.totals.saved_wh).toBeCloseTo(2 * 4.2);
+	});
+});
+
+describe('fleetPower over hourly busy time', () => {
+	test('the current hour prices its busy minutes whole, not spread over the full hour', () => {
+		const db = openMemoryDb();
+		const hs = T0 + 10 * H;
+		const now = hs + 600;
+		const from = hs - 2 * 86_400;
+		db.prepare('INSERT INTO disks (id, serial, model, last_seen_at) VALUES (1, ?, ?, ?)').run(
+			'SERIAL123',
+			'ST18000NT001-3LU101',
+			now,
+		);
+		db.prepare('INSERT INTO power_poll_spans (started_at, last_at) VALUES (?, ?)').run(from, now + 60);
+		db.prepare(
+			"INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at) VALUES (1, 'ACTIVE', 'spinning', ?)",
+		).run(from);
+		insertPlatterIo(db, [minute(hs, 60_000)]);
+		const used = fleetPower(db, [1], { from, to: now }, now).drives[0]!.totals.used_wh;
+		expect(used).toBeCloseTo(((now - from) * 5.2 + 60 * (7.5 - 5.2)) / H);
 	});
 });
