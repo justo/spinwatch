@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ManagedPath } from './remedies/ManagedPath';
-import { ACTIVE_STATES, remedyTag, type RemedyArtefact, type RemedyState, type RemedyView } from '@spinwatch/shared';
+import { ACTIVE_STATES, type RemedyArtefact, type RemedyState, type RemedyView } from '@spinwatch/shared';
 import { Badge } from './ui/Badge';
 import { CopyButton } from './CopyButton';
 
@@ -162,28 +162,6 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 					<p className="sw-remedy__text sw-remedy__text--dim">{remedy.not_offered}</p>
 				)}
 
-				{remedy.evidence.length > 0 && (
-					<section className="sw-remedy__section sw-remedy__seen" data-section="why">
-						<h3 className="sw-remedy__section-title">Seen on</h3>
-						<ul className="sw-remedy__evidence">
-							{remedy.evidence.map(e => (
-								<li key={`${e.kind}:${e.cause ?? ''}:${e.disk_id}`}>
-									<span className="sw-remedy__drive">
-										{e.disk}
-										{e.pool && <span className="sw-remedy__dim"> · {e.pool}</span>}
-										{e.model && <span className="sw-remedy__dim"> · {e.model}</span>}
-										{e.cause && <span className="sw-remedy__dim"> · {e.cause.replace(/_/g, ' ')}</span>}
-									</span>
-									<span className="sw-remedy__text">{e.summary}</span>
-								</li>
-							))}
-						</ul>
-						<Link className="sw-remedy__more" to="/inspection">
-							Details
-						</Link>
-					</section>
-				)}
-
 				<div className="sw-remedy__cols">
 					<section className="sw-remedy__section" data-section="changes">
 						<h3 className="sw-remedy__section-title">What it changes</h3>
@@ -217,16 +195,32 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 					)}
 				</section>
 
-				{/* Always shown: status cannot reliably tell whether a tagged entry is left (#485). */}
-				<p className="sw-remedy__text sw-remedy__text--dim" data-section="outlives">
-					Stopping or uninstalling SpinWatch leaves this fix in place. Remove it first. If SpinWatch is unavailable,
-					delete the “{remedyTag(remedy.id)}…” cron and init entries in TrueNAS System › Advanced Settings.
-				</p>
-
 				{remedy.version.note && (
 					<p className="sw-remedy__text sw-remedy__text--warn" data-section="version">
 						{remedy.version.note}
 					</p>
+				)}
+
+				{remedy.evidence.length > 0 && (
+					<section className="sw-remedy__section sw-remedy__seen" data-section="why">
+						<h3 className="sw-remedy__section-title">Seen on</h3>
+						<ul className="sw-remedy__evidence">
+							{remedy.evidence.map(e => (
+								<li key={`${e.kind}:${e.cause ?? ''}:${e.disk_id}`}>
+									<span className="sw-remedy__drive">
+										{e.disk}
+										{e.pool && <span className="sw-remedy__dim"> · {e.pool}</span>}
+										{e.model && <span className="sw-remedy__dim"> · {e.model}</span>}
+										{e.cause && <span className="sw-remedy__dim"> · {e.cause.replace(/_/g, ' ')}</span>}
+									</span>
+									<span className="sw-remedy__text">{e.summary}</span>
+								</li>
+							))}
+						</ul>
+						<Link className="sw-remedy__more" to="/inspection">
+							Details
+						</Link>
+					</section>
 				)}
 
 				<Paths remedy={remedy} onChanged={onChanged} />

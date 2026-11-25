@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { type ManagedPreview, type RemedyActionResult, type RemedyView } from '@spinwatch/shared';
+import { type ManagedPreview, type RemedyActionResult, type RemedyView, remedyTag } from '@spinwatch/shared';
 import { api } from '../../api';
 import { Modal } from '../ui/Modal';
 import { DeleteWriteKey, PausedNote, RootWarning } from './WriteKeyControls';
@@ -284,6 +284,11 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 				</>
 			)}
 			{!m.available && m.reason && <p className="sw-remedy__text sw-remedy__text--dim">{m.reason}</p>}
+			{/* Always shown: status cannot reliably tell whether a tagged entry is left (#485). */}
+			<p className="sw-remedy__text sw-remedy__text--dim" data-section="outlives">
+				Stopping or uninstalling SpinWatch leaves this fix in place. Remove it first. If SpinWatch is unavailable,
+				delete the “{remedyTag(remedy.id)}…” cron and init entries in TrueNAS System › Advanced Settings.
+			</p>
 
 			<Modal
 				open={stage === 'preview' && preview !== null}

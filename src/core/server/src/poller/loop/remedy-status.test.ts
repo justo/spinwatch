@@ -284,7 +284,7 @@ describe('change markers for the before/after (#428)', () => {
 				kind: 'remedy_entered',
 				source: 'detected',
 				scope: 'system',
-				label: 'TrueNAS 25.10 spin-down workaround: in effect',
+				label: 'Disable TrueNAS drivetemp polling: in effect',
 			},
 		]);
 		const undone = { ...payload, init_scripts: [], cron_jobs: [] };

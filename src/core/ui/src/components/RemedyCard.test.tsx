@@ -29,6 +29,7 @@ describe('RemedyCard', () => {
 		expect(within(why).getByText(/backup-1/)).toBeInTheDocument();
 		expect(within(why).getByText(/beyond the expected standby window for its 30 min timer/)).toBeInTheDocument();
 		expect(within(why).getByRole('link', { name: 'Details' })).toHaveAttribute('href', '/inspection');
+		expect(why.nextElementSibling).toHaveClass('sw-remedy__paths');
 		expect(screen.getByText(/Unloads the drivetemp/)).toBeInTheDocument();
 		expect(screen.getByText('No SATA disk temperatures in TrueNAS.')).toBeInTheDocument();
 		expect(screen.getByRole('link', { name: 'NAS-137887 (upstream bug)' })).toHaveAttribute(
@@ -154,6 +155,8 @@ describe('RemedyCard', () => {
 			);
 			const note = container.querySelector('[data-section="outlives"]') as HTMLElement;
 			expect(note).toHaveTextContent('Stopping or uninstalling SpinWatch leaves this fix in place.');
+			// Only the managed path: a fix applied by hand was never SpinWatch's to remove.
+			expect(note.closest('[role="tabpanel"]')).toHaveAttribute('data-path', 'managed');
 			unmount();
 		}
 	});

@@ -48,7 +48,7 @@ const variant = (pool: string, kind: string) => {
 
 export const REMEDY = {
 	id: 'truenas-spindown',
-	title: 'TrueNAS 25.10 spin-down workaround',
+	title: 'Disable TrueNAS drivetemp polling',
 	summary: 'TrueNAS 25.10 reads drive temperatures every few minutes; this keeps some HDDs awake.',
 	offered: true,
 	not_offered: null,

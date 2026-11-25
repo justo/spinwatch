@@ -20,8 +20,9 @@ export function spindownApplies(evidence: Evidence[]): Evidence[] {
 
 export const spindown: Remedy = {
 	id: 'truenas-spindown',
-	title: 'TrueNAS 25.10 spin-down workaround',
-	summary: 'Stops the temperature reads and SMART alert checks that keep HDDs awake on TrueNAS 25.10.',
+	title: 'Disable TrueNAS drivetemp polling',
+	summary:
+		'TrueNAS 25.10 reads every drive’s temperature every 5 minutes, and some disk models will not spin down because of it. This stops those reads, and the SMART alert checks that do the same.',
 	targets: [{ release: '25.10', verifiedIn: 'TS-25.10.7' }],
 	changes: [
 		'Unloads the drivetemp driver at boot and hourly.',
