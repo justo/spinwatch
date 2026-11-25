@@ -4540,13 +4540,16 @@ a:focus-visible {
 	list-style: none;
 	margin: 0;
 	padding: 0;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) max-content 24px;
 }
+/* Rows share the list's columns, so every source lines up. */
 .sw-cmk-item {
-	display: flex;
-	flex-wrap: wrap;
+	grid-column: 1 / -1;
+	display: grid;
+	grid-template-columns: subgrid;
 	align-items: center;
-	justify-content: space-between;
-	gap: 12px;
+	column-gap: 16px;
 	padding: 8px 14px;
 	border-bottom: 1px dashed var(--ink-3);
 }
@@ -4556,7 +4559,6 @@ a:focus-visible {
 }
 .sw-cmk-link {
 	display: flex;
-	flex: 1 1 240px;
 	flex-direction: column;
 	gap: 2px;
 	min-width: 0;
@@ -4579,11 +4581,27 @@ a:focus-visible {
 	font-family: var(--font-mono);
 	overflow-wrap: anywhere;
 }
-.sw-cmk-side {
+.sw-cmk-source {
+	color: var(--fg-3);
+	font-size: var(--t-xs);
+	font-family: var(--font-mono);
+}
+.sw-cmk-delete {
 	display: flex;
-	align-items: center;
-	gap: 8px;
-	flex-shrink: 0;
+	justify-content: center;
+}
+@media (max-width: 560px) {
+	.sw-cmk-list {
+		grid-template-columns: minmax(0, 1fr) 24px;
+	}
+	.sw-cmk-source {
+		grid-column: 1;
+		grid-row: 2;
+	}
+	.sw-cmk-delete {
+		grid-column: 2;
+		grid-row: 1 / span 2;
+	}
 }
 .sw-cmk-flag {
 	position: absolute;

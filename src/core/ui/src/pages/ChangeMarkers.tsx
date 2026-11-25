@@ -5,8 +5,8 @@ import type { ChangeMarker } from '@spinwatch/shared';
 import { api } from '../api';
 import { useStore, selectDrives } from '../store';
 import { fmtDatetime, useTimeFormat } from '../hooks/useTimeFormat';
-import { Badge } from '../components/ui/Badge';
-import { Button } from '../components/ui/Button';
+import { CloseButton } from '../components/ui/CloseButton';
+import { Modal } from '../components/ui/Modal';
 import { ChangeComparisonPanel } from '../components/changes/ChangeComparisonPanel';
 import { ChangeMarkerForm } from '../components/changes/ChangeMarkerForm';
 import { kindLabel, scopeLabel, sourceLabel } from '../components/changes/format';
@@ -37,7 +37,9 @@ export default function ChangeMarkers() {
 		return d ? (d.label ?? d.device) : undefined;
 	};
 
+	const [deleting, setDeleting] = useState<ChangeMarker | null>(null);
 	async function remove(m: ChangeMarker) {
+		setDeleting(null);
 		try {
 			await api.deleteChangeMarker(m.id);
 			if (selectedId === m.id) navigate('/markers');
@@ -90,12 +92,10 @@ export default function ChangeMarkers() {
 											{kindLabel(m) && ` · ${kindLabel(m)}`}
 										</span>
 									</Link>
-									<span className="sw-cmk-side">
-										<Badge tone={m.source === 'operator' ? 'info' : 'neutral'}>{sourceLabel(m)}</Badge>
+									<span className="sw-cmk-source">{sourceLabel(m)}</span>
+									<span className="sw-cmk-delete">
 										{m.source === 'operator' && (
-											<Button variant="ghost" onClick={() => remove(m)} aria-label={`Delete marker ${m.label}`}>
-												Delete
-											</Button>
+											<CloseButton aria-label={`Delete marker ${m.label}`} onClick={() => setDeleting(m)} />
 										)}
 									</span>
 								</li>
@@ -114,6 +114,16 @@ export default function ChangeMarkers() {
 					</div>
 				</section>
 			)}
+			<Modal
+				open={deleting !== null}
+				title="Delete this marker?"
+				danger
+				confirmLabel="Delete"
+				onConfirm={() => deleting && void remove(deleting)}
+				onCancel={() => setDeleting(null)}
+			>
+				<p>{deleting?.label}</p>
+			</Modal>
 		</div>
 	);
 }

@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import type { ChangeComparison, ComparisonSide, ComparisonSubject } from '@spinwatch/shared';
-import { Badge } from '../ui/Badge';
 import { fmtDatetime, useTimeFormat } from '../../hooks/useTimeFormat';
 import {
 	asleepTrend,
@@ -128,7 +127,7 @@ export function ChangeComparisonView({ comparison: c }: { comparison: ChangeComp
 				<div className="sw-cmp__meta">
 					<span>{fmtDatetime(c.marker.at, hour12)}</span>
 					{kindLabel(c.marker) && <span>{kindLabel(c.marker)}</span>}
-					<Badge tone={c.marker.source === 'operator' ? 'info' : 'neutral'}>{sourceLabel(c.marker)}</Badge>
+					<span>{sourceLabel(c.marker)}</span>
 				</div>
 			</header>
 			<p className="sw-cmp__window">
