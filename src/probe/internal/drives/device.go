@@ -3,10 +3,10 @@ package drives
 import "regexp"
 
 // An NVMe namespace ends in digits without being a partition, so it cannot be
-// told from one by shape alone — see parentDevice.
+// told from one by shape alone — see ParentDevice.
 var nvmeNamespace = regexp.MustCompile(`^(.*nvme\d+n\d+)(?:p\d+)?$`)
 
-// parentDevice maps a partition path to its whole disk: /dev/sda1 → /dev/sda,
+// ParentDevice maps a partition path to its whole disk: /dev/sda1 → /dev/sda,
 // /dev/nvme0n1p2 → /dev/nvme0n1. A path that is already a whole disk is
 // returned unchanged.
 //
@@ -20,7 +20,7 @@ var nvmeNamespace = regexp.MustCompile(`^(.*nvme\d+n\d+)(?:p\d+)?$`)
 // UNVALIDATED(#277): `sdX1` and `vdaN` are observed (testdata/zpool); the NVMe
 // and mmcblk shapes are still the ones we expect TrueNAS to present. Must agree
 // with the TypeScript twin; neither side is driven by a shared fixture.
-func parentDevice(device string) string {
+func ParentDevice(device string) string {
 	if match := nvmeNamespace.FindStringSubmatch(device); match != nil {
 		return match[1]
 	}

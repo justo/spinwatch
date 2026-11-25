@@ -117,6 +117,34 @@ describe('poolMemberNotSleepingRule', () => {
 		expect(poolMemberNotSleepingRule.evaluate(ctx(db))).toHaveLength(0);
 	});
 
+	test('a cache or log device is neither judged against data members nor their evidence', () => {
+		const db = openMemoryDb();
+		observedSince(db, NOW - 10 * D);
+		member(db, '/dev/sda', 'tank');
+		member(db, '/dev/sdb', 'tank');
+		member(db, '/dev/sdh', 'tank');
+		member(db, '/dev/sde', 'tank');
+		naps(db, '/dev/sda', [10, 5, 2]);
+		naps(db, '/dev/sdb', [9, 4, 1]);
+		naps(db, '/dev/sde', [8, 3]);
+		const leaf = (device: string, cls: string) => ({ device, state: 'ONLINE', class: cls });
+		const c = ctx(db);
+		c.config.pool_status = JSON.stringify({
+			tank: {
+				health: 'ONLINE',
+				vdevs: [
+					leaf('/dev/sda1', 'data'),
+					leaf('/dev/sdb1', 'data'),
+					leaf('/dev/sdh1', 'cache'),
+					leaf('/dev/sde1', 'log'),
+				],
+			},
+		});
+
+		expect(poolMemberNotSleepingRule.evaluate(c)).toHaveLength(0);
+		expect(observePeers(c, true)).toHaveLength(2);
+	});
+
 	test('a member asleep at the start of the window, or now, is not flagged', () => {
 		const db = openMemoryDb();
 		observedSince(db, NOW - 10 * D);

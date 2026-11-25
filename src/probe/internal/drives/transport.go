@@ -32,7 +32,7 @@ func diskName(device, sysBlock string) string {
 	if _, err := os.Stat(filepath.Join(sysBlock, name)); err == nil {
 		return name
 	}
-	if parent := parentDevice(name); parent != name {
+	if parent := ParentDevice(name); parent != name {
 		if _, err := os.Stat(filepath.Join(sysBlock, parent)); err == nil {
 			return parent
 		}

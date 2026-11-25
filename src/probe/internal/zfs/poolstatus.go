@@ -63,6 +63,9 @@ type PoolStatus struct {
 	// ErrorsText is the trailing `errors:` line ("No known data errors").
 	ErrorsText string `json:"errors_text,omitempty"`
 	Vdevs      []Vdev `json:"vdevs"`
+	// Spares reading AVAIL, which Vdevs leaves out: /drives reports them in no
+	// pool, since an idle spare is no member of it (#380).
+	IdleSpares []string `json:"-"`
 }
 
 // ok=false when the text carries no `state:` line at all, which is how an empty
@@ -72,12 +75,14 @@ func parsePoolStatus(name, status string) (PoolStatus, bool) {
 	if !found {
 		return PoolStatus{}, false
 	}
+	vdevs, idleSpares := parseVdevs(status)
 	return PoolStatus{
 		Name:       name,
 		Health:     health,
 		StatusText: parseSection(status, "status"),
 		ErrorsText: parseSection(status, "errors"),
-		Vdevs:      parseVdevs(status),
+		Vdevs:      vdevs,
+		IdleSpares: idleSpares,
 	}, true
 }
 
@@ -148,9 +153,8 @@ func parseSection(status, wanted string) string {
 //
 // The tradeoff: a fully removed device, which zpool names by GUID, produces no
 // row. The pool's `state:` line still reports DEGRADED, so it is never silent.
-func parseVdevs(status string) []Vdev {
+func parseVdevs(status string) (vdevs []Vdev, idleSpares []string) {
 	var (
-		vdevs         []Vdev
 		inConfigBlock bool
 		class         = ClassData
 	)
@@ -187,6 +191,9 @@ func parseVdevs(status string) []Vdev {
 		// the data leaf doing the work. A spare in any other state is broken and
 		// still reported, as a pool reads ONLINE with a dead spare.
 		if class == ClassSpare && (state == "AVAIL" || state == "INUSE") {
+			if state == "AVAIL" {
+				idleSpares = append(idleSpares, fields[0])
+			}
 			continue
 		}
 		vdev := Vdev{Device: fields[0], State: state, Class: class}
@@ -203,7 +210,7 @@ func parseVdevs(status string) []Vdev {
 		}
 		vdevs = append(vdevs, vdev)
 	}
-	return vdevs
+	return vdevs, idleSpares
 }
 
 // Any parenthesised group mentioning trim: "(untrimmed)", "(trim
