@@ -9,6 +9,7 @@ import { FleetStrip } from '../components/drives/FleetStrip';
 import { DriveHead } from '../components/drives/DriveHead';
 import { DriveTimeline } from '../components/drives/DriveTimeline';
 import { PowerSection } from '../components/drives/PowerSection';
+import { SystemPower } from '../components/drives/SystemPower';
 import { IoAttribution } from '../components/drives/IoAttribution';
 import {
 	AlertsPanel,
@@ -234,6 +235,8 @@ export default function Drives() {
 			</div>
 
 			<FleetStrip disks={disks} power={fleetById} selected={currentId} onSelect={select} />
+
+			{fleet && <SystemPower disks={disks} fleet={fleet} range={range} />}
 
 			{current && (
 				<section className="sw-dd__detail" aria-label="Selected drive">

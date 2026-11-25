@@ -271,8 +271,9 @@ describe('selecting a drive', () => {
 		mockApi([disk()]);
 		renderAt();
 		await screen.findByText(/· 1-min bins/);
-		expect(screen.getByText('50%')).toBeInTheDocument();
-		expect(screen.getByText('2 in range')).toBeInTheDocument();
+		const drive = screen.getByRole('region', { name: 'Selected drive' });
+		expect(within(drive).getByText('50%')).toBeInTheDocument();
+		expect(within(drive).getByText('2 in range')).toBeInTheDocument();
 		expect(document.querySelector('.sw-dd__levels .is-current')).toHaveTextContent('STANDBY_Z');
 		expect(document.querySelector('.sw-dd__levels')).not.toHaveTextContent('ACTIVE');
 	});
