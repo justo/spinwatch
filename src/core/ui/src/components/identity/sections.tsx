@@ -150,7 +150,7 @@ export function Attachments({
 	hour12,
 	heading = 'CONFIGURED ON THIS SYSTEM',
 }: {
-	detail: IdentityDetail;
+	detail: Pick<IdentityDetail, 'attachments'>;
 	hour12: boolean;
 	heading?: string | null;
 }) {
@@ -320,7 +320,7 @@ export function LifetimeActivity({
 	hour12,
 	heading = 'ACTIVITY',
 }: {
-	detail: IdentityDetail;
+	detail: Pick<IdentityDetail, 'activity'>;
 	hour12: boolean;
 	heading?: string | null;
 }) {

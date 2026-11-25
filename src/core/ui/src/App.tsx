@@ -20,7 +20,7 @@ import Settings from './pages/Settings';
 import System from './pages/System';
 import Debug from './pages/Debug';
 import Logs from './pages/Logs';
-import ProcessDetail from './pages/ProcessDetail';
+import ProcessDetail, { ProcessGroupDetail } from './pages/ProcessDetail';
 import Processes from './pages/Processes';
 import Inspection from './pages/Inspection';
 import SystemChanges from './pages/SystemChanges';
@@ -188,6 +188,7 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 									<Route path="/markers/:id" element={<ChangeMarkers />} />
 									<Route path="/processes" element={<Processes />} />
 									<Route path="/processes/:id" element={<ProcessDetail />} />
+									<Route path="/processes/name/:name" element={<ProcessGroupDetail />} />
 									<Route path="/debug" element={<Debug />} />
 									{Preview && (
 										<Route

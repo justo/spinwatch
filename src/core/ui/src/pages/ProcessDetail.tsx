@@ -1,6 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useParams, useSearchParams } from 'react-router';
-import { api, type CauseDetail, type IdentityDetail, type IdentityEvent } from '../api';
+import { Link, useParams } from 'react-router';
+import { containerIdentityLabel } from '@spinwatch/shared';
+import {
+	api,
+	type CauseDetail,
+	type IdentityDetail,
+	type IdentityEvent,
+	type ProcessGroupDetail as GroupDetail,
+	type ProcessGroupMember,
+} from '../api';
 import { Card } from '../components/ui/Card';
 import { useTimeFormat } from '../hooks/useTimeFormat';
 import {
@@ -8,6 +16,7 @@ import {
 	DurationCell,
 	Facts,
 	EventTableWrap,
+	GuidanceBlock,
 	LifetimeActivity,
 	PoolTag,
 	Provenance,
@@ -22,7 +31,8 @@ import {
 	CauseSourceBadge,
 } from '../components/identity/CauseSections';
 import { EventStrip } from '../components/identity/EventStrip';
-import { parseDetailId } from '../components/identity/route';
+import { parseDetailId, processGroupPath, processPath } from '../components/identity/route';
+import { fmtDatetime } from '../hooks/useTimeFormat';
 import { fmtDur } from '../components/timeline/lib/format';
 
 // Everything collected about one thing that keeps disks awake. Two templates:
@@ -171,7 +181,7 @@ function CauseTemplate({ source, name }: { source: CauseDetail['source']; name: 
 	);
 }
 
-function ProcessTemplate({ id, siblings }: { id: number; siblings: number }) {
+function ProcessTemplate({ id }: { id: number }) {
 	const { hour12 } = useTimeFormat();
 	const [detail, setDetail] = useState<IdentityDetail | null>(null);
 	const [events, setEvents] = useState<IdentityEvent[]>([]);
@@ -213,9 +223,11 @@ function ProcessTemplate({ id, siblings }: { id: number; siblings: number }) {
 				</>
 			}
 		>
-			{siblings > 1 && (
+			{(detail.group_size ?? 0) > 1 && (
 				<div className="sw-detail-note" data-testid="identity-sibling-note">
-					Showing the busiest of <b>{siblings}</b> processes running under this name.
+					One of <b>{detail.group_size}</b> processes named{' '}
+					<span className="sw-mono">{i.process || i.raw_process}</span>.{' '}
+					<Link to={processGroupPath(i.process || i.raw_process)}>See them together</Link>
 				</div>
 			)}
 
@@ -256,17 +268,148 @@ function ProcessTemplate({ id, siblings }: { id: number; siblings: number }) {
 
 export default function ProcessDetail() {
 	const { id } = useParams();
-	const [params] = useSearchParams();
-
-	// A Wake Causes row groups by process *name*; the count says how many it
-	// covered, so the page can qualify itself.
-	const siblings = Number.parseInt(params.get('siblings') ?? '', 10);
-
 	const target = parseDetailId(id);
 	if (target === null) return <Failed what="detail" />;
 	return target.kind === 'cause' ? (
 		<CauseTemplate source={target.source} name={target.name} />
 	) : (
-		<ProcessTemplate id={target.id} siblings={siblings} />
+		<ProcessTemplate id={target.id} />
 	);
+}
+
+function appOf(m: ProcessGroupMember): string | null {
+	return containerIdentityLabel({
+		composeProject: m.compose_project,
+		composeService: m.compose_service,
+		containerName: m.container_name,
+	});
+}
+
+// One row per member: the fields that tell members apart, and what each did.
+function Members({ members, hour12 }: { members: ProcessGroupMember[]; hour12: boolean }) {
+	return (
+		<EventTableWrap>
+			<thead>
+				<tr>
+					<th>Captured as</th>
+					<th>Command line</th>
+					<th>User</th>
+					<th>App</th>
+					<th>Wakes</th>
+					<th>Events</th>
+					<th>Last seen</th>
+				</tr>
+			</thead>
+			<tbody>
+				{members.map(m => (
+					<tr key={m.id}>
+						<td className="sw-mono" data-label="Captured as">
+							<Link to={processPath(m.id)} className="sw-linkish">
+								{m.raw_process || m.process}
+							</Link>
+						</td>
+						<td className="sw-mono sw-detail-cmd-cell" data-label="Command line" title={m.command_line}>
+							{m.command_line || '—'}
+						</td>
+						<td className="sw-mono" data-label="User">
+							{m.user_id ?? '—'}
+						</td>
+						<td data-label="App">{appOf(m) ?? '—'}</td>
+						<td className="sw-mono" data-label="Wakes">
+							{m.wakes.toLocaleString()}
+						</td>
+						<td className="sw-mono" data-label="Events">
+							{m.sessions.toLocaleString()}
+						</td>
+						<td className="sw-mono" data-label="Last seen">
+							{fmtDatetime(m.last_seen, hour12)}
+						</td>
+					</tr>
+				))}
+			</tbody>
+		</EventTableWrap>
+	);
+}
+
+// Every process listed under one name (#573). A name with one member is that process's own page.
+function GroupTemplate({ name }: { name: string }) {
+	const { hour12 } = useTimeFormat();
+	const [detail, setDetail] = useState<GroupDetail | null>(null);
+	const [events, setEvents] = useState<IdentityEvent[]>([]);
+	const [failed, setFailed] = useState(false);
+
+	useEffect(() => {
+		let live = true;
+		setDetail(null);
+		setEvents([]);
+		setFailed(false);
+		api.getProcessGroup(name).then(
+			d => live && setDetail(d),
+			() => live && setFailed(true),
+		);
+		api.getProcessGroupEvents(name).then(
+			rows => live && setEvents(rows),
+			() => {},
+		);
+		return () => {
+			live = false;
+		};
+	}, [name]);
+
+	if (failed) return <Failed what="process" />;
+	if (detail === null) return <Loading />;
+	if (detail.members.length === 1) return <ProcessTemplate id={detail.members[0]!.id} />;
+
+	const n = detail.members.length;
+	return (
+		<Page
+			title={detail.name}
+			meta={
+				<>
+					{n} processes · {detail.activity.sessions.toLocaleString()} event
+					{detail.activity.sessions === 1 ? '' : 's'}
+					{detail.activity.pools.length > 0 && ` · ${detail.activity.pools.join(', ')}`}
+				</>
+			}
+		>
+			{detail.attachments.length > 0 && (
+				<Card title="CONFIGURED ON THIS SYSTEM">
+					<Attachments detail={detail} hour12={hour12} heading={null} />
+				</Card>
+			)}
+
+			<Card title="RECOGNITION">
+				{detail.programs.length === 0 ? (
+					<p className="sw-detail-prose sw-detail-unknown">
+						Not recognised. Each process below links to everything SpinWatch captured about it.
+					</p>
+				) : (
+					detail.programs.map(p => <GuidanceBlock key={p.id} guidance={p} />)
+				)}
+			</Card>
+
+			<Card title="ACTIVITY" meta={`all ${n} processes · all retained history`}>
+				<LifetimeActivity detail={detail} hour12={hour12} heading={null} />
+				<EventStrip events={events} hour12={hour12} />
+			</Card>
+
+			<Card title="PROCESSES" meta={`${n} under this name`} flush>
+				<Members members={detail.members} hour12={hour12} />
+			</Card>
+
+			<Card
+				title="EVENTS"
+				meta={events.length > 0 ? `${events.length} most recent` : undefined}
+				flush={events.length > 0}
+			>
+				<Events events={events} hour12={hour12} />
+			</Card>
+		</Page>
+	);
+}
+
+export function ProcessGroupDetail() {
+	const { name } = useParams();
+	if (!name) return <Failed what="process" />;
+	return <GroupTemplate name={name} />;
 }
