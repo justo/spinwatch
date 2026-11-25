@@ -99,6 +99,7 @@ describe('the write key', () => {
 		expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();
 		await userEvent.click(done);
 		await waitFor(() => expect(document.querySelector('dialog')).toBeNull());
+		expect(HTMLDialogElement.prototype.close).toHaveBeenCalled();
 	});
 
 	test('saving says what the probe said when the key is refused', async () => {

@@ -49,14 +49,21 @@ export function Modal({
 		// happy-dom implements the open/close state but not the top layer, so the
 		// call is guarded for the test environment.
 		if (open && !el.open) el.showModal?.();
-		if (!open && el.open) el.close?.();
 	}, [open]);
+
+	function dismissInfo(action: () => void) {
+		// Native close restores focus while the dialog is still in the document.
+		ref.current?.close();
+		action();
+	}
 
 	// The dialog's own cancel event covers Escape. While an operation is in
 	// flight we swallow it rather than tearing the modal away mid-write.
 	function onDialogCancel(e: React.SyntheticEvent<HTMLDialogElement>) {
 		e.preventDefault();
-		if (!busy) onCancel();
+		if (busy) return;
+		if (hideCancel) dismissInfo(onCancel);
+		else onCancel();
 	}
 
 	if (!open) return null;
@@ -81,7 +88,7 @@ export function Modal({
 				<Button
 					variant="primary"
 					className={danger ? 'sw-btn--danger' : undefined}
-					onClick={onConfirm}
+					onClick={hideCancel ? () => dismissInfo(onConfirm) : onConfirm}
 					disabled={busy || confirmDisabled}
 				>
 					{busy ? (busyLabel ?? 'Working…') : confirmLabel}
