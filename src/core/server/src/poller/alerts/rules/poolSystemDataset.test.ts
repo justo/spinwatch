@@ -42,7 +42,7 @@ describe('poolSystemDatasetRule', () => {
 		expect(drafts[0]!.key).toBe('pool2');
 		expect(drafts[0]!.severity).toBe('critical');
 		expect(drafts[0]!.title).toBe('pool2 cannot sleep — it hosts the TrueNAS system dataset');
-		expect(drafts[0]!.detail).toContain('on pool2: pool2/.system (/var/db/system)');
+		expect(drafts[0]!.detail).toContain('pool2/.system (/var/db/system) is written to constantly');
 		expect(drafts[0]!.detail).toContain('System → Advanced → Storage');
 		expect(drafts[0]!.context).toMatchObject({ pool: 'pool2', confirmed: true, pool_set: true });
 	});
@@ -58,13 +58,12 @@ describe('poolSystemDatasetRule', () => {
 
 	// Severity tracks provenance (#225). A probe with no credential still infers
 	// this from the mount table, and that stays the warn it has always been.
-	test('an inferred finding stays at warn and says it was inferred', () => {
+	test('an inferred finding stays at warn', () => {
 		const db = openMemoryDb();
 		monitor(db, 'pool2');
 		const drafts = poolSystemDatasetRule.evaluate(ctx(db, [inferred('pool2')]));
 
 		expect(drafts[0]!.severity).toBe('warn');
-		expect(drafts[0]!.detail).toContain('inferred this from the host mount table');
 		expect(drafts[0]!.context).toMatchObject({ confirmed: false });
 	});
 
@@ -85,16 +84,6 @@ describe('poolSystemDatasetRule', () => {
 		const before = poolSystemDatasetRule.evaluate(ctx(db, [inferred('pool2')]));
 		const after = poolSystemDatasetRule.evaluate(ctx(db, [confirmed('pool2')]));
 		expect(after[0]!.key).toBe(before[0]!.key);
-	});
-
-	test('a defaulted placement reads differently from a chosen one', () => {
-		const db = openMemoryDb();
-		monitor(db, 'pool2');
-		const defaulted = poolSystemDatasetRule.evaluate(ctx(db, [confirmed('pool2', false)]));
-		expect(defaulted[0]!.detail).toContain('TrueNAS defaulted it here');
-
-		const chosen = poolSystemDatasetRule.evaluate(ctx(db, [confirmed('pool2', true)]));
-		expect(chosen[0]!.detail).toContain('This pool was chosen for it');
 	});
 
 	test('a fact without a mountpoint keeps the finding and drops the parenthetical', () => {

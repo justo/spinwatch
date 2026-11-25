@@ -370,7 +370,7 @@ describe('buildSleepInspection', () => {
 		const c = find(buildSleepInspection(db, NOW).pools[0]!.disks[0]!.checks, 'restart');
 
 		expect(c.verdict).toBe('info');
-		expect(c.summary).toContain('fewer than 3 times');
+		expect(c.summary).toContain('Rarely slept before');
 	});
 
 	test('nothing flags while the probe is not recording', () => {

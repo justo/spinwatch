@@ -47,11 +47,8 @@ export const poolSystemDatasetRule: AlertRule = {
 					severity: confirmed ? ('critical' as const) : ('warn' as const),
 					title: `${fact.pool} cannot sleep — it hosts the TrueNAS system dataset`,
 					detail: [
-						`The TrueNAS system dataset is on ${fact.pool}: ${describeDataset(fact)}.`,
-						"netdata's metrics database and Samba's databases are written there continuously, so",
-						`${fact.pool} cannot sleep for long — no amount of fixing application behaviour will change that.`,
-						placementNote(fact.source, fact.pool_set),
-						'Move the system dataset to the boot pool or an SSD pool (System → Advanced → Storage).',
+						`${describeDataset(fact)} is written to constantly.`,
+						'Move it to the boot pool or an SSD pool (System → Advanced → Storage).',
 					].join(' '),
 					pool: fact.pool,
 					context: {
@@ -66,13 +63,3 @@ export const poolSystemDatasetRule: AlertRule = {
 			});
 	},
 };
-
-// Telling someone to undo a choice they made reads differently from telling
-// them a default is costing them, so say which one this is. An inferred fact
-// carries neither claim.
-function placementNote(source: string | undefined, poolSet: boolean | undefined): string {
-	if (source !== 'platform') return 'SpinWatch inferred this from the host mount table.';
-	if (poolSet === false)
-		return 'TrueNAS defaulted it here rather than being told to, so nothing depends on it staying.';
-	return 'This pool was chosen for it, so check what else expects it here before moving it.';
-}

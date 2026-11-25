@@ -53,10 +53,11 @@ const result = (o: Partial<RemedyActionResult> = {}): RemedyActionResult => ({
 	...o,
 });
 
-function show(managed: Partial<RemedyView['managed']> = {}) {
+function show(managed: Partial<RemedyView['managed']> = {}, state: RemedyView['status']['state'] = 'not_applied') {
 	const onChanged = vi.fn();
+	const status = { state, summary: '', facts: [], in_effect: null, confirmed: false };
 	const view = render(
-		<ManagedPath remedy={remedyFixture({ managed: { ...KEYED, ...managed } })} onChanged={onChanged} />,
+		<ManagedPath remedy={remedyFixture({ managed: { ...KEYED, ...managed }, status })} onChanged={onChanged} />,
 	);
 	return { ...view, onChanged };
 }
@@ -127,8 +128,7 @@ describe('apply', () => {
 		await userEvent.click(screen.getByRole('button', { name: 'Apply fix' }));
 		await inDialog('Apply fix');
 		const warning = container.querySelector('[data-section="outlives-warning"]') as HTMLElement;
-		expect(warning).toHaveTextContent('Removing or stopping SpinWatch will not remove or stop this fix.');
-		expect(warning).toHaveTextContent('SpinWatch:truenas-spindown');
+		expect(warning).toHaveTextContent('Uninstalling SpinWatch leaves this fix in place.');
 	});
 
 	test('cancel closes the preview without applying', async () => {
@@ -186,12 +186,27 @@ describe('undo', () => {
 			.spyOn(api, 'undoRemedy')
 			.mockResolvedValue(result({ message: 'removed', init_ids: [], cron_ids: [] }));
 		show({ recorded, can_undo: true });
-		expect(screen.getByText(/created 3 TrueNAS entries/)).toBeInTheDocument();
+		expect(screen.getByText(/SpinWatch is managing this fix/)).toBeInTheDocument();
 		await userEvent.click(screen.getByRole('button', { name: 'Remove fix' }));
 		expect(undo).not.toHaveBeenCalled();
 		await userEvent.click(await inDialog('Remove fix'));
 		expect(undo).toHaveBeenCalledWith('truenas-spindown');
 		expect(await screen.findByRole('status')).toHaveTextContent('removed');
+	});
+
+	test('an applied managed fix offers remove and delete key, with no apply or root warning', () => {
+		const { container } = show({ recorded, can_undo: true }, 'applied_by_spinwatch');
+		expect(screen.getByText('SpinWatch is managing this fix.')).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Remove fix' })).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Delete key' })).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: /Apply fix/ })).toBeNull();
+		expect(container.querySelector('[data-warning="root"]')).toBeNull();
+	});
+
+	test('a managed fix not fully in place offers re-apply', () => {
+		show({ recorded, can_undo: true }, 'partial');
+		expect(screen.getByText(/not fully in place/)).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Re-apply fix' })).toBeEnabled();
 	});
 
 	test('without a key, says removing needs one', () => {

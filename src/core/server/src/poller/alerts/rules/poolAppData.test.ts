@@ -176,7 +176,7 @@ describe('poolAppDataRule — placement facts', () => {
 			ctx(db, [fact('system_dataset', 'pool2', 'pool2/.system', '/var/db/system')]),
 		);
 		const observed = drafts.find(d => d.key === 'tank:myapp')!;
-		expect(observed.detail).toContain('consider moving this workload to an SSD pool');
+		expect(observed.detail).toContain('Consider moving it to an SSD pool');
 		expect(observed.context!.placement).toBeUndefined();
 	});
 

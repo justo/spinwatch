@@ -179,7 +179,7 @@ describe('ProcessDetail', () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ audit: [] }));
 		show();
 
-		await waitFor(() => expect(screen.getByText(/same verdict since it was first seen/)).toBeInTheDocument());
+		await waitFor(() => expect(screen.getByText(/No changes since first seen/)).toBeInTheDocument());
 	});
 
 	test('renders the re-attribution trail with its runner-up candidates', async () => {
@@ -299,7 +299,7 @@ describe('ProcessDetail', () => {
 		expect(screen.getByText('events recorded')).toBeInTheDocument();
 		expect(screen.getByText('WOKE')).toBeInTheDocument();
 		expect(screen.queryByText('COMMAND LINE')).not.toBeInTheDocument();
-		expect(screen.queryByText(/same verdict since it was first seen/)).not.toBeInTheDocument();
+		expect(screen.queryByText(/No changes since first seen/)).not.toBeInTheDocument();
 	});
 
 	test('a cause carrying guidance renders it the way a recognised process does (#182)', async () => {
@@ -356,7 +356,7 @@ describe('ProcessDetail', () => {
 		show('/processes/journal:zed');
 
 		await waitFor(() => expect(screen.getByText(/^4 events/)).toBeInTheDocument());
-		expect(screen.getByText(/window of a wake this was blamed for/)).toBeInTheDocument();
+		expect(screen.getByText(/a wake this was blamed for/)).toBeInTheDocument();
 		expect(screen.getByText('zed.service · scrub_start')).toBeInTheDocument();
 		expect(screen.getByText('medium')).toBeInTheDocument();
 	});

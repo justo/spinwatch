@@ -11,11 +11,11 @@ import { Card } from './ui/Card';
 import { Button } from './ui/Button';
 
 const ROWS: Array<{ service: LogService; label: string; help: string }> = [
-	{ service: 'core', label: 'Core log level', help: 'The web service: poll loop, alerts, API.' },
+	{ service: 'core', label: 'Core log level', help: 'Web service.' },
 	{
 		service: 'probe',
 		label: 'Probe log level',
-		help: 'The privileged container: drive reads, sensors, TrueNAS calls.',
+		help: 'Drive reader.',
 	},
 ];
 
@@ -96,9 +96,6 @@ export function LogLevelCard() {
 						</div>
 					);
 				})}
-			<div className="sw-set-help">
-				Debug shows every attempt behind a failure that otherwise warns once. Both services write to the Logs page.
-			</div>
 			{error && <div className="sw-set-status sw-set-status--alert">{error}</div>}
 		</Card>
 	);

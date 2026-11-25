@@ -7,7 +7,7 @@ import { getRemedyManaged } from '../db/queries/remedyManaged';
 import { readRemedyStatuses } from '../db/queries/remedyStatus';
 import { getRemedyWriteKeyInfo } from '../db/queries/remedyWriteKey';
 import { monitoredMembers, observeMembersTimerReset } from '../inspection';
-import { driveTimer, elapsed, type TimerResetObservation, timerResetCheck } from '../inspection/timerReset';
+import { driveTimer, elapsed, type TimerResetObservation } from '../inspection/timerReset';
 import { ALWAYS_ON } from '../poller/alerts/rules/standbyDisabled';
 import { probeIsRecordingAt } from '../presence';
 import { REMEDIES } from './registry';
@@ -28,14 +28,11 @@ const BOOT_POOLS = new Set(['boot-pool', 'freenas-boot']);
 const USABLE_HEALTH = new Set(['ONLINE', 'DEGRADED']);
 const SLEEP_LOOKBACK_SECONDS = 7 * 86400;
 
-// A raised row's own summary, so the offer carries the inspection's alternative
-// explanations (a drive timer that differs, reduced-RPM idle) rather than a re-derived lead.
-function evidenceSummary(o: TimerResetObservation, now: number): string {
+// One line per drive: the inspection row carries the detail.
+function evidenceSummary(o: TimerResetObservation): string {
 	const s = o.longestQuiet;
 	if (o.qualifying.length === 0 || !s || o.timerSeconds === null) return '';
-	if (o.outcome === 'raises') return timerResetCheck(o, now).summary;
-	const lead = `Spinning with no platter I/O for ${s.truncated ? 'at least ' : ''}${elapsed(s.seconds)}, past its ${elapsed(o.timerSeconds)} standby timer`;
-	return `${lead}, measured before the probe stopped recording.`;
+	return `Spinning with no I/O for ${s.truncated ? 'at least ' : ''}${elapsed(s.seconds)} (${elapsed(o.timerSeconds)} timer)`;
 }
 
 export function gatherEvidence(db: Database, now: number, pollIntervalSeconds?: number): TimerResetEvidence[] {
@@ -55,7 +52,7 @@ export function gatherEvidence(db: Database, now: number, pollIntervalSeconds?: 
 				model: m.model,
 				outcome: o.outcome,
 				qualifyingSeconds: o.qualifying.length > 0 ? (o.longestQuiet?.seconds ?? null) : null,
-				summary: evidenceSummary(o, now),
+				summary: evidenceSummary(o),
 			},
 		];
 	});

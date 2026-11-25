@@ -290,10 +290,7 @@ export function PlatformCard({
 				<div className="sw-set-row">
 					<div>
 						<div className="sw-set-label">Skip TLS verification</div>
-						<div className="sw-set-help">
-							On by default: TrueNAS ships a self-signed certificate. Turn it off only if you have installed one this
-							container trusts.
-						</div>
+						<div className="sw-set-help">TrueNAS uses a self-signed certificate by default</div>
 					</div>
 					<div className="sw-set-control">
 						<Toggle

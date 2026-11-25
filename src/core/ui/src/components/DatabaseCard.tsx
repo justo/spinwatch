@@ -96,18 +96,10 @@ export function DatabaseCard() {
 	return (
 		<>
 			<Card title="Database">
-				<p className="sw-db-intro">
-					Whole-database operations. Each one asks for confirmation first, and the two destructive ones save an
-					automatic backup on the server before they run.
-				</p>
-
 				<div className="sw-db-row">
 					<div>
 						<div className="sw-set-label">Export database</div>
-						<div className="sw-set-help">
-							Download a snapshot of drives, history and settings. It asks for the admin password, and leaves out the
-							TrueNAS keys, API tokens, the admin password and the session secret.
-						</div>
+						<div className="sw-set-help">Download a copy, without keys or passwords</div>
 					</div>
 					<div className="sw-set-control">
 						<Button variant="secondary" className="sw-btn--danger-outline" onClick={() => openModal('export')}>
@@ -119,10 +111,7 @@ export function DatabaseCard() {
 				<div className="sw-db-row">
 					<div>
 						<div className="sw-set-label">Import database</div>
-						<div className="sw-set-help">
-							Replace everything with a previously exported snapshot. A backup taken on an older version is migrated
-							forward automatically.
-						</div>
+						<div className="sw-set-help">Replace everything with an export</div>
 					</div>
 					<div className="sw-set-control">
 						<Button variant="secondary" className="sw-btn--danger-outline" onClick={() => openModal('import')}>
@@ -134,10 +123,7 @@ export function DatabaseCard() {
 				<div className="sw-db-row sw-db-row--last">
 					<div>
 						<div className="sw-set-label">Reset database</div>
-						<div className="sw-set-help">
-							Erase all drives, history, alerts and API keys, and restore default settings. The drives themselves are
-							not touched — only what SpinWatch has recorded about them.
-						</div>
+						<div className="sw-set-help">Erase everything SpinWatch has recorded</div>
 					</div>
 					<div className="sw-set-control">
 						<Button variant="secondary" className="sw-btn--danger-outline" onClick={() => openModal('reset')}>
@@ -159,15 +145,7 @@ export function DatabaseCard() {
 				onConfirm={confirmExport}
 				onCancel={closeModal}
 			>
-				<p>
-					This downloads a copy of the SpinWatch database: drives, history and settings. Anyone who has the file can
-					read everything this server has recorded, so store it somewhere you trust.
-				</p>
-				<p data-note="no-secrets">
-					<strong>It does not contain secrets or the admin password.</strong> The TrueNAS API keys, SpinWatch API
-					tokens, the admin password hash and the session secret are left out. After restoring it on a new install,
-					enter the TrueNAS keys again and create new API tokens.
-				</p>
+				<p data-note="no-secrets">Drives, history and settings. It does not contain secrets or the admin password.</p>
 				<label className="sw-db-password">
 					<span>Admin password</span>
 					<input
@@ -196,12 +174,7 @@ export function DatabaseCard() {
 				onCancel={closeModal}
 			>
 				<p>
-					<strong>This replaces every record in the database.</strong> Drives, history, alerts and settings are all
-					overwritten by the contents of the file you choose. Your API tokens, TrueNAS keys and sign-in are kept.
-				</p>
-				<p>
-					A backup of the current database is saved on the server first. Your login stays valid — the session-signing
-					secret is never taken from an imported file.
+					<strong>Replaces every record.</strong> Keys and sign-in are kept. A backup is saved first.
 				</p>
 				<input
 					ref={fileInput}
@@ -227,12 +200,7 @@ export function DatabaseCard() {
 				onCancel={closeModal}
 			>
 				<p>
-					<strong>This erases every record SpinWatch has collected</strong> — drives, power-state history, wake events,
-					alerts and API keys — and restores the default settings.
-				</p>
-				<p>
-					A backup of the current database is saved on the server first, and your login stays valid. Export a copy now
-					if you want one you can keep.
+					<strong>Erases every record and restores default settings.</strong> A backup is saved first.
 				</p>
 				{error && <div className="sw-modal__error">{error}</div>}
 			</Modal>
