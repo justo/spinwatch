@@ -103,7 +103,7 @@ describe('RemedyCard', () => {
 		await userEvent.click(screen.getByRole('tab', { name: 'SpinWatch managed' }));
 		const managed = container.querySelector('[data-path="managed"]') as HTMLElement;
 		expect(within(managed).getByRole('button', { name: 'Apply fix' })).toBeDisabled();
-		expect(within(managed).getByText(/SYSTEM_CRON_WRITE role, entered below/)).toBeInTheDocument();
+		expect(within(managed).getByText(/SYSTEM_CRON_WRITE role, entered above/)).toBeInTheDocument();
 	});
 
 	test('undo sits behind a disclosure and carries the reload command', () => {
@@ -141,6 +141,21 @@ describe('RemedyCard', () => {
 		});
 		const { container } = show(r);
 		expect(container.querySelector('[data-section="version"]')).toHaveTextContent('this NAS runs 26.0.0');
+	});
+
+	test('an applied fix is edged green, an offered one orange', () => {
+		const applied: RemedyView['status'] = {
+			state: 'applied_by_spinwatch',
+			summary: '',
+			facts: [],
+			in_effect: true,
+			confirmed: true,
+		};
+		const { container, unmount } = show(remedyFixture({ offered: true, status: applied }));
+		expect(container.querySelector('article')).toHaveClass('is-applied');
+		expect(container.querySelector('article')).not.toHaveClass('is-offered');
+		unmount();
+		expect(show(remedyFixture({ offered: true })).container.querySelector('article')).toHaveClass('is-offered');
 	});
 
 	test('names the status', () => {

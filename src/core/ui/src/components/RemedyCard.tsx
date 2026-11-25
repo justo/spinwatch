@@ -147,8 +147,12 @@ function badgeFor(s: RemedyView['status']): (typeof STATE)[RemedyState] {
 
 export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyView; onChanged?: () => void }) {
 	const state = badgeFor(remedy.status);
+	const applied = remedy.status.state === 'applied_by_hand' || remedy.status.state === 'applied_by_spinwatch';
 	return (
-		<article className={`sw-card sw-remedy${remedy.offered ? ' is-offered' : ''}`} data-remedy={remedy.id}>
+		<article
+			className={`sw-card sw-remedy${applied ? ' is-applied' : remedy.offered ? ' is-offered' : ''}`}
+			data-remedy={remedy.id}
+		>
 			<header className="sw-card__head">
 				<span className="eyebrow">{remedy.title}</span>
 				<span className="sw-card__meta sw-remedy__badges">

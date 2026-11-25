@@ -80,7 +80,7 @@ export const REMEDY = {
 	},
 	managed: {
 		available: false,
-		reason: 'Needs a TrueNAS API key with the SYSTEM_CRON_WRITE role, entered below.',
+		reason: 'Needs a TrueNAS API key with the SYSTEM_CRON_WRITE role, entered above.',
 		key: { configured: false },
 		recorded: null,
 		can_undo: false,

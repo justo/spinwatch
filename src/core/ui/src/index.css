@@ -4740,6 +4740,9 @@ a:focus-visible {
 .sw-remedy.is-offered {
 	border-left: 2px solid var(--warn);
 }
+.sw-remedy.is-applied {
+	border-left: 2px solid var(--ok);
+}
 .sw-remedy__badges {
 	display: flex;
 	flex-wrap: wrap;

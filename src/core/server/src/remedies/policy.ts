@@ -18,7 +18,7 @@ export function managedBlocker(
 		return `Not offered on TrueNAS ${nas}: it targets ${r.targets.map(t => t.release).join(', ')}.`;
 	if (gate === 'unknown') return 'Needs the NAS’s TrueNAS release, which SpinWatch could not read.';
 	if (!facts.platformConfigured) return 'Needs SpinWatch connected to TrueNAS (Settings › TrueNAS).';
-	if (!facts.key.configured) return 'Needs a TrueNAS API key with the SYSTEM_CRON_WRITE role, entered below.';
+	if (!facts.key.configured) return 'Needs a TrueNAS API key with the SYSTEM_CRON_WRITE role, entered above.';
 	if (facts.key.paused_for !== undefined) return pausedMessage(facts.key.paused_for);
 	return null;
 }

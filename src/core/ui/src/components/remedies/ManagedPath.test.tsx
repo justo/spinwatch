@@ -89,6 +89,16 @@ describe('the write key', () => {
 		expect(screen.getByText(/swremedy/)).toBeInTheDocument();
 	});
 
+	test('the warnings are a plain list under the actions: the root key, and that the fix outlives the app', () => {
+		const { container } = show();
+		const list = container.querySelector('[data-section="warnings"]') as HTMLElement;
+		expect(list.tagName).toBe('UL');
+		expect(list.previousElementSibling).toHaveClass('sw-remedy__actions');
+		expect(list.querySelector('[data-warning="root"]')).toHaveTextContent(ROOT_WARNING);
+		expect(list.querySelector('[data-section="outlives"]')).toHaveTextContent('leaves this fix in place');
+		expect(container.querySelector('.sw-remedy__text--warn')).toBeNull();
+	});
+
 	test('"How?" opens the steps for creating the key, and Done closes them', async () => {
 		show({ key: { configured: false }, available: false });
 		await userEvent.click(screen.getByRole('button', { name: 'How?' }));
