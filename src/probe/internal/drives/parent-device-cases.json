@@ -15,7 +15,12 @@
 		{ "device": "/dev/nvme12n3", "parent": "/dev/nvme12n3" },
 		{ "device": "/dev/md0p1", "parent": "/dev/md0" },
 		{ "device": "/dev/loop0p1", "parent": "/dev/loop0" },
-		{ "device": "/dev/md127", "parent": "/dev/md" },
+		{ "device": "/dev/md127", "parent": "/dev/md127" },
+		{ "device": "/dev/mmcblk0", "parent": "/dev/mmcblk0" },
+		{ "device": "/dev/md0", "parent": "/dev/md0" },
+		{ "device": "/dev/loop0", "parent": "/dev/loop0" },
+		{ "device": "/dev/nbd0p1", "parent": "/dev/nbd0" },
+		{ "device": "/dev/nbd0", "parent": "/dev/nbd0" },
 		{ "device": "/dev/loop", "parent": "/dev/loop" },
 		{ "device": "", "parent": "" }
 	]

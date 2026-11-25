@@ -1,29 +1,18 @@
 import type { Database } from 'bun:sqlite';
 import type { PoolHealth } from './probe-client';
 
+// These whole-disk names end in a digit, so a trailing digit cannot mark their
+// partitions; a `p` does (nvme0n1p1, mmcblk0p1, md0p1, loop0p1, nbd0p1).
+const DIGIT_ENDED_DISK = /^((?:.*\/)?(?:nvme\d+n\d+|mmcblk\d+|md\d+|loop\d+|nbd\d+))(?:p\d+)?$/;
+
 // `zpool status` names members by partition; SpinWatch keys drives by whole
 // disk. This is the join, and it must agree with the probe's Go ParentDevice or a
 // vdev never finds its drive; both are tested against one case list (#277).
 export function parentDevice(device: string): string {
-	// NVMe first: a namespace ends in digits without being a partition.
-	// /dev/nvme0n1 IS the disk, and blind digit-stripping turns it into
-	// /dev/nvme0n, which does not exist.
-	const namespace = /^(.*nvme\d+n\d+)(?:p\d+)?$/.exec(device);
-	if (namespace) return namespace[1]!;
-
-	let lastNonDigit = device.length - 1;
-	while (lastNonDigit >= 0 && isDigit(device[lastNonDigit]!)) lastNonDigit--;
-	if (lastNonDigit >= device.length - 1) return device; // already a whole disk
-
-	// mmcblk0p1, md0p1, loop0p1: a `p` after a digit separates the partition
-	// number. Without this they strip to /dev/mmcblk0p, which exists nowhere.
-	if (device[lastNonDigit] === 'p' && lastNonDigit > 0 && isDigit(device[lastNonDigit - 1]!)) {
-		return device.slice(0, lastNonDigit);
-	}
-	return device.slice(0, lastNonDigit + 1);
+	const disk = DIGIT_ENDED_DISK.exec(device);
+	if (disk) return disk[1]!;
+	return device.replace(/\d+$/, '');
 }
-
-const isDigit = (c: string): boolean => c >= '0' && c <= '9';
 
 // Counters ride along with the state they belong to. They never decide severity
 // — that is the state string's job — but they turn "FAULTED" into "FAULTED, and

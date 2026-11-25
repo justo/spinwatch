@@ -1,39 +1,24 @@
 package drives
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
-// An NVMe namespace ends in digits without being a partition, so it cannot be
-// told from one by shape alone — see ParentDevice.
-var nvmeNamespace = regexp.MustCompile(`^(.*nvme\d+n\d+)(?:p\d+)?$`)
+// These whole-disk names end in a digit, so a trailing digit cannot mark their
+// partitions; a `p` does (nvme0n1p1, mmcblk0p1, md0p1, loop0p1, nbd0p1).
+var digitEndedDisk = regexp.MustCompile(`^((?:.*/)?(?:nvme\d+n\d+|mmcblk\d+|md\d+|loop\d+|nbd\d+))(?:p\d+)?$`)
 
 // ParentDevice maps a partition path to its whole disk: /dev/sda1 → /dev/sda,
 // /dev/nvme0n1p2 → /dev/nvme0n1. A path that is already a whole disk is
-// returned unchanged.
-//
-// NVMe needs the explicit case because /dev/nvme0n1 IS the disk, and stripping
-// its trailing digits yields /dev/nvme0n, which does not exist. The mapping
-// joins zpool vdevs to drives (#209), where a raw-disk pool names a namespace
-// with no partition suffix.
+// returned unchanged, which matters for raw-disk pools: zpool names their
+// members /dev/nvme0n2 or /dev/sdk, with no partition suffix (#209).
 //
 // Shares its case list with parentDevice in src/core/server/src/poller/vdevState.ts
-// (testdata/parent-device.json). NVMe and mmcblk shapes are captured (#277).
+// (parent-device-cases.json). NVMe and mmcblk shapes are captured (#277).
 func ParentDevice(device string) string {
-	if match := nvmeNamespace.FindStringSubmatch(device); match != nil {
+	if match := digitEndedDisk.FindStringSubmatch(device); match != nil {
 		return match[1]
 	}
-	lastNonDigit := len(device) - 1
-	for lastNonDigit >= 0 && isDigit(device[lastNonDigit]) {
-		lastNonDigit--
-	}
-	if lastNonDigit >= len(device)-1 {
-		return device
-	}
-	// mmcblk0p1, md0p1, loop0p1: a `p` after a digit separates the partition
-	// number. Without this they strip to /dev/mmcblk0p, which exists nowhere.
-	if device[lastNonDigit] == 'p' && lastNonDigit > 0 && isDigit(device[lastNonDigit-1]) {
-		return device[:lastNonDigit]
-	}
-	return device[:lastNonDigit+1]
+	return strings.TrimRight(device, "0123456789")
 }
-
-func isDigit(c byte) bool { return c >= '0' && c <= '9' }

@@ -133,7 +133,7 @@ func mountpointsOf(table map[string]string) []string {
 // The case list is shared with core's twin (vdevState.ts), so the two cannot
 // drift apart unseen. A captured case must still appear in its capture.
 func TestParentDevice(t *testing.T) {
-	body, err := os.ReadFile(filepath.Join("testdata", "parent-device.json"))
+	body, err := os.ReadFile("parent-device-cases.json")
 	if err != nil {
 		t.Fatalf("read cases: %v", err)
 	}
@@ -162,8 +162,8 @@ func TestParentDevice(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read capture: %v", err)
 			}
-			if !regexp.MustCompile(regexp.QuoteMeta(tc.Device) + `\s`).Match(capture) {
-				t.Errorf("%s does not name %s", tc.Capture, tc.Device)
+			if !regexp.MustCompile(`(?m)^\s+` + regexp.QuoteMeta(tc.Device) + `\s+[A-Z]+\s`).Match(capture) {
+				t.Errorf("%s has no leaf line for %s", tc.Capture, tc.Device)
 			}
 		})
 	}

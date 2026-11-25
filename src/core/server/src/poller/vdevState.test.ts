@@ -18,7 +18,7 @@ const reading = (state: string, note = '', counts: Partial<{ read: number; write
 // One case list with the probe's Go twin: a disagreement means a vdev never
 // finds its drive, and the whole feature silently does nothing.
 const parentDeviceCases: { device: string; parent: string }[] = JSON.parse(
-	readFileSync(join(import.meta.dir, '../../../../probe/internal/drives/testdata/parent-device.json'), 'utf8'),
+	readFileSync(join(import.meta.dir, '../../../../probe/internal/drives/parent-device-cases.json'), 'utf8'),
 ).cases;
 
 describe('parentDevice', () => {
