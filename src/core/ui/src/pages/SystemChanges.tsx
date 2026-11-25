@@ -32,7 +32,6 @@ export default function SystemChanges() {
 	const remedies = Array.isArray(data.remedies) ? data.remedies : [];
 	return (
 		<div className="sw-remedies">
-			<p className="sw-sysnote">Apply one yourself or let SpinWatch do it; either can be removed.</p>
 			{remedies.map(r => (
 				<RemedyCard key={r.id} remedy={r} onChanged={load} />
 			))}

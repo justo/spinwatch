@@ -329,8 +329,7 @@ export function DriveProfileButton({
 
 							{currentState === 'UNSUPPORTED' && (
 								<div style={{ fontSize: 10, color: 'var(--fg-2)', lineHeight: 1.4 }}>
-									The probe does not read this drive's power state (non-ATA), so the power-level rows above do not apply
-									to it.
+									Non-ATA drive: the rows above do not apply.
 								</div>
 							)}
 

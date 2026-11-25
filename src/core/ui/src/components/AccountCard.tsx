@@ -55,9 +55,7 @@ export function AccountCard() {
 	return (
 		<Card title="Account">
 			<p className="sw-db-intro">
-				Signed in as <strong>{status?.user ?? '…'}</strong>. Changing the password signs out every other session,
-				including copies of the sign-in cookie. API keys are not affected: after a suspected leak, revoke any you don't
-				recognise under API Access.
+				Signed in as <strong>{status?.user ?? '…'}</strong>. Changing the password signs out other sessions.
 			</p>
 			<div className="sw-account-form">
 				{field('Current password', current, setCurrent, 'current-password')}

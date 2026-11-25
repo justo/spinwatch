@@ -150,7 +150,7 @@ export function Attachments({
 	hour12,
 	heading = 'CONFIGURED ON THIS SYSTEM',
 }: {
-	detail: IdentityDetail;
+	detail: Pick<IdentityDetail, 'attachments'>;
 	hour12: boolean;
 	heading?: string | null;
 }) {
@@ -216,11 +216,10 @@ export function Recognition({ detail, heading = 'RECOGNITION' }: { detail: Ident
 				<p className="sw-detail-prose sw-detail-unknown">
 					{stale_cause ? (
 						<>
-							Previously recognised as <code className="sw-mono">{stale_cause}</code>, which this build's knowledge base
-							no longer defines. The captured facts below are current.
+							Was <code className="sw-mono">{stale_cause}</code>, which this version no longer defines.
 						</>
 					) : (
-						<>Not recognised. The captured facts below are everything SpinWatch knows about this process.</>
+						<>Not recognised.</>
 					)}
 				</p>
 			</Section>
@@ -284,9 +283,7 @@ export function Provenance({
 	return (
 		<Section title={heading}>
 			{audit.length === 0 ? (
-				<p className="sw-detail-prose sw-detail-empty">
-					No re-attributions recorded — this identity has carried the same verdict since it was first seen.
-				</p>
+				<p className="sw-detail-prose sw-detail-empty">No changes since first seen.</p>
 			) : (
 				<ol className="sw-detail-audit">
 					{audit.map(a => (
@@ -320,7 +317,7 @@ export function LifetimeActivity({
 	hour12,
 	heading = 'ACTIVITY',
 }: {
-	detail: IdentityDetail;
+	detail: Pick<IdentityDetail, 'activity'>;
 	hour12: boolean;
 	heading?: string | null;
 }) {

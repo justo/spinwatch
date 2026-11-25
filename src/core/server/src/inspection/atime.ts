@@ -184,7 +184,7 @@ export function atimeCheck(obs: AtimeObservations, pool: string, systemDataset: 
 		return {
 			...base,
 			verdict: 'info',
-			summary: 'This pool hosts the system dataset, so atime is not assessed until that moves (#225).',
+			summary: 'This pool hosts the system dataset, so atime is not assessed until that moves.',
 		};
 
 	const findings = group(on).sort((a, b) => (a.relatime === 'on' ? 1 : 0) - (b.relatime === 'on' ? 1 : 0));

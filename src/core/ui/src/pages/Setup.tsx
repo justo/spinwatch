@@ -118,15 +118,10 @@ export function ConnectPlatform({ onDone }: { onDone: () => void }) {
 			<div className="sw-setup-column">
 				<Brand caption="first run · step 2 of 2" />
 
-				<p className="sw-setup-lede">
-					SpinWatch reads your drives, pools and apps from TrueNAS' middleware API, so it needs an API key.
-				</p>
+				<p className="sw-setup-lede">SpinWatch needs a TrueNAS API key.</p>
 
 				<div className="sw-setup-steps">
-					<p className="sw-setup-note">
-						Both take about the same effort. A key for your own admin user can write to your NAS; a read-only one cannot
-						— and an exported SpinWatch database contains this key, so read-only limits what that file is worth.
-					</p>
+					<p className="sw-setup-note">A read-only key is safer: it cannot change your NAS.</p>
 
 					<div className="sw-tabs" role="tablist" aria-label="Ways to create the key">
 						<KeyTab label="Read-only key" selected={!personal} onSelect={() => setPersonal(false)} />
@@ -157,10 +152,8 @@ export function ConnectPlatform({ onDone }: { onDone: () => void }) {
 								</li>
 							</ol>
 							<p className="sw-setup-note">
-								Step 1 puts the user in <code>truenas_readonly_administrators</code> for you. TrueNAS 25.04 has no{' '}
-								<strong>TrueNAS Access</strong>: tick <strong>Disable Password</strong> and choose that group under{' '}
-								<strong>Auxiliary Groups</strong> instead. The Username dropdown lists only users with a role — if yours
-								is missing, that is why.
+								TrueNAS 25.04 has no <strong>TrueNAS Access</strong>: add the user to{' '}
+								<code>truenas_readonly_administrators</code> under <strong>Auxiliary Groups</strong> instead.
 							</p>
 						</>
 					)}

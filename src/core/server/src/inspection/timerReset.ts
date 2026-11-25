@@ -191,9 +191,6 @@ const ENDED_COPY: Record<QuietStretch['endedBy'], string> = {
 	state_unknown: 'an unreadable power state',
 	window: 'nothing: still quiet at the last measured minute',
 };
-const CANDIDATES =
-	'Commands may be resetting its idle timer without moving data. Candidates: temperature or SMART polling, a vendor tool, SpinWatch’s own periodic reads (a daily identity read and a 6-hourly EPC read, both only while the drive spins, #416), or a timer that never reached the drive (#226).';
-
 function stretchFact(now: number, s: QuietStretch): string {
 	const length = `${s.truncated ? 'at least ' : ''}${elapsed(s.seconds)}`;
 	const from = `${s.truncated ? 'before ' : ''}${ago(now, s.from)}`;
@@ -202,23 +199,7 @@ function stretchFact(now: number, s: QuietStretch): string {
 
 function raisesSummary(o: TimerResetObservation): string {
 	const s = o.longestQuiet!;
-	const timer = elapsed(o.timerSeconds!);
-	const lead = `Spinning with no platter I/O for ${s.truncated ? 'at least ' : ''}${elapsed(s.seconds)}, beyond the expected standby window for its ${timer} timer${
-		s.lowPower ? ' (part of it in reduced-RPM idle, which is still awake)' : ''
-	}.`;
-	const epc =
-		o.driveTimer === 'disabled'
-			? ' The drive reports EPC Standby Z disabled; it may still honour HDD Standby.'
-			: o.driveTimer !== null && o.driveTimer !== o.timerSeconds
-				? ` The drive reports EPC Standby Z as ${elapsed(o.driveTimer)}; this does not verify the ${timer} HDD Standby timer.`
-				: '';
-	const poll =
-		o.powerPollSince === null
-			? ' This probe does not report the CHECK POWER MODE poll (#414), so SpinWatch’s own per-tick IDENTIFY may be the cause (#407).'
-			: s.from < o.powerPollSince
-				? ' This stretch predates SpinWatch’s CHECK POWER MODE poll (#414); before it, every tick sent IDENTIFY, which reset some drives’ timers (#407).'
-				: ' SpinWatch’s per-tick poll is a single CHECK POWER MODE (#414).';
-	return `${lead} ${CANDIDATES}${epc}${poll}`;
+	return `Spinning with no platter I/O for ${s.truncated ? 'at least ' : ''}${elapsed(s.seconds)}, past its ${elapsed(o.timerSeconds!)} standby timer. Something may be resetting the idle timer without moving data.`;
 }
 
 export function timerResetCheck(o: TimerResetObservation, now: number): InspectionCheck {
@@ -235,7 +216,7 @@ export function timerResetCheck(o: TimerResetObservation, now: number): Inspecti
 		}
 		facts.push({
 			label: 'Flags past',
-			value: `${threshold} (the timer, ${elapsed(graceSeconds(o.timerSeconds))} grace, one ${elapsed(o.pollSeconds)} poll and one minute)`,
+			value: threshold,
 		});
 	}
 	if (o.standbyChangedAt !== null) facts.push({ label: 'HDD Standby changed', value: ago(now, o.standbyChangedAt) });

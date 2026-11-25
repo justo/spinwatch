@@ -4,6 +4,7 @@ import type { PowerNow } from '@spinwatch/shared';
 import type { Disk } from '../../api';
 import { SleepDriveButton } from '../timeline/SleepDriveButton';
 import { fmtDur } from '../timeline/lib/format';
+import { vdevRoleLabel } from '../timeline/lib/vdevRole';
 import { driveName, stateWord } from './FleetStrip';
 
 export function DriveHead({ disk, now, nowSec }: { disk: Disk; now: PowerNow | null; nowSec: number }) {
@@ -43,6 +44,7 @@ export function DriveHead({ disk, now, nowSec }: { disk: Disk; now: PowerNow | n
 						.join(' · ') || 'unknown model'}
 					{' · pool '}
 					<span className="sw-fg-1">{disk.pool ?? '—'}</span>
+					{disk.pool && vdevRoleLabel(disk) && ` · ${vdevRoleLabel(disk)}`}
 				</div>
 			</div>
 			<div className="sw-dd__actions">

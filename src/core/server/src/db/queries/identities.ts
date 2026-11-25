@@ -48,6 +48,8 @@ export type IdentityActivity = {
 
 export type IdentityDetail = {
 	identity: IdentityRow;
+	// How many identities share this one's name, itself included (#573).
+	groupSize: number;
 	audit: IdentityAuditEntry[];
 	activity: IdentityActivity;
 	// Configuration, not inference — the panel ranks it above the KB's generic
@@ -93,10 +95,22 @@ export function getIdentityAudit(db: Database, id: number): IdentityAuditEntry[]
 	}));
 }
 
-// Session and wake totals for one identity. Two queries rather than one joined
-// aggregate on purpose: joining io_sessions to wake_attributions through the
-// identity multiplies the rows, and every count on both sides comes back wrong.
-export function getIdentityActivity(db: Database, id: number): IdentityActivity {
+// The name an identity is listed under (#573): the KB's display name, or the comm when nothing set one.
+const IDENTITY_NAME_SQL = "COALESCE(NULLIF(process, ''), raw_process)";
+const I_NAME_SQL = "COALESCE(NULLIF(i.process, ''), i.raw_process)";
+
+// Which identities a read covers: one row, or every row listed under one name.
+type Scope = { where: string; arg: number | string };
+const oneIdentity = (id: number): Scope => ({ where: 'identity_id = ?1', arg: id });
+const namedGroup = (name: string): Scope => ({
+	where: `identity_id IN (SELECT id FROM attribution_identities WHERE ${IDENTITY_NAME_SQL} = ?1)`,
+	arg: name,
+});
+
+// Two queries rather than one joined aggregate on purpose: joining io_sessions to
+// wake_attributions through the identity multiplies the rows, and every count comes back wrong.
+// Wakes are distinct wake events, so two members attributed to one wake count it once.
+function activityOf(db: Database, scope: Scope): IdentityActivity {
 	const s = db
 		.prepare(
 			`SELECT COUNT(*) AS sessions,
@@ -104,33 +118,32 @@ export function getIdentityActivity(db: Database, id: number): IdentityActivity 
               COALESCE(SUM(write_count), 0) AS writes,
               MIN(started_at) AS first_at,
               MAX(ended_at)   AS last_at
-         FROM io_sessions WHERE identity_id = ?`,
+         FROM io_sessions WHERE ${scope.where}`,
 		)
-		.get(id) as Record<string, number | null>;
+		.get(scope.arg) as Record<string, number | null>;
 
 	const w = db
 		.prepare(
 			`SELECT COUNT(DISTINCT wake_event_id) AS wakes,
               MIN(first_event_at) AS first_at,
               MAX(last_event_at)  AS last_at
-         FROM wake_attributions WHERE identity_id = ?`,
+         FROM wake_attributions WHERE ${scope.where}`,
 		)
-		.get(id) as Record<string, number | null>;
+		.get(scope.arg) as Record<string, number | null>;
 
 	const pools = (
 		db
 			.prepare(
 				`SELECT DISTINCT pool FROM (
-           SELECT pool FROM io_sessions       WHERE identity_id = ?1
+           SELECT pool FROM io_sessions       WHERE ${scope.where}
            UNION
-           SELECT pool FROM wake_attributions WHERE identity_id = ?1
+           SELECT pool FROM wake_attributions WHERE ${scope.where}
          ) WHERE pool IS NOT NULL AND pool <> '' ORDER BY pool`,
 			)
-			.all(id) as { pool: string }[]
+			.all(scope.arg) as { pool: string }[]
 	).map(r => r.pool);
 
-	// An identity may have sessions, wakes, or both; take the outer bound of
-	// whichever sides actually have rows.
+	// Sessions, wakes, or both: take the outer bound of whichever sides have rows.
 	const bounds = (a: number | null, b: number | null, pick: (x: number, y: number) => number): number | null =>
 		a === null ? b : b === null ? a : pick(a, b);
 
@@ -145,18 +158,26 @@ export function getIdentityActivity(db: Database, id: number): IdentityActivity 
 	};
 }
 
-export function getIdentityDatasets(db: Database, id: number): string[] {
+export function getIdentityActivity(db: Database, id: number): IdentityActivity {
+	return activityOf(db, oneIdentity(id));
+}
+
+function datasetsOf(db: Database, scope: Scope): string[] {
 	return (
 		db
 			.prepare(
 				`SELECT DISTINCT dataset FROM (
-           SELECT dataset FROM io_sessions       WHERE identity_id = ?1
+           SELECT dataset FROM io_sessions       WHERE ${scope.where}
            UNION
-           SELECT dataset FROM wake_attributions WHERE identity_id = ?1
+           SELECT dataset FROM wake_attributions WHERE ${scope.where}
          ) WHERE dataset IS NOT NULL AND dataset <> '' ORDER BY dataset`,
 			)
-			.all(id) as { dataset: string }[]
+			.all(scope.arg) as { dataset: string }[]
 	).map(r => r.dataset);
+}
+
+export function getIdentityDatasets(db: Database, id: number): string[] {
+	return datasetsOf(db, oneIdentity(id));
 }
 
 // Joined through the dataset, not the identity: attachments are a property of
@@ -169,8 +190,15 @@ export function getIdentityAttachments(db: Database, id: number): DatasetAttachm
 export function getIdentityDetail(db: Database, id: number): IdentityDetail | null {
 	const identity = db.prepare('SELECT * FROM attribution_identities WHERE id = ?').get(id) as IdentityRow | undefined;
 	if (!identity) return null;
+	const { n } = db
+		.prepare(
+			`SELECT COUNT(*) AS n FROM attribution_identities
+        WHERE ${IDENTITY_NAME_SQL} = (SELECT ${IDENTITY_NAME_SQL} FROM attribution_identities WHERE id = ?)`,
+		)
+		.get(id) as { n: number };
 	return {
 		identity,
+		groupSize: n,
 		audit: getIdentityAudit(db, id),
 		activity: getIdentityActivity(db, id),
 		attachments: getIdentityAttachments(db, id),
@@ -188,23 +216,25 @@ export type IdentityEvent = {
 	readCount: number;
 	writeCount: number;
 	wokeDisk: boolean;
+	identityId: number;
 };
 
 // Newest first, bounded: a year-old daemon has tens of thousands.
-export function getIdentityEvents(db: Database, id: number, limit: number): IdentityEvent[] {
+function eventsOf(db: Database, scope: Scope, limit: number): IdentityEvent[] {
 	const rows = db
 		.prepare(
-			`SELECT s.id, s.pool, s.dataset, s.started_at, s.ended_at, s.open,
+			`SELECT s.id, s.identity_id, s.pool, s.dataset, s.started_at, s.ended_at, s.open,
               s.active_seconds, s.read_count, s.write_count, ${WOKE_DISK_SQL}
          FROM io_sessions s
-        WHERE s.identity_id = ?
+        WHERE s.${scope.where}
         ORDER BY s.started_at DESC
-        LIMIT ?`,
+        LIMIT ?2`,
 		)
-		.all(id, limit) as Record<string, number | string | null>[];
+		.all(scope.arg, limit) as Record<string, number | string | null>[];
 
 	return rows.map(r => ({
 		id: Number(r.id),
+		identityId: Number(r.identity_id),
 		pool: String(r.pool ?? ''),
 		dataset: (r.dataset as string | null) || null,
 		startedAt: Number(r.started_at),
@@ -216,10 +246,21 @@ export function getIdentityEvents(db: Database, id: number, limit: number): Iden
 	}));
 }
 
+export function getIdentityEvents(db: Database, id: number, limit: number): IdentityEvent[] {
+	return eventsOf(db, oneIdentity(id), limit);
+}
+
+export function getProcessGroupEvents(db: Database, name: string, limit: number): IdentityEvent[] {
+	return eventsOf(db, namedGroup(name), limit);
+}
+
 export type IdentityListRow = {
 	id: number;
 	process: string;
 	raw_process: string;
+	command_line: string;
+	user_id: number | null;
+	cgroup_path: string;
 	known_cause: string | null;
 	container_name: string;
 	compose_project: string;
@@ -235,39 +276,149 @@ export type IdentityListRow = {
 
 // Every identity with getIdentityActivity's totals, so a row's numbers match its detail page.
 // Each side aggregates before the join for the reason given above getIdentityActivity.
-export function listIdentities(db: Database): IdentityListRow[] {
+export function listIdentities(db: Database, name?: string): IdentityListRow[] {
+	const historyFilter = name === undefined ? 'identity_id IS NOT NULL' : namedGroup(name).where;
+	const identityFilter = name === undefined ? '' : `WHERE ${I_NAME_SQL} = ?1`;
+	const params = name === undefined ? [] : [name];
 	const rows = db
 		.prepare(
-			`SELECT i.id, i.process, i.raw_process, i.known_cause, i.container_name,
+			`SELECT i.id, i.process, i.raw_process, i.command_line, i.user_id, i.cgroup_path,
+              i.known_cause, i.container_name,
               i.compose_project, i.compose_service, i.first_seen, i.last_seen,
               COALESCE(w.wakes, 0) AS wakes, COALESCE(s.sessions, 0) AS sessions,
               COALESCE(s.reads, 0) AS reads, COALESCE(s.writes, 0) AS writes
          FROM attribution_identities i
          LEFT JOIN (SELECT identity_id, COUNT(*) AS sessions,
                            SUM(read_count) AS reads, SUM(write_count) AS writes
-                      FROM io_sessions WHERE identity_id IS NOT NULL GROUP BY identity_id) s
+                      FROM io_sessions WHERE ${historyFilter} GROUP BY identity_id) s
                 ON s.identity_id = i.id
          LEFT JOIN (SELECT identity_id, COUNT(DISTINCT wake_event_id) AS wakes
-                      FROM wake_attributions WHERE identity_id IS NOT NULL GROUP BY identity_id) w
+                      FROM wake_attributions WHERE ${historyFilter} GROUP BY identity_id) w
                 ON w.identity_id = i.id
+        ${identityFilter}
         ORDER BY wakes DESC, i.last_seen DESC, i.id`,
 		)
-		.all() as Omit<IdentityListRow, 'pools'>[];
+		.all(...params) as Omit<IdentityListRow, 'pools'>[];
 
 	const pools = new Map<number, string[]>();
 	for (const r of db
 		.prepare(
 			`SELECT identity_id, pool FROM (
-           SELECT identity_id, pool FROM io_sessions       WHERE identity_id IS NOT NULL
+           SELECT identity_id, pool FROM io_sessions       WHERE ${historyFilter}
            UNION
-           SELECT identity_id, pool FROM wake_attributions WHERE identity_id IS NOT NULL
+           SELECT identity_id, pool FROM wake_attributions WHERE ${historyFilter}
          ) WHERE pool IS NOT NULL AND pool <> '' ORDER BY identity_id, pool`,
 		)
-		.all() as { identity_id: number; pool: string }[]) {
+		.all(...params) as { identity_id: number; pool: string }[]) {
 		const list = pools.get(r.identity_id);
 		if (list) list.push(r.pool);
 		else pools.set(r.identity_id, [r.pool]);
 	}
 
 	return rows.map(r => ({ ...r, pools: pools.get(r.id) ?? [] }));
+}
+
+export type ProcessApp = { container_name: string; compose_project: string; compose_service: string };
+
+// One row of the Processes list (#573): every identity listed under one name.
+export type ProcessGroupRow = {
+	name: string;
+	members: number;
+	raw_processes: string[];
+	known_causes: string[];
+	apps: ProcessApp[];
+	first_seen: number;
+	last_seen: number;
+	wakes: number;
+	sessions: number;
+	reads: number;
+	writes: number;
+	pools: string[];
+};
+
+export function listProcessGroups(db: Database): ProcessGroupRow[] {
+	const wakes = new Map(
+		(
+			db
+				.prepare(
+					`SELECT ${I_NAME_SQL} AS name,
+                  COUNT(DISTINCT wa.wake_event_id) AS wakes
+             FROM wake_attributions wa
+             JOIN attribution_identities i ON i.id = wa.identity_id
+            GROUP BY name`,
+				)
+				.all() as { name: string; wakes: number }[]
+		).map(r => [r.name, r.wakes]),
+	);
+
+	const groups = new Map<string, ProcessGroupRow>();
+	for (const r of listIdentities(db)) {
+		const name = r.process || r.raw_process;
+		let g = groups.get(name);
+		if (!g) {
+			g = {
+				name,
+				members: 0,
+				raw_processes: [],
+				known_causes: [],
+				apps: [],
+				first_seen: r.first_seen,
+				last_seen: r.last_seen,
+				wakes: wakes.get(name) ?? 0,
+				sessions: 0,
+				reads: 0,
+				writes: 0,
+				pools: [],
+			};
+			groups.set(name, g);
+		}
+		g.members++;
+		g.sessions += r.sessions;
+		g.reads += r.reads;
+		g.writes += r.writes;
+		g.first_seen = Math.min(g.first_seen, r.first_seen);
+		g.last_seen = Math.max(g.last_seen, r.last_seen);
+		addUnique(g.raw_processes, r.raw_process);
+		if (r.known_cause) addUnique(g.known_causes, r.known_cause);
+		for (const p of r.pools) addUnique(g.pools, p);
+		if (
+			(r.container_name || r.compose_project) &&
+			!g.apps.some(
+				a =>
+					a.container_name === r.container_name &&
+					a.compose_project === r.compose_project &&
+					a.compose_service === r.compose_service,
+			)
+		)
+			g.apps.push({
+				container_name: r.container_name,
+				compose_project: r.compose_project,
+				compose_service: r.compose_service,
+			});
+	}
+	for (const g of groups.values()) g.pools.sort();
+	return [...groups.values()].sort((a, b) => b.wakes - a.wakes || b.last_seen - a.last_seen);
+}
+
+function addUnique(list: string[], v: string): void {
+	if (!list.includes(v)) list.push(v);
+}
+
+export type ProcessGroupDetail = {
+	name: string;
+	members: IdentityListRow[];
+	activity: IdentityActivity;
+	attachments: DatasetAttachment[];
+};
+
+export function getProcessGroupDetail(db: Database, name: string): ProcessGroupDetail | null {
+	const members = listIdentities(db, name);
+	if (members.length === 0) return null;
+	const scope = namedGroup(name);
+	return {
+		name,
+		members,
+		activity: activityOf(db, scope),
+		attachments: getDatasetAttachments(db, datasetsOf(db, scope)),
+	};
 }

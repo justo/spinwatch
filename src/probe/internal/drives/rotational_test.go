@@ -72,6 +72,13 @@ func TestIsRotationalSys_UsesBasenameOnly(t *testing.T) {
 	}
 }
 
+func TestIsRotationalSys_PartitionReadsItsDisk(t *testing.T) {
+	root := makeFakeSysBlock(t, map[string]string{"sdb": "0"})
+	if isRotationalSys("/dev/sdb1", root) {
+		t.Error("sdb1 on an SSD: expected false, as Rotational reads it")
+	}
+}
+
 func TestMonitorablePools(t *testing.T) {
 	pools := map[string]string{
 		"/dev/sda": "tank", "/dev/sdb": "tank",
@@ -83,5 +90,15 @@ func TestMonitorablePools(t *testing.T) {
 	want := map[string]bool{"tank": true, "mixed": true}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("MonitorablePools() = %v, want %v", got, want)
+	}
+}
+
+func TestRotationalSys_NamesSSDsAndAdmitsUnknown(t *testing.T) {
+	root := makeFakeSysBlock(t, map[string]string{"sda": "1", "sdb": "0"})
+	cases := map[string][2]bool{"sda": {true, true}, "sdb": {false, true}, "sdz": {false, false}}
+	for name, want := range cases {
+		if r, k := rotationalSys(name, root); r != want[0] || k != want[1] {
+			t.Errorf("%s = (%v, %v), want (%v, %v)", name, r, k, want[0], want[1])
+		}
 	}
 }

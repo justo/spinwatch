@@ -34,6 +34,10 @@ export type Disk = {
 	vdev_read?: number;
 	vdev_write?: number;
 	vdev_cksum?: number;
+	// Role in its pool and the vdev holding it ("raidz2-0"), from zpool status (#310).
+	// A '' group is a single-disk vdev; null is unknown (an older probe).
+	vdev_class?: string | null;
+	vdev_group?: string | null;
 	current_tier: Tier | null; // null = never observed, which is not "asleep"
 	last_state_change: number | null;
 	// When the probe last reported this disk, and whether that is recent enough
@@ -370,6 +374,8 @@ export type WakeCause = {
 	// several identities can share, so the panel qualifies itself when count > 1.
 	identity_id: number | null;
 	identity_count: number;
+	// The listed name of that identity (#573): the process page to open. Null without one.
+	group_name?: string | null;
 };
 
 // Alerts (#116). Mirrors @spinwatch/shared's Alert; severity maps to the panel's
@@ -506,6 +512,39 @@ export type IdentityListItem = {
 	program: { id: string; label: string } | null;
 };
 
+export type ProcessApp = { container_name: string; compose_project: string; compose_service: string };
+
+// One row of GET /api/process-groups (#573): every identity listed under one name.
+export type ProcessGroupItem = {
+	name: string;
+	members: number;
+	raw_processes: string[];
+	apps: ProcessApp[];
+	first_seen: number;
+	last_seen: number;
+	wakes: number;
+	sessions: number;
+	reads: number;
+	writes: number;
+	pools: string[];
+	programs: { id: string; label: string }[];
+};
+
+export type ProcessGroupMember = IdentityListItem & {
+	command_line: string;
+	user_id: number | null;
+	cgroup_path: string;
+};
+
+export type ProcessGroupDetail = {
+	name: string;
+	activity: IdentityActivity;
+	attachments: DatasetAttachment[];
+	programs: KbGuidance[];
+	stale_causes: string[];
+	members: ProcessGroupMember[];
+};
+
 export type IdentityActivity = {
 	sessions: number;
 	wakes: number;
@@ -528,6 +567,7 @@ export type IdentityEvent = {
 	readCount: number;
 	writeCount: number;
 	wokeDisk: boolean;
+	identityId: number;
 };
 
 // A cause with no process behind it (#210). Same page, different template.
@@ -582,6 +622,8 @@ export type IdentityDetail = {
 	program: KbGuidance | null;
 	// Set only in that second case: a cause we no longer recognise.
 	stale_cause: string | null;
+	// Identities listed under this one's name, itself included (#573).
+	group_size?: number;
 	audit: IdentityAuditEntry[];
 	activity: IdentityActivity;
 	// Absent from a server predating #235, so the panel must not assume an array.

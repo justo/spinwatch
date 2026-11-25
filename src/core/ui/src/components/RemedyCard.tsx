@@ -91,11 +91,12 @@ function DoItYourself({ remedy }: { remedy: RemedyView }) {
 
 type PathId = 'diy' | 'managed';
 const PATH_TITLE: Record<PathId, string> = { diy: 'Do it yourself', managed: 'SpinWatch managed' };
-const PATHS: PathId[] = ['diy', 'managed'];
+const PATHS: PathId[] = ['managed', 'diy'];
 
 function Paths({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => void }) {
 	const ours = remedy.status.state === 'applied_by_spinwatch' || remedy.managed.recorded !== null;
-	const [current, setPicked] = useState<PathId>(ours ? 'managed' : 'diy');
+	const byHand = remedy.status.state === 'applied_by_hand' || (!remedy.managed.available && !ours);
+	const [current, setPicked] = useState<PathId>(byHand ? 'diy' : 'managed');
 	const panel = (p: PathId) =>
 		p === 'diy' ? <DoItYourself remedy={remedy} /> : <ManagedPath remedy={remedy} onChanged={onChanged} />;
 	// Both panels stay mounted so a typed key or a chosen pool survives switching tabs.
@@ -163,7 +164,7 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 
 				{remedy.evidence.length > 0 && (
 					<section className="sw-remedy__section sw-remedy__seen" data-section="why">
-						<h3 className="sw-remedy__section-title">Observed on your drives</h3>
+						<h3 className="sw-remedy__section-title">Seen on</h3>
 						<ul className="sw-remedy__evidence">
 							{remedy.evidence.map(e => (
 								<li key={`${e.kind}:${e.cause ?? ''}:${e.disk_id}`}>
@@ -178,7 +179,7 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 							))}
 						</ul>
 						<Link className="sw-remedy__more" to="/inspection">
-							See the Sleep inspection
+							Details
 						</Link>
 					</section>
 				)}
@@ -218,8 +219,8 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 
 				{/* Always shown: status cannot reliably tell whether a tagged entry is left (#485). */}
 				<p className="sw-remedy__text sw-remedy__text--dim" data-section="outlives">
-					Removing SpinWatch does not remove this fix. Remove it first, or delete the “{remedyTag(remedy.id)}…” entries
-					under System › Advanced Settings and the script file, then reboot or run <code>sudo modprobe drivetemp</code>.
+					Stopping or uninstalling SpinWatch leaves this fix in place. Remove it first. If SpinWatch is unavailable,
+					delete the “{remedyTag(remedy.id)}…” cron and init entries in TrueNAS System › Advanced Settings.
 				</p>
 
 				{remedy.version.note && (

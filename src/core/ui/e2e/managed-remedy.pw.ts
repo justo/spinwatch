@@ -38,6 +38,10 @@ async function stub(page: Page, state: State) {
 				remedies: [
 					{
 						...REMEDY,
+						status: {
+							...REMEDY.status,
+							state: state.recorded ? 'applied_by_spinwatch' : 'not_applied',
+						},
 						managed: {
 							available: state.key,
 							reason: state.key ? '' : 'Needs a TrueNAS API key with the SYSTEM_CRON_WRITE role, entered below.',
@@ -72,14 +76,13 @@ async function stub(page: Page, state: State) {
 
 const managed = '[data-remedy="truenas-spindown"] [data-path="managed"]';
 
-// The card opens on "Do it yourself" (#458); the managed path is the other tab.
 async function openManaged(page: Page) {
 	await page.goto('/changes', { waitUntil: 'domcontentloaded' });
 	await page.getByRole('tab', { name: 'SpinWatch managed' }).click();
 	return page.locator(managed);
 }
 
-test('enter a key, preview, type apply, apply, then undo', async ({ page, consoleErrors }) => {
+test('enter a key, preview, apply, then undo', async ({ page, consoleErrors }) => {
 	const state: State = { key: false, recorded: false };
 	const calls = await stub(page, state);
 	const m = await openManaged(page);
@@ -97,7 +100,9 @@ test('enter a key, preview, type apply, apply, then undo', async ({ page, consol
 	await expect(dialog.locator('[data-section="preview"] tbody tr')).toHaveCount(3);
 	await dialog.getByRole('button', { name: 'Apply fix' }).click();
 	await expect(m.getByRole('status')).toContainText('applied');
-	await expect(m.getByText(/SpinWatch created 3 TrueNAS entries/)).toBeVisible();
+	await expect(m.getByText('SpinWatch is managing this fix.', { exact: true })).toBeVisible();
+	await expect(m.locator('[data-warning="root"]')).toBeVisible();
+	await expect(m.getByRole('button', { name: 'Re-apply fix' })).toHaveCount(0);
 
 	await m.getByRole('button', { name: 'Remove fix' }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Remove fix' }).click();
@@ -150,4 +155,23 @@ test('the preview table never scrolls the page sideways on a phone', async ({ pa
 		return el.scrollWidth - el.clientWidth;
 	});
 	expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test('the key help returns focus to its trigger after Escape or Done', async ({ page, consoleErrors }) => {
+	await stub(page, { key: false, recorded: false });
+	const m = await openManaged(page);
+	const help = m.getByRole('button', { name: 'How?' });
+	const dialog = page.getByRole('dialog', { name: 'Create a SYSTEM_CRON_WRITE key' });
+
+	await help.click();
+	await expect(dialog).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(dialog).toBeHidden();
+	await expect(help).toBeFocused();
+
+	await help.click();
+	await dialog.getByRole('button', { name: 'Done' }).click();
+	await expect(dialog).toBeHidden();
+	await expect(help).toBeFocused();
+	expect(consoleErrors).toEqual([]);
 });

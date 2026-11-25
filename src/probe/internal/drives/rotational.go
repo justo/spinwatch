@@ -7,18 +7,34 @@ import (
 )
 
 // IsRotational fails open: an unreadable /sys entry means assume HDD rather
-// than silently drop the drive.
+// than silently drop the drive. It reads sysfs as Rotational does, so the two agree.
 func IsRotational(devicePath string) bool {
-	return isRotationalSys(devicePath, "/sys/block")
+	return isRotationalSys(devicePath, sysBlockRoot())
 }
 
 func isRotationalSys(devicePath, sysBlock string) bool {
-	name := filepath.Base(devicePath)
+	rotational, known := rotationalSys(diskName(devicePath, sysBlock), sysBlock)
+	return rotational || !known
+}
+
+// Rotational reports whether a pool leaf's disk spins, with known=false when
+// sysfs cannot say. Unlike IsRotational it does not fail open: it names SSDs.
+func Rotational(device string) (rotational, known bool) {
+	return rotationalSys(KernelName(device), sysBlockRoot())
+}
+
+func rotationalSys(name, sysBlock string) (rotational, known bool) {
 	data, err := os.ReadFile(filepath.Join(sysBlock, name, "queue/rotational"))
 	if err != nil {
-		return true
+		return false, false
 	}
-	return strings.TrimSpace(string(data)) == "1"
+	switch strings.TrimSpace(string(data)) {
+	case "1":
+		return true, true
+	case "0":
+		return false, true
+	}
+	return false, false
 }
 
 // MonitorablePools returns the pools with at least one rotational member — the

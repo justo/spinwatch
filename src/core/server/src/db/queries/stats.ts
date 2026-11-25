@@ -44,7 +44,8 @@ export function getStats(db: Database): Record<string, unknown> {
 // land in one row here. So the row reports both the dominant identity (most
 // wakes in the group) and how many distinct ones there are, and the panel says
 // so when the count is above one rather than presenting one command line as if
-// it were the whole story.
+// it were the whole story. `group_name` is that identity's listed name (#573),
+// which an old row's recorded process_name may predate.
 export function getCauses(db: Database, from: number, to: number): unknown[] {
 	return db
 		.prepare(`
@@ -59,6 +60,7 @@ export function getCauses(db: Database, from: number, to: number): unknown[] {
       SELECT process, source, woken_at / 3600 AS hr, COUNT(*) AS cnt
       FROM primary_wakes GROUP BY process, source, hr
     )
+    , ranked AS (
     SELECT p.process, p.source, COUNT(*) AS wakes,
            (SELECT MAX(cnt) FROM hourly h WHERE h.process = p.process AND h.source = p.source) AS peak,
            (SELECT COUNT(DISTINCT q.identity_id) FROM primary_wakes q
@@ -70,6 +72,10 @@ export function getCauses(db: Database, from: number, to: number): unknown[] {
     GROUP BY p.process, p.source
     ORDER BY wakes DESC
     LIMIT 12
+    )
+    SELECT r.*, COALESCE(NULLIF(i.process, ''), i.raw_process) AS group_name
+    FROM ranked r LEFT JOIN attribution_identities i ON i.id = r.identity_id
+    ORDER BY r.wakes DESC
   `)
 		.all(from, to);
 }

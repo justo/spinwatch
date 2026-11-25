@@ -117,10 +117,7 @@ export function ProbeDiagnostics({ compat }: { compat: ProbeCompat }) {
 		<div className="sw-compat">
 			<header className="sw-compat__head">
 				<h1 className="sw-compat__title">The probe can&rsquo;t run on this host</h1>
-				<p className="sw-compat__lede">
-					The probe is up and answering, but it failed its startup checks, so it is recording nothing — no drive states,
-					no wakes. Monitoring resumes automatically once these are fixed and the probe is restarted.
-				</p>
+				<p className="sw-compat__lede">Nothing is being recorded. Fix these, then restart the probe.</p>
 			</header>
 
 			<CompatCheckList checks={compat.checks} />
