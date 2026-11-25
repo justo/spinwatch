@@ -124,7 +124,7 @@ function renderAt(path = '/drives') {
 }
 
 const fleetStrip = () => within(screen.getByRole('region', { name: 'All drives' }));
-const summary = () => within(screen.getByRole('group', { name: 'Fleet summary' }));
+const summary = () => within(screen.getByRole('group', { name: 'All drives summary' }));
 
 beforeEach(() => {
 	vi.restoreAllMocks();
@@ -159,7 +159,7 @@ describe('the fleet strip', () => {
 	test('the summary counts what is missing alongside the total', async () => {
 		mockApi([disk({ id: 1 }), disk({ id: 2, label: 'tank-2', present: false })]);
 		renderAt();
-		await screen.findByRole('group', { name: 'Fleet summary' });
+		await screen.findByRole('group', { name: 'All drives summary' });
 		expect(summary().getByText('2').closest('span')).toHaveTextContent('2 drives · 1 missing');
 	});
 
@@ -177,7 +177,7 @@ describe('the fleet strip', () => {
 	test('summary totals read as a dash when no drive has a figure', async () => {
 		mockApi([disk({ id: 1 })], fleet([1], [null]));
 		renderAt();
-		await screen.findByRole('group', { name: 'Fleet summary' });
+		await screen.findByRole('group', { name: 'All drives summary' });
 		await waitFor(() =>
 			expect(
 				summary()
