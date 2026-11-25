@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/discovery"
@@ -74,12 +75,26 @@ func discoveryCause(src *discovery.Source, platformState func() platform.State) 
 	return preflight.DiscoveryRejected
 }
 
-// discoveredYet is the server's readiness gate: before the first answer the
-// layout is unknown, not empty.
-func discoveredYet(src *discovery.Source) func() bool {
-	return func() bool {
+// warmedAfter is the server's readiness gate: discovery has answered and each pool
+// has had one zpool status read, so the first /drives knows its idle spares (#380).
+func warmedAfter(ctx context.Context, src *discovery.Source, read func(pool string)) func() bool {
+	warm := make(chan struct{})
+	go func() {
 		select {
 		case <-src.Discovered():
+		case <-ctx.Done():
+			return
+		}
+		var reads sync.WaitGroup
+		for _, pool := range src.Names() {
+			reads.Go(func() { read(pool) })
+		}
+		reads.Wait()
+		close(warm)
+	}()
+	return func() bool {
+		select {
+		case <-warm:
 			return true
 		default:
 			return false

@@ -194,6 +194,13 @@ func main() {
 			}
 			return status, nil
 		},
+		CachedIdleSpares: func(pool string) ([]string, time.Time, bool) {
+			status, at, ok := zpoolStatus.Cached(pool)
+			for i := range status.IdleSpares {
+				status.IdleSpares[i] = drives.ResolveMemberPath(status.IdleSpares[i], discovered.Aliases())
+			}
+			return status.IdleSpares, at, ok
+		},
 		APIKey:    os.Getenv("API_KEY"),
 		DebugPort: os.Getenv("DEBUG_PORT"),
 		LogLevel:  logLevel,
@@ -222,7 +229,8 @@ func main() {
 
 	// Never block on discovery before listening: a key installed from core's UI
 	// reaches the probe over this socket, so waiting first can only time out.
-	srv.SetReady(discoveredYet(discovered))
+	// A failed read still counts as tried.
+	srv.SetReady(warmedAfter(ctx, discovered, func(pool string) { zpoolStatus.PoolStatus(pool) })) //nolint:errcheck
 	if report.OK {
 		go superviseDiscovery(ctx, discovered, func() platform.State { return middleware.Status().State }, srv, report, discoveryGrace, log)
 	}

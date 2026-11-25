@@ -39,7 +39,7 @@ func AliasesByPartUUID() (map[string]string, error) {
 		}
 		// Normalised to /dev/<name>, the form PoolsByDevice keys by: these two
 		// maps are joined, and a resolved path is only in that form by luck.
-		aliases[partUUIDDir+"/"+entry.Name()] = parentDevice("/dev/" + filepath.Base(resolved))
+		aliases[partUUIDDir+"/"+entry.Name()] = ParentDevice("/dev/" + filepath.Base(resolved))
 	}
 	return aliases, nil
 }

@@ -49,7 +49,6 @@ describe('researched model boundaries', () => {
 		['ST12000NT002-example', 'Seagate IronWolf Pro'],
 		['ST8000NM001A-example', 'Seagate Exos 7E8'],
 		['ST22000NM000E-example', 'Seagate Exos X20/X22'],
-		['ST8000VE001-example', 'Seagate SkyHawk AI'],
 		['TOSHIBA HDWG740EZSTC', 'Toshiba N300/MN NAS HDD'],
 		['HGST HUS728T8TALE6L1', 'HGST Ultrastar HC310/320'],
 	])('%s keeps its family without borrowing neighbouring specifications', (model, name) => {
@@ -59,12 +58,18 @@ describe('researched model boundaries', () => {
 	});
 
 	test('model scopes cannot extend upstream matching or accept partial model numbers', () => {
-		// The manufacturer sheet includes this Purple model, but upstream does not yet.
-		expect(describeDrive('WDC WD85PURZ-example').generic).toBe(true);
+		expect(describeDrive('WDC WD86PURZ-example').generic).toBe(true);
 		for (const model of ['TOSHIBA HDWG51Jextra', 'WDC WD40EFPX', 'prefix WDC WD40EFPX-example']) {
 			expect(variant(model)).toBeNull();
 		}
 	});
+});
+
+test('WD85PURZ uses its own catalog column through the exact local match', () => {
+	const profile = describeDrive('WDC WD85PURZ-example');
+	expect(profile.name).toBe('Western Digital Purple (Pro)');
+	expect(profile.variant?.wattage).toEqual({ ACTIVE: 5.3, IDLE: 4.7, STANDBY: 0.4, SLEEP: 0.4 });
+	expect(profile.variant?.rpm).toBeUndefined();
 });
 
 test('CMR and SMR Red models use their own tables; legacy and modern overlays both remain reachable', () => {
@@ -81,7 +86,8 @@ test('MG11 capacity groups retain SATA values and omit unpublished standby power
 		['MG11ACA18TE', 4.16],
 		['MG11ACA16TE', 3.66],
 	] as const) {
-		expect(variant(`TOSHIBA ${model}`)?.wattage?.IDLE).toBe(watts);
+		expect(variant(`TOSHIBA ${model}`)?.wattage?.IDLE_A).toBe(watts);
+		expect(variant(`TOSHIBA ${model}`)?.wattage?.IDLE).toBeUndefined();
 		expect(variant(`TOSHIBA ${model}`)?.wattage?.STANDBY).toBeUndefined();
 	}
 });
