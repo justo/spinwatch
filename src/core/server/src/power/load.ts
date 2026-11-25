@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { describeDrive, typicalDrivePower } from '@spinwatch/hdddb';
+import { comparableDrivePower, describeDrive } from '@spinwatch/hdddb';
 import {
 	type DrivePower,
 	type FleetPower,
@@ -14,7 +14,7 @@ import { PLATTER_BUCKET_SECONDS } from '../db/queries/platterIo';
 import { diskAbsenceCutoff, isPresent, probeIsRecordingAt } from '../presence';
 import { type BusyChunk, computePower, type Reading, type Wattage } from './compute';
 import { stepEdges } from './edges';
-import { withGuesses } from './guess';
+import { withGuesses, withTypicalWattage } from './guess';
 
 const HOUR = 3600;
 const NOW_MINUTES = 5;
@@ -175,7 +175,12 @@ function profileOf(db: Database, diskId: number) {
 			: published && Object.keys(published).length > 0
 				? published
 				: null;
-	return { wattage, source: wattage ? (variant?.source ?? null) : null, lastSeen: disk.last_seen_at };
+	return {
+		wattage,
+		model: disk.model,
+		source: wattage ? (variant?.source ?? null) : null,
+		lastSeen: disk.last_seen_at,
+	};
 }
 
 function inputFor(
@@ -201,14 +206,17 @@ function inputFor(
 export function drivePower(
 	db: Database,
 	diskId: number,
-	q: { from: number; to: number; edges: number[] },
+	q: { from: number; to: number; edges: number[]; estimate?: boolean },
 	now = Math.floor(Date.now() / 1000),
 ): DrivePower | null {
 	const profile = profileOf(db, diskId);
 	if (!profile) return null;
+	const typical = comparableDrivePower(profile.model);
+	const estimates = q.estimate ? withTypicalWattage(profile.wattage, typical) : null;
+	const wattage = estimates?.wattage ?? profile.wattage;
 	const result = computePower({
 		...inputFor(db, diskId, q.from, q.to, now, true, profile.lastSeen),
-		wattage: profile.wattage,
+		wattage,
 		edges: q.edges,
 	});
 	return {
@@ -216,9 +224,18 @@ export function drivePower(
 		from: q.from,
 		to: q.to,
 		wattage_source: profile.source,
-		now: powerNow(db, diskId, profile.wattage, now),
+		now: powerNow(db, diskId, wattage, now),
 		...result,
-		levels: withGuesses(result.levels, result.states, typicalDrivePower()),
+		levels: withGuesses(result.levels, result.states, typical).map(level =>
+			level.watts !== null && profile.wattage?.[level.state] === undefined
+				? { ...level, typical: true, ...estimates?.details[level.state] }
+				: level,
+		),
+		states: result.states.map(row =>
+			row.watts !== null && profile.wattage?.[row.priced_as] === undefined && !row.assumed
+				? { ...row, typical: true, ...estimates?.details[row.priced_as] }
+				: row,
+		),
 	};
 }
 
@@ -235,7 +252,7 @@ export function firstReading(db: Database, diskId?: number): number | null {
 export function fleetPower(
 	db: Database,
 	diskIds: number[],
-	q: { from: number; to: number },
+	q: { from: number; to: number; estimate?: boolean },
 	now = Math.floor(Date.now() / 1000),
 ): FleetPower {
 	const dayEnd = Math.ceil(now / HOUR) * HOUR;
@@ -243,21 +260,24 @@ export function fleetPower(
 	const drives = diskIds.flatMap(diskId => {
 		const profile = profileOf(db, diskId);
 		if (!profile) return [];
+		const wattage = q.estimate
+			? withTypicalWattage(profile.wattage, comparableDrivePower(profile.model)).wattage
+			: profile.wattage;
 		const range = computePower({
 			...inputFor(db, diskId, q.from, q.to, now, q.to - q.from <= 24 * HOUR, profile.lastSeen),
-			wattage: profile.wattage,
+			wattage,
 			edges: [q.from, q.to],
 		});
 		const day = computePower({
 			...inputFor(db, diskId, dayEdges[0]!, dayEdges.at(-1)!, now, true, profile.lastSeen),
-			wattage: profile.wattage,
+			wattage,
 			edges: dayEdges,
 		});
 		const t = range.totals;
 		return [
 			{
 				disk_id: diskId,
-				now: powerNow(db, diskId, profile.wattage, now),
+				now: powerNow(db, diskId, wattage, now),
 				totals: {
 					used_wh: t.used_wh,
 					saved_wh: t.saved_wh,
