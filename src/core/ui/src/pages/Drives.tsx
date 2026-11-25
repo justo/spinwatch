@@ -4,6 +4,7 @@ import { useStore } from '../store';
 import type { Disk, Tier } from '../api';
 import { Card } from '../components/ui/Card';
 import { PALETTES, DEFAULT_PALETTE_KEY, tierToPowerState } from '../lib/powerStates';
+import { vdevRoleLabel } from '../components/timeline/lib/vdevRole';
 
 const TIER_LABEL: Record<Tier, string> = {
 	spinning: 'Spinning',
@@ -103,6 +104,7 @@ export default function Drives() {
 									</td>
 									<td className="sw-fg-3" data-label="Pool">
 										{disk.pool ?? '—'}
+										{disk.pool && vdevRoleLabel(disk) && ` · ${vdevRoleLabel(disk)}`}
 									</td>
 									<td className="sw-fg-3" data-label="Model">
 										{disk.model ?? '—'}

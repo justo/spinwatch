@@ -61,7 +61,7 @@ const UNRESOLVED_NOTE = 'zpool named a member SpinWatch could not match to a dri
 // anything that is not a device node at all (a fully removed member is named by
 // GUID). Both are candidates for the fallbacks below; a kernel name that simply
 // has no membership is somebody else's device (a log or cache SSD) and is not.
-function isUnresolvedPath(device: string): boolean {
+export function isUnresolvedPath(device: string): boolean {
 	return !device.startsWith('/dev/') || device.startsWith('/dev/disk/');
 }
 

@@ -85,3 +85,76 @@ describe('listActiveDisks wake counts', () => {
 		expect(listActiveDisks(db, null)[0]).toMatchObject({ wake_count_24h: 3, wake_count_7d: 4 });
 	});
 });
+
+describe('vdev role', () => {
+	test('each disk carries its role and vdev from the pool snapshot, null before there is one', () => {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'A' });
+		registerDisk(db, { device: '/dev/sdh', pool: 'tank', serial: 'H' });
+		const before = listActiveDisks(db, null) as { vdev_class: string | null }[];
+		expect(before.every(d => d.vdev_class === null)).toBe(true);
+
+		const status = {
+			tank: {
+				health: 'ONLINE',
+				vdevs: [
+					{ device: '/dev/sda1', state: 'ONLINE', class: 'data', group: 'raidz2-0' },
+					{ device: '/dev/sdh1', state: 'ONLINE', class: 'cache' },
+				],
+			},
+		};
+		db.prepare("INSERT INTO config (key, value, updated_at) VALUES ('pool_status', ?, unixepoch())").run(
+			JSON.stringify(status),
+		);
+		const rows = listActiveDisks(db, null) as { device: string; vdev_class: string; vdev_group: string | null }[];
+		const by = Object.fromEntries(rows.map(r => [r.device, [r.vdev_class, r.vdev_group]]));
+		expect(by).toEqual({ '/dev/sda': ['data', 'raidz2-0'], '/dev/sdh': ['cache', null] });
+
+		// An older probe sends no class or group: unknown, never a single-disk vdev.
+		db.prepare("UPDATE config SET value = ? WHERE key = 'pool_status'").run(
+			JSON.stringify({ tank: { health: 'ONLINE', vdevs: [{ device: '/dev/sda1', state: 'ONLINE' }] } }),
+		);
+		const old = listActiveDisks(db, null) as { device: string; vdev_class: string | null; vdev_group: string | null }[];
+		expect(old.find(r => r.device === '/dev/sda')).toMatchObject({ vdev_class: null, vdev_group: null });
+	});
+
+	test('a member whose leaf zpool names by an unresolved path keeps its role', () => {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'A' });
+		registerDisk(db, { device: '/dev/sdc', pool: 'tank', serial: 'C' });
+		const status = {
+			tank: {
+				health: 'DEGRADED',
+				vdevs: [
+					{ device: '/dev/sda1', state: 'ONLINE', class: 'data', group: 'raidz2-0' },
+					{ device: '/dev/disk/by-partuuid/0000', state: 'FAULTED', class: 'data', group: 'raidz2-0' },
+				],
+			},
+		};
+		db.prepare("INSERT INTO config (key, value, updated_at) VALUES ('pool_status', ?, unixepoch())").run(
+			JSON.stringify(status),
+		);
+		const rows = listActiveDisks(db, null) as { device: string; vdev_group: string | null }[];
+		expect(rows.find(r => r.device === '/dev/sdc')?.vdev_group).toBe('raidz2-0');
+	});
+
+	test('a pulled member never takes the role of an unresolved cache leaf', () => {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'A' });
+		registerDisk(db, { device: '/dev/sdc', pool: 'tank', serial: 'C' });
+		const status = {
+			tank: {
+				health: 'DEGRADED',
+				vdevs: [
+					{ device: '/dev/sda1', state: 'ONLINE', class: 'data', group: 'mirror-0' },
+					{ device: '/dev/disk/by-partuuid/0000', state: 'REMOVED', class: 'cache', group: '' },
+				],
+			},
+		};
+		db.prepare("INSERT INTO config (key, value, updated_at) VALUES ('pool_status', ?, unixepoch())").run(
+			JSON.stringify(status),
+		);
+		const rows = listActiveDisks(db, null) as { device: string; vdev_class: string | null }[];
+		expect(rows.find(r => r.device === '/dev/sdc')?.vdev_class).toBeNull();
+	});
+});
