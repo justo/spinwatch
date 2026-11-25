@@ -179,6 +179,12 @@ export function useTimelineGestures(
 		const onPointerDown = (e: PointerEvent) => {
 			if (e.pointerType === 'mouse' && e.button !== 0) return;
 			suppressClick = false;
+			// A primary pointer means no other is down: anything still tracked lost its lift.
+			if (e.isPrimary && pointers.size > 0) {
+				pointers.clear();
+				pinch = null;
+				endDrag();
+			}
 			pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
 			if (pointers.size >= 2) {
@@ -246,7 +252,7 @@ export function useTimelineGestures(
 			live.current.onDragMove(drag.dx);
 		};
 
-		const onPointerUp = (e: PointerEvent) => {
+		const onPointerUp = (e: PointerEvent, stray = false) => {
 			pointers.delete(e.pointerId);
 
 			if (pinch) {
@@ -267,7 +273,7 @@ export function useTimelineGestures(
 			// A cancel (browser took over for a scroll, or the touch was interrupted)
 			// aborts rather than commits — and, critically, still resets the transform,
 			// so a cancelled touch can't leave the stack wedged at an offset.
-			const aborted = e.type === 'pointercancel';
+			const aborted = stray || e.type === 'pointercancel';
 			endDrag();
 			if (aborted) return;
 			if (claimed) {
@@ -352,6 +358,14 @@ export function useTimelineGestures(
 		el.addEventListener('pointermove', onPointerMove as EventListener);
 		el.addEventListener('pointerup', onPointerUp as EventListener);
 		el.addEventListener('pointercancel', onPointerUp as EventListener);
+		// A lift outside the surface (its target unmounted mid-pinch, or a popover
+		// stopped propagation) must still end that finger. Capture phase, so nothing
+		// below the window can swallow it.
+		const onStrayEnd = (e: PointerEvent) => {
+			if (pointers.has(e.pointerId) && !el.contains(e.target as Node)) onPointerUp(e, true);
+		};
+		window.addEventListener('pointerup', onStrayEnd, true);
+		window.addEventListener('pointercancel', onStrayEnd, true);
 		el.addEventListener('wheel', onWheel, { passive: false });
 		el.addEventListener('dblclick', onDoubleClick as EventListener);
 		el.addEventListener('keydown', onKeyDown as EventListener);
@@ -363,6 +377,8 @@ export function useTimelineGestures(
 			el.removeEventListener('pointermove', onPointerMove as EventListener);
 			el.removeEventListener('pointerup', onPointerUp as EventListener);
 			el.removeEventListener('pointercancel', onPointerUp as EventListener);
+			window.removeEventListener('pointerup', onStrayEnd, true);
+			window.removeEventListener('pointercancel', onStrayEnd, true);
 			el.removeEventListener('wheel', onWheel);
 			el.removeEventListener('dblclick', onDoubleClick as EventListener);
 			el.removeEventListener('keydown', onKeyDown as EventListener);

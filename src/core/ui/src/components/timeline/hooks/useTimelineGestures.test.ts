@@ -138,6 +138,32 @@ describe('useTimelineGestures · pinch zoom', () => {
 		expect(w.end - w.start).toBeGreaterThan(24 * HOUR);
 	});
 
+	// A pinch re-renders the tracks; a finger whose target unmounts can have its lift
+	// delivered outside the surface. A finger still on the books made every later
+	// one-finger touch a pinch against a ghost, and the timeline stopped responding.
+	it('hears a lift that lands outside the surface, so the next touch still pans', () => {
+		const { el, onDragMove } = mount();
+		el.dispatchEvent(ptr('pointerdown', { pointerId: 1, pointerType: 'touch', clientX: 100, isPrimary: true }));
+		el.dispatchEvent(ptr('pointerdown', { pointerId: 2, pointerType: 'touch', clientX: 140 }));
+		document.body.dispatchEvent(ptr('pointerup', { pointerId: 2, pointerType: 'touch', clientX: 140 }));
+		el.dispatchEvent(ptr('pointerup', { pointerId: 1, pointerType: 'touch', clientX: 100 }));
+
+		el.dispatchEvent(ptr('pointerdown', { pointerId: 3, pointerType: 'touch', clientX: 100 }));
+		el.dispatchEvent(ptr('pointermove', { pointerId: 3, pointerType: 'touch', clientX: 160 }));
+		expect(onDragMove).toHaveBeenLastCalledWith(60);
+	});
+
+	it('a new first finger clears fingers whose lift never arrived at all', () => {
+		const { el, onDragMove } = mount();
+		el.dispatchEvent(ptr('pointerdown', { pointerId: 1, pointerType: 'touch', clientX: 100, isPrimary: true }));
+		el.dispatchEvent(ptr('pointerdown', { pointerId: 2, pointerType: 'touch', clientX: 140 }));
+		el.dispatchEvent(ptr('pointerup', { pointerId: 1, pointerType: 'touch', clientX: 100 }));
+
+		el.dispatchEvent(ptr('pointerdown', { pointerId: 3, pointerType: 'touch', clientX: 100, isPrimary: true }));
+		el.dispatchEvent(ptr('pointermove', { pointerId: 3, pointerType: 'touch', clientX: 160 }));
+		expect(onDragMove).toHaveBeenLastCalledWith(60);
+	});
+
 	it('does not treat a two-finger gesture as a click when the fingers lift', () => {
 		const { el, onClick } = mount();
 		el.dispatchEvent(ptr('pointerdown', { pointerId: 1, pointerType: 'touch', clientX: 100 }));
