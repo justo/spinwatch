@@ -153,7 +153,7 @@ describe('RemedyCard', () => {
 				remedyFixture({ status: { state, summary: '', facts: [], in_effect: null, confirmed: false } }),
 			);
 			const note = container.querySelector('[data-section="outlives"]') as HTMLElement;
-			expect(note).toHaveTextContent('Uninstalling SpinWatch leaves this fix in place.');
+			expect(note).toHaveTextContent('Stopping or uninstalling SpinWatch leaves this fix in place.');
 			unmount();
 		}
 	});

@@ -45,10 +45,16 @@ export const poolSystemDatasetRule: AlertRule = {
 					// than raise a second one beside the inferred one.
 					key: fact.pool,
 					severity: confirmed ? ('critical' as const) : ('warn' as const),
-					title: `${fact.pool} cannot sleep — it hosts the TrueNAS system dataset`,
+					title: confirmed
+						? `${fact.pool} cannot sleep — it hosts the TrueNAS system dataset`
+						: `${fact.pool} may host the TrueNAS system dataset`,
 					detail: [
-						`${describeDataset(fact)} is written to constantly.`,
-						'Move it to the boot pool or an SSD pool (System → Advanced → Storage).',
+						confirmed
+							? `${describeDataset(fact)} is written to constantly.`
+							: `SpinWatch inferred the placement of ${describeDataset(fact)} from the host mount table.`,
+						confirmed
+							? 'Move it to the boot pool or an SSD pool (System → Advanced → Storage).'
+							: 'Check its location under System → Advanced → Storage.',
 					].join(' '),
 					pool: fact.pool,
 					context: {

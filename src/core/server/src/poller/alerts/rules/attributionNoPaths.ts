@@ -32,7 +32,8 @@ export const attributionNoPathsRule: AlertRule = {
 				key: 'paths',
 				severity: 'warn',
 				title: 'Wake attribution has no watched paths',
-				detail: "Wakes are recorded without a cause. Add each pool to SpinWatch's storage in the TrueNAS app settings.",
+				detail:
+					"Wakes are recorded without file attribution. Add each pool to SpinWatch's storage in the TrueNAS app settings.",
 			},
 		];
 	},

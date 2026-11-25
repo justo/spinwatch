@@ -128,7 +128,7 @@ describe('apply', () => {
 		await userEvent.click(screen.getByRole('button', { name: 'Apply fix' }));
 		await inDialog('Apply fix');
 		const warning = container.querySelector('[data-section="outlives-warning"]') as HTMLElement;
-		expect(warning).toHaveTextContent('Uninstalling SpinWatch leaves this fix in place.');
+		expect(warning).toHaveTextContent('Stopping or uninstalling SpinWatch leaves this fix in place.');
 	});
 
 	test('cancel closes the preview without applying', async () => {
@@ -194,19 +194,26 @@ describe('undo', () => {
 		expect(await screen.findByRole('status')).toHaveTextContent('removed');
 	});
 
-	test('an applied managed fix offers remove and delete key, with no apply or root warning', () => {
+	test('an applied managed fix offers remove and delete key, with a root warning and no apply', () => {
 		const { container } = show({ recorded, can_undo: true }, 'applied_by_spinwatch');
 		expect(screen.getByText('SpinWatch is managing this fix.')).toBeInTheDocument();
 		expect(screen.getByRole('button', { name: 'Remove fix' })).toBeInTheDocument();
 		expect(screen.getByRole('button', { name: 'Delete key' })).toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: /Apply fix/ })).toBeNull();
-		expect(container.querySelector('[data-warning="root"]')).toBeNull();
+		expect(container.querySelector('[data-warning="root"]')).toHaveTextContent(ROOT_WARNING);
 	});
 
 	test('a managed fix not fully in place offers re-apply', () => {
 		show({ recorded, can_undo: true }, 'partial');
 		expect(screen.getByText(/not fully in place/)).toBeInTheDocument();
 		expect(screen.getByRole('button', { name: 'Re-apply fix' })).toBeEnabled();
+	});
+
+	test('explains why a recorded fix cannot be re-applied', () => {
+		show({ recorded, can_undo: true, available: false, reason: 'This TrueNAS release is unverified.' }, 'partial');
+		expect(screen.getByRole('button', { name: 'Re-apply fix' })).toBeDisabled();
+		expect(screen.getByText('This TrueNAS release is unverified.')).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Remove fix' })).toBeEnabled();
 	});
 
 	test('without a key, says removing needs one', () => {

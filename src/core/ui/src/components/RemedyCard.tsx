@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ManagedPath } from './remedies/ManagedPath';
-import { ACTIVE_STATES, type RemedyArtefact, type RemedyState, type RemedyView } from '@spinwatch/shared';
+import { ACTIVE_STATES, remedyTag, type RemedyArtefact, type RemedyState, type RemedyView } from '@spinwatch/shared';
 import { Badge } from './ui/Badge';
 import { CopyButton } from './CopyButton';
 
@@ -219,7 +219,8 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 
 				{/* Always shown: status cannot reliably tell whether a tagged entry is left (#485). */}
 				<p className="sw-remedy__text sw-remedy__text--dim" data-section="outlives">
-					Uninstalling SpinWatch leaves this fix in place. Remove it first.
+					Stopping or uninstalling SpinWatch leaves this fix in place. Remove it first. If SpinWatch is unavailable,
+					delete the “{remedyTag(remedy.id)}…” cron and init entries in TrueNAS System › Advanced Settings.
 				</p>
 
 				{remedy.version.note && (

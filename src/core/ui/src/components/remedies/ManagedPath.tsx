@@ -217,11 +217,14 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 							: 'SpinWatch is managing this fix, but it is not fully in place.'}
 					</p>
 					{keyUsable ? (
-						<div className="sw-remedy__actions">
-							{remedy.status.state !== 'applied_by_spinwatch' && applyButton('Re-apply fix')}
-							{removeButton}
-							<DeleteWriteKey onDeleted={onChanged} onError={setError} />
-						</div>
+						<>
+							<div className="sw-remedy__actions">
+								{remedy.status.state !== 'applied_by_spinwatch' && applyButton('Re-apply fix')}
+								{removeButton}
+								<DeleteWriteKey onDeleted={onChanged} onError={setError} />
+							</div>
+							<RootWarning />
+						</>
 					) : (
 						<>
 							<p className="sw-remedy__text sw-remedy__text--dim">
@@ -238,9 +241,9 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 						{applyButton('Apply fix')}
 						{removeButton}
 					</div>
-					{!m.available && m.reason && <p className="sw-remedy__text sw-remedy__text--dim">{m.reason}</p>}
 				</>
 			)}
+			{!m.available && m.reason && <p className="sw-remedy__text sw-remedy__text--dim">{m.reason}</p>}
 
 			<Modal
 				open={stage === 'preview' && preview !== null}
@@ -256,7 +259,7 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 					<p className="sw-remedy__text">SpinWatch will create these entries, then run the cron job once.</p>
 					{preview && <PlanEntries preview={preview} />}
 					<p className="sw-remedy__text sw-remedy__text--warn" role="note" data-section="outlives-warning">
-						Uninstalling SpinWatch leaves this fix in place.
+						Stopping or uninstalling SpinWatch leaves this fix in place. Remove it here first.
 					</p>
 				</div>
 			</Modal>

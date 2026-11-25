@@ -64,6 +64,8 @@ describe('poolSystemDatasetRule', () => {
 		const drafts = poolSystemDatasetRule.evaluate(ctx(db, [inferred('pool2')]));
 
 		expect(drafts[0]!.severity).toBe('warn');
+		expect(drafts[0]!.title).toBe('pool2 may host the TrueNAS system dataset');
+		expect(drafts[0]!.detail).toContain('inferred the placement');
 		expect(drafts[0]!.context).toMatchObject({ confirmed: false });
 	});
 

@@ -200,7 +200,8 @@ export function DatabaseCard() {
 				onCancel={closeModal}
 			>
 				<p>
-					<strong>Erases every record and restores default settings.</strong> A backup is saved first.
+					<strong>Erases drives, history, alerts and API tokens, and restores default settings.</strong> A backup is
+					saved first.
 				</p>
 				{error && <div className="sw-modal__error">{error}</div>}
 			</Modal>

@@ -69,7 +69,7 @@ export const newWakerRule: AlertRule = {
 				key: `${r.pool}:${r.identity}`,
 				severity: 'warn' as const,
 				title: `New waker on ${r.pool}: ${r.identity}`,
-				detail: `${r.identity}${r.container_name ? ' (container)' : ''} woke ${r.pool} ${r.wakes} times in 24h, and never before.`,
+				detail: `${r.identity}${r.container_name ? ' (container)' : ''} woke ${r.pool} ${r.wakes} times in the last 24h, with no wakes attributed to it in the preceding 13 days.`,
 				pool: r.pool || null,
 				context: { pool: r.pool, identity: r.identity, wakes: r.wakes },
 			}));

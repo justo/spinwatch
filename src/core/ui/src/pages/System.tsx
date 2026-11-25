@@ -111,7 +111,9 @@ export default function System() {
 				{pools?.length === 0 && <div className="sw-sysempty">No pools found on this system.</div>}
 				{pools && pools.length > 0 && (
 					<>
-						<p className="sw-sysnote">Wakes on pools not given to the app are recorded without a cause.</p>
+						<p className="sw-sysnote">
+							Wakes on pools outside the app’s storage are recorded without file attribution.
+						</p>
 						<PoolAccessList pools={pools} monitoring={monitoring} />
 					</>
 				)}

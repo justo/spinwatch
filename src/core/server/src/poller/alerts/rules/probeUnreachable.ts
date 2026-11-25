@@ -50,7 +50,7 @@ export const probeUnreachableRule: AlertRule = {
 				key: 'probe',
 				severity: 'critical',
 				title: 'Probe unreachable',
-				detail: 'Nothing is being recorded.',
+				detail: 'Drive states and wakes are not being recorded.',
 				context: { last_contact: intOrNull(ctx.config.probe_last_contact) },
 			},
 		];
