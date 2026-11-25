@@ -71,18 +71,24 @@ export function memberLeaves(db: Database): Map<string, PoolLeaf> {
 			return !leaf;
 		});
 		const unplaceable = list.filter(l => l.unresolved);
-		if (orphans.length === 1 && unplaceable.length === 1) out.set(`${pool}\0${orphans[0]}`, unplaceable[0]!);
+		// Only a data leaf: an unresolved cache or log leaf may be an SSD, which has no membership.
+		const leaf = unplaceable.length === 1 ? unplaceable[0]! : null;
+		if (orphans.length === 1 && leaf && (leaf.class ?? 'data') === 'data') out.set(`${pool}\0${orphans[0]}`, leaf);
 	}
 	return out;
 }
 
 // Only a leaf the probe says does not spin counts: an unknown one is left out
 // rather than guessed from a missing membership.
+// One count per disk and role: two partitions of one SSD are one SSD.
 function countSsds(leaves: PoolLeaf[]): { class: string; count: number }[] {
-	const counts = new Map<string, number>();
-	for (const l of leaves)
-		if (l.rotational === false) counts.set(l.class ?? 'data', (counts.get(l.class ?? 'data') ?? 0) + 1);
-	return [...counts].map(([cls, count]) => ({ class: cls, count }));
+	const disks = new Map<string, Set<string>>();
+	for (const l of leaves) {
+		if (l.rotational !== false) continue;
+		const cls = l.class ?? 'data';
+		disks.set(cls, (disks.get(cls) ?? new Set()).add(l.device));
+	}
+	return [...disks].map(([cls, devices]) => ({ class: cls, count: devices.size }));
 }
 
 // listPoolStatus reads the snapshot the poll loop stamps into `pool_status`,

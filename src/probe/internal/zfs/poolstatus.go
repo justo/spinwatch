@@ -115,8 +115,8 @@ var topLevelKeys = map[string]bool{
 	"expand": true,
 }
 
-// Indentation is deliberately not consulted: tabs versus spaces varies with how
-// the text was captured, which would make the parser depend on the transport.
+// Fields ignore indentation: tabs versus spaces varies with how the text was
+// captured, which would make field names depend on the transport.
 func fieldName(line string) (key, value string, isField bool) {
 	key, value, found := strings.Cut(strings.TrimSpace(line), ":")
 	if !found || !topLevelKeys[key] {
@@ -155,7 +155,8 @@ func parseSection(status, wanted string) string {
 }
 
 // A leaf is identified by its name being an absolute path — what -LP guarantees
-// for a device that is present — so this needs no list of container types.
+// for a device that is present. Its group is the row above it at top-level depth,
+// so groups do read indentation (relative, not absolute) and transientVdev.
 //
 // The tradeoff: a fully removed device, which zpool names by GUID, produces no
 // row. The pool's `state:` line still reports DEGRADED, so it is never silent.
@@ -201,9 +202,8 @@ func parseVdevs(status string) (vdevs []Vdev, idleSpares []string) {
 		if topIndent < 0 {
 			topIndent = indent
 		}
-		// Only a row at top-level depth names the vdev; a top-level replacing-N is none.
-		// UNVALIDATED(#563): a removed leaf's GUID row sits at its siblings' depth. If
-		// it sat at vdev depth, the leaves after it would carry the GUID as their vdev.
+		// UNVALIDATED(#563): a removed leaf's GUID row is assumed to sit at leaf depth;
+		// at vdev depth, the leaves after it would take the GUID as their vdev.
 		if !strings.HasPrefix(fields[0], "/") {
 			if indent <= topIndent {
 				topIndent, group = indent, fields[0]

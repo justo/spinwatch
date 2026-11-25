@@ -72,6 +72,13 @@ func TestIsRotationalSys_UsesBasenameOnly(t *testing.T) {
 	}
 }
 
+func TestIsRotationalSys_PartitionReadsItsDisk(t *testing.T) {
+	root := makeFakeSysBlock(t, map[string]string{"sdb": "0"})
+	if isRotationalSys("/dev/sdb1", root) {
+		t.Error("sdb1 on an SSD: expected false, as Rotational reads it")
+	}
+}
+
 func TestMonitorablePools(t *testing.T) {
 	pools := map[string]string{
 		"/dev/sda": "tank", "/dev/sdb": "tank",

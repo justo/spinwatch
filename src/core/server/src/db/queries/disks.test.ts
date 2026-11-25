@@ -137,4 +137,24 @@ describe('vdev role', () => {
 		const rows = listActiveDisks(db, null) as { device: string; vdev_group: string | null }[];
 		expect(rows.find(r => r.device === '/dev/sdc')?.vdev_group).toBe('raidz2-0');
 	});
+
+	test('a pulled member never takes the role of an unresolved cache leaf', () => {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'A' });
+		registerDisk(db, { device: '/dev/sdc', pool: 'tank', serial: 'C' });
+		const status = {
+			tank: {
+				health: 'DEGRADED',
+				vdevs: [
+					{ device: '/dev/sda1', state: 'ONLINE', class: 'data', group: 'mirror-0' },
+					{ device: '/dev/disk/by-partuuid/0000', state: 'REMOVED', class: 'cache', group: '' },
+				],
+			},
+		};
+		db.prepare("INSERT INTO config (key, value, updated_at) VALUES ('pool_status', ?, unixepoch())").run(
+			JSON.stringify(status),
+		);
+		const rows = listActiveDisks(db, null) as { device: string; vdev_class: string | null }[];
+		expect(rows.find(r => r.device === '/dev/sdc')?.vdev_class).toBeNull();
+	});
 });

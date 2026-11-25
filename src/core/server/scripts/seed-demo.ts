@@ -150,7 +150,7 @@ db.prepare(`
 				{ ...hdd('/dev/sdc1'), group: 'raidz2-0', state: 'FAULTED', read: 86, cksum: 23, note: 'too many errors' },
 				{ ...hdd('/dev/sdg1'), group: 'raidz2-0' },
 				// tank-4 was pulled, so zpool names its leaf by a partuuid that no longer resolves.
-				{ ...hdd('/dev/disk/by-partuuid/demo-0000'), group: 'raidz2-0', state: 'REMOVED' },
+				{ ...hdd('/dev/disk/by-partuuid/demo-0000'), group: 'raidz2-0', state: 'REMOVED', rotational: undefined },
 				{ ...ssd('/dev/nvme0n1p1'), class: 'cache' },
 				{ ...ssd('/dev/nvme1n1p1'), class: 'special', group: 'mirror-1' },
 				{ ...ssd('/dev/nvme2n1p1'), class: 'special', group: 'mirror-1' },

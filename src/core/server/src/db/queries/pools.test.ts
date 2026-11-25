@@ -78,4 +78,20 @@ describe('listPoolStatus', () => {
 			{ class: 'dedup', count: 2 },
 		]);
 	});
+
+	test('counts a partitioned SSD once per role', () => {
+		const leaf = (device: string, cls: string) => ({ device, state: 'ONLINE', class: cls, rotational: false });
+		const db = withStatus(
+			JSON.stringify({
+				tank: {
+					health: 'ONLINE',
+					vdevs: [leaf('/dev/nvme0n1p1', 'special'), leaf('/dev/nvme0n1p2', 'special'), leaf('/dev/nvme0n1p3', 'log')],
+				},
+			}),
+		);
+		expect(listPoolStatus(db)[0]!.unmonitored_ssds).toEqual([
+			{ class: 'special', count: 1 },
+			{ class: 'log', count: 1 },
+		]);
+	});
 });
