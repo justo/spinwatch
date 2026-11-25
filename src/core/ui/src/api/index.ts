@@ -31,6 +31,8 @@ import type {
 	IdentityDetail,
 	IdentityListItem,
 	IdentityEvent,
+	ProcessGroupItem,
+	ProcessGroupDetail,
 	KbDigest,
 	KbGuidance,
 	KbProgram,
@@ -268,6 +270,10 @@ export const api = {
 		request<{ guidance: KbGuidance | null }>(`/api/knowledge/guidance/${source}/${encodeURIComponent(name)}`),
 	getIdentityEvents: (id: number, limit?: number) =>
 		request<IdentityEvent[]>(`/api/identities/${id}/events${limit ? `?limit=${limit}` : ''}`),
+	listProcessGroups: () => request<ProcessGroupItem[]>('/api/process-groups'),
+	getProcessGroup: (name: string) => request<ProcessGroupDetail>(`/api/process-groups/${encodeURIComponent(name)}`),
+	getProcessGroupEvents: (name: string, limit?: number) =>
+		request<IdentityEvent[]>(`/api/process-groups/${encodeURIComponent(name)}/events${limit ? `?limit=${limit}` : ''}`),
 	getStats: () => request<Stats>('/api/stats'),
 	getWakeCauses: (params: { from: number; to: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as unknown as Record<string, string>).toString();

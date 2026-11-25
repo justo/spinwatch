@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { containerIdentityLabel } from '@spinwatch/shared';
-import { api, type IdentityListItem } from '../api';
-import { processPath } from '../components/identity/route';
+import { api, type ProcessGroupItem } from '../api';
+import { processGroupPath } from '../components/identity/route';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 
-type Row = IdentityListItem & { app: string | null };
+// One row per listed name (#573); `app` and `program` read "N …" when members differ.
+type Row = ProcessGroupItem & { app: string | null; program: string | null };
+
+function summarise(values: string[], noun: string): string | null {
+	if (values.length === 0) return null;
+	return values.length === 1 ? values[0]! : `${values.length} ${noun}`;
+}
 
 type SortKey =
 	| 'process'
@@ -27,8 +33,8 @@ interface Column {
 }
 
 const COLUMNS: Column[] = [
-	{ key: 'process', label: 'Process', value: r => r.process || r.raw_process },
-	{ key: 'program', label: 'Recognised as', value: r => r.program?.label ?? null },
+	{ key: 'process', label: 'Process', value: r => r.name },
+	{ key: 'program', label: 'Recognised as', value: r => r.program },
 	{ key: 'app', label: 'App', value: r => r.app },
 	{ key: 'wakes', label: 'Wakes', num: true, value: r => r.wakes },
 	{ key: 'sessions', label: 'Events', num: true, value: r => r.sessions },
@@ -46,7 +52,7 @@ function compare(col: Column, dir: 1 | -1) {
 		const y = col.value(b);
 		if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
 		const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
-		return c * dir || b.wakes - a.wakes || a.id - b.id;
+		return c * dir || b.wakes - a.wakes || a.name.localeCompare(b.name);
 	};
 }
 
@@ -60,16 +66,26 @@ export default function Processes() {
 
 	const load = useCallback(() => {
 		setError(null);
-		api.listIdentities().then(
+		api.listProcessGroups().then(
 			list =>
 				setRows(
 					list.map(r => ({
 						...r,
-						app: containerIdentityLabel({
-							composeProject: r.compose_project,
-							composeService: r.compose_service,
-							containerName: r.container_name,
-						}),
+						program: summarise(
+							r.programs.map(p => p.label),
+							'programs',
+						),
+						app: summarise(
+							r.apps.flatMap(a => {
+								const l = containerIdentityLabel({
+									composeProject: a.compose_project,
+									composeService: a.compose_service,
+									containerName: a.container_name,
+								});
+								return l ? [l] : [];
+							}),
+							'apps',
+						),
 					})),
 				),
 			err => setError(err instanceof Error ? err.message : String(err)),
@@ -142,19 +158,28 @@ export default function Processes() {
 									const barW = maxWakes > 0 ? Math.round((r.wakes / maxWakes) * 100) : 0;
 									const hi = r.wakes > HI_WAKES;
 									return (
-										<tr key={r.id}>
+										<tr key={r.name}>
 											<td data-label="Process">
 												<Link
-													to={processPath(r.id)}
+													to={processGroupPath(r.name)}
 													className="sw-linkish sw-mono"
 													style={{ color: 'var(--fg-0)' }}
-													title={r.raw_process !== r.process ? `Captured as ${r.raw_process}` : undefined}
+													title={
+														r.raw_processes.some(p => p !== r.name)
+															? `Captured as ${r.raw_processes.join(', ')}`
+															: undefined
+													}
 												>
-													{r.process || r.raw_process}
+													{r.name}
 												</Link>
+												{r.members > 1 && (
+													<span className="sw-proc-members sw-mono" title={`${r.members} processes under this name`}>
+														×{r.members}
+													</span>
+												)}
 											</td>
 											<td data-label="Recognised as" className={r.program ? undefined : 'sw-fg-3'}>
-												{r.program?.label ?? '—'}
+												{r.program ?? '—'}
 											</td>
 											<td data-label="App" className={r.app ? undefined : 'sw-fg-3'}>
 												{r.app ?? '—'}

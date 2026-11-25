@@ -6,7 +6,10 @@ import {
 	getIdentityAudit,
 	getIdentityActivity,
 	getIdentityDatasets,
+	getProcessGroupDetail,
+	getProcessGroupEvents,
 	listIdentities,
+	listProcessGroups,
 } from './identities';
 import { reconcileDatasetAttachments } from './datasetAttachments';
 
@@ -402,5 +405,70 @@ describe('listIdentities', () => {
 		}
 		expect(rows[0]!.wakes).toBe(1);
 		expect(rows[2]).toMatchObject({ wakes: 0, sessions: 0, reads: 0, writes: 0, pools: [] });
+	});
+});
+
+describe('process groups (#573)', () => {
+	// Two Samba children, one per client: distinct identities listed under one name.
+	function twoClients() {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		const smb = (addr: string, uid: number): IdentityFields =>
+			fields({
+				rawProcess: `smbd[${addr}]`,
+				commandLine: `client [${addr}]`,
+				userId: uid,
+				process: 'smbd',
+				knownCause: 'samba-smbd',
+			});
+		const a = smb('10.0.0.5', 1000);
+		const b = smb('10.0.0.6', 1001);
+		const attr = (identity: IdentityFields) => ({
+			process_name: 'smbd',
+			read_count: 1,
+			write_count: 0,
+			first_event_at: NOW - 101,
+			last_event_at: NOW - 101,
+			confidence: 'high' as const,
+			pool: 'tank',
+			identity,
+		});
+		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 100, attributions: [attr(a), attr(b)] });
+		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 50, attributions: [attr(a)] });
+		const ia = upsertIdentity(db, a, NOW);
+		const ib = upsertIdentity(db, b, NOW);
+		attachSession(db, ia, { read_count: 2, write_count: 1, dataset: 'tank/a' });
+		attachSession(db, ib, { read_count: 5, write_count: 0, dataset: 'tank/b', started_at: NOW - 400 });
+		upsertIdentity(db, fields(), NOW);
+		return { db, ia, ib };
+	}
+
+	test('the list has one row per name, and a wake both members caused counts once', () => {
+		const { db } = twoClients();
+		const smbd = listProcessGroups(db).find(g => g.name === 'smbd')!;
+		expect(smbd).toMatchObject({ members: 2, wakes: 2, sessions: 2, reads: 7, writes: 1, pools: ['tank'] });
+		expect(smbd.raw_processes.sort()).toEqual(['smbd[10.0.0.5]', 'smbd[10.0.0.6]']);
+		expect(smbd.known_causes).toEqual(['samba-smbd']);
+		expect(listProcessGroups(db).map(g => g.name)).toEqual(['smbd', 'middlewared']);
+	});
+
+	test('detail aggregates activity and lists each member', () => {
+		const { db, ia, ib } = twoClients();
+		const d = getProcessGroupDetail(db, 'smbd')!;
+		expect(d.members.map(m => m.id).sort()).toEqual([ia, ib].sort());
+		expect(d.members.map(m => m.command_line).sort()).toEqual(['client [10.0.0.5]', 'client [10.0.0.6]']);
+		expect(d.activity).toMatchObject({ wakes: 2, sessions: 2, reads: 7, writes: 1 });
+		expect(getProcessGroupDetail(db, 'nope')).toBeNull();
+	});
+
+	test('events merge across members, newest first, naming their member', () => {
+		const { db, ia, ib } = twoClients();
+		const ev = getProcessGroupEvents(db, 'smbd', 10);
+		expect(ev.map(e => e.identityId)).toEqual([ib, ia]);
+	});
+
+	test('an identity reports how many share its name', () => {
+		const { db, ia } = twoClients();
+		expect(getIdentityDetail(db, ia)!.groupSize).toBe(2);
 	});
 });

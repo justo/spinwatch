@@ -1,9 +1,17 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router';
-import ProcessDetail from './ProcessDetail';
+import ProcessDetail, { ProcessGroupDetail } from './ProcessDetail';
 import { api } from '../api';
-import type { CauseDetail, DatasetAttachment, Identity, IdentityDetail, IdentityEvent } from '../api';
+import type {
+	CauseDetail,
+	DatasetAttachment,
+	Identity,
+	IdentityDetail,
+	IdentityEvent,
+	ProcessGroupDetail as GroupDetail,
+	ProcessGroupMember,
+} from '../api';
 
 function identity(p: Partial<Identity> = {}): Identity {
 	return {
@@ -68,6 +76,7 @@ function event(p: Partial<IdentityEvent> = {}): IdentityEvent {
 		readCount: 18,
 		writeCount: 2,
 		wokeDisk: false,
+		identityId: 1,
 		...p,
 	};
 }
@@ -105,6 +114,7 @@ function show(path = '/processes/1') {
 		<MemoryRouter initialEntries={[path]}>
 			<Routes>
 				<Route path="/processes/:id" element={<ProcessDetail />} />
+				<Route path="/processes/name/:name" element={<ProcessGroupDetail />} />
 			</Routes>
 		</MemoryRouter>,
 	);
@@ -240,16 +250,20 @@ describe('ProcessDetail', () => {
 		expect(screen.queryByTestId('event-strip')).not.toBeInTheDocument();
 	});
 
-	test('qualifies itself when the caller covered several processes', async () => {
-		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
-		show('/processes/1?siblings=4');
+	test('links to the other processes sharing its name (#573)', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ group_size: 4 }));
+		show();
 
 		await waitFor(() => expect(screen.getByTestId('identity-sibling-note')).toBeInTheDocument());
-		expect(screen.getByTestId('identity-sibling-note')).toHaveTextContent('busiest of 4 processes');
+		expect(screen.getByTestId('identity-sibling-note')).toHaveTextContent('One of 4 processes named middlewared');
+		expect(screen.getByRole('link', { name: 'See them together' })).toHaveAttribute(
+			'href',
+			'/processes/name/middlewared',
+		);
 	});
 
-	test('does not qualify itself for a process-grained link', async () => {
-		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+	test('says nothing about siblings when it is the only one', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ group_size: 1 }));
 		show();
 
 		await waitFor(() => expect(screen.getByText('TrueNAS middleware')).toBeInTheDocument());
@@ -371,5 +385,62 @@ describe('ProcessDetail', () => {
 	test('an id that names neither a process nor a cause is refused', async () => {
 		show('/processes/nonsense');
 		await waitFor(() => expect(screen.getByText(/Could not load this detail/)).toBeInTheDocument());
+	});
+});
+
+function member(p: Partial<ProcessGroupMember>): ProcessGroupMember {
+	return {
+		id: 1,
+		process: 'smbd',
+		raw_process: 'smbd[192.0.2.1]',
+		command_line: 'client [192.0.2.1]',
+		user_id: 1000,
+		cgroup_path: '',
+		container_name: '',
+		compose_project: '',
+		compose_service: '',
+		first_seen: 1_770_000_000,
+		last_seen: 1_770_000_000,
+		wakes: 1,
+		sessions: 2,
+		reads: 3,
+		writes: 4,
+		pools: ['tank'],
+		program: null,
+		...p,
+	};
+}
+
+function group(p: Partial<GroupDetail> = {}): GroupDetail {
+	return {
+		name: 'smbd',
+		activity: detail().activity,
+		attachments: [],
+		programs: [],
+		stale_causes: [],
+		members: [member({ id: 1 }), member({ id: 2, raw_process: 'smbd[192.0.2.2]', command_line: 'client [192.0.2.2]' })],
+		...p,
+	};
+}
+
+describe('ProcessGroupDetail (#573)', () => {
+	test('aggregates the name and lists each process, linking to its own page', async () => {
+		vi.spyOn(api, 'getProcessGroup').mockResolvedValue(group());
+		vi.spyOn(api, 'getProcessGroupEvents').mockResolvedValue([]);
+		show('/processes/name/smbd');
+
+		await waitFor(() => expect(screen.getByText('client [192.0.2.2]')).toBeInTheDocument());
+		expect(screen.getByRole('link', { name: 'smbd[192.0.2.1]' })).toHaveAttribute('href', '/processes/1');
+		expect(screen.getByRole('link', { name: 'smbd[192.0.2.2]' })).toHaveAttribute('href', '/processes/2');
+		expect(screen.getByText('2 under this name')).toBeInTheDocument();
+	});
+
+	test('a name with one process is that process page', async () => {
+		vi.spyOn(api, 'getProcessGroup').mockResolvedValue(group({ members: [member({ id: 1 })] }));
+		vi.spyOn(api, 'getProcessGroupEvents').mockResolvedValue([]);
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show('/processes/name/middlewared');
+
+		await waitFor(() => expect(screen.getByText('TrueNAS middleware')).toBeInTheDocument());
 	});
 });

@@ -3,7 +3,7 @@ import { api } from '../api';
 import type { WakeCause, AttributionSource } from '../api';
 import { Link } from 'react-router';
 import { Card } from './ui/Card';
-import { causePath, processPath } from './identity/route';
+import { causePath, processGroupPath, processPath } from './identity/route';
 import { useStore, selectView } from '../store';
 import { fmtDur } from './timeline/lib/format';
 
@@ -121,8 +121,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 									onPointerLeave={() => setCauseHighlight(group, null)}
 								>
 									<td style={{ paddingLeft: 14 }}>
-										{/* A cause is grouped by process name, so it may cover several
-										    processes; the page is told how many and qualifies itself.
+										{/* A cause is grouped by process name, so it opens that name's page (#573).
 										    A non-file cause has no identity but has a page of its own
 										    (#210); only a pre-#78 wake, which has neither, stays text. */}
 										{row.identity_id === null ? (
@@ -142,10 +141,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 											)
 										) : (
 											<Link
-												to={
-													processPath(row.identity_id) +
-													(row.identity_count > 1 ? `?siblings=${row.identity_count}` : '')
-												}
+												to={row.group_name ? processGroupPath(row.group_name) : processPath(row.identity_id)}
 												className="sw-linkish sw-mono"
 												style={{ fontSize: 11, color: 'var(--fg-1)' }}
 												title="Everything collected about this process"

@@ -4026,6 +4026,16 @@ a:focus-visible {
 	padding: 0;
 	border: 0;
 }
+.sw-detail-cmd-cell {
+	max-width: 32ch;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.sw-proc-members {
+	color: var(--fg-3);
+	margin-left: 6px;
+}
 
 /* Where the events actually fell. */
 .sw-strip {

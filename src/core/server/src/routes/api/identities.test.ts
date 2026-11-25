@@ -90,3 +90,34 @@ describe('GET /identities', () => {
 		expect(rows[0]).not.toHaveProperty('known_cause');
 	});
 });
+
+describe('GET /process-groups (#573)', () => {
+	test('serves a group by its name, with members and merged events', async () => {
+		const a = app();
+		const id = identity(a.db);
+		event(a.db, id, T);
+
+		const list = (await (await get(a, '/process-groups')).json()) as { name: string; members: number }[];
+		expect(list).toEqual([expect.objectContaining({ name: 'restic', members: 1 })]);
+
+		const detail = (await (await get(a, '/process-groups/restic')).json()) as { members: { id: number }[] };
+		expect(detail.members.map(m => m.id)).toEqual([id]);
+
+		const events = (await (await get(a, '/process-groups/restic/events')).json()) as { identityId: number }[];
+		expect(events.map(e => e.identityId)).toEqual([id]);
+
+		expect((await get(a, '/process-groups/nope')).status).toBe(404);
+	});
+
+	test('a name with reserved characters round-trips', async () => {
+		const a = app();
+		a.db
+			.prepare(
+				`INSERT INTO attribution_identities (identity_hash, process, raw_process, command_line, first_seen, last_seen)
+         VALUES ('h2', 'Plex Media Server', 'Plex Media Serv', '', ?, ?)`,
+			)
+			.run(T, T);
+		const res = await get(a, `/process-groups/${encodeURIComponent('Plex Media Server')}`);
+		expect(res.status).toBe(200);
+	});
+});
