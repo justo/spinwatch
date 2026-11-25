@@ -175,7 +175,7 @@ function memberDraft(ctx: AlertContext, o: PeerObservation): RuleDraft {
 	return {
 		key: `disk:${o.diskId}`,
 		severity: 'warn',
-		title: 'Not sleeping like its pool-mates',
+		title: 'No standby while other pool members enter it',
 		detail: `No standby ${since}; ${peerPhrase(o.peers.length, naps)}. ${settingSentence(own, target)}`,
 		diskId: o.diskId,
 		pool: o.pool,
@@ -202,11 +202,11 @@ export function hddStandby(db: Database, diskId: number): string | null {
 // The peers' value is the target, since the drive's own default may be the problem.
 export function settingSentence(own: string | null, peers: (string | null)[]): string {
 	const known = peers.filter((v): v is string => v !== null);
-	if (own === null || known.length !== peers.length) return "Compare its HDD Standby with its pool-mates'.";
+	if (own === null || known.length !== peers.length) return "Compare its HDD Standby with the other pool members'.";
 	const distinct = [...new Set(known)];
 	if (distinct.length === 1 && distinct[0] === own) return `HDD Standby already matches (${standbyLabel(own)}).`;
-	const mates = peers.length > 1 ? 'pool-mates' : 'pool-mate';
-	return `Set to ${standbyLabel(own)}, ${mates} ${joinList(distinct.map(standbyLabel))}.`;
+	const others = peers.length > 1 ? 'other pool members' : 'the other pool member';
+	return `Set to ${standbyLabel(own)}; ${others} ${joinList(distinct.map(standbyLabel))}.`;
 }
 
 export function standbyLabel(value: string): string {
@@ -232,9 +232,9 @@ export function stayedAwake(db: Database, diskId: number, from: number, to: numb
 
 function peerPhrase(peerCount: number, naps: number[]): string {
 	const times = `${joinList(naps.map(String))} times`;
-	if (peerCount === 1) return `pool-mate slept ${times}`;
-	if (naps.length === peerCount) return `pool-mates slept ${times}`;
-	return `${naps.length} of ${peerCount} pool-mates slept ${times}`;
+	if (peerCount === 1) return `the other pool member entered standby ${times}`;
+	if (naps.length === peerCount) return `other pool members entered standby ${times}`;
+	return `${naps.length} of ${peerCount} other pool members entered standby ${times}`;
 }
 
 export function joinList(items: string[]): string {

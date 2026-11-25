@@ -14,3 +14,4 @@ export * from './remedies';
 export * from './changes';
 export * from './remedyTag';
 export * from './managedSpindown';
+export * from './drivePower';

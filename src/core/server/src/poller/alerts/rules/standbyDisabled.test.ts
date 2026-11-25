@@ -25,7 +25,7 @@ describe('standbyDisabledRule', () => {
 		expect(drafts[0]).toMatchObject({ key: `disk:${sda}`, diskId: sda, pool: 'tank', surface: 'inline' });
 		expect(drafts[0]!.title).toBe('Set never to spin down');
 		expect(drafts[0]!.detail).toBe(
-			'/dev/sda has HDD Standby set to Always On. Set a standby time to let it sleep. Its pool-mates are set to 30 min.',
+			'/dev/sda has HDD Standby set to Always On. Set a standby time to let it sleep. The other pool members are set to 30 min.',
 		);
 	});
 

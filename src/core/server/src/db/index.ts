@@ -401,6 +401,7 @@ export function pruneRetention(
 		// every counter change — so a failing drive writes to it fastest, exactly
 		// when retention matters most.
 		const vdevStates = db.prepare('DELETE FROM vdev_state_history WHERE recorded_at < ?').run(cutoff).changes;
+		db.prepare('DELETE FROM platter_busy_hourly WHERE hour_start + 3600 <= ?').run(cutoff);
 		// Count wake_events explicitly rather than via `.changes`: a wake's member
 		// rows (wake_event_disks) and attributions cascade-delete, and bun's
 		// `.changes` includes those cascaded rows — which would overcount wakes.

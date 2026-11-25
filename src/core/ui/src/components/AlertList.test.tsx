@@ -57,11 +57,11 @@ test('leaves inline alerts to their drive row', async () => {
 	getAlerts.mockResolvedValue({
 		alerts: [
 			mk({ id: 1, title: 'Shown in the panel' }),
-			mk({ id: 2, title: 'Not sleeping like its pool-mates', surface: 'inline', disk_id: 3 }),
+			mk({ id: 2, title: 'No standby while other pool members enter it', surface: 'inline', disk_id: 3 }),
 		],
 		counts: { total: 1, unacked: 1 },
 	});
 	render(<AlertList />);
 	expect(await screen.findByText('Shown in the panel')).toBeTruthy();
-	expect(screen.queryByText('Not sleeping like its pool-mates')).toBeNull();
+	expect(screen.queryByText('No standby while other pool members enter it')).toBeNull();
 });

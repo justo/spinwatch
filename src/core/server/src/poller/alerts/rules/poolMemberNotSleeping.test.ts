@@ -45,9 +45,9 @@ describe('poolMemberNotSleepingRule', () => {
 		const drafts = poolMemberNotSleepingRule.evaluate(ctx(db));
 		expect(drafts).toHaveLength(1);
 		expect(drafts[0]!.key).toBe(`disk:${sda}`);
-		expect(drafts[0]!.title).toBe('Not sleeping like its pool-mates');
+		expect(drafts[0]!.title).toBe('No standby while other pool members enter it');
 		expect(drafts[0]!.detail).toBe(
-			"No standby in 48h; pool-mates slept 6 and 7 times. Compare its HDD Standby with its pool-mates'.",
+			"No standby in 48h; other pool members entered standby 6 and 7 times. Compare its HDD Standby with the other pool members'.",
 		);
 		expect(drafts[0]).toMatchObject({ diskId: sda, pool: 'tank', surface: 'inline' });
 	});
@@ -62,7 +62,7 @@ describe('poolMemberNotSleepingRule', () => {
 		const drafts = poolMemberNotSleepingRule.evaluate(ctx(db));
 		expect(drafts.map(d => d.key)).toEqual([`disk:${sdb}`]);
 		expect(drafts[0]!.detail).toContain('since joining 14h ago');
-		expect(drafts[0]!.detail).toContain('pool-mate slept 2 times');
+		expect(drafts[0]!.detail).toContain('the other pool member entered standby 2 times');
 	});
 
 	test('silent until the member has been watched long enough', () => {
@@ -95,7 +95,7 @@ describe('poolMemberNotSleepingRule', () => {
 
 		const drafts = poolMemberNotSleepingRule.evaluate(ctx(db));
 		expect(drafts).toHaveLength(2);
-		expect(drafts[0]!.detail).toContain('1 of 2 pool-mates slept 3 times');
+		expect(drafts[0]!.detail).toContain('1 of 2 other pool members entered standby 3 times');
 	});
 
 	test('silent when every member stayed awake — nothing shows standby was reachable', () => {
@@ -235,7 +235,7 @@ describe('poolMemberNotSleepingRule', () => {
 		naps(db, '/dev/sdb', [10, 5, 2]);
 
 		const drafts = poolMemberNotSleepingRule.evaluate(ctx(db));
-		expect(drafts[0]!.detail).toEndWith("Compare its HDD Standby with its pool-mates'.");
+		expect(drafts[0]!.detail).toEndWith("Compare its HDD Standby with the other pool members'.");
 	});
 
 	test('silent while the probe is not recording', () => {
