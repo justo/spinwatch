@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { InspectionDisk, InspectionPool, SleepInspection } from '@spinwatch/shared';
 import { Link } from 'react-router';
 import { api } from '../api';
@@ -17,19 +17,26 @@ const TIER: Record<string, string> = {
 // A non-ATA drive (#356) has no power state, so no sleep check can pass or fail on it.
 const excluded = (disk: InspectionDisk): boolean => disk.tier === 'unsupported';
 
-// Recent changes touching this drive, each opening its before/after (#428).
+// Recent changes touching this drive, newest first, each linking to how sleep
+// compared before and after it (#428).
 function DiskChanges({ disk }: { disk: InspectionDisk }) {
 	const { hour12 } = useTimeFormat();
 	if (disk.changes.length === 0) return null;
 	return (
-		<div className="sw-insp__changes">
-			<span className="sw-insp__changes-title">Before / after</span>
-			{disk.changes.map(c => (
-				<Link key={c.marker_id} className="sw-insp__change" to={`/markers/${c.marker_id}`}>
-					{c.label} <span className="sw-fg-3">· {fmtDatetime(c.at, hour12)}</span>
-				</Link>
-			))}
-		</div>
+		<section className="sw-insp__changes" aria-label={`Recent changes on ${disk.name}`}>
+			<h4 className="sw-insp__changes-title">Recent changes</h4>
+			<ul className="sw-insp__change-list">
+				{disk.changes.map(c => (
+					<li key={c.marker_id} className="sw-insp__change">
+						<span className="sw-insp__change-label">{c.label}</span>
+						<span className="sw-fg-3">{fmtDatetime(c.at, hour12)}</span>
+						<Link className="sw-insp__change-link" to={`/markers/${c.marker_id}`}>
+							Compare before and after →
+						</Link>
+					</li>
+				))}
+			</ul>
+		</section>
 	);
 }
 
@@ -99,16 +106,12 @@ export default function Inspection() {
 	const [data, setData] = useState<SleepInspection | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
-	const load = useCallback(() => {
+	useEffect(() => {
 		api
 			.getInspection()
-			.then(d => {
-				setData(d);
-				setError(null);
-			})
+			.then(setData)
 			.catch((e: Error) => setError(e.message));
 	}, []);
-	useEffect(load, [load]);
 
 	return (
 		<div className="sw-insp">
@@ -118,9 +121,6 @@ export default function Inspection() {
 					<div className="sw-insp__meta">
 						<span>Observed {Math.round(data.coverage_24h * 100)}% of the last 24h</span>
 						{!data.recording && <Badge tone="alert">Probe not recording</Badge>}
-						<button type="button" className="sw-btn sw-btn--ghost" onClick={load}>
-							↻ refresh
-						</button>
 					</div>
 				)}
 			</header>

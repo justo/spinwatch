@@ -4703,26 +4703,39 @@ a:focus-visible {
 }
 
 .sw-insp__changes {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 6px 14px;
 	padding: 8px 0 4px;
 	font-size: var(--t-sm);
 }
 .sw-insp__changes-title {
+	margin: 0 0 4px;
 	color: var(--fg-3);
 	font-size: var(--t-xs);
+	font-weight: 400;
 	text-transform: uppercase;
 	letter-spacing: 0.08em;
 }
+.sw-insp__change-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
 .sw-insp__change {
-	color: var(--accent);
-	text-decoration: none;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 2px 12px;
+	padding: 3px 0;
+}
+.sw-insp__change-label {
+	color: var(--fg-1);
 	overflow-wrap: anywhere;
 }
+.sw-insp__change-link {
+	color: var(--accent);
+	text-decoration: none;
+}
 @media (hover: hover) {
-	.sw-insp__change:hover {
+	.sw-insp__change-link:hover {
 		color: var(--accent-bright);
 	}
 }

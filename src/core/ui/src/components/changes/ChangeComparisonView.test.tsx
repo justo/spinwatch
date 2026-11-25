@@ -45,6 +45,18 @@ describe('format', () => {
 });
 
 describe('ChangeComparisonView', () => {
+	test('Observed names a span once when both sides match, and as before → after when not', () => {
+		const c = improvementComparison();
+		const s = c.subjects[0]!;
+		const same = { ...s, before: { ...s.before, covered_seconds: DAY }, after: { ...s.after, covered_seconds: DAY } };
+		const { unmount } = render(<ChangeComparisonView comparison={{ ...c, subjects: [same] }} />);
+		expect(document.querySelector('[data-col="observed"]')).toHaveTextContent(/^1 day each side/);
+		unmount();
+		const differ = { ...same, after: { ...same.after, covered_seconds: DAY / 4 } };
+		render(<ChangeComparisonView comparison={{ ...c, subjects: [differ] }} />);
+		expect(document.querySelector('[data-col="observed"]')).toHaveTextContent(/^1 day→to6 hours/);
+	});
+
 	test('shows before → after for the pool and each drive, with the gap called out', () => {
 		render(<ChangeComparisonView comparison={improvementComparison()} />);
 		expect(screen.getByText('Stopped drive temperature polling')).toBeInTheDocument();

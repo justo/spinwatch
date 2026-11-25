@@ -66,17 +66,6 @@ export default function ChangeMarkers() {
 				</div>
 			</section>
 
-			{selectedId !== null && (
-				<section className="sw-card sw-card--accent">
-					<header className="sw-card__head">
-						<span className="eyebrow">Before / after</span>
-					</header>
-					<div className="sw-card__body">
-						<ChangeComparisonPanel markerId={selectedId} />
-					</div>
-				</section>
-			)}
-
 			<section className="sw-card">
 				<header className="sw-card__head">
 					<span className="eyebrow">Markers</span>
@@ -115,6 +104,16 @@ export default function ChangeMarkers() {
 					)}
 				</div>
 			</section>
+			{selectedId !== null && (
+				<section className="sw-card sw-card--accent">
+					<header className="sw-card__head">
+						<span className="eyebrow">Before / after</span>
+					</header>
+					<div className="sw-card__body">
+						<ChangeComparisonPanel markerId={selectedId} />
+					</div>
+				</section>
+			)}
 		</div>
 	);
 }

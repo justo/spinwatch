@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import type { InspectionCheck, SleepInspection } from '@spinwatch/shared';
 import Inspection from './Inspection';
@@ -98,8 +98,18 @@ describe('Sleep inspection', () => {
 				<Inspection />
 			</MemoryRouter>,
 		);
-		const link = await screen.findByRole('link', { name: /HDD Standby 10 min → 30 min/ });
-		expect(link).toHaveAttribute('href', '/markers/7');
+		const change = (await screen.findByText('HDD Standby 10 min → 30 min')).closest('li')!;
+		expect(within(change).getByRole('link', { name: /Compare before and after/ })).toHaveAttribute(
+			'href',
+			'/markers/7',
+		);
+	});
+
+	test('has no refresh button: the browser reloads the page', async () => {
+		vi.spyOn(api, 'getInspection').mockResolvedValue(inspection());
+		render(<Inspection />);
+		await screen.findAllByText(/Observed/);
+		expect(screen.queryByRole('button', { name: /refresh/i })).toBeNull();
 	});
 
 	test('pools and drives start open; a flagged check opens, the rest collapse to title and verdict', async () => {

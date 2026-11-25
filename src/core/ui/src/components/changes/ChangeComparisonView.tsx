@@ -65,7 +65,11 @@ function SubjectRow({ s, selected, onSelect }: { s: ComparisonSubject; selected:
 				/>
 			</td>
 			<td className="sw-table__num sw-fg-3" data-col="observed">
-				{observed(s.before)} · {observed(s.after)}
+				{observed(s.before) === observed(s.after) ? (
+					`${observed(s.before)} each side`
+				) : (
+					<Delta before={observed(s.before)} after={observed(s.after)} trend="same" />
+				)}
 				{gaps >= NOTABLE_GAP_SECONDS && <span className="sw-cmp__gap"> ({span(gaps)} unobserved, left out)</span>}
 			</td>
 		</tr>
