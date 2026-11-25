@@ -139,5 +139,5 @@ export function comparableDrivePower(model: string | null): TypicalPower {
 		rpmPower = typicalPower(distinctPowerProfiles(variants));
 		rpmPowerCache.set(rpm, rpmPower);
 	}
-	return comparablePower(global, family, rpmPower);
+	return { ...comparablePower(global, family, rpmPower), familyName: profile.name };
 }

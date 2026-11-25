@@ -783,3 +783,10 @@
 	font-size: 11px;
 	color: var(--fg-1);
 }
+
+.sw-dd__estimate-source {
+	display: block;
+	color: var(--fg-2);
+	font-size: 10px;
+	white-space: normal;
+}

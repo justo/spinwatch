@@ -228,12 +228,12 @@ export function drivePower(
 		...result,
 		levels: withGuesses(result.levels, result.states, typical).map(level =>
 			level.watts !== null && profile.wattage?.[level.state] === undefined
-				? { ...level, typical: true, estimate_basis: estimates?.basis[level.state] }
+				? { ...level, typical: true, ...estimates?.details[level.state] }
 				: level,
 		),
 		states: result.states.map(row =>
 			row.watts !== null && profile.wattage?.[row.priced_as] === undefined && !row.assumed
-				? { ...row, typical: true, estimate_basis: estimates?.basis[row.priced_as] }
+				? { ...row, typical: true, ...estimates?.details[row.priced_as] }
 				: row,
 		),
 	};

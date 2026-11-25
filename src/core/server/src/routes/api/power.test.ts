@@ -120,6 +120,7 @@ describe('GET /disks/:id/power', () => {
 				used: true,
 				typical: true,
 				estimate_basis: standby.estimate_basis,
+				estimate_source: standby.estimate_source,
 			});
 			expect(drive.now.watts).toBe(standby.watts);
 			expect(drive.totals.saved_wh).toBeGreaterThan(0);

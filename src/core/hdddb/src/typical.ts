@@ -7,6 +7,7 @@ export type TypicalPower = {
 	variants: number; // variants the profile was derived from
 	ratios: Partial<Record<RawPowerState, { ratio: number; n: number; family?: boolean }>>;
 	idleBasis?: 'family' | 'rpm';
+	familyName?: string;
 };
 
 // Fewer variants than this list a state, and no ratio is offered for it.

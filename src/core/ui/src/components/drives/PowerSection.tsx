@@ -188,31 +188,34 @@ export function PowerSection({ power, range, estimate }: { power: DrivePower; ra
 									)}
 								</td>
 								<td className="sw-table__num sw-tnum" data-label="Watts">
-									{r.typical && (
-										<InfoPopover
-											icon="≈"
-											label={`How ${r.priced_as} wattage is estimated`}
-											dialogLabel={`${r.priced_as} estimate`}
-											width={280}
-										>
-											{r.estimate_basis}
-										</InfoPopover>
-									)}
-									{r.watts === null ? '—' : `${r.watts} W`}
-									{r.assumed && (
-										<>
-											{' '}
+									<span>
+										{r.typical && (
 											<InfoPopover
-												icon="(?)"
-												label="Why this is a lower bound"
-												dialogLabel="ACTIVE wattage"
-												width={260}
-												color="var(--warn)"
+												icon="≈"
+												label={`How ${r.priced_as} wattage is estimated`}
+												dialogLabel={`${r.priced_as} estimate`}
+												width={280}
 											>
-												{NO_ACTIVE}
+												{r.estimate_basis}
 											</InfoPopover>
-										</>
-									)}
+										)}
+										{r.watts === null ? '—' : `${r.watts} W`}
+										{r.estimate_source && <span className="sw-dd__estimate-source">{r.estimate_source}</span>}
+										{r.assumed && (
+											<>
+												{' '}
+												<InfoPopover
+													icon="(?)"
+													label="Why this is a lower bound"
+													dialogLabel="ACTIVE wattage"
+													width={260}
+													color="var(--warn)"
+												>
+													{NO_ACTIVE}
+												</InfoPopover>
+											</>
+										)}
+									</span>
 								</td>
 								<td className="sw-table__num sw-tnum" data-label="Time">
 									{fmtDur(r.seconds * 1000)}

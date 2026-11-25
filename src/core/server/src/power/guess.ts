@@ -50,7 +50,8 @@ export function withGuesses(levels: PowerLevel[], states: PowerStateRow[], typic
 		else if (g > hi || g < lo) g = (hi + lo) / 2;
 		l.guess = Math.round(g * 100) / 100;
 		const sample = typical.ratios[l.state]!;
-		const cohort = sample.family ? 'same-family' : 'global';
+		const cohort = sample.family ? (typical.familyName ?? 'same family') : 'global';
+		l.estimate_source = sample.family ? `${cohort} median` : `Global ${l.state} median`;
 		l.estimate_basis = `${cohort} ratio ${r.toFixed(3)} (${sample.n} profiles), scaled from ${idleBasis}${g !== unbounded ? ', adjusted to preserve state order' : ''}.`;
 	}
 	return sorted.sort((a, b) => (b.watts ?? b.guess ?? 0) - (a.watts ?? a.guess ?? 0));
@@ -59,14 +60,17 @@ export function withGuesses(levels: PowerLevel[], states: PowerStateRow[], typic
 export function withTypicalWattage(
 	wattage: Wattage | null,
 	typical: TypicalPower,
-): { wattage: Wattage | null; basis: Partial<Record<RawPowerState, string>> } {
+): {
+	wattage: Wattage | null;
+	details: Partial<Record<RawPowerState, Pick<PowerLevel, 'estimate_basis' | 'estimate_source'>>>;
+} {
 	const levels = POWER_DRAW_ORDER.map(state => ({ state, watts: wattage?.[state] ?? null, used: true }));
 	const estimated = { ...wattage };
-	const basis: Partial<Record<RawPowerState, string>> = {};
-	for (const { state, guess, estimate_basis } of withGuesses(levels, [], typical)) {
+	const details: Partial<Record<RawPowerState, Pick<PowerLevel, 'estimate_basis' | 'estimate_source'>>> = {};
+	for (const { state, guess, estimate_basis, estimate_source } of withGuesses(levels, [], typical)) {
 		if (guess == null) continue;
 		estimated[state] = guess;
-		basis[state] = estimate_basis;
+		details[state] = { estimate_basis, estimate_source };
 	}
-	return { wattage: Object.keys(estimated).length > 0 ? estimated : null, basis };
+	return { wattage: Object.keys(estimated).length > 0 ? estimated : null, details };
 }

@@ -16,6 +16,7 @@ export type PowerStateRow = {
 	assumed: boolean;
 	typical?: boolean;
 	estimate_basis?: string;
+	estimate_source?: string;
 	seconds: number;
 	watts: number | null;
 	wh: number | null;
@@ -73,6 +74,7 @@ export type PowerLevel = {
 	guess?: number | null;
 	typical?: boolean;
 	estimate_basis?: string;
+	estimate_source?: string;
 };
 
 // Power states from the highest draw to the lowest.
