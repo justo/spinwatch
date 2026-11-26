@@ -25,16 +25,18 @@ export function stateWord(tier: Tier | null, present: boolean): { word: string; 
 
 function MiniDraw({ bins }: { bins: PowerBin[] }) {
 	const { trace, saved } = miniDrawPaths(bins);
+	const drawTypical = bins.some(b => b.avg_w !== null && b.typical?.used);
+	const savingsTypical = bins.some(b => b.typical?.saved && b.avg_w !== null && (b.no_standby_avg_w ?? 0) > b.avg_w);
 	return (
 		<svg
-			className="sw-dd__mini"
+			className={`sw-dd__mini${drawTypical || savingsTypical ? ' is-estimated' : ''}`}
 			viewBox={`0 0 ${Math.max(1, bins.length)} ${MINI_H}`}
 			preserveAspectRatio="none"
 			height={MINI_H}
 			aria-hidden
 		>
-			<path className="sw-dd__saved" d={saved} />
-			<path className="sw-dd__trace" d={trace} />
+			<path className={`sw-dd__saved${savingsTypical ? ' is-estimated' : ''}`} d={saved} />
+			<path className={`sw-dd__trace${drawTypical ? ' is-estimated' : ''}`} d={trace} />
 		</svg>
 	);
 }
@@ -70,11 +72,17 @@ function Tile({
 			</span>
 			<MiniDraw bins={power?.day ?? []} />
 			<span className="sw-dd__tile-foot">
-				<span title={power?.now.lower_bound ? 'lower bound: no recent busy-time record' : 'estimated draw now'}>
+				<span
+					className={power?.now.typical ? 'sw-dd__est-num' : undefined}
+					title={power?.now.lower_bound ? 'lower bound: no recent busy-time record' : 'estimated draw now'}
+				>
 					{power?.now.lower_bound && power.now.watts !== null ? '≥ ' : ''}
 					{fmtWatts(power?.now.watts ?? null)}
 				</span>
-				<span className={saved && saved > 0 ? 'sw-dd__saved-text' : 'sw-fg-3'} title="saved by standby, estimated">
+				<span
+					className={`${saved && saved > 0 ? 'sw-dd__saved-text' : 'sw-fg-3'}${power?.totals.typical?.saved ? ' sw-dd__est-num' : ''}`}
+					title="saved by standby, estimated"
+				>
 					{saved === null ? '—' : `${fmtEnergy(saved)} saved`}
 				</span>
 			</span>

@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { normalizeRawPowerState, vdevSeverity } from '@spinwatch/shared';
+import { normalizeRawPowerState } from '@spinwatch/shared';
 import type { PowerNow } from '@spinwatch/shared';
 import type { Disk } from '../../api';
 import { SleepDriveButton } from '../timeline/SleepDriveButton';
@@ -13,7 +13,6 @@ export function DriveHead({ disk, now, nowSec }: { disk: Disk; now: PowerNow | n
 	// The live state (SSE) leads; the power fetch's run start only while it agrees.
 	const raw = disk.current_raw_state ? normalizeRawPowerState(disk.current_raw_state) : null;
 	const since = now?.reading && now.reading === raw ? (now.since ?? disk.last_state_change) : disk.last_state_change;
-	const severity = vdevSeverity(disk.vdev_state ?? null);
 	const variant = disk.profile.variant;
 	const canPark = present && (disk.current_tier === 'spinning' || disk.current_tier === 'low_power');
 	return (
@@ -26,14 +25,6 @@ export function DriveHead({ disk, now, nowSec }: { disk: Disk; now: PowerNow | n
 						{present && raw ? ` · ${raw}` : ''}
 						{present && since ? ` · for ${fmtDur((nowSec - since) * 1000)}` : ''}
 					</span>
-					{disk.vdev_state && (
-						<span
-							className={`sw-dd__vdev sw-dd__vdev--${severity}`}
-							title={`zpool READ ${disk.vdev_read ?? 0} / WRITE ${disk.vdev_write ?? 0} / CKSUM ${disk.vdev_cksum ?? 0}${disk.vdev_note ? ` · ${disk.vdev_note}` : ''}`}
-						>
-							vdev {disk.vdev_state}
-						</span>
-					)}
 				</div>
 				<div className="sw-dd__head-sub">
 					{[

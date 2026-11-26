@@ -162,10 +162,11 @@ describe('the fleet strip', () => {
 		const user = userEvent.setup();
 		mockApi([disk(), disk({ id: 2, label: 'tank-2' })]);
 		renderAt();
-		const toggle = await screen.findByRole('checkbox', { name: 'Use typical wattage for missing states' });
-		expect(toggle).not.toBeChecked();
+		const toggle = await screen.findByRole('switch', { name: 'Estimate mode' });
+		expect(toggle).toHaveAttribute('aria-checked', 'false');
 		await user.click(toggle);
-		expect(await screen.findByText(/Ballpark figures include typical-drive wattage/)).toBeInTheDocument();
+		expect(toggle).toHaveAttribute('aria-checked', 'true');
+		expect(await screen.findByText(/Missing wattage filled with typical-drive figures/)).toBeInTheDocument();
 		await waitFor(() => {
 			expect(api.getFleetPower).toHaveBeenLastCalledWith(expect.objectContaining({ estimate: '1' }), expect.anything());
 			expect(api.getDrivePower).toHaveBeenLastCalledWith(
@@ -312,6 +313,31 @@ describe('selecting a drive', () => {
 		expect(screen.getByRole('radio', { name: 'Month' })).toHaveAttribute('aria-checked', 'true');
 		finishMonth(fleet([1]));
 		expect(await screen.findByRole('region', { name: 'System power' })).toHaveTextContent('last 30 days');
+	});
+
+	test('marks historical standby estimates without styling model-specific draw', async () => {
+		const fleetResult = fleet([1]);
+		const tileData = fleetResult.drives[0]!;
+		tileData.totals.typical = { saved: true, no_standby: true };
+		tileData.day = [bin(NOW - 3600, NOW)];
+		const { power } = mockApi([disk()], fleetResult);
+		const detail = drivePower(1);
+		detail.totals.typical = { saved: true, no_standby: true };
+		detail.bins[0]!.typical = { saved: true, no_standby: true };
+		power.mockResolvedValue(detail);
+
+		renderAt('/drives?range=year&estimate=1');
+		const tile = await screen.findByRole('button', { name: /^tank-1/ });
+		expect(within(tile).getByText('5.0 Wh saved')).toHaveClass('sw-dd__est-num');
+		expect(within(tile).getByText('1.0 W')).not.toHaveClass('sw-dd__est-num');
+		expect(tile.querySelector('.sw-dd__mini')).not.toHaveClass('is-estimated');
+
+		const bars = await screen.findByRole('img', { name: 'No-standby estimate 96 Wh, actual 60 Wh' });
+		expect(within(bars).getByText('96 Wh')).toHaveClass('sw-dd__est-num');
+		expect(within(bars).getByText('60 Wh')).not.toHaveClass('sw-dd__est-num');
+		const timeline = screen.getByRole('img', { name: /Estimated power draw/ });
+		expect(timeline.querySelector('.sw-dd__estimate')).toHaveClass('is-estimated');
+		expect(timeline.querySelector('.sw-dd__trace')).not.toHaveClass('is-estimated');
 	});
 
 	test('the timeline shows standby share, wakes and only the power levels used', async () => {

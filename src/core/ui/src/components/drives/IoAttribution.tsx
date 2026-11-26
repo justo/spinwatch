@@ -6,8 +6,8 @@ import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { fmtDateTime, fmtDay, fmtDur } from '../timeline/lib/format';
 import { type DriveRange, rangeLabel, rangeQuery } from './range';
 
-const BIN: Record<DriveRange, string> = { day: '3600', month: 'day', all: 'week' };
-const CELL: Record<DriveRange, string> = { day: 'hour', month: 'day', all: 'week' };
+const BIN: Record<DriveRange, string> = { day: '3600', month: 'day', year: 'week', all: 'week' };
+const CELL: Record<DriveRange, string> = { day: 'hour', month: 'day', year: 'week', all: 'week' };
 
 // Share of a cell spent in IO, as one of five shades.
 export function shade(active: number, span: number): number {

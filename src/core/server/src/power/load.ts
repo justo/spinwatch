@@ -12,7 +12,7 @@ import { observedCoverage } from '../changes/load';
 import { getConfig } from '../db/index';
 import { PLATTER_BUCKET_SECONDS } from '../db/queries/platterIo';
 import { diskAbsenceCutoff, isPresent, probeIsRecordingAt } from '../presence';
-import { type BusyChunk, computePower, type Reading, type Wattage } from './compute';
+import { baseState, type BusyChunk, computePower, type Reading, type Wattage } from './compute';
 import { stepEdges } from './edges';
 import { withGuesses, withTypicalWattage } from './guess';
 
@@ -126,7 +126,13 @@ function liveNow(db: Database, diskId: number, now: number): boolean {
 	return isPresent(row?.last_seen_at, diskAbsenceCutoff(config, now));
 }
 
-function powerNow(db: Database, diskId: number, wattage: Wattage | null, now: number): PowerNow {
+function powerNow(
+	db: Database,
+	diskId: number,
+	wattage: Wattage | null,
+	now: number,
+	typicalStates?: ReadonlySet<RawPowerState>,
+): PowerNow {
 	if (!liveNow(db, diskId, now)) return NO_READING;
 	const last = db
 		.prepare(
@@ -144,20 +150,34 @@ function powerNow(db: Database, diskId: number, wattage: Wattage | null, now: nu
 			.get(diskId, other.t ?? -1) as { t: number }
 	).t;
 	const awake = last.tier === 'spinning' || last.tier === 'low_power';
-	const base: RawPowerState = awake && raw === 'ACTIVE' ? 'IDLE' : raw;
+	const base = awake ? baseState(raw) : raw;
 	const baseW = wattage?.[base] ?? null;
-	if (!awake || baseW === null) return { reading: raw, since, watts: awake ? null : baseW, lower_bound: false };
+	const baseReading: PowerNow = {
+		reading: raw,
+		since,
+		watts: baseW,
+		lower_bound: false,
+		...(baseW !== null && typicalStates?.has(base) ? { typical: true } : {}),
+	};
+	if (!awake || baseW === null) return baseReading;
 	const recent = db
 		.prepare(
 			`SELECT COALESCE(SUM(io_ticks), 0) AS busy, COALESCE(SUM(reset = 0), 0) AS n FROM platter_io
         WHERE disk_id = ? AND bucket_start >= ?`,
 		)
 		.get(diskId, now - (NOW_MINUTES + 2) * PLATTER_BUCKET_SECONDS) as { busy: number; n: number };
-	if (recent.n === 0) return { reading: raw, since, watts: baseW, lower_bound: true };
+	if (recent.n === 0) return { ...baseReading, lower_bound: true };
 	const share = Math.min(1, recent.busy / 1000 / (recent.n * PLATTER_BUCKET_SECONDS));
 	const activeW = wattage?.ACTIVE ?? null;
-	if (share > 0 && activeW === null) return { reading: raw, since, watts: baseW, lower_bound: true };
-	return { reading: raw, since, watts: baseW + share * ((activeW ?? baseW) - baseW), lower_bound: false };
+	if (share > 0 && activeW === null) return { ...baseReading, lower_bound: true };
+	const typical = (share < 1 && baseReading.typical) || (share > 0 && typicalStates?.has('ACTIVE'));
+	return {
+		reading: raw,
+		since,
+		watts: baseW + share * ((activeW ?? baseW) - baseW),
+		lower_bound: false,
+		...(typical ? { typical: true } : {}),
+	};
 }
 
 function profileOf(db: Database, diskId: number) {
@@ -203,6 +223,9 @@ function inputFor(
 	};
 }
 
+const estimatedStates = (estimates: ReturnType<typeof withTypicalWattage> | null) =>
+	estimates === null ? undefined : new Set(Object.keys(estimates.details) as RawPowerState[]);
+
 export function drivePower(
 	db: Database,
 	diskId: number,
@@ -214,9 +237,11 @@ export function drivePower(
 	const typical = comparableDrivePower(profile.model);
 	const estimates = q.estimate ? withTypicalWattage(profile.wattage, typical) : null;
 	const wattage = estimates?.wattage ?? profile.wattage;
+	const typicalStates = estimatedStates(estimates);
 	const result = computePower({
 		...inputFor(db, diskId, q.from, q.to, now, true, profile.lastSeen),
 		wattage,
+		typicalStates,
 		edges: q.edges,
 	});
 	return {
@@ -224,17 +249,15 @@ export function drivePower(
 		from: q.from,
 		to: q.to,
 		wattage_source: profile.source,
-		now: powerNow(db, diskId, wattage, now),
+		now: powerNow(db, diskId, wattage, now, typicalStates),
 		...result,
 		levels: withGuesses(result.levels, result.states, typical).map(level =>
-			level.watts !== null && profile.wattage?.[level.state] === undefined
+			level.watts !== null && typicalStates?.has(level.state)
 				? { ...level, typical: true, ...estimates?.details[level.state] }
 				: level,
 		),
 		states: result.states.map(row =>
-			row.watts !== null && profile.wattage?.[row.priced_as] === undefined && !row.assumed
-				? { ...row, typical: true, ...estimates?.details[row.priced_as] }
-				: row,
+			row.typical ? { ...row, ...estimates?.details[row.assumed ? baseState(row.reading) : row.priced_as] } : row,
 		),
 	};
 }
@@ -260,24 +283,26 @@ export function fleetPower(
 	const drives = diskIds.flatMap(diskId => {
 		const profile = profileOf(db, diskId);
 		if (!profile) return [];
-		const wattage = q.estimate
-			? withTypicalWattage(profile.wattage, comparableDrivePower(profile.model)).wattage
-			: profile.wattage;
+		const estimates = q.estimate ? withTypicalWattage(profile.wattage, comparableDrivePower(profile.model)) : null;
+		const wattage = estimates?.wattage ?? profile.wattage;
+		const typicalStates = estimatedStates(estimates);
 		const range = computePower({
 			...inputFor(db, diskId, q.from, q.to, now, q.to - q.from <= 24 * HOUR, profile.lastSeen),
 			wattage,
+			typicalStates,
 			edges: [q.from, q.to],
 		});
 		const day = computePower({
 			...inputFor(db, diskId, dayEdges[0]!, dayEdges.at(-1)!, now, true, profile.lastSeen),
 			wattage,
+			typicalStates,
 			edges: dayEdges,
 		});
 		const t = range.totals;
 		return [
 			{
 				disk_id: diskId,
-				now: powerNow(db, diskId, wattage, now),
+				now: powerNow(db, diskId, wattage, now, typicalStates),
 				totals: {
 					used_wh: t.used_wh,
 					saved_wh: t.saved_wh,
@@ -286,6 +311,7 @@ export function fleetPower(
 					observed_seconds: t.observed_seconds,
 					wakes: t.wakes,
 					caveats: t.caveats,
+					...(t.typical ? { typical: t.typical } : {}),
 				},
 				day: day.bins,
 			},

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import type { DrivePower, FleetPower, FleetPowerDrive, InspectionDisk, SleepInspection } from '@spinwatch/shared';
 import { api } from '../api';
@@ -46,17 +47,7 @@ function sum(xs: (number | null)[]): { value: number; missing: number } {
 	);
 }
 
-function FleetSummary({
-	disks,
-	fleet,
-	range,
-	estimate,
-}: {
-	disks: Disk[];
-	fleet: FleetPower | null;
-	range: DriveRange;
-	estimate: boolean;
-}) {
+function FleetSummary({ disks, fleet, range }: { disks: Disk[]; fleet: FleetPower | null; range: DriveRange }) {
 	// A missing drive draws nothing now and its totals are history; leave it out.
 	const absent = new Set(disks.filter(d => d.present === false).map(d => d.id));
 	const drives = (fleet?.drives ?? []).filter(d => !absent.has(d.disk_id));
@@ -82,23 +73,56 @@ function FleetSummary({
 				)}
 			</span>
 			<span title={partial(watts.missing)}>
-				<b>{none(watts) ? '—' : `${watts.value.toFixed(1)} W`}</b> now{watts.missing && !none(watts) ? '*' : ''}
+				<b className={drives.some(d => d.now.typical) ? 'sw-dd__est-num' : undefined}>
+					{none(watts) ? '—' : `${watts.value.toFixed(1)} W`}
+				</b>{' '}
+				now{watts.missing && !none(watts) ? '*' : ''}
 			</span>
 			<span title={partial(used.missing)}>
-				<b>{none(used) ? '—' : fmtEnergy(used.value)}</b> used · {rangeShort(range)}
+				<b className={drives.some(d => d.totals.typical?.used) ? 'sw-dd__est-num' : undefined}>
+					{none(used) ? '—' : fmtEnergy(used.value)}
+				</b>{' '}
+				used · {rangeShort(range)}
 				{used.missing && !none(used) ? '*' : ''}
 			</span>
 			<span title={partial(saved.missing)}>
-				<b className="sw-dd__saved-text">{none(saved) ? '—' : fmtEnergy(saved.value)}</b> saved by standby
+				<b className={`sw-dd__saved-text${drives.some(d => d.totals.typical?.saved) ? ' sw-dd__est-num' : ''}`}>
+					{none(saved) ? '—' : fmtEnergy(saved.value)}
+				</b>{' '}
+				saved by standby
 				{saved.missing && !none(saved) ? '*' : ''}
 			</span>
 			<span>
 				<b className="sw-dd__warm">{spinning}</b> spinning
 			</span>
-			<span className="sw-fg-3">
-				{estimate
-					? 'Ballpark figures include typical-drive wattage where model data is missing'
-					: 'Figures estimated from model-specific wattage'}
+		</div>
+	);
+}
+
+function EstimateSwitch({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+	return (
+		<div className="sw-dd__est">
+			<button
+				type="button"
+				role="switch"
+				aria-checked={on}
+				aria-label="Estimate mode"
+				aria-describedby="sw-dd-est-desc"
+				className="sw-dd__est-switch"
+				onClick={() => onChange(!on)}
+			>
+				<span className="sw-dd__est-track" aria-hidden>
+					<span className="sw-dd__est-thumb" />
+				</span>
+				<span className="sw-dd__est-name">
+					Estimate<span className="sw-dd__est-tail"> mode</span>
+				</span>
+				<span className="sw-dd__est-state">{on ? 'On' : 'Off'}</span>
+			</button>
+			<span id="sw-dd-est-desc" className="sw-dd__est-desc">
+				{on
+					? 'Missing wattage filled with typical-drive figures; numbers using them are in italics.'
+					: 'Datasheet wattage only. Turn on to fill missing states with typical-drive figures.'}
 			</span>
 		</div>
 	);
@@ -112,10 +136,15 @@ export default function Drives() {
 	const estimate = search.get('estimate') === '1';
 	const tick = useNow(REFRESH_MS);
 	const nowSec = Math.floor(tick / 1000);
-	// Month and All time recompute whole histories, so they refresh every 10 minutes, not every minute.
+	// Every range but Day recomputes whole histories, so it refreshes every 10 minutes, not every minute.
 	const fetchSec = range === 'day' ? nowSec : Math.floor(nowSec / 600) * 600;
 
 	const [order, setOrder] = useState<Disk[]>([]);
+	// The shell's slot under the topbar; on a first page load it mounts in the same commit, so look again before paint.
+	const [subbar, setSubbar] = useState(() => document.getElementById('sw-subbar'));
+	useLayoutEffect(() => {
+		if (!subbar) setSubbar(document.getElementById('sw-subbar'));
+	}, [subbar]);
 	const [loading, setLoading] = useState(true);
 	const live = useStore(s => s.drives);
 	const [fleetResult, setFleet] = useState<{ range: DriveRange; estimate: boolean; data: FleetPower } | null>(null);
@@ -224,15 +253,54 @@ export default function Drives() {
 		[fleet],
 	);
 
-	if (loading) return <div className="loading">Loading…</div>;
-	if (disks.length === 0) return <div className="sw-sysempty">No monitored drives yet.</div>;
-
 	const setRange = (r: DriveRange) => {
 		const next = new URLSearchParams(search);
 		if (r === 'day') next.delete('range');
 		else next.set('range', r);
 		setSearch(next, { replace: true });
 	};
+	const setEstimate = (on: boolean) => {
+		const next = new URLSearchParams(search);
+		if (on) next.set('estimate', '1');
+		else next.delete('estimate');
+		setSearch(next, { replace: true });
+	};
+	const controls = (
+		<div className={`sw-dd__controls${estimate ? ' is-estimate' : ''}`}>
+			<EstimateSwitch on={estimate} onChange={setEstimate} />
+			<div className="sw-dd__range" role="radiogroup" aria-label="Time range for this page">
+				{RANGES.map(r => (
+					<button
+						key={r.key}
+						type="button"
+						role="radio"
+						aria-checked={r.key === range}
+						className={r.key === range ? 'is-on' : undefined}
+						onClick={() => setRange(r.key)}
+					>
+						{r.label}
+					</button>
+				))}
+			</div>
+		</div>
+	);
+	const pinned = subbar ? createPortal(controls, subbar) : null;
+
+	if (loading)
+		return (
+			<>
+				{pinned}
+				<div className="loading">Loading…</div>
+			</>
+		);
+	if (disks.length === 0)
+		return (
+			<>
+				{pinned}
+				<div className="sw-sysempty">No monitored drives yet.</div>
+			</>
+		);
+
 	const select = (id: number) => navigate({ pathname: `/drives/${id}`, search: search.toString() });
 	const shown = power && power.disk_id === currentId ? power : null;
 	// undefined while loading; null when the inspection does not list the drive.
@@ -243,40 +311,12 @@ export default function Drives() {
 
 	return (
 		<div className="sw-dd">
-			<div className="sw-dd__top">
-				<FleetSummary disks={disks} fleet={fleet} range={range} estimate={estimate} />
-				<label className="sw-dd__estimate-toggle">
-					<input
-						type="checkbox"
-						checked={estimate}
-						onChange={event => {
-							const next = new URLSearchParams(search);
-							if (event.currentTarget.checked) next.set('estimate', '1');
-							else next.delete('estimate');
-							setSearch(next, { replace: true });
-						}}
-					/>
-					Use typical wattage for missing states
-				</label>
-				<div className="sw-dd__range" role="radiogroup" aria-label="Time range for this page">
-					{RANGES.map(r => (
-						<button
-							key={r.key}
-							type="button"
-							role="radio"
-							aria-checked={r.key === range}
-							className={r.key === range ? 'is-on' : undefined}
-							onClick={() => setRange(r.key)}
-						>
-							{r.label}
-						</button>
-					))}
-				</div>
-			</div>
+			<FleetSummary disks={disks} fleet={fleet} range={range} />
+			{pinned ?? controls}
+
+			{fleet && <SystemPower disks={disks} fleet={fleet} range={range} />}
 
 			<FleetStrip disks={disks} power={fleetById} selected={currentId} onSelect={select} />
-
-			{fleet && <SystemPower disks={disks} fleet={fleet} range={range} estimate={estimate} />}
 
 			{current && (
 				<section className="sw-dd__detail" aria-label="Selected drive">
@@ -292,7 +332,7 @@ export default function Drives() {
 					) : (
 						<div className="sw-dd__loading">Loading…</div>
 					)}
-					{shown && <PowerSection power={shown} range={range} estimate={estimate} />}
+					{shown && <PowerSection power={shown} range={range} />}
 					<IoAttribution key={`${current.id}:${range}`} diskId={current.id} range={range} nowSec={fetchSec} />
 					<div className="sw-dd__panels">
 						<InspectionPanel inspection={inspected} disk={current} />
