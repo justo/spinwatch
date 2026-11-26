@@ -560,16 +560,20 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 
 		try {
-			registerDisk(db, {
-				device: drive.device,
-				pool: drive.pool ?? null,
-				model: drive.model || null,
-				serial: drive.serial || null,
-				spec_id: matchSpec(drive.model).match,
-				hdd_standby: drive.hdd_standby || null,
-				adv_power_mgmt: drive.adv_power_mgmt || null,
-				epc: drive.epc ? JSON.stringify(drive.epc) : undefined,
-			});
+			registerDisk(
+				db,
+				{
+					device: drive.device,
+					pool: drive.pool ?? null,
+					model: drive.model || null,
+					serial: drive.serial || null,
+					spec_id: matchSpec(drive.model).match,
+					hdd_standby: drive.hdd_standby || null,
+					adv_power_mgmt: drive.adv_power_mgmt || null,
+					epc: drive.epc ? JSON.stringify(drive.epc) : undefined,
+				},
+				unixSeconds(now),
+			);
 		} catch (e) {
 			log.warn('registerDisk failed', { device: drive.device, err: errString(e) });
 			return null;
@@ -694,18 +698,13 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 		drivesFetch.ok();
 
+		// Date the observation before any unrelated probe reads can delay it.
+		const now = new Date();
 		try {
-			recordPowerPoll(db, unixSeconds(new Date()), pollIntervalSec() + PLATTER_BUCKET_SECONDS);
+			recordPowerPoll(db, unixSeconds(now), pollIntervalSec() + PLATTER_BUCKET_SECONDS);
 		} catch (e) {
 			log.warn('power-poll coverage write failed', { err: errString(e) });
 		}
-
-		// Read before the writes below, not after: this stamps every transition
-		// and centres attributeWake's window, whose high-confidence band is
-		// seconds wide. stampPoolState and syncAttachments are each a probe
-		// round-trip, so taking it afterwards would date a spin-up by however
-		// long an unrelated call took to time out.
-		const now = new Date();
 
 		// With no credential the platform routes can only 503, so they are not asked.
 		const platformDisabled = info.platform?.state === 'disabled';

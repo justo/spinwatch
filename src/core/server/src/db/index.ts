@@ -81,8 +81,7 @@ export function openMemoryDb(): Database {
 //
 // Membership lifecycle:
 //   - No open membership → INSERT new membership
-//   - Same pool, different device path → UPDATE device (path reassigned on reboot)
-//   - Different pool → close old membership, INSERT new one
+//   - Different pool or device path → close old membership, INSERT new one
 //   - Same pool and device → no-op
 export function registerDisk(
 	db: Database,
@@ -99,6 +98,7 @@ export function registerDisk(
 		// The probe's EPC object as JSON. Undefined (not yet read) keeps the last one.
 		epc?: string;
 	},
+	at = Math.floor(Date.now() / 1000),
 ): number {
 	return db.transaction(() => {
 		let diskId: number | null = null;
@@ -121,8 +121,10 @@ export function registerDisk(
 
 		if (diskId === null) {
 			const result = db
-				.prepare('INSERT INTO disks (model, serial, spec_id, label, last_seen_at) VALUES (?, ?, ?, ?, unixepoch())')
-				.run(d.model ?? null, d.serial ?? null, d.spec_id ?? 'generic', d.label ?? null);
+				.prepare(
+					'INSERT INTO disks (model, serial, spec_id, label, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)',
+				)
+				.run(d.model ?? null, d.serial ?? null, d.spec_id ?? 'generic', d.label ?? null, at, at);
 			diskId = Number(result.lastInsertRowid);
 		} else {
 			// Update mutable metadata only when caller provides a value (COALESCE
@@ -135,9 +137,9 @@ export function registerDisk(
           model        = COALESCE(?, model),
           spec_id      = COALESCE(?, spec_id),
           label        = COALESCE(?, label),
-          last_seen_at = unixepoch()
+          last_seen_at = ?
         WHERE id = ?
-      `).run(d.model ?? null, d.spec_id ?? null, d.label ?? null, diskId);
+      `).run(d.model ?? null, d.spec_id ?? null, d.label ?? null, at, diskId);
 		}
 		if (d.hdd_standby !== undefined) {
 			// A null from the probe is "not reported", not a new timer, so it never stamps.
@@ -146,10 +148,10 @@ export function registerDisk(
 			};
 			const stamped = db
 				.prepare(
-					`UPDATE disks SET hdd_standby_changed_at = unixepoch()
+					`UPDATE disks SET hdd_standby_changed_at = ?
           WHERE id = ? AND ? IS NOT NULL AND hdd_standby IS NOT ? RETURNING hdd_standby_changed_at AS at`,
 				)
-				.get(diskId, d.hdd_standby, d.hdd_standby) as { at: number } | null;
+				.get(at, diskId, d.hdd_standby, d.hdd_standby) as { at: number } | null;
 			db.prepare('UPDATE disks SET hdd_standby = ? WHERE id = ?').run(d.hdd_standby, diskId);
 			if (stamped && d.hdd_standby !== null) {
 				recordStandbyChange(db, diskId, stamped.at, prev.hdd_standby, d.hdd_standby, d.pool || null);
@@ -166,20 +168,26 @@ export function registerDisk(
 
 		// Another disk still holding this path open has departed (a swap, or a
 		// reboot reshuffle). Closing it upholds the per-device index (#60).
-		db.prepare(
-			'UPDATE pool_memberships SET left_at = unixepoch() WHERE device = ? AND left_at IS NULL AND disk_id != ?',
-		).run(d.device, diskId);
+		db.prepare('UPDATE pool_memberships SET left_at = ? WHERE device = ? AND left_at IS NULL AND disk_id != ?').run(
+			at,
+			d.device,
+			diskId,
+		);
 
 		const existing = db
 			.prepare('SELECT id, device, pool FROM pool_memberships WHERE disk_id = ? AND left_at IS NULL')
 			.get(diskId) as { id: number; device: string; pool: string } | null;
 
-		if (!existing) {
-			db.prepare('INSERT INTO pool_memberships (disk_id, pool, device) VALUES (?, ?, ?)').run(diskId, pool, d.device);
-		} else if (existing.pool !== pool) {
-			const now = Math.floor(Date.now() / 1000);
-			db.prepare('UPDATE pool_memberships SET left_at = ? WHERE id = ?').run(now, existing.id);
-			db.prepare('INSERT INTO pool_memberships (disk_id, pool, device) VALUES (?, ?, ?)').run(diskId, pool, d.device);
+		if (!existing || existing.pool !== pool || existing.device !== d.device) {
+			if (existing) db.prepare('UPDATE pool_memberships SET left_at = ? WHERE id = ?').run(at, existing.id);
+			db.prepare('INSERT INTO pool_memberships (disk_id, pool, device, joined_at) VALUES (?, ?, ?, ?)').run(
+				diskId,
+				pool,
+				d.device,
+				at,
+			);
+		}
+		if (existing && existing.pool !== pool) {
 			// The vdev reading described the pool this disk just left, and
 			// applyVdevState only ever touches disks a pool still reports — so
 			// without this a drive pulled after a fault keeps FAULTED forever and
@@ -187,8 +195,6 @@ export function registerDisk(
 			db.prepare(
 				"UPDATE disks SET vdev_state = '', vdev_note = '', vdev_read = 0, vdev_write = 0, vdev_cksum = 0 WHERE id = ?",
 			).run(diskId);
-		} else if (existing.device !== d.device) {
-			db.prepare('UPDATE pool_memberships SET device = ? WHERE id = ?').run(d.device, existing.id);
 		}
 
 		return diskId;

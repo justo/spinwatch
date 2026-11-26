@@ -1494,6 +1494,25 @@ describe('poller power-poll coverage', () => {
 		expect(spans(db)).toBe(0);
 	});
 
+	test('coverage, disk state and membership use the same observation time', async () => {
+		const db = openMemoryDb();
+		const p = probe({});
+		p.pools = async () => {
+			await Bun.sleep(1_100);
+			return [];
+		};
+		const handle = startPoller({ db, stream: new EventStream(), probe: p, log: silent });
+		try {
+			await handle.started;
+			const poll = db.prepare('SELECT started_at FROM power_poll_spans').get() as { started_at: number };
+			expect(db.prepare('SELECT recorded_at FROM disk_states').get()).toEqual({ recorded_at: poll.started_at });
+			expect(db.prepare('SELECT joined_at FROM pool_memberships').get()).toEqual({ joined_at: poll.started_at });
+			expect(db.prepare('SELECT last_seen_at FROM disks').get()).toEqual({ last_seen_at: poll.started_at });
+		} finally {
+			await handle.stop();
+		}
+	});
+
 	test('a probe that stops advertising the light poll clears its date', async () => {
 		const db = openMemoryDb();
 		db.prepare("INSERT INTO config (key, value) VALUES ('power_poll_since', '123')").run();

@@ -21,6 +21,23 @@ function diskIdFor(db: ReturnType<typeof openMemoryDb>, device: string): number 
 	).disk_id;
 }
 
+test('registerDisk preserves device history when a path is reassigned', () => {
+	const db = openMemoryDb();
+	const drive = { pool: 'fixture-pool', serial: 'FIXTURE-DRIVE-A' };
+	const first = registerDisk(db, { ...drive, device: '/dev/fixture-a' }, 100);
+	const second = registerDisk(db, { ...drive, device: '/dev/fixture-b', serial: 'FIXTURE-DRIVE-B' }, 120);
+	db.prepare("UPDATE disks SET vdev_state = 'DEGRADED' WHERE id = ?").run(first);
+	expect(registerDisk(db, { ...drive, device: '/dev/fixture-b' }, 200)).toBe(first);
+	expect(registerDisk(db, { ...drive, device: '/dev/fixture-b' }, 210)).toBe(first);
+
+	expect(db.prepare('SELECT disk_id, device, joined_at, left_at FROM pool_memberships ORDER BY id').all()).toEqual([
+		{ disk_id: first, device: '/dev/fixture-a', joined_at: 100, left_at: 200 },
+		{ disk_id: second, device: '/dev/fixture-b', joined_at: 120, left_at: 200 },
+		{ disk_id: first, device: '/dev/fixture-b', joined_at: 200, left_at: null },
+	]);
+	expect(db.prepare('SELECT vdev_state FROM disks WHERE id = ?').get(first)).toEqual({ vdev_state: 'DEGRADED' });
+});
+
 describe('insertWake platter I/O (#302)', () => {
 	const IO = {
 		reads: 0,
