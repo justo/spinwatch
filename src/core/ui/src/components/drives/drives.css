@@ -163,6 +163,16 @@
 .sw-dd__states tr.is-typical td:nth-child(2) {
 	color: var(--info);
 }
+.sw-dd__est-num {
+	font-style: italic;
+}
+.sw-dd__watts {
+	display: inline-flex;
+	align-items: baseline;
+	justify-content: flex-end;
+	gap: 4px;
+	white-space: nowrap;
+}
 .sw-dd__legend i.sw-dd__key-typical {
 	width: 14px;
 	height: 0;
@@ -374,24 +384,6 @@
 .sw-dd__head-sub {
 	font-size: 12px;
 	color: var(--fg-2);
-}
-.sw-dd__vdev {
-	font-size: 10px;
-	font-weight: 500;
-	letter-spacing: 0.08em;
-	text-transform: uppercase;
-	padding: 3px 8px;
-	border-radius: var(--r-sm);
-	border: 1px solid var(--ok);
-	color: var(--ok);
-}
-.sw-dd__vdev--warning {
-	border-color: var(--warn);
-	color: var(--warn);
-}
-.sw-dd__vdev--critical {
-	border-color: var(--alert);
-	color: var(--alert);
 }
 .sw-dd__actions {
 	display: flex;
@@ -972,4 +964,42 @@
 	.sw-dd__controls .sw-dd__range button {
 		padding: 0 9px;
 	}
+}
+
+.sw-dd__system-body {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+.sw-dd__system.is-collapsed {
+	padding-top: 10px;
+	padding-bottom: 10px;
+}
+.sw-dd__collapse {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 28px;
+	padding: 0;
+	font: inherit;
+	color: inherit;
+	background: none;
+	border: 0;
+	cursor: pointer;
+}
+.sw-dd__collapse:hover .eyebrow {
+	color: var(--fg-1);
+}
+.sw-dd__collapse:focus-visible {
+	outline: 1px solid var(--accent);
+	outline-offset: 2px;
+}
+.sw-dd__chevron {
+	display: inline-block;
+	font-size: 10px;
+	color: var(--fg-3);
+	transition: transform 0.15s ease;
+}
+.sw-dd__collapse[aria-expanded="true"] .sw-dd__chevron {
+	transform: rotate(90deg);
 }

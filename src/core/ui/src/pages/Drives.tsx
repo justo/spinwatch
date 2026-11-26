@@ -288,9 +288,9 @@ export default function Drives() {
 				</div>
 			</div>
 
-			<FleetStrip disks={disks} power={fleetById} selected={currentId} onSelect={select} />
-
 			{fleet && <SystemPower disks={disks} fleet={fleet} range={range} estimate={estimate} />}
+
+			<FleetStrip disks={disks} power={fleetById} selected={currentId} onSelect={select} />
 
 			{current && (
 				<section className={`sw-dd__detail${shownTypical ? ' is-estimated' : ''}`} aria-label="Selected drive">

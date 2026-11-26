@@ -277,7 +277,8 @@ export function DriveTimeline({
 												{l.estimate_basis}
 											</InfoPopover>
 										)}
-										{l.watts} W <span className="sw-dd__lvname">{l.state}</span>
+										<span className={l.typical ? 'sw-dd__est-num' : undefined}>{l.watts} W</span>{' '}
+										<span className="sw-dd__lvname">{l.state}</span>
 									</>
 								)}
 							</span>

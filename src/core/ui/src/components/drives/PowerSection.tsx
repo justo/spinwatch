@@ -198,7 +198,18 @@ export function PowerSection({
 									)}
 								</td>
 								<td className="sw-table__num sw-tnum" data-label="Watts">
-									<span>
+									<span className="sw-dd__watts">
+										{r.assumed && (
+											<InfoPopover
+												icon="(?)"
+												label="Why this is a lower bound"
+												dialogLabel="ACTIVE wattage"
+												width={260}
+												color="var(--warn)"
+											>
+												{NO_ACTIVE}
+											</InfoPopover>
+										)}
 										{r.typical && (
 											<InfoPopover
 												icon="≈"
@@ -209,28 +220,16 @@ export function PowerSection({
 												{r.estimate_basis}
 											</InfoPopover>
 										)}
-										{r.watts === null ? '—' : `${r.watts} W`}
-										{r.estimate_source && <span className="sw-dd__estimate-source">{r.estimate_source}</span>}
-										{r.assumed && (
-											<>
-												{' '}
-												<InfoPopover
-													icon="(?)"
-													label="Why this is a lower bound"
-													dialogLabel="ACTIVE wattage"
-													width={260}
-													color="var(--warn)"
-												>
-													{NO_ACTIVE}
-												</InfoPopover>
-											</>
-										)}
+										<span className={r.typical ? 'sw-dd__est-num' : undefined}>
+											{r.watts === null ? '—' : `${r.watts.toFixed(2)} W`}
+										</span>
 									</span>
+									{r.estimate_source && <span className="sw-dd__estimate-source">{r.estimate_source}</span>}
 								</td>
 								<td className="sw-table__num sw-tnum" data-label="Time">
 									{fmtDur(r.seconds * 1000)}
 								</td>
-								<td className="sw-table__num sw-tnum" data-label="Energy">
+								<td className={`sw-table__num sw-tnum${r.typical ? ' sw-dd__est-num' : ''}`} data-label="Energy">
 									{fmtEnergy(r.wh)}
 								</td>
 								<td className="sw-table__num sw-tnum" data-label="Share">

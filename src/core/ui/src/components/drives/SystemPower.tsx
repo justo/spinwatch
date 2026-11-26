@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { FleetPower, FleetPowerDrive, PowerBin } from '@spinwatch/shared';
 import type { Disk } from '../../api';
 import { EstimatedBadge } from './EstimatedBadge';
@@ -124,17 +125,37 @@ function DayChart({ bins }: { bins: PowerBin[] }) {
 	);
 }
 
+const OPEN_KEY = 'sw.power.systemOpen';
+
+function readOpen(fallback: boolean): boolean {
+	try {
+		const v = localStorage.getItem(OPEN_KEY);
+		return v === null ? fallback : v === '1';
+	} catch {
+		return fallback;
+	}
+}
+
 export function SystemPower({
 	disks,
 	fleet,
 	range,
 	estimate,
+	defaultOpen = false,
 }: {
 	disks: Disk[];
 	fleet: FleetPower;
 	range: DriveRange;
 	estimate: boolean;
+	defaultOpen?: boolean;
 }) {
+	const [open, setOpenState] = useState(() => readOpen(defaultOpen));
+	const setOpen = (v: boolean) => {
+		setOpenState(v);
+		try {
+			localStorage.setItem(OPEN_KEY, v ? '1' : '0');
+		} catch {}
+	};
 	const t = systemTotals(disks, fleet);
 	const estimated = estimate && t.typical;
 	const short = rangeShort(range);
@@ -145,132 +166,156 @@ export function SystemPower({
 
 	return (
 		<section
-			className={`sw-dd__detail sw-dd__section sw-dd__system${estimated ? ' is-estimated' : ''}`}
+			className={`sw-dd__detail sw-dd__section sw-dd__system${estimated ? ' is-estimated' : ''}${open ? '' : ' is-collapsed'}`}
 			aria-label="System power"
 		>
 			<div className="sw-dd__section-head">
-				<span className="eyebrow">System power · {rangeLabel(range, fleet.from)}</span>
+				<button
+					type="button"
+					className="sw-dd__collapse"
+					aria-expanded={open}
+					aria-controls={open ? 'sw-dd-system-body' : undefined}
+					onClick={() => setOpen(!open)}
+				>
+					<span className="sw-dd__chevron" aria-hidden>
+						▸
+					</span>
+					<span className="eyebrow">System power · {rangeLabel(range, fleet.from)}</span>
+				</button>
 				{estimated && <EstimatedBadge />}
-				<span className="sw-fg-3">
-					{t.drives} present drive{t.drives === 1 ? '' : 's'} with power figures ·{' '}
-					{estimated
-						? 'includes typical-drive wattage where model data is missing'
-						: 'estimated from model-specific wattage'}
-				</span>
+				{open ? (
+					<span className="sw-fg-3">
+						{t.drives} present drive{t.drives === 1 ? '' : 's'} with power figures ·{' '}
+						{estimated
+							? 'includes typical-drive wattage where model data is missing'
+							: 'estimated from model-specific wattage'}
+					</span>
+				) : (
+					t.drives > 0 && (
+						<span className="sw-fg-3">
+							<span className="sw-dd__saved-text">{fmtEnergy(t.saved)}</span> saved by standby
+							{pct !== null && ` · ${fmtPct(pct)} below no-standby`}
+						</span>
+					)
+				)}
 			</div>
 
-			{t.drives === 0 ? (
-				<p className="sw-dd__para">
-					No present drive has complete power figures for this period, so the system total is unknown.
-				</p>
-			) : (
-				<>
-					<div className="sw-dd__headline">
-						<span className="sw-dd__big sw-dd__saved-text">{fmtEnergy(t.saved)}</span>
-						<span>
-							saved by drive standby · {short}
-							{pct !== null && (
-								<>
-									{' · '}
-									<b>{fmtPct(pct)}</b> below the no-standby estimate
-								</>
+			{open && (
+				<div id="sw-dd-system-body" className="sw-dd__system-body">
+					{t.drives === 0 ? (
+						<p className="sw-dd__para">
+							No present drive has complete power figures for this period, so the system total is unknown.
+						</p>
+					) : (
+						<>
+							<div className="sw-dd__headline">
+								<span className="sw-dd__big sw-dd__saved-text">{fmtEnergy(t.saved)}</span>
+								<span>
+									saved by drive standby · {short}
+									{pct !== null && (
+										<>
+											{' · '}
+											<b>{fmtPct(pct)}</b> below the no-standby estimate
+										</>
+									)}
+								</span>
+							</div>
+
+							<div
+								className="sw-dd__bars"
+								role="img"
+								aria-label={`System no-standby estimate ${fmtEnergy(t.noStandby)}, actual ${fmtEnergy(t.used)}`}
+							>
+								<span className="sw-dd__bars-label">No-standby estimate</span>
+								<div className="sw-dd__barrow">
+									<span className="sw-dd__bar-est" style={{ width: `${(t.noStandby / scale) * 100}%` }} />
+								</div>
+								<span className="sw-dd__bars-value">{fmtEnergy(t.noStandby)}</span>
+								<span className="sw-dd__bars-label">Actual</span>
+								<div className="sw-dd__barrow">
+									<span className="sw-dd__bar-seg--awake" style={{ width: `${(t.used / scale) * 100}%` }} />
+								</div>
+								<span className="sw-dd__bars-value">{fmtEnergy(t.used)}</span>
+							</div>
+
+							<div className="sw-dd__tilestats">
+								<Tile
+									label="Draw now"
+									value={`${t.nowLowerBound && t.nowW !== null ? '≥ ' : ''}${fmtWatts(t.nowW)}`}
+									note="all present drives"
+								/>
+								<Tile
+									label="Average saving"
+									value={fmtWatts(avgSavedW)}
+									note={
+										avgSavedW === null
+											? 'no elapsed time'
+											: `over the selected period · ≈ ${fmtEnergy(avgSavedW * 24 * 365)} a year at this rate`
+									}
+								/>
+								<Tile
+									label="Time in standby"
+									value={fmtPct(t.observedSeconds > 0 ? t.standbySeconds / t.observedSeconds : null)}
+									note={`of observed drive-hours · ${t.wakes} wake${t.wakes === 1 ? '' : 's'} · ${short}`}
+								/>
+							</div>
+
+							{t.day.length > 0 && <DayChart bins={t.day} />}
+
+							{t.pools.length > 1 && (
+								<div className="sw-table-wrap">
+									<table className="sw-table sw-table--stack sw-dd__states">
+										<thead>
+											<tr>
+												<th>Pool</th>
+												<th className="sw-table__num">Drives</th>
+												<th className="sw-table__num">Actual</th>
+												<th className="sw-table__num">No standby</th>
+												<th className="sw-table__num">Saved</th>
+												<th className="sw-table__num">Below estimate</th>
+												<th className="sw-table__num">Share of saving</th>
+											</tr>
+										</thead>
+										<tbody>
+											{t.pools.map(p => (
+												<tr key={p.pool}>
+													<td data-label="Pool">{p.pool}</td>
+													<td className="sw-table__num sw-tnum" data-label="Drives">
+														{p.drives}
+													</td>
+													<td className="sw-table__num sw-tnum" data-label="Actual">
+														{fmtEnergy(p.used)}
+													</td>
+													<td className="sw-table__num sw-tnum" data-label="No standby">
+														{fmtEnergy(p.noStandby)}
+													</td>
+													<td className="sw-table__num sw-tnum sw-dd__saved-text" data-label="Saved">
+														{fmtEnergy(p.saved)}
+													</td>
+													<td className="sw-table__num sw-tnum" data-label="Below estimate">
+														{fmtPct(below(p))}
+													</td>
+													<td className="sw-table__num sw-tnum" data-label="Share of saving">
+														{fmtPct(t.saved > 0 ? p.saved / t.saved : null)}
+													</td>
+												</tr>
+											))}
+										</tbody>
+									</table>
+								</div>
 							)}
-						</span>
-					</div>
 
-					<div
-						className="sw-dd__bars"
-						role="img"
-						aria-label={`System no-standby estimate ${fmtEnergy(t.noStandby)}, actual ${fmtEnergy(t.used)}`}
-					>
-						<span className="sw-dd__bars-label">No-standby estimate</span>
-						<div className="sw-dd__barrow">
-							<span className="sw-dd__bar-est" style={{ width: `${(t.noStandby / scale) * 100}%` }} />
-						</div>
-						<span className="sw-dd__bars-value">{fmtEnergy(t.noStandby)}</span>
-						<span className="sw-dd__bars-label">Actual</span>
-						<div className="sw-dd__barrow">
-							<span className="sw-dd__bar-seg--awake" style={{ width: `${(t.used / scale) * 100}%` }} />
-						</div>
-						<span className="sw-dd__bars-value">{fmtEnergy(t.used)}</span>
-					</div>
-
-					<div className="sw-dd__tilestats">
-						<Tile
-							label="Draw now"
-							value={`${t.nowLowerBound && t.nowW !== null ? '≥ ' : ''}${fmtWatts(t.nowW)}`}
-							note="all present drives"
-						/>
-						<Tile
-							label="Average saving"
-							value={fmtWatts(avgSavedW)}
-							note={
-								avgSavedW === null
-									? 'no elapsed time'
-									: `over the selected period · ≈ ${fmtEnergy(avgSavedW * 24 * 365)} a year at this rate`
-							}
-						/>
-						<Tile
-							label="Time in standby"
-							value={fmtPct(t.observedSeconds > 0 ? t.standbySeconds / t.observedSeconds : null)}
-							note={`of observed drive-hours · ${t.wakes} wake${t.wakes === 1 ? '' : 's'} · ${short}`}
-						/>
-					</div>
-
-					{t.day.length > 0 && <DayChart bins={t.day} />}
-
-					{t.pools.length > 1 && (
-						<div className="sw-table-wrap">
-							<table className="sw-table sw-table--stack sw-dd__states">
-								<thead>
-									<tr>
-										<th>Pool</th>
-										<th className="sw-table__num">Drives</th>
-										<th className="sw-table__num">Actual</th>
-										<th className="sw-table__num">No standby</th>
-										<th className="sw-table__num">Saved</th>
-										<th className="sw-table__num">Below estimate</th>
-										<th className="sw-table__num">Share of saving</th>
-									</tr>
-								</thead>
-								<tbody>
-									{t.pools.map(p => (
-										<tr key={p.pool}>
-											<td data-label="Pool">{p.pool}</td>
-											<td className="sw-table__num sw-tnum" data-label="Drives">
-												{p.drives}
-											</td>
-											<td className="sw-table__num sw-tnum" data-label="Actual">
-												{fmtEnergy(p.used)}
-											</td>
-											<td className="sw-table__num sw-tnum" data-label="No standby">
-												{fmtEnergy(p.noStandby)}
-											</td>
-											<td className="sw-table__num sw-tnum sw-dd__saved-text" data-label="Saved">
-												{fmtEnergy(p.saved)}
-											</td>
-											<td className="sw-table__num sw-tnum" data-label="Below estimate">
-												{fmtPct(below(p))}
-											</td>
-											<td className="sw-table__num sw-tnum" data-label="Share of saving">
-												{fmtPct(t.saved > 0 ? p.saved / t.saved : null)}
-											</td>
-										</tr>
-									))}
-								</tbody>
-							</table>
-						</div>
+							{t.unpriced > 0 && (
+								<ul className="sw-dd__caveats">
+									<li>
+										{t.unpriced} drive{t.unpriced === 1 ? '' : 's'} without complete power figures{' '}
+										{t.unpriced === 1 ? 'is' : 'are'} left out of the energy totals.
+									</li>
+								</ul>
+							)}
+						</>
 					)}
-
-					{t.unpriced > 0 && (
-						<ul className="sw-dd__caveats">
-							<li>
-								{t.unpriced} drive{t.unpriced === 1 ? '' : 's'} without complete power figures{' '}
-								{t.unpriced === 1 ? 'is' : 'are'} left out of the energy totals.
-							</li>
-						</ul>
-					)}
-				</>
+				</div>
 			)}
 		</section>
 	);

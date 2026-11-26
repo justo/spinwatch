@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { FleetPower, FleetPowerDrive, PowerBin } from '@spinwatch/shared';
 import type { Disk } from '../../api';
 import { SystemPower, systemTotals } from './SystemPower';
@@ -86,6 +87,7 @@ describe('SystemPower', () => {
 				fleet={{ ...fleet([{ ...drive(1, 10, 30), typical: true }, drive(2, 20, 10), drive(3, null, null)]), to: 7200 }}
 				range="day"
 				estimate
+				defaultOpen
 			/>,
 		);
 		const section = screen.getByRole('region', { name: 'System power' });
@@ -106,9 +108,37 @@ describe('SystemPower', () => {
 		expect(screen.queryByText('≈ estimated')).toBeNull();
 	});
 
+	test('collapses to its header without the big figure, and remembers', async () => {
+		const user = userEvent.setup();
+		localStorage.removeItem('sw.power.systemOpen');
+		const props = {
+			disks: [disk(1, 'tank')],
+			fleet: fleet([drive(1, 10, 30)]),
+			range: 'day',
+			estimate: false,
+		} as const;
+		const { unmount } = render(<SystemPower {...props} />);
+		const toggle = screen.getByRole('button', { name: /System power/ });
+		expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		expect(screen.queryByRole('img', { name: /System no-standby estimate/ })).toBeNull();
+		expect(screen.getByRole('region', { name: 'System power' })).toHaveTextContent('30 Wh saved by standby');
+		await user.click(toggle);
+		expect(screen.getByRole('img', { name: /System no-standby estimate/ })).toBeInTheDocument();
+		unmount();
+		render(<SystemPower {...props} />);
+		expect(screen.getByRole('button', { name: /System power/ })).toHaveAttribute('aria-expanded', 'true');
+		localStorage.removeItem('sw.power.systemOpen');
+	});
+
 	test('says so when no drive has power figures', () => {
 		render(
-			<SystemPower disks={[disk(1, 'tank')]} fleet={fleet([drive(1, null, null)])} range="month" estimate={false} />,
+			<SystemPower
+				disks={[disk(1, 'tank')]}
+				fleet={fleet([drive(1, null, null)])}
+				range="month"
+				estimate={false}
+				defaultOpen
+			/>,
 		);
 		expect(screen.getByText(/system total is unknown/)).toBeInTheDocument();
 	});
