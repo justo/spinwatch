@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import type { DrivePower, FleetPower, FleetPowerDrive, InspectionDisk, SleepInspection } from '@spinwatch/shared';
@@ -127,12 +127,15 @@ export default function Drives() {
 	const estimate = search.get('estimate') === '1';
 	const tick = useNow(REFRESH_MS);
 	const nowSec = Math.floor(tick / 1000);
-	// Month and All time recompute whole histories, so they refresh every 10 minutes, not every minute.
+	// Every range but Day recomputes whole histories, so it refreshes every 10 minutes, not every minute.
 	const fetchSec = range === 'day' ? nowSec : Math.floor(nowSec / 600) * 600;
 
 	const [order, setOrder] = useState<Disk[]>([]);
-	const [subbar, setSubbar] = useState<HTMLElement | null>(null);
-	useEffect(() => setSubbar(document.getElementById('sw-subbar')), []);
+	// The shell's slot under the topbar; on a first page load it mounts in the same commit, so look again before paint.
+	const [subbar, setSubbar] = useState(() => document.getElementById('sw-subbar'));
+	useLayoutEffect(() => {
+		if (!subbar) setSubbar(document.getElementById('sw-subbar'));
+	}, [subbar]);
 	const [loading, setLoading] = useState(true);
 	const live = useStore(s => s.drives);
 	const [fleetResult, setFleet] = useState<{ range: DriveRange; estimate: boolean; data: FleetPower } | null>(null);
@@ -241,9 +244,6 @@ export default function Drives() {
 		[fleet],
 	);
 
-	if (loading) return <div className="loading">Loading…</div>;
-	if (disks.length === 0) return <div className="sw-sysempty">No monitored drives yet.</div>;
-
 	const setRange = (r: DriveRange) => {
 		const next = new URLSearchParams(search);
 		if (r === 'day') next.delete('range');
@@ -256,15 +256,6 @@ export default function Drives() {
 		else next.delete('estimate');
 		setSearch(next, { replace: true });
 	};
-	const select = (id: number) => navigate({ pathname: `/drives/${id}`, search: search.toString() });
-	const shown = power && power.disk_id === currentId ? power : null;
-	// undefined while loading; null when the inspection does not list the drive.
-	const inspected: InspectionDisk | null | undefined = inspection
-		? (inspection.pools.flatMap(p => p.disks).find(d => d.disk_id === currentId) ?? null)
-		: undefined;
-	const shownTypical = estimate && !!shown && shown.states.some(r => r.typical);
-	const driveAlerts = Object.values(alerts).filter(a => a.disk_id === currentId);
-
 	const controls = (
 		<div className={`sw-dd__controls${estimate ? ' is-estimate' : ''}`}>
 			<EstimateSwitch on={estimate} onChange={setEstimate} />
@@ -284,11 +275,36 @@ export default function Drives() {
 			</div>
 		</div>
 	);
+	const pinned = subbar ? createPortal(controls, subbar) : null;
+
+	if (loading)
+		return (
+			<>
+				{pinned}
+				<div className="loading">Loading…</div>
+			</>
+		);
+	if (disks.length === 0)
+		return (
+			<>
+				{pinned}
+				<div className="sw-sysempty">No monitored drives yet.</div>
+			</>
+		);
+
+	const select = (id: number) => navigate({ pathname: `/drives/${id}`, search: search.toString() });
+	const shown = power && power.disk_id === currentId ? power : null;
+	// undefined while loading; null when the inspection does not list the drive.
+	const inspected: InspectionDisk | null | undefined = inspection
+		? (inspection.pools.flatMap(p => p.disks).find(d => d.disk_id === currentId) ?? null)
+		: undefined;
+	const shownTypical = estimate && !!shown && shown.states.some(r => r.typical);
+	const driveAlerts = Object.values(alerts).filter(a => a.disk_id === currentId);
 
 	return (
-		<div className={`sw-dd${estimate ? ' sw-dd--estimate' : ''}`}>
+		<div className="sw-dd">
 			<FleetSummary disks={disks} fleet={fleet} range={range} />
-			{subbar ? createPortal(controls, subbar) : controls}
+			{pinned ?? controls}
 
 			{fleet && <SystemPower disks={disks} fleet={fleet} range={range} estimate={estimate} />}
 
