@@ -4,12 +4,13 @@ import type { PoolHealth } from './probe-client';
 // These whole-disk names end in a digit, so a trailing digit cannot mark their
 // partitions; a `p` does (nvme0n1p1, mmcblk0p1, md0p1, loop0p1, nbd0p1).
 const DIGIT_ENDED_DISK = /^((?:.*\/)?(?:nvme\d+n\d+|mmcblk\d+|md\d+|loop\d+|nbd\d+))(?:p\d+)?$/;
+const SEPARATED_PARTITION = /^(.*\d)p\d+$/;
 
 // `zpool status` names members by partition; SpinWatch keys drives by whole
 // disk. This is the join, and it must agree with the probe's Go ParentDevice or a
 // vdev never finds its drive; both are tested against one case list (#277).
 export function parentDevice(device: string): string {
-	const disk = DIGIT_ENDED_DISK.exec(device);
+	const disk = DIGIT_ENDED_DISK.exec(device) ?? SEPARATED_PARTITION.exec(device);
 	if (disk) return disk[1]!;
 	return device.replace(/\d+$/, '');
 }

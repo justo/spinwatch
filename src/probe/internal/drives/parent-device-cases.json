@@ -21,6 +21,7 @@
 		{ "device": "/dev/loop0", "parent": "/dev/loop0" },
 		{ "device": "/dev/nbd0p1", "parent": "/dev/nbd0" },
 		{ "device": "/dev/nbd0", "parent": "/dev/nbd0" },
+		{ "device": "/dev/dm-0p1", "parent": "/dev/dm-0" },
 		{ "device": "/dev/loop", "parent": "/dev/loop" },
 		{ "device": "", "parent": "" }
 	]
