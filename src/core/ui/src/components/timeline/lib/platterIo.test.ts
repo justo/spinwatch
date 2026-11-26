@@ -32,7 +32,7 @@ const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
 describe('platterLayout', () => {
 	test('nothing recorded is one not-sampled run and no bars', () => {
-		expect(layout([])).toEqual({ runs: [{ x: 0, w: 300, measured: false }], bars: [] });
+		expect(layout([])).toEqual({ runs: [{ x: 0, w: 300, measured: false }], bars: [], native: false });
 	});
 
 	test('a measured idle stretch is a measured run with no bars', () => {
@@ -74,27 +74,46 @@ describe('platterLayout', () => {
 		expect(bars[1]!.bytes).toBe(20_000 * 512);
 	});
 
-	test('a step wider than a column spreads over the columns it covers', () => {
-		const { runs, bars } = platterLayout(
+	test('a step wider than two columns is one flat block, not spread across columns', () => {
+		const { runs, bars, native } = platterLayout(
 			data([point(0, { measured: 10, writes: 10, sectorsWritten: 80 })], { stepMs: 10 * MIN }),
 			WINDOW,
 			300,
 			WINDOW.end,
 		);
+		expect(native).toBe(true);
 		expect(runs[0]).toEqual({ x: 0, w: 30, measured: true });
-		expect(bars).toHaveLength(10);
-		expect(sum(bars.map(b => b.writes))).toBe(10);
+		expect(bars).toHaveLength(1);
+		expect(bars[0]).toMatchObject({ x: 0, w: 30, writes: 10 });
 	});
 
-	test('a step straddling the window edge gives the window only its share', () => {
+	test('a step straddling the window edge is clipped, keeping its whole count', () => {
 		const { bars } = platterLayout(
 			data([point(-5 * MIN, { measured: 10, writes: 100, sectorsWritten: 800 })], { stepMs: 10 * MIN }),
 			WINDOW,
 			300,
 			WINDOW.end,
 		);
-		expect(bars).toHaveLength(5);
-		expect(sum(bars.map(b => b.writes))).toBe(50);
+		expect(bars).toHaveLength(1);
+		expect(bars[0]).toMatchObject({ x: 0, w: 15, writes: 100 });
+	});
+
+	test('step blocks sit on step boundaries, not on the window start', () => {
+		const window = { start: 30_000, end: 5 * MIN + 30_000 };
+		const points = Array.from({ length: 6 }, (_, i) => point(i * MIN, { writes: 1, sectorsWritten: 8 }));
+		const { bars } = platterLayout(data(points), window, 1000, window.end);
+		expect(bars.map(b => Math.round(b.x))).toEqual([0, 100, 300, 500, 700, 900]);
+		expect(bars.map(b => Math.round(b.w))).toEqual([100, 200, 200, 200, 200, 100]);
+	});
+
+	test('a clipped block keeps the recorded coverage of its whole interval', () => {
+		const { runs } = platterLayout(
+			data([point(-9 * MIN, { measured: 2 })], { stepMs: 10 * MIN }),
+			WINDOW,
+			300,
+			WINDOW.end,
+		);
+		expect(runs[0]).toMatchObject({ measured: false });
 	});
 
 	test('stops at the newest recorded bucket rather than hatching the pending tail', () => {

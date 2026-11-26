@@ -6,6 +6,7 @@ import { paletteFor, NODATA_HATCH } from './powerStatePalette';
 import { useProcessHover } from '../ProcessHoverContext';
 import { useTimelineHover } from '../hooks/useTimelineHover';
 import type { TrackRenderProps } from './TrackDefinition';
+import { FutureGrid } from './FutureGrid';
 import type { TimeScale, TimeWindow } from './TrackDefinition';
 
 export type PowerTrackData = StateSeries;
@@ -69,6 +70,8 @@ function PowerStateTrackImpl({
 					}}
 				/>
 			))}
+
+			<FutureGrid window={window} width={scale.width} now={now} />
 
 			{/* Discrete dim-on-process-hover spotlight (leaf layer; keeps bands static). */}
 			<PowerDimOverlay scale={scale} window={window} now={now} />

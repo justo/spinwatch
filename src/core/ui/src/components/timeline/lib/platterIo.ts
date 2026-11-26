@@ -61,13 +61,12 @@ export interface PlatterBar {
 export interface PlatterLayout {
 	runs: PlatterRun[];
 	bars: PlatterBar[];
+	native?: boolean;
 }
 
 const SECTOR_BYTES = 512;
 
-// Columns of `bucketPx`, like the sparkline, so the mark count is bounded by
-// width. Each step's counts and coverage are spread by time overlap, so a step
-// straddling the window edge gives the visible columns only their share.
+// When steps are narrower than two columns, spread their counts by visible overlap.
 export function platterLayout(
 	data: PlatterIoData,
 	window: TimeWindow,
@@ -76,16 +75,21 @@ export function platterLayout(
 	bucketPx = 3,
 ): PlatterLayout {
 	const w = Math.max(1, Math.floor(width));
-	const cols = Math.max(1, Math.floor(w / bucketPx));
 	const span = window.end - window.start;
 	if (span <= 0) return { runs: [], bars: [] };
-	const colW = w / cols;
-	const colMs = span / cols;
+	// Once a step is wider than two columns, columns are the steps themselves: each
+	// recorded interval draws as one flat block and nothing is resampled inside it.
+	const native = data.stepMs > 0 && (data.stepMs / span) * w >= 2 * bucketPx;
+	const colMs = native ? data.stepMs : span / Math.max(1, Math.floor(w / bucketPx));
+	const phase = native && data.points.length > 0 ? data.points[0]!.at % colMs : 0;
+	const origin = native ? phase + Math.floor((window.start - phase) / colMs) * colMs : window.start;
+	const cols = Math.max(1, Math.ceil((window.end - origin) / colMs - 1e-9));
+	const xAt = (t: number) => Math.min(w, Math.max(0, ((t - window.start) / span) * w));
 	const recordedTo = data.recordedTo;
 	const pending = recordedTo !== null && now - recordedTo <= PENDING_MS;
 	const paintEnd = Math.min(window.end, now, pending ? recordedTo : now);
 	if (paintEnd <= window.start) return { runs: [], bars: [] };
-	const lastCol = Math.min(cols - 1, Math.ceil((paintEnd - window.start) / colMs) - 1);
+	const lastCol = Math.min(cols - 1, Math.ceil((paintEnd - origin) / colMs) - 1);
 
 	const covered = new Array<number>(cols).fill(0);
 	const reads = new Array<number>(cols).fill(0);
@@ -99,13 +103,13 @@ export function platterLayout(
 		const stepLen = end - p.at;
 		if (stepLen <= 0 || end <= window.start || p.at >= paintEnd) continue;
 		const coverage = Math.min(1, (p.measured * data.bucketMs) / stepLen);
-		const c0 = Math.max(0, Math.floor((p.at - window.start) / colMs));
-		const c1 = Math.min(lastCol, Math.floor((end - 1 - window.start) / colMs));
+		const c0 = Math.max(0, Math.floor((p.at - origin) / colMs));
+		const c1 = Math.min(lastCol, Math.floor((end - 1 - origin) / colMs));
 		for (let c = c0; c <= c1; c++) {
-			const colStart = window.start + c * colMs;
-			const overlap = Math.min(colStart + colMs, end) - Math.max(colStart, p.at);
+			const colStart = origin + c * colMs;
+			const overlap = Math.min(colStart + colMs, end, paintEnd) - Math.max(colStart, p.at, window.start);
 			if (overlap <= 0) continue;
-			const share = overlap / stepLen;
+			const share = native ? 1 : overlap / stepLen;
 			covered[c] += overlap * coverage;
 			reads[c] += p.reads * share;
 			writes[c] += p.writes * share;
@@ -118,17 +122,18 @@ export function platterLayout(
 	let max = 0;
 	for (let c = 0; c <= lastCol; c++) max = Math.max(max, weight(c));
 
-	const endX = ((paintEnd - window.start) / span) * w;
 	const runs: PlatterRun[] = [];
 	const bars: PlatterBar[] = [];
 	for (let c = 0; c <= lastCol; c++) {
-		const colStart = window.start + c * colMs;
-		const colSpan = Math.min(colStart + colMs, paintEnd) - colStart;
-		const measured = covered[c]! / colSpan >= MEASURED_COVERAGE;
-		const x = c * colW;
-		const cw = c === lastCol ? endX - x : colW;
+		const colStart = origin + c * colMs;
+		const lo = Math.max(colStart, window.start);
+		const hi = Math.min(colStart + colMs, paintEnd);
+		if (hi <= lo) continue;
+		const measured = covered[c]! / (hi - lo) >= MEASURED_COVERAGE;
+		const x = xAt(lo);
+		const cw = xAt(hi) - x;
 		const prev = runs[runs.length - 1];
-		if (prev && prev.measured === measured) prev.w += cw;
+		if (!native && prev && prev.measured === measured) prev.w += cw;
 		else runs.push({ x, w: cw, measured });
 
 		const wt = weight(c);
@@ -145,5 +150,5 @@ export function platterLayout(
 			bytes: Math.round(sectors * SECTOR_BYTES),
 		});
 	}
-	return { runs, bars };
+	return { runs, bars, native };
 }

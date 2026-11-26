@@ -114,13 +114,16 @@ export interface AxisTick {
 // Aligned to the viewer's local clock, not UTC: a 6h step lands on 00/06/12/18
 // local, days on local midnight, and half-hour zones get whole local hours (#528).
 export function axisTicks(start: number, end: number, target = 6): AxisTick[] {
+	return ticksAtStep(start, end, chooseStep(end - start, target));
+}
+
+function ticksAtStep(start: number, end: number, step: number): AxisTick[] {
 	if (Number.isNaN(new Date(start).getTime()) || Number.isNaN(new Date(end).getTime()) || end < start) return [];
-	const step = chooseStep(end - start, target);
 	const ticks: AxisTick[] = [];
 	const first = new Date(start);
 	const [y, m, d0] = [first.getFullYear(), first.getMonth(), first.getDate()];
 	const dayStep = step >= DAY ? step / DAY : 0;
-	const stepMin = step / MIN;
+	const stepSeconds = step / 1000;
 	const perDay = dayStep ? 1 : DAY / step;
 	for (let day = 0; ; day++) {
 		const midnight = new Date(y, m, d0 + day).getTime();
@@ -132,7 +135,7 @@ export function axisTicks(start: number, end: number, target = 6): AxisTick[] {
 			day === 0 && !dayStep ? Math.max(0, Math.floor((start - midnight) / step) - Math.ceil(HOUR / step) - 1) : 0;
 		for (let k = k0; k < perDay; k++) {
 			// Built from fields, not setMinutes on midnight: where DST skips 00:00 midnight is 01:00.
-			const t = dayStep ? midnight : new Date(y, m, d0 + day, 0, k * stepMin).getTime();
+			const t = dayStep ? midnight : new Date(y, m, d0 + day, 0, 0, k * stepSeconds).getTime();
 			if (t > end) break;
 			if (t >= start && (ticks.length === 0 || t > ticks[ticks.length - 1].t)) {
 				ticks.push({ t, major: k === 0 });
@@ -148,4 +151,58 @@ const SUNDAY_OFFSET = 4;
 // Days since the epoch on the local calendar, so multi-day steps stay put as the window pans.
 function localDayNumber(d: Date): number {
 	return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY);
+}
+
+// Finest recorded interval (platter I/O buckets). The ruler may mark finer time; the grid never does.
+export const RESOLUTION_MS = MIN;
+
+export function axisTarget(width: number): number {
+	return Math.max(4, Math.round(width / 110));
+}
+
+const SEC = 1000;
+const MINOR_STEPS = [
+	10 * SEC,
+	15 * SEC,
+	30 * SEC,
+	MIN,
+	5 * MIN,
+	10 * MIN,
+	15 * MIN,
+	30 * MIN,
+	HOUR,
+	3 * HOUR,
+	6 * HOUR,
+	DAY,
+];
+const MINOR_MIN_PX = 6;
+
+export interface RulerMark {
+	t: number;
+	level: 0 | 1 | 2; // labelled tick, half step, minor
+}
+
+// The axis ruler's marks: the labelled ticks plus the largest even subdivision
+// still MINOR_MIN_PX apart. The axis and the future grid both draw from this.
+export function rulerMarks(start: number, end: number, width: number): RulerMark[] {
+	const span = end - start;
+	if (span <= 0 || width <= 0) return [];
+	const target = axisTarget(width);
+	const step = chooseStep(span, target);
+	const ticks = ticksAtStep(start, end, step);
+	const out: RulerMark[] = ticks.map(tk => ({ t: tk.t, level: 0 }));
+	// Sub-minute marks only once labels are a minute apart, so they never crowd a coarser ruler.
+	const minor = MINOR_STEPS.find(
+		c => c < step && step % c === 0 && (c >= MIN || step <= MIN) && (c * width) / span >= MINOR_MIN_PX,
+	);
+	if (!minor || ticks.length === 0) return out;
+	const labelled = new Set(ticks.map(tick => tick.t));
+	const wallTime = (t: number) => t - new Date(t).getTimezoneOffset() * MIN;
+	const anchor = wallTime(ticks[0].t);
+	for (const { t } of ticksAtStep(start, end, minor)) {
+		if (labelled.has(t)) continue;
+		const off = (((wallTime(t) - anchor) % step) + step) % step;
+		out.push({ t, level: off === step / 2 ? 1 : 2 });
+	}
+	return out;
 }
