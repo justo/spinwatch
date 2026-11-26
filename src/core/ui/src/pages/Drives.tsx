@@ -73,14 +73,23 @@ function FleetSummary({ disks, fleet, range }: { disks: Disk[]; fleet: FleetPowe
 				)}
 			</span>
 			<span title={partial(watts.missing)}>
-				<b>{none(watts) ? '—' : `${watts.value.toFixed(1)} W`}</b> now{watts.missing && !none(watts) ? '*' : ''}
+				<b className={drives.some(d => d.now.typical) ? 'sw-dd__est-num' : undefined}>
+					{none(watts) ? '—' : `${watts.value.toFixed(1)} W`}
+				</b>{' '}
+				now{watts.missing && !none(watts) ? '*' : ''}
 			</span>
 			<span title={partial(used.missing)}>
-				<b>{none(used) ? '—' : fmtEnergy(used.value)}</b> used · {rangeShort(range)}
+				<b className={drives.some(d => d.totals.typical?.used) ? 'sw-dd__est-num' : undefined}>
+					{none(used) ? '—' : fmtEnergy(used.value)}
+				</b>{' '}
+				used · {rangeShort(range)}
 				{used.missing && !none(used) ? '*' : ''}
 			</span>
 			<span title={partial(saved.missing)}>
-				<b className="sw-dd__saved-text">{none(saved) ? '—' : fmtEnergy(saved.value)}</b> saved by standby
+				<b className={`sw-dd__saved-text${drives.some(d => d.totals.typical?.saved) ? ' sw-dd__est-num' : ''}`}>
+					{none(saved) ? '—' : fmtEnergy(saved.value)}
+				</b>{' '}
+				saved by standby
 				{saved.missing && !none(saved) ? '*' : ''}
 			</span>
 			<span>
@@ -298,7 +307,6 @@ export default function Drives() {
 	const inspected: InspectionDisk | null | undefined = inspection
 		? (inspection.pools.flatMap(p => p.disks).find(d => d.disk_id === currentId) ?? null)
 		: undefined;
-	const shownTypical = estimate && !!shown && shown.states.some(r => r.typical);
 	const driveAlerts = Object.values(alerts).filter(a => a.disk_id === currentId);
 
 	return (
@@ -306,12 +314,12 @@ export default function Drives() {
 			<FleetSummary disks={disks} fleet={fleet} range={range} />
 			{pinned ?? controls}
 
-			{fleet && <SystemPower disks={disks} fleet={fleet} range={range} estimate={estimate} />}
+			{fleet && <SystemPower disks={disks} fleet={fleet} range={range} />}
 
 			<FleetStrip disks={disks} power={fleetById} selected={currentId} onSelect={select} />
 
 			{current && (
-				<section className={`sw-dd__detail${shownTypical ? ' is-estimated' : ''}`} aria-label="Selected drive">
+				<section className="sw-dd__detail" aria-label="Selected drive">
 					<DriveHead disk={current} now={shown?.now ?? null} nowSec={nowSec} />
 					{shown ? (
 						<DriveTimeline
@@ -320,12 +328,11 @@ export default function Drives() {
 							wakes={range === 'day' ? wakes : null}
 							activity={range === 'day' ? activity : null}
 							unsupported={current.current_tier === 'unsupported'}
-							estimated={shownTypical}
 						/>
 					) : (
 						<div className="sw-dd__loading">Loading…</div>
 					)}
-					{shown && <PowerSection power={shown} range={range} estimated={shownTypical} />}
+					{shown && <PowerSection power={shown} range={range} />}
 					<IoAttribution key={`${current.id}:${range}`} diskId={current.id} range={range} nowSec={fetchSec} />
 					<div className="sw-dd__panels">
 						<InspectionPanel inspection={inspected} disk={current} />

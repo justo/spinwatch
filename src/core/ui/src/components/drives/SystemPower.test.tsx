@@ -21,7 +21,6 @@ function drive(id: number, used: number | null, saved: number | null): FleetPowe
 			caveats: [],
 		},
 		day: [],
-		typical: false,
 	};
 }
 
@@ -54,13 +53,14 @@ describe('systemTotals', () => {
 });
 
 describe('SystemPower', () => {
-	test('shows the system saving, the per-pool split and what was left out', () => {
+	test('shows system savings and marks only the pool figures that used typical wattage', () => {
+		const estimated = drive(1, 10, 30);
+		estimated.totals.typical = { saved: true, no_standby: true };
 		render(
 			<SystemPower
 				disks={[disk(1, 'tank'), disk(2, 'pool2'), disk(3, 'pool2')]}
-				fleet={fleet([{ ...drive(1, 10, 30), typical: true }, drive(2, 20, 10), drive(3, null, null)])}
+				fleet={fleet([estimated, drive(2, 20, 10), drive(3, null, null)])}
 				range="day"
-				estimate
 				defaultOpen
 			/>,
 		);
@@ -71,15 +71,17 @@ describe('SystemPower', () => {
 		expect(section).toHaveClass('is-estimated');
 		const rows = screen.getAllByRole('row');
 		expect(rows).toHaveLength(3);
-		const used = (pool: string) =>
-			rows.find(r => r.textContent?.startsWith(pool))!.querySelector('[data-label="Estimated use"]');
-		expect(used('tank')).toHaveClass('sw-dd__est-num');
-		expect(used('pool2')).not.toHaveClass('sw-dd__est-num');
+		const cell = (pool: string, label: string) =>
+			rows.find(r => r.textContent?.startsWith(pool))!.querySelector(`[data-label="${label}"]`);
+		expect(cell('tank', 'Estimated use')).not.toHaveClass('sw-dd__est-num');
+		expect(cell('tank', 'No standby')).toHaveClass('sw-dd__est-num');
+		expect(cell('tank', 'Saved')).toHaveClass('sw-dd__est-num');
+		expect(cell('pool2', 'Saved')).not.toHaveClass('sw-dd__est-num');
 		expect(section).toHaveTextContent('1 drive without complete power figures is left out');
 	});
 
 	test('is not marked estimated when estimate mode filled nothing in', () => {
-		render(<SystemPower disks={[disk(1, 'tank')]} fleet={fleet([drive(1, 10, 30)])} range="day" estimate />);
+		render(<SystemPower disks={[disk(1, 'tank')]} fleet={fleet([drive(1, 10, 30)])} range="day" />);
 		const section = screen.getByRole('region', { name: 'System power' });
 		expect(section).not.toHaveClass('is-estimated');
 	});
@@ -88,16 +90,17 @@ describe('SystemPower', () => {
 		const user = userEvent.setup();
 		localStorage.removeItem('sw.power.systemOpen');
 		const props = {
-			disks: [disk(1, 'tank')],
+			disks: [disk(1, 'tank'), disk(2, 'tank'), disk(3, 'tank', false)],
 			fleet: fleet([drive(1, 10, 30)]),
 			range: 'day' as const,
-			estimate: false,
 		};
 		const { unmount } = render(<SystemPower {...props} />);
 		const toggle = screen.getByRole('button', { name: /System power/ });
 		expect(toggle).toHaveAttribute('aria-expanded', 'false');
 		expect(screen.queryByRole('img', { name: /System no-standby estimate/ })).toBeNull();
-		expect(screen.getByRole('region', { name: 'System power' })).toHaveTextContent('30 Wh saved by standby');
+		expect(screen.getByRole('region', { name: 'System power' })).toHaveTextContent(
+			'30 Wh saved by standby · 75% below no-standby · 1 of 2 present drives',
+		);
 		await user.click(toggle);
 		expect(screen.getByRole('img', { name: /System no-standby estimate/ })).toBeInTheDocument();
 		unmount();
@@ -107,24 +110,14 @@ describe('SystemPower', () => {
 	});
 
 	test('says so when no drive has power figures', () => {
-		render(
-			<SystemPower
-				disks={[disk(1, 'tank')]}
-				fleet={fleet([drive(1, null, null)])}
-				range="month"
-				estimate={false}
-				defaultOpen
-			/>,
-		);
+		render(<SystemPower disks={[disk(1, 'tank')]} fleet={fleet([drive(1, null, null)])} range="month" defaultOpen />);
 		expect(screen.getByText(/system total is unknown/)).toBeInTheDocument();
 	});
 
 	test('shows the comparison as bounded when busy time was priced at idle', () => {
 		const pricedAtIdle = drive(1, 499, 1);
 		pricedAtIdle.totals.caveats = ['busy_unmeasured'];
-		render(
-			<SystemPower disks={[disk(1, 'tank')]} fleet={fleet([pricedAtIdle])} range="day" estimate={false} defaultOpen />,
-		);
+		render(<SystemPower disks={[disk(1, 'tank')]} fleet={fleet([pricedAtIdle])} range="day" defaultOpen />);
 		const section = screen.getByRole('region', { name: 'System power' });
 		expect(section).toHaveTextContent('≤ 1% below the no-standby estimate');
 		expect(screen.getByRole('img')).toHaveAccessibleName('System no-standby estimate ≥ 500 Wh, estimated use ≥ 499 Wh');

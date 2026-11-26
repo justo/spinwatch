@@ -125,30 +125,27 @@
 }
 
 /* Charts drawn with typical-drive wattage: violet trace, dashed violet frame, hatched bars. */
-.is-estimated .sw-dd__trace {
+.sw-dd__trace.is-estimated,
+.sw-dd__estimate.is-estimated {
 	stroke: var(--info);
 }
-.is-estimated .sw-dd__mini,
-.is-estimated .sw-dd__draw,
-.is-estimated .sw-dd__barrow,
-.is-estimated .sw-dd__states-wrap,
-.is-estimated .sw-dd__tilestat {
+.sw-dd__saved.is-estimated {
+	fill: rgb(156 140 255 / 0.2);
+}
+.sw-dd__mini.is-estimated,
+.sw-dd__draw.is-estimated,
+.sw-dd__barrow.is-estimated,
+.sw-dd__states-wrap.is-estimated,
+.sw-dd__tilestat.is-estimated {
 	border: 1px dashed rgb(156 140 255 / 0.6);
 }
-.is-estimated .sw-dd__barrow > span:not(.sw-dd__bar-est) {
+.sw-dd__barrow > .is-estimated {
 	background-image: repeating-linear-gradient(135deg, rgb(156 140 255 / 0.55) 0 2px, transparent 2px 6px);
-}
-.sw-dd__tile.is-estimated {
-	border-style: dashed;
 }
 .sw-dd__states tr.is-typical td:nth-child(2) {
 	color: var(--info);
 }
-.sw-dd__est-num,
-.is-estimated .sw-dd__big,
-.is-estimated .sw-dd__bars-value,
-.is-estimated .sw-dd__tilestat-value,
-.sw-dd__tile.is-estimated .sw-dd__tile-foot {
+.sw-dd__est-num {
 	font-style: italic;
 }
 .sw-dd__watts {
@@ -906,7 +903,6 @@
 		padding-left: max(16px, env(safe-area-inset-left));
 		padding-right: max(16px, env(safe-area-inset-right));
 		gap: 8px;
-		flex-wrap: nowrap;
 	}
 	.sw-dd__est-desc {
 		display: none;

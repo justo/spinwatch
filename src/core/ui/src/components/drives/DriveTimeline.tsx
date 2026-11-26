@@ -112,14 +112,12 @@ export function DriveTimeline({
 	wakes,
 	activity,
 	unsupported,
-	estimated = false,
 }: {
 	power: DrivePower;
 	range: DriveRange;
 	wakes: WakeEvent[] | null;
 	activity: ActivityItemDTO[] | null;
 	unsupported: boolean;
-	estimated?: boolean;
 }) {
 	const { hour12 } = useTimeFormat();
 	const box = { from: power.from, to: power.to };
@@ -129,6 +127,12 @@ export function DriveTimeline({
 	const max = drawScale(bins, power.levels);
 	const lines = levelLines(power.levels, max, pricedState(power.now.reading));
 	const paths = drawPaths(bins, box.from, max, lines);
+	const traceTypical = !unsupported && power.states.some(r => r.typical);
+	const benchmarkTypical =
+		!unsupported && bins.some(b => b.seconds.standby > 0 && b.no_standby_avg_w !== null && b.typical?.no_standby);
+	const savingsTypical =
+		!unsupported && bins.some(b => b.typical?.saved && b.avg_w !== null && (b.no_standby_avg_w ?? 0) > b.avg_w);
+	const chartTypical = traceTypical || benchmarkTypical || savingsTypical;
 	const labels = labelYs(lines);
 	// Every label shares one icon slot and one number width, so the "W"s form a column.
 	const iconSlot = lines.some(l => l.watts !== null && l.typical);
@@ -237,7 +241,7 @@ export function DriveTimeline({
 				</span>
 
 				<span className="sw-dd__label sw-dd__label--top">DRAW</span>
-				<div className="sw-dd__draw" style={{ height: DRAW_H }} {...track}>
+				<div className={`sw-dd__draw${chartTypical ? ' is-estimated' : ''}`} style={{ height: DRAW_H }} {...track}>
 					{hovered && (
 						<span
 							className="sw-dd__cursor"
@@ -263,9 +267,9 @@ export function DriveTimeline({
 									y2={l.y}
 								/>
 							))}
-							<path className="sw-dd__saved" d={paths.saved} />
-							<path className="sw-dd__estimate" d={paths.estimate} />
-							<path className="sw-dd__trace" d={paths.trace} />
+							<path className={`sw-dd__saved${savingsTypical ? ' is-estimated' : ''}`} d={paths.saved} />
+							<path className={`sw-dd__estimate${benchmarkTypical ? ' is-estimated' : ''}`} d={paths.estimate} />
+							<path className={`sw-dd__trace${traceTypical ? ' is-estimated' : ''}`} d={paths.trace} />
 						</svg>
 					)}
 				</div>
@@ -403,10 +407,10 @@ export function DriveTimeline({
 					<i className="sw-dd__key-saved" />
 					saved by standby
 				</span>
-				{estimated && (
+				{chartTypical && (
 					<span>
 						<i className="sw-dd__key-typical" />
-						draw with typical wattage
+						includes typical wattage
 					</span>
 				)}
 				{day &&

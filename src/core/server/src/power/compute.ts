@@ -6,6 +6,7 @@ import type {
 	PowerTotals,
 	RawPowerState,
 	Tier,
+	TypicalPowerFigures,
 } from '@spinwatch/shared';
 import { clipIntervals, type Interval } from '../changes/comparison';
 
@@ -27,6 +28,7 @@ export type PowerInput = {
 	covered: Interval[];
 	busy: BusyChunk[]; // sorted by from
 	wattage: Wattage | null;
+	typicalStates?: ReadonlySet<RawPowerState>;
 	wakes: number[];
 	edges: number[]; // bin edges, edges[0] = window.from, last = window.to
 };
@@ -54,7 +56,7 @@ const len = (x: Interval) => x.to - x.from;
 
 // The state an awake reading is priced as when not busy. ATA 0xFF is "active or
 // idle", stored as ACTIVE; with no IO in flight it is idle.
-const baseState = (raw: RawPowerState): RawPowerState => (raw === 'ACTIVE' ? 'IDLE' : raw);
+export const baseState = (raw: RawPowerState): RawPowerState => (raw === 'ACTIVE' ? 'IDLE' : raw);
 
 function pieces(input: PowerInput, end: number): Piece[] {
 	const { readings, edges } = input;
@@ -184,20 +186,16 @@ function standbyPeriods(ps: Piece[], input: PowerInput): Period[] {
 	return out;
 }
 
-function replacementWatts(r: Reading | null, w: Wattage | null): number | null {
-	if (!r || !w || !awake(r.tier)) return null;
-	return w[baseState(r.raw)] ?? null;
-}
-
 // What the standby timer cost before each period: awake time from the last
 // measured IO (or the wake) to entering standby, priced against standby.
-function timerTail(ps: Piece[], periods: Period[], chunks: BusyChunk[], input: PowerInput) {
+function timerTail(ps: Piece[], periods: Period[], chunks: BusyChunk[], input: PowerInput): PowerTotals['timer_tail'] {
 	const w = input.wattage;
 	const fine = chunks.filter(c => c.fine);
 	const starts = fine.map(c => c.from);
 	let seconds = 0;
 	let wh: number | null = 0;
 	let count = 0;
+	let typical = false;
 	for (const period of periods) {
 		if (period.from <= input.window.from) continue;
 		const first = period.pieces[0]!.idx;
@@ -220,24 +218,33 @@ function timerTail(ps: Piece[], periods: Period[], chunks: BusyChunk[], input: P
 		}
 		if (measured < 0.9 * (period.from - stretchFrom)) continue;
 		const tailFrom = lastBusy ? Math.min(lastBusy.to, period.from) : stretchFrom;
-		const sleepW = w?.[period.pieces[0]!.raw] ?? null;
+		const sleepState = period.pieces[0]!.raw;
+		const sleepW = w?.[sleepState] ?? null;
 		let cost: number | null = 0;
 		for (let j = first - 1; j >= 0 && ps[j]!.to > tailFrom; j--) {
 			const p = ps[j]!;
 			const ov = Math.min(p.to, period.from) - Math.max(p.from, tailFrom);
-			const pw = w?.[baseState(p.raw)] ?? null;
+			const idle = baseState(p.raw);
+			const pw = w?.[idle] ?? null;
+			if (ov > 0) typical ||= !!(input.typicalStates?.has(idle) || input.typicalStates?.has(sleepState));
 			cost = pw === null || sleepW === null ? null : add(cost, ((pw - sleepW) * ov) / 3600);
 		}
 		seconds += period.from - tailFrom;
 		wh = add(wh, cost);
 		count++;
 	}
-	return count === 0 ? null : { seconds, wh, periods: count };
+	return count === 0 ? null : { seconds, wh, periods: count, ...(wh !== null && typical ? { typical: true } : {}) };
 }
 
-function baseline(replaced: Map<RawPowerState, number>, w: Wattage | null) {
+function baseline(replaced: Map<RawPowerState, number>, input: PowerInput): PowerTotals['baseline'] {
 	const top = [...replaced.entries()].sort((a, b) => b[1] - a[1])[0];
-	return top ? { state: top[0], watts: w?.[top[0]] ?? null } : null;
+	if (!top) return null;
+	const [state] = top;
+	return {
+		state,
+		watts: input.wattage?.[state] ?? null,
+		...(input.typicalStates?.has(state) ? { typical: true } : {}),
+	};
 }
 
 export function computePower(input: PowerInput): PowerResult {
@@ -284,16 +291,24 @@ export function computePower(input: PowerInput): PowerResult {
 		}
 		const priced = price(p, w);
 		for (const r of priced.rows) {
+			const wattageState = r.assumed ? baseState(p.raw) : r.as;
+			const typical = r.wh !== null && input.typicalStates?.has(wattageState);
+			if (typical) {
+				const figures = (b.typical ??= {});
+				figures.used = true;
+				if (p.tier !== 'sleep') figures.no_standby = true;
+			}
 			b.by_state[r.as] = (b.by_state[r.as] ?? 0) + r.seconds;
 			const key = `${p.raw}|${r.as}`;
-			const row = rowMap.get(key) ?? {
+			const row: PowerStateRow = rowMap.get(key) ?? {
 				reading: p.raw,
 				priced_as: r.as,
 				tier: r.as === 'ACTIVE' ? ('spinning' as Tier) : p.tier,
 				split: r.as !== p.raw,
 				assumed: r.assumed,
 				seconds: 0,
-				watts: r.assumed ? (w?.[baseState(p.raw)] ?? null) : (w?.[r.as] ?? null),
+				watts: w?.[wattageState] ?? null,
+				...(typical ? { typical: true } : {}),
 				wh: 0,
 			};
 			row.seconds += r.seconds;
@@ -312,20 +327,25 @@ export function computePower(input: PowerInput): PowerResult {
 	const binSaved = new Array<number | null>(nBins).fill(0);
 	const replaced = new Map<RawPowerState, number>();
 	for (const period of periods) {
-		const replW = replacementWatts(period.replacement, w);
-		if (period.replacement && awake(period.replacement.tier)) {
-			const s = baseState(period.replacement.raw);
-			replaced.set(s, (replaced.get(s) ?? 0) + len(period));
-		}
+		const state = period.replacement && awake(period.replacement.tier) ? baseState(period.replacement.raw) : null;
+		const replW = state === null ? null : (w?.[state] ?? null);
+		const typicalReplacement = state !== null && input.typicalStates?.has(state);
+		if (state !== null) replaced.set(state, (replaced.get(state) ?? 0) + len(period));
 		for (const p of period.pieces) {
 			standbySeconds += len(p);
 			const sleepW = w?.[p.raw] ?? null;
 			const v = replW === null || sleepW === null ? null : ((replW - sleepW) * len(p)) / 3600;
 			saved = add(saved, v);
 			binSaved[p.bin] = add(binSaved[p.bin]!, v);
+			if (v !== null && (typicalReplacement || input.typicalStates?.has(p.raw))) {
+				const figures = (bins[p.bin]!.typical ??= {});
+				figures.saved = true;
+				if (typicalReplacement) figures.no_standby = true;
+			}
 		}
 	}
 
+	const typical: TypicalPowerFigures = {};
 	for (let i = 0; i < nBins; i++) {
 		const b = bins[i]!;
 		const span = Math.max(0, Math.min(b.to, end) - b.from);
@@ -334,6 +354,9 @@ export function computePower(input: PowerInput): PowerResult {
 		const hours = binObserved[i]! / 3600;
 		b.avg_w = b.used_wh === null || hours === 0 ? null : b.used_wh / hours;
 		b.no_standby_avg_w = b.no_standby_wh === null || hours === 0 ? null : b.no_standby_wh / hours;
+		if (used !== null && b.typical?.used) typical.used = true;
+		if (saved !== null && b.typical?.saved) typical.saved = true;
+		if (used !== null && saved !== null && b.typical?.no_standby) typical.no_standby = true;
 		if (hours === 0) {
 			b.used_wh = null;
 			b.no_standby_wh = null;
@@ -380,7 +403,8 @@ export function computePower(input: PowerInput): PowerResult {
 			saved_pct: w && noStandby && saved !== null ? saved / noStandby : null,
 			avg_w: w && used !== null && observed > 0 ? used / (observed / 3600) : null,
 			timer_tail: timerTail(ps, periods, input.busy, input),
-			baseline: baseline(replaced, w),
+			baseline: baseline(replaced, input),
+			...(Object.keys(typical).length > 0 ? { typical } : {}),
 			unpriced: [...unpriced],
 			caveats,
 		},

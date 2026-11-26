@@ -102,7 +102,6 @@ function fleet(ids: number[], saved: (number | null)[] = []): FleetPower {
 				caveats: [],
 			},
 			day: [],
-			typical: false,
 		})),
 	};
 }
@@ -314,6 +313,31 @@ describe('selecting a drive', () => {
 		expect(screen.getByRole('radio', { name: 'Month' })).toHaveAttribute('aria-checked', 'true');
 		finishMonth(fleet([1]));
 		expect(await screen.findByRole('region', { name: 'System power' })).toHaveTextContent('last 30 days');
+	});
+
+	test('marks historical standby estimates without styling model-specific draw', async () => {
+		const fleetResult = fleet([1]);
+		const tileData = fleetResult.drives[0]!;
+		tileData.totals.typical = { saved: true, no_standby: true };
+		tileData.day = [bin(NOW - 3600, NOW)];
+		const { power } = mockApi([disk()], fleetResult);
+		const detail = drivePower(1);
+		detail.totals.typical = { saved: true, no_standby: true };
+		detail.bins[0]!.typical = { saved: true, no_standby: true };
+		power.mockResolvedValue(detail);
+
+		renderAt('/drives?range=year&estimate=1');
+		const tile = await screen.findByRole('button', { name: /^tank-1/ });
+		expect(within(tile).getByText('5.0 Wh saved')).toHaveClass('sw-dd__est-num');
+		expect(within(tile).getByText('1.0 W')).not.toHaveClass('sw-dd__est-num');
+		expect(tile.querySelector('.sw-dd__mini')).not.toHaveClass('is-estimated');
+
+		const bars = await screen.findByRole('img', { name: 'No-standby estimate 96 Wh, actual 60 Wh' });
+		expect(within(bars).getByText('96 Wh')).toHaveClass('sw-dd__est-num');
+		expect(within(bars).getByText('60 Wh')).not.toHaveClass('sw-dd__est-num');
+		const timeline = screen.getByRole('img', { name: /Estimated power draw/ });
+		expect(timeline.querySelector('.sw-dd__estimate')).toHaveClass('is-estimated');
+		expect(timeline.querySelector('.sw-dd__trace')).not.toHaveClass('is-estimated');
 	});
 
 	test('the timeline shows standby share, wakes and only the power levels used', async () => {
