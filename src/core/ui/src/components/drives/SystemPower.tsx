@@ -1,5 +1,6 @@
 import type { FleetPower, FleetPowerDrive, PowerBin } from '@spinwatch/shared';
 import type { Disk } from '../../api';
+import { EstimatedBadge } from './EstimatedBadge';
 import { miniDrawPaths } from './geometry';
 import { type DriveRange, fmtEnergy, fmtPct, fmtWatts, rangeLabel, rangeShort } from './range';
 
@@ -15,6 +16,7 @@ export type SystemTotals = Sums & {
 	wakes: number;
 	nowW: number | null;
 	nowLowerBound: boolean;
+	typical: boolean;
 	pools: (Sums & { pool: string })[];
 	day: PowerBin[];
 };
@@ -72,6 +74,7 @@ export function systemTotals(disks: Disk[], fleet: FleetPower): SystemTotals {
 		observedSeconds: drives.reduce((s, d) => s + d.totals.observed_seconds, 0),
 		wakes: drives.reduce((s, d) => s + d.totals.wakes, 0),
 		nowW: now.length ? now.reduce((s, d) => s + d.now.watts!, 0) : null,
+		typical: drives.some(d => d.typical),
 		nowLowerBound: now.length > 0 && (now.length < byId.size || now.some(d => d.now.lower_bound)),
 		pools: [...pools.values()].sort((a, b) => b.saved - a.saved),
 		day: sumDays(ok),
@@ -133,6 +136,7 @@ export function SystemPower({
 	estimate: boolean;
 }) {
 	const t = systemTotals(disks, fleet);
+	const estimated = estimate && t.typical;
 	const short = rangeShort(range);
 	const pct = below(t);
 	const scale = Math.max(t.noStandby, t.used, 1e-9);
@@ -140,13 +144,17 @@ export function SystemPower({
 	const avgSavedW = hours > 0 ? t.saved / hours : null;
 
 	return (
-		<section className="sw-dd__detail sw-dd__section sw-dd__system" aria-label="System power">
+		<section
+			className={`sw-dd__detail sw-dd__section sw-dd__system${estimated ? ' is-estimated' : ''}`}
+			aria-label="System power"
+		>
 			<div className="sw-dd__section-head">
 				<span className="eyebrow">System power · {rangeLabel(range, fleet.from)}</span>
+				{estimated && <EstimatedBadge />}
 				<span className="sw-fg-3">
 					{t.drives} present drive{t.drives === 1 ? '' : 's'} with power figures ·{' '}
-					{estimate
-						? 'includes typical-drive estimates where model data is missing'
+					{estimated
+						? 'includes typical-drive wattage where model data is missing'
 						: 'estimated from model-specific wattage'}
 				</span>
 			</div>

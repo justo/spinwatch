@@ -2,6 +2,7 @@ import type { DrivePower, PowerStateRow, RawPowerState } from '@spinwatch/shared
 import { fmtDur } from '../timeline/lib/format';
 import { pricedState } from './geometry';
 import { InfoPopover } from '../ui/InfoPopover';
+import { EstimatedBadge } from './EstimatedBadge';
 import { CAVEAT_TEXT, type DriveRange, fmtEnergy, fmtPct, fmtWatts, rangeLabel, rangeShort } from './range';
 
 const NO_ACTIVE = 'No datasheet figure for ACTIVE: busy time is priced at the idle wattage, so this is a lower bound.';
@@ -52,7 +53,15 @@ function stateLabel(r: PowerStateRow): string {
 	return r.reading;
 }
 
-export function PowerSection({ power, range, estimate }: { power: DrivePower; range: DriveRange; estimate: boolean }) {
+export function PowerSection({
+	power,
+	range,
+	estimated,
+}: {
+	power: DrivePower;
+	range: DriveRange;
+	estimated: boolean;
+}) {
 	const t = power.totals;
 	const segs = segments(power.states);
 	const scale = Math.max(t.no_standby_wh ?? 0, t.used_wh ?? 0, ...segs.map(s => s.wh), 1e-9);
@@ -75,9 +84,10 @@ export function PowerSection({ power, range, estimate }: { power: DrivePower; ra
 		<div className="sw-dd__section">
 			<div className="sw-dd__section-head">
 				<span className="eyebrow">Power · {rangeLabel(range, power.from)}</span>
+				{estimated && <EstimatedBadge />}
 				<span className="sw-fg-3">
-					{estimate
-						? 'Ballpark estimates use typical-drive wattage for missing states. Approximate watts are marked ≈.'
+					{estimated
+						? 'Typical-drive wattage fills the states marked ≈'
 						: 'Estimated from time in each recorded state and model-specific wattage'}
 				</span>
 			</div>
@@ -176,7 +186,7 @@ export function PowerSection({ power, range, estimate }: { power: DrivePower; ra
 					</thead>
 					<tbody>
 						{power.states.map(r => (
-							<tr key={`${r.reading}|${r.priced_as}`}>
+							<tr key={`${r.reading}|${r.priced_as}`} className={r.typical ? 'is-typical' : undefined}>
 								<td data-label="State">
 									<span
 										className={`sw-dd__dot sw-dd__p--${r.priced_as === 'ACTIVE' || r.tier === 'spinning' ? 'awake' : r.tier === 'low_power' ? 'low_power' : 'standby'}`}

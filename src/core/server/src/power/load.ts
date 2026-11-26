@@ -5,6 +5,7 @@ import {
 	type FleetPower,
 	normalizeRawPowerState,
 	type PowerNow,
+	type PowerStateRow,
 	type RawPowerState,
 	type Tier,
 } from '@spinwatch/shared';
@@ -274,6 +275,8 @@ export function fleetPower(
 			edges: dayEdges,
 		});
 		const t = range.totals;
+		const filled = (rows: PowerStateRow[]) =>
+			rows.some(r => r.watts !== null && !r.assumed && profile.wattage?.[r.priced_as] === undefined);
 		return [
 			{
 				disk_id: diskId,
@@ -288,6 +291,7 @@ export function fleetPower(
 					caveats: t.caveats,
 				},
 				day: day.bins,
+				typical: !!q.estimate && (filled(range.states) || filled(day.states)),
 			},
 		];
 	});

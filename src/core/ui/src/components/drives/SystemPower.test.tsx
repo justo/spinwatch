@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import type { FleetPower, FleetPowerDrive, PowerBin } from '@spinwatch/shared';
 import type { Disk } from '../../api';
 import { SystemPower, systemTotals } from './SystemPower';
@@ -32,6 +32,7 @@ function drive(id: number, used: number | null, saved: number | null, day: Power
 			caveats: [],
 		},
 		day,
+		typical: false,
 	};
 }
 
@@ -82,7 +83,7 @@ describe('SystemPower', () => {
 		render(
 			<SystemPower
 				disks={[disk(1, 'tank'), disk(2, 'pool2'), disk(3, 'pool2')]}
-				fleet={{ ...fleet([drive(1, 10, 30), drive(2, 20, 10), drive(3, null, null)]), to: 7200 }}
+				fleet={{ ...fleet([{ ...drive(1, 10, 30), typical: true }, drive(2, 20, 10), drive(3, null, null)]), to: 7200 }}
 				range="day"
 				estimate
 			/>,
@@ -91,9 +92,18 @@ describe('SystemPower', () => {
 		expect(section).toHaveTextContent('40 Wh');
 		expect(section).toHaveTextContent('57% below the no-standby estimate');
 		expect(section).toHaveTextContent('20.0 W');
-		expect(section).toHaveTextContent('includes typical-drive estimates');
+		expect(section).toHaveTextContent('includes typical-drive wattage');
+		expect(section).toHaveClass('is-estimated');
+		expect(within(section).getByText('≈ estimated')).toBeInTheDocument();
 		expect(screen.getAllByRole('row')).toHaveLength(3);
 		expect(section).toHaveTextContent('1 drive without complete power figures is left out');
+	});
+
+	test('is not marked estimated when estimate mode filled nothing in', () => {
+		render(<SystemPower disks={[disk(1, 'tank')]} fleet={fleet([drive(1, 10, 30)])} range="day" estimate />);
+		const section = screen.getByRole('region', { name: 'System power' });
+		expect(section).not.toHaveClass('is-estimated');
+		expect(screen.queryByText('≈ estimated')).toBeNull();
 	});
 
 	test('says so when no drive has power figures', () => {

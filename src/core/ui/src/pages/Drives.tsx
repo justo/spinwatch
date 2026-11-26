@@ -46,17 +46,7 @@ function sum(xs: (number | null)[]): { value: number; missing: number } {
 	);
 }
 
-function FleetSummary({
-	disks,
-	fleet,
-	range,
-	estimate,
-}: {
-	disks: Disk[];
-	fleet: FleetPower | null;
-	range: DriveRange;
-	estimate: boolean;
-}) {
+function FleetSummary({ disks, fleet, range }: { disks: Disk[]; fleet: FleetPower | null; range: DriveRange }) {
 	// A missing drive draws nothing now and its totals are history; leave it out.
 	const absent = new Set(disks.filter(d => d.present === false).map(d => d.id));
 	const drives = (fleet?.drives ?? []).filter(d => !absent.has(d.disk_id));
@@ -95,10 +85,39 @@ function FleetSummary({
 			<span>
 				<b className="sw-dd__warm">{spinning}</b> spinning
 			</span>
-			<span className="sw-fg-3">
-				{estimate
-					? 'Ballpark figures include typical-drive wattage where model data is missing'
-					: 'Figures estimated from model-specific wattage'}
+		</div>
+	);
+}
+
+function EstimateSwitch({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+	return (
+		<div className="sw-dd__est">
+			<button
+				type="button"
+				role="switch"
+				aria-checked={on}
+				aria-label="Estimate mode"
+				aria-describedby="sw-dd-est-desc"
+				className="sw-dd__est-switch"
+				onClick={() => onChange(!on)}
+			>
+				<span className="sw-dd__est-track" aria-hidden>
+					<span className="sw-dd__est-thumb" />
+				</span>
+				<span className="sw-dd__est-name">
+					Estimate<span className="sw-dd__est-tail"> mode</span>
+				</span>
+				<span className="sw-dd__est-state">{on ? 'On' : 'Off'}</span>
+			</button>
+			<span id="sw-dd-est-desc" className="sw-dd__est-desc">
+				{on ? (
+					<>
+						Missing wattage filled with typical-drive figures. Charts using them are marked{' '}
+						<span className="sw-dd__est-chip">≈ estimated</span>
+					</>
+				) : (
+					'Datasheet wattage only. Turn on to fill missing states with typical-drive figures.'
+				)}
 			</span>
 		</div>
 	);
@@ -233,31 +252,26 @@ export default function Drives() {
 		else next.set('range', r);
 		setSearch(next, { replace: true });
 	};
+	const setEstimate = (on: boolean) => {
+		const next = new URLSearchParams(search);
+		if (on) next.set('estimate', '1');
+		else next.delete('estimate');
+		setSearch(next, { replace: true });
+	};
 	const select = (id: number) => navigate({ pathname: `/drives/${id}`, search: search.toString() });
 	const shown = power && power.disk_id === currentId ? power : null;
 	// undefined while loading; null when the inspection does not list the drive.
 	const inspected: InspectionDisk | null | undefined = inspection
 		? (inspection.pools.flatMap(p => p.disks).find(d => d.disk_id === currentId) ?? null)
 		: undefined;
+	const shownTypical = estimate && !!shown && shown.states.some(r => r.typical);
 	const driveAlerts = Object.values(alerts).filter(a => a.disk_id === currentId);
 
 	return (
-		<div className="sw-dd">
-			<div className="sw-dd__top">
-				<FleetSummary disks={disks} fleet={fleet} range={range} estimate={estimate} />
-				<label className="sw-dd__estimate-toggle">
-					<input
-						type="checkbox"
-						checked={estimate}
-						onChange={event => {
-							const next = new URLSearchParams(search);
-							if (event.currentTarget.checked) next.set('estimate', '1');
-							else next.delete('estimate');
-							setSearch(next, { replace: true });
-						}}
-					/>
-					Use typical wattage for missing states
-				</label>
+		<div className={`sw-dd${estimate ? ' sw-dd--estimate' : ''}`}>
+			<FleetSummary disks={disks} fleet={fleet} range={range} />
+			<div className={`sw-dd__controls${estimate ? ' is-estimate' : ''}`}>
+				<EstimateSwitch on={estimate} onChange={setEstimate} />
 				<div className="sw-dd__range" role="radiogroup" aria-label="Time range for this page">
 					{RANGES.map(r => (
 						<button
@@ -279,7 +293,7 @@ export default function Drives() {
 			{fleet && <SystemPower disks={disks} fleet={fleet} range={range} estimate={estimate} />}
 
 			{current && (
-				<section className="sw-dd__detail" aria-label="Selected drive">
+				<section className={`sw-dd__detail${shownTypical ? ' is-estimated' : ''}`} aria-label="Selected drive">
 					<DriveHead disk={current} now={shown?.now ?? null} nowSec={nowSec} />
 					{shown ? (
 						<DriveTimeline
@@ -288,11 +302,12 @@ export default function Drives() {
 							wakes={range === 'day' ? wakes : null}
 							activity={range === 'day' ? activity : null}
 							unsupported={current.current_tier === 'unsupported'}
+							estimated={shownTypical}
 						/>
 					) : (
 						<div className="sw-dd__loading">Loading…</div>
 					)}
-					{shown && <PowerSection power={shown} range={range} estimate={estimate} />}
+					{shown && <PowerSection power={shown} range={range} estimated={shownTypical} />}
 					<IoAttribution key={`${current.id}:${range}`} diskId={current.id} range={range} nowSec={fetchSec} />
 					<div className="sw-dd__panels">
 						<InspectionPanel inspection={inspected} disk={current} />

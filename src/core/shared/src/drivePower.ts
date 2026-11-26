@@ -117,6 +117,7 @@ export type FleetPowerDrive = {
 		'used_wh' | 'saved_wh' | 'no_standby_wh' | 'standby_seconds' | 'observed_seconds' | 'wakes' | 'caveats'
 	>;
 	day: PowerBin[]; // the last 24h in 24 hourly bins, whatever the range
+	typical: boolean; // some figure uses a typical-drive wattage
 };
 
 export type FleetPower = { from: number; to: number; drives: FleetPowerDrive[] };

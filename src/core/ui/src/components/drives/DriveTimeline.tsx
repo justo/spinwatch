@@ -89,12 +89,14 @@ export function DriveTimeline({
 	wakes,
 	activity,
 	unsupported,
+	estimated = false,
 }: {
 	power: DrivePower;
 	range: DriveRange;
 	wakes: WakeEvent[] | null;
 	activity: ActivityItemDTO[] | null;
 	unsupported: boolean;
+	estimated?: boolean;
 }) {
 	const { hour12 } = useTimeFormat();
 	const box = { from: power.from, to: power.to };
@@ -368,6 +370,12 @@ export function DriveTimeline({
 					<i className="sw-dd__key-saved" />
 					saved by standby
 				</span>
+				{estimated && (
+					<span>
+						<i className="sw-dd__key-typical" />
+						draw with typical wattage
+					</span>
+				)}
 				{day &&
 					lanes.map((l, i) => (
 						<span key={l.name}>

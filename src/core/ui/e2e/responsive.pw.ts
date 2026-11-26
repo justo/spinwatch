@@ -110,6 +110,7 @@ const FLEET_POWER: FleetPower = {
 			caveats: [],
 		},
 		day: [],
+		typical: false,
 	})),
 };
 

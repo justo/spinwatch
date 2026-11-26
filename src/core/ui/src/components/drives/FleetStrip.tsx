@@ -55,7 +55,7 @@ function Tile({
 	return (
 		<button
 			type="button"
-			className={`sw-dd__tile sw-dd__tile--${st.key}${selected ? ' is-selected' : ''}`}
+			className={`sw-dd__tile sw-dd__tile--${st.key}${selected ? ' is-selected' : ''}${power?.typical ? ' is-estimated' : ''}`}
 			aria-pressed={selected}
 			onClick={() => onSelect(disk.id)}
 		>

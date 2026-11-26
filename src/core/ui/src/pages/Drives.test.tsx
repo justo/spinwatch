@@ -102,6 +102,7 @@ function fleet(ids: number[], saved: (number | null)[] = []): FleetPower {
 				caveats: [],
 			},
 			day: [],
+			typical: false,
 		})),
 	};
 }
@@ -162,10 +163,11 @@ describe('the fleet strip', () => {
 		const user = userEvent.setup();
 		mockApi([disk(), disk({ id: 2, label: 'tank-2' })]);
 		renderAt();
-		const toggle = await screen.findByRole('checkbox', { name: 'Use typical wattage for missing states' });
-		expect(toggle).not.toBeChecked();
+		const toggle = await screen.findByRole('switch', { name: 'Estimate mode' });
+		expect(toggle).toHaveAttribute('aria-checked', 'false');
 		await user.click(toggle);
-		expect(await screen.findByText(/Ballpark figures include typical-drive wattage/)).toBeInTheDocument();
+		expect(toggle).toHaveAttribute('aria-checked', 'true');
+		expect(await screen.findByText(/Missing wattage filled with typical-drive figures/)).toBeInTheDocument();
 		await waitFor(() => {
 			expect(api.getFleetPower).toHaveBeenLastCalledWith(expect.objectContaining({ estimate: '1' }), expect.anything());
 			expect(api.getDrivePower).toHaveBeenLastCalledWith(

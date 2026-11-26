@@ -128,6 +128,7 @@ describe('GET /disks/:id/power', () => {
 			expect(fleet.drives[0]?.now).toEqual(drive.now);
 			expect(fleet.drives[0]?.totals.used_wh).toBeCloseTo(drive.totals.used_wh!);
 			expect(fleet.drives[0]?.totals.saved_wh).toBeCloseTo(drive.totals.saved_wh!);
+			expect(fleet.drives[0]?.typical).toBe(true);
 			if (model.startsWith('HGST')) {
 				expect(idle).toMatchObject({ watts: 6.9 });
 				expect(active).toMatchObject({ watts: 8.8 });
@@ -178,6 +179,7 @@ describe('GET /power', () => {
 		expect(body.drives).toHaveLength(1);
 		expect(body.drives[0]!.day).toHaveLength(24);
 		expect(body.drives[0]!.totals.saved_wh).toBeCloseTo(2 * 4.2);
+		expect(body.drives[0]!.typical).toBe(false);
 	});
 });
 
