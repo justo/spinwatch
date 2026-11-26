@@ -76,6 +76,40 @@ describe('poller topology safety', () => {
 		} as unknown as ProbeClient;
 	}
 
+	test('records each ZFS leaf against its new path owner after restarting', async () => {
+		const db = openMemoryDb();
+		const former = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'FIXTURE-A' });
+		const occupant = registerDisk(db, { device: '/dev/sdb', pool: 'tank', serial: 'FIXTURE-B' });
+		const probe = swappingProbe({ current: 'FIXTURE-B' });
+		const drives = await probe.drives();
+		probe.drives = async () => [...drives, { ...drives[0]!, device: '/dev/sdb', serial: 'FIXTURE-A' }];
+		probe.pools = async () => [
+			{
+				name: 'tank',
+				health: 'DEGRADED',
+				vdevs: [
+					{ device: '/dev/sda1', state: 'FAULTED', read: 3, write: 0, cksum: 0 },
+					{ device: '/dev/sdb1', state: 'ONLINE', read: 0, write: 0, cksum: 0 },
+				],
+			},
+		];
+		probe.zfsActivity = async () => [];
+
+		const handle = startPoller({ db, stream: new EventStream(), probe, log: silent });
+		try {
+			await handle.started;
+			expect(db.prepare('SELECT id, vdev_state FROM disks ORDER BY id').all()).toEqual([
+				{ id: former, vdev_state: 'ONLINE' },
+				{ id: occupant, vdev_state: 'FAULTED' },
+			]);
+			expect(db.prepare("SELECT disk_id FROM vdev_state_history WHERE state = 'FAULTED'").all()).toEqual([
+				{ disk_id: occupant },
+			]);
+		} finally {
+			await handle.stop();
+		}
+	});
+
 	test('abandons the pool and stops writing when a drive identity changes mid-session', async () => {
 		const db = openMemoryDb();
 		const errors: { msg: string; fields?: Record<string, unknown> }[] = [];

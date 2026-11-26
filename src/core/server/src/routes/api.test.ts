@@ -299,6 +299,26 @@ describe('GET /api/events', () => {
 		expect(event!.disks[0]).toMatchObject({ device: '/dev/sdb', label: 'tank-1' });
 	});
 
+	test('reports the path each drive used when it woke', async () => {
+		const { app, db } = makeApp();
+		const drive = { serial: 'FIXTURE-A', pool: 'tank' };
+		const oldPath = '/dev/sdb';
+		const newPath = '/dev/sdc';
+		const diskId = registerDisk(db, { ...drive, device: oldPath }, 100);
+		const oldWake = insertWake(db, { device: oldPath, pool: drive.pool, woken_at: 120, attributions: [] });
+		registerDisk(db, { ...drive, device: newPath }, 200);
+		insertWake(db, { device: newPath, pool: drive.pool, woken_at: 200, attributions: [] });
+		registerDisk(db, { ...drive, serial: 'FIXTURE-B', device: oldPath }, 220);
+
+		const events = await (await get(app, '/api/events')).json();
+		expect(events).toMatchObject([
+			{ woken_at: 200, disks: [{ disk_id: diskId, device: newPath }] },
+			{ woken_at: 120, disks: [{ disk_id: diskId, device: oldPath }] },
+		]);
+		const event = await (await get(app, `/api/events/${oldWake.wakeEventId}`)).json();
+		expect(event).toMatchObject({ disks: [{ disk_id: diskId, device: oldPath }] });
+	});
+
 	test('filters by disk_id via the member join table', async () => {
 		const { app, db } = makeApp();
 		seed(db);

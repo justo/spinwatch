@@ -52,12 +52,12 @@ export function observePeers(ctx: AlertContext, all = false): PeerObservation[] 
 	const rows = ctx.db
 		.prepare(`
       SELECT d.id AS disk_id, COALESCE(d.label, pm.device, 'disk ' || d.id) AS name, pm.pool AS pool,
-             pm.device AS device, pm.joined_at AS joined_at
+             pm.device AS device, pm.id AS membership_id
       FROM disks d
       JOIN pool_memberships pm ON pm.disk_id = d.id AND pm.left_at IS NULL
       WHERE pm.pool != ''
     `)
-		.all() as { disk_id: number; name: string; pool: string; device: string; joined_at: number }[];
+		.all() as { disk_id: number; name: string; pool: string; device: string; membership_id: number }[];
 
 	const stay = stayStart(ctx.db);
 	const unsupported = unsupportedDiskIds(ctx.db);
@@ -65,7 +65,7 @@ export function observePeers(ctx: AlertContext, all = false): PeerObservation[] 
 	const byPool = new Map<string, Member[]>();
 	for (const r of rows) {
 		if (!monitored.has(r.pool) || nonData.has(`${r.pool}\0${r.device}`)) continue;
-		const joinedAt = stay(r.disk_id, r.pool, r.joined_at);
+		const joinedAt = stay(r.membership_id);
 		const m = { diskId: r.disk_id, name: r.name, joinedAt, unsupported: unsupported.has(r.disk_id) };
 		const list = byPool.get(r.pool);
 		if (list) list.push(m);
@@ -80,18 +80,20 @@ export function observePeers(ctx: AlertContext, all = false): PeerObservation[] 
 	return out;
 }
 
-// A device-path change closes one membership and opens the next in the same second, so
-// the stay in a pool starts at the earliest row of that unbroken chain.
-function stayStart(db: Database): (diskId: number, pool: string, joinedAt: number) => number {
+// Follow consecutive rows so a pool move at the same timestamp ends the stay.
+function stayStart(db: Database): (membershipId: number) => number {
 	const q = db.prepare(`
-      WITH RECURSIVE stay(joined_at) AS (
-        SELECT ?3
-        UNION
-        SELECT p.joined_at FROM pool_memberships p JOIN stay s
-          ON p.disk_id = ?1 AND p.pool = ?2 AND p.left_at = s.joined_at AND p.joined_at < s.joined_at
+      WITH RECURSIVE stay(id, disk_id, pool, joined_at) AS (
+        SELECT id, disk_id, pool, joined_at FROM pool_memberships WHERE id = ?
+        UNION ALL
+        SELECT p.id, p.disk_id, p.pool, p.joined_at FROM stay s
+        JOIN pool_memberships p ON p.id = (
+          SELECT id FROM pool_memberships WHERE disk_id = s.disk_id AND id < s.id ORDER BY id DESC LIMIT 1
+        )
+        WHERE p.pool = s.pool AND p.left_at = s.joined_at AND p.joined_at <= s.joined_at
       )
       SELECT MIN(joined_at) AS t FROM stay`);
-	return (diskId, pool, joinedAt) => (q.get(diskId, pool, joinedAt) as { t: number }).t;
+	return membershipId => (q.get(membershipId) as { t: number }).t;
 }
 
 // Data disks only (owner, #380): log, cache, special and dedup devices carry a
@@ -129,7 +131,11 @@ function observeMember(
 	const countPeers = () => {
 		peers ??= members
 			.filter(p => p.diskId !== m.diskId && !p.unsupported)
-			.map(p => ({ diskId: p.diskId, name: p.name, naps: sleepCount(ctx.db, p.diskId, from, ctx.now) }));
+			.map(p => ({
+				diskId: p.diskId,
+				name: p.name,
+				naps: sleepCount(ctx.db, p.diskId, Math.max(from, p.joinedAt), ctx.now),
+			}));
 		return peers;
 	};
 	const outcome = ((): PeerOutcome => {

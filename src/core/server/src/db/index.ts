@@ -178,16 +178,23 @@ export function registerDisk(
 			.prepare('SELECT id, device, pool FROM pool_memberships WHERE disk_id = ? AND left_at IS NULL')
 			.get(diskId) as { id: number; device: string; pool: string } | null;
 
-		if (!existing || existing.pool !== pool || existing.device !== d.device) {
-			if (existing) db.prepare('UPDATE pool_memberships SET left_at = ? WHERE id = ?').run(at, existing.id);
-			db.prepare('INSERT INTO pool_memberships (disk_id, pool, device, joined_at) VALUES (?, ?, ?, ?)').run(
-				diskId,
-				pool,
-				d.device,
-				at,
-			);
-		}
-		if (existing && existing.pool !== pool) {
+		if (existing?.pool === pool && existing.device === d.device) return diskId;
+
+		// A path reassignment earlier in the tick may already have closed this disk's membership.
+		const previous =
+			existing ??
+			(db.prepare('SELECT pool FROM pool_memberships WHERE disk_id = ? ORDER BY id DESC LIMIT 1').get(diskId) as {
+				pool: string;
+			} | null);
+		if (existing) db.prepare('UPDATE pool_memberships SET left_at = ? WHERE id = ?').run(at, existing.id);
+		db.prepare('INSERT INTO pool_memberships (disk_id, pool, device, joined_at) VALUES (?, ?, ?, ?)').run(
+			diskId,
+			pool,
+			d.device,
+			at,
+		);
+
+		if (previous && previous.pool !== pool) {
 			// The vdev reading described the pool this disk just left, and
 			// applyVdevState only ever touches disks a pool still reports — so
 			// without this a drive pulled after a fault keeps FAULTED forever and

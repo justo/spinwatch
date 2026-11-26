@@ -78,6 +78,36 @@ describe('poolMemberNotSleepingRule', () => {
 		expect(drafts[0]!.detail).toContain('No standby in 48h');
 	});
 
+	test('counts peer naps only during its current stay in the same pool', () => {
+		const db = openMemoryDb();
+		observedSince(db, NOW - 10 * D);
+		const first = member(db, '/dev/sda', 'tank');
+		const peer = member(db, '/dev/sdb', 'pool2');
+		naps(db, '/dev/sdb', [30, 20, 4]);
+		registerDisk(db, { device: '/dev/sdb', pool: 'tank', serial: '/dev/sdb' }, NOW - 10 * H);
+		registerDisk(db, { device: '/dev/sdc', pool: 'tank', serial: '/dev/sdb' }, NOW - 2 * H);
+
+		expect(observePeers(ctx(db), true).find(d => d.diskId === first)).toMatchObject({
+			outcome: 'peers_did_not_sleep',
+			peers: [{ diskId: peer, naps: 1 }],
+		});
+	});
+
+	test('a same-second pool move breaks the stay in the original pool', () => {
+		const db = openMemoryDb();
+		observedSince(db, NOW - 10 * D);
+		const moved = member(db, '/dev/sda', 'tank');
+		member(db, '/dev/sdb', 'tank');
+		naps(db, '/dev/sdb', [30, 20, 4]);
+		registerDisk(db, { device: '/dev/sda', pool: 'pool2', serial: '/dev/sda' }, NOW - H);
+		registerDisk(db, { device: '/dev/sdc', pool: 'tank', serial: '/dev/sda' }, NOW - H);
+
+		expect(observePeers(ctx(db), true).find(d => d.diskId === moved)).toMatchObject({
+			joinedAt: NOW - H,
+			outcome: 'too_soon',
+		});
+	});
+
 	test('silent until the member has been watched long enough', () => {
 		const db = openMemoryDb();
 		observedSince(db, NOW - 10 * D);
