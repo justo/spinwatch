@@ -101,7 +101,7 @@ export function useTimelineGestures(
 	useEffect(() => {
 		if (!el) return;
 
-		const pointers = new Map<number, { x: number; y: number }>();
+		const pointers = new Map<number, { x: number; y: number; type: string }>();
 		let drag: {
 			id: number;
 			startX: number;
@@ -179,7 +179,13 @@ export function useTimelineGestures(
 		const onPointerDown = (e: PointerEvent) => {
 			if (e.pointerType === 'mouse' && e.button !== 0) return;
 			suppressClick = false;
-			pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+			// Primary is per pointer type. A fresh primary of the same type can recover a lost lift.
+			if (e.isPrimary && pointers.size > 0 && [...pointers.values()].every(p => p.type === e.pointerType)) {
+				pointers.clear();
+				pinch = null;
+				endDrag();
+			}
+			pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
 
 			if (pointers.size >= 2) {
 				beginPinch();
@@ -247,7 +253,7 @@ export function useTimelineGestures(
 		};
 
 		const onPointerUp = (e: PointerEvent) => {
-			pointers.delete(e.pointerId);
+			if (!pointers.delete(e.pointerId)) return;
 
 			if (pinch) {
 				if (pointers.size >= 2) return;
@@ -267,7 +273,7 @@ export function useTimelineGestures(
 			// A cancel (browser took over for a scroll, or the touch was interrupted)
 			// aborts rather than commits — and, critically, still resets the transform,
 			// so a cancelled touch can't leave the stack wedged at an offset.
-			const aborted = e.type === 'pointercancel';
+			const aborted = e.type === 'pointercancel' || !e.composedPath().includes(el);
 			endDrag();
 			if (aborted) return;
 			if (claimed) {
@@ -350,8 +356,9 @@ export function useTimelineGestures(
 
 		el.addEventListener('pointerdown', onPointerDown as EventListener);
 		el.addEventListener('pointermove', onPointerMove as EventListener);
-		el.addEventListener('pointerup', onPointerUp as EventListener);
-		el.addEventListener('pointercancel', onPointerUp as EventListener);
+		// A lift can reach another target or stop bubbling before it reaches the surface.
+		window.addEventListener('pointerup', onPointerUp, true);
+		window.addEventListener('pointercancel', onPointerUp, true);
 		el.addEventListener('wheel', onWheel, { passive: false });
 		el.addEventListener('dblclick', onDoubleClick as EventListener);
 		el.addEventListener('keydown', onKeyDown as EventListener);
@@ -361,8 +368,8 @@ export function useTimelineGestures(
 		return () => {
 			el.removeEventListener('pointerdown', onPointerDown as EventListener);
 			el.removeEventListener('pointermove', onPointerMove as EventListener);
-			el.removeEventListener('pointerup', onPointerUp as EventListener);
-			el.removeEventListener('pointercancel', onPointerUp as EventListener);
+			window.removeEventListener('pointerup', onPointerUp, true);
+			window.removeEventListener('pointercancel', onPointerUp, true);
 			el.removeEventListener('wheel', onWheel);
 			el.removeEventListener('dblclick', onDoubleClick as EventListener);
 			el.removeEventListener('keydown', onKeyDown as EventListener);

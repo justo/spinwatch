@@ -138,6 +138,44 @@ describe('useTimelineGestures · pinch zoom', () => {
 		expect(w.end - w.start).toBeGreaterThan(24 * HOUR);
 	});
 
+	it('hears a lift that lands outside the surface, so the next touch still pans', () => {
+		const { el, onDragMove } = mount();
+		el.dispatchEvent(ptr('pointerdown', { pointerId: 1, pointerType: 'touch', clientX: 100, isPrimary: true }));
+		el.dispatchEvent(ptr('pointerdown', { pointerId: 2, pointerType: 'touch', clientX: 140 }));
+		document.body.dispatchEvent(ptr('pointerup', { pointerId: 2, pointerType: 'touch', clientX: 140 }));
+		el.dispatchEvent(ptr('pointerup', { pointerId: 1, pointerType: 'touch', clientX: 100 }));
+
+		el.dispatchEvent(ptr('pointerdown', { pointerId: 3, pointerType: 'touch', clientX: 100 }));
+		el.dispatchEvent(ptr('pointermove', { pointerId: 3, pointerType: 'touch', clientX: 160 }));
+		expect(onDragMove).toHaveBeenLastCalledWith(60);
+	});
+
+	it('hears a lift stopped by a descendant so the remaining finger can pan', () => {
+		const { el, onDragMove, onClick } = mount();
+		const child = document.createElement('div');
+		el.appendChild(child);
+		child.addEventListener('pointerup', event => event.stopPropagation());
+
+		el.dispatchEvent(ptr('pointerdown', { pointerId: 1, pointerType: 'touch', clientX: 100 }));
+		child.dispatchEvent(ptr('pointerdown', { pointerId: 2, pointerType: 'touch', clientX: 140 }));
+		child.dispatchEvent(ptr('pointerup', { pointerId: 2, pointerType: 'touch', clientX: 140 }));
+
+		el.dispatchEvent(ptr('pointermove', { pointerId: 1, pointerType: 'touch', clientX: 160 }));
+		expect(onDragMove).toHaveBeenLastCalledWith(60);
+		expect(onClick).not.toHaveBeenCalled();
+	});
+
+	it('a new first finger clears fingers whose lift never arrived at all', () => {
+		const { el, onDragMove } = mount();
+		el.dispatchEvent(ptr('pointerdown', { pointerId: 1, pointerType: 'touch', clientX: 100, isPrimary: true }));
+		el.dispatchEvent(ptr('pointerdown', { pointerId: 2, pointerType: 'touch', clientX: 140 }));
+		el.dispatchEvent(ptr('pointerup', { pointerId: 1, pointerType: 'touch', clientX: 100 }));
+
+		el.dispatchEvent(ptr('pointerdown', { pointerId: 3, pointerType: 'touch', clientX: 100, isPrimary: true }));
+		el.dispatchEvent(ptr('pointermove', { pointerId: 3, pointerType: 'touch', clientX: 160 }));
+		expect(onDragMove).toHaveBeenLastCalledWith(60);
+	});
+
 	it('does not treat a two-finger gesture as a click when the fingers lift', () => {
 		const { el, onClick } = mount();
 		el.dispatchEvent(ptr('pointerdown', { pointerId: 1, pointerType: 'touch', clientX: 100 }));
