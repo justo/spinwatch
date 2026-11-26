@@ -657,7 +657,7 @@
 }
 
 .sw-dd__level.is-unknown {
-	stroke: var(--warn-2);
+	stroke: var(--warn-3);
 	stroke-dasharray: 2 4;
 }
 
