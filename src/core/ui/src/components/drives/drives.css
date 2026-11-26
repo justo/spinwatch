@@ -131,7 +131,7 @@
 .is-estimated .sw-dd__mini,
 .is-estimated .sw-dd__draw,
 .is-estimated .sw-dd__barrow,
-.is-estimated .sw-table-wrap,
+.is-estimated .sw-dd__states-wrap,
 .is-estimated .sw-dd__tilestat {
 	border: 1px dashed rgb(156 140 255 / 0.6);
 }
@@ -148,7 +148,6 @@
 .is-estimated .sw-dd__big,
 .is-estimated .sw-dd__bars-value,
 .is-estimated .sw-dd__tilestat-value,
-.sw-dd__system.is-estimated td.sw-table__num,
 .sw-dd__tile.is-estimated .sw-dd__tile-foot {
 	font-style: italic;
 }

@@ -171,7 +171,7 @@ export function PowerSection({
 			)}
 
 			<span className="eyebrow sw-dd__subhead">Energy by drive state · {short}</span>
-			<div className="sw-table-wrap">
+			<div className="sw-table-wrap sw-dd__states-wrap">
 				<table className="sw-table sw-table--stack sw-dd__states">
 					<thead>
 						<tr>

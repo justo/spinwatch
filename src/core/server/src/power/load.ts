@@ -204,6 +204,10 @@ function inputFor(
 	};
 }
 
+// Priced, but not from the model's own wattage: a typical-drive figure filled it in.
+const isTypicalRow = (wattage: Wattage | null, r: PowerStateRow) =>
+	r.watts !== null && !r.assumed && wattage?.[r.priced_as] === undefined;
+
 export function drivePower(
 	db: Database,
 	diskId: number,
@@ -233,9 +237,7 @@ export function drivePower(
 				: level,
 		),
 		states: result.states.map(row =>
-			row.watts !== null && profile.wattage?.[row.priced_as] === undefined && !row.assumed
-				? { ...row, typical: true, ...estimates?.details[row.priced_as] }
-				: row,
+			isTypicalRow(profile.wattage, row) ? { ...row, typical: true, ...estimates?.details[row.priced_as] } : row,
 		),
 	};
 }
@@ -275,8 +277,6 @@ export function fleetPower(
 			edges: dayEdges,
 		});
 		const t = range.totals;
-		const filled = (rows: PowerStateRow[]) =>
-			rows.some(r => r.watts !== null && !r.assumed && profile.wattage?.[r.priced_as] === undefined);
 		return [
 			{
 				disk_id: diskId,
@@ -291,7 +291,7 @@ export function fleetPower(
 					caveats: t.caveats,
 				},
 				day: day.bins,
-				typical: !!q.estimate && (filled(range.states) || filled(day.states)),
+				typical: !!q.estimate && [...range.states, ...day.states].some(r => isTypicalRow(profile.wattage, r)),
 			},
 		];
 	});

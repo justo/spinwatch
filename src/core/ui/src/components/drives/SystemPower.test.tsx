@@ -69,7 +69,12 @@ describe('SystemPower', () => {
 		expect(section).toHaveTextContent('57% below the no-standby estimate');
 		expect(section).toHaveTextContent('includes typical-drive wattage');
 		expect(section).toHaveClass('is-estimated');
-		expect(screen.getAllByRole('row')).toHaveLength(3);
+		const rows = screen.getAllByRole('row');
+		expect(rows).toHaveLength(3);
+		const used = (pool: string) =>
+			rows.find(r => r.textContent?.startsWith(pool))!.querySelector('[data-label="Estimated use"]');
+		expect(used('tank')).toHaveClass('sw-dd__est-num');
+		expect(used('pool2')).not.toHaveClass('sw-dd__est-num');
 		expect(section).toHaveTextContent('1 drive without complete power figures is left out');
 	});
 

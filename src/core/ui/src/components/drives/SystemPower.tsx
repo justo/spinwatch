@@ -5,12 +5,11 @@ import { type DriveRange, fmtEnergy, fmtPct, rangeLabel } from './range';
 
 const NO_POOL = '— no pool';
 
-type Energy = { used: number; noStandby: number; saved: number; lowerBound: boolean };
+type Energy = { used: number; noStandby: number; saved: number; lowerBound: boolean; typical: boolean };
 type Sums = Energy & { drives: number };
 
 type SystemTotals = Sums & {
 	unpriced: number;
-	typical: boolean;
 	pools: (Sums & { pool: string })[];
 };
 
@@ -20,23 +19,22 @@ const addTo = (s: Sums, energy: Energy) => {
 	s.noStandby += energy.noStandby;
 	s.saved += energy.saved;
 	s.lowerBound ||= energy.lowerBound;
+	s.typical ||= energy.typical;
 };
 
-const emptySums = (): Sums => ({ drives: 0, used: 0, noStandby: 0, saved: 0, lowerBound: false });
+const emptySums = (): Sums => ({ drives: 0, used: 0, noStandby: 0, saved: 0, lowerBound: false, typical: false });
 
 export function systemTotals(disks: Disk[], fleet: FleetPower): SystemTotals {
 	const byId = new Map(disks.filter(d => d.present !== false).map(d => [d.id, d]));
 	const total = emptySums();
-	let typical = false;
 	const pools = new Map<string, Sums & { pool: string }>();
 	for (const d of fleet.drives) {
 		const disk = byId.get(d.disk_id);
 		const { used_wh: used, no_standby_wh: noStandby, saved_wh: saved, caveats } = d.totals;
 		if (!disk || used === null || noStandby === null || saved === null) continue;
 		const lowerBound = caveats.includes('busy_unmeasured') || caveats.includes('active_assumed_idle');
-		const energy = { used, noStandby, saved, lowerBound };
+		const energy = { used, noStandby, saved, lowerBound, typical: d.typical };
 		addTo(total, energy);
-		typical ||= d.typical;
 		const pool = disk.pool ?? NO_POOL;
 		const p = pools.get(pool) ?? { pool, ...emptySums() };
 		addTo(p, energy);
@@ -45,7 +43,6 @@ export function systemTotals(disks: Disk[], fleet: FleetPower): SystemTotals {
 	return {
 		...total,
 		unpriced: byId.size - total.drives,
-		typical,
 		pools: [...pools.values()].sort((a, b) => b.saved - a.saved),
 	};
 }
@@ -124,7 +121,8 @@ export function SystemPower({
 				) : (
 					t.drives > 0 && (
 						<span className="sw-fg-3">
-							<span className="sw-dd__saved-text">{fmtEnergy(t.saved)}</span> saved by standby
+							<span className={`sw-dd__saved-text${estimated ? ' sw-dd__est-num' : ''}`}>{fmtEnergy(t.saved)}</span>{' '}
+							saved by standby
 							{pct !== null && ` · ${pct} below no-standby`}
 						</span>
 					)
@@ -170,7 +168,7 @@ export function SystemPower({
 							</div>
 
 							{t.pools.length > 1 && (
-								<div className="sw-table-wrap">
+								<div className="sw-table-wrap sw-dd__states-wrap">
 									<table className="sw-table sw-table--stack sw-dd__states">
 										<thead>
 											<tr>
@@ -183,26 +181,29 @@ export function SystemPower({
 											</tr>
 										</thead>
 										<tbody>
-											{t.pools.map(p => (
-												<tr key={p.pool}>
-													<td data-label="Pool">{p.pool}</td>
-													<td className="sw-table__num sw-tnum" data-label="Drives">
-														{p.drives}
-													</td>
-													<td className="sw-table__num sw-tnum" data-label="Estimated use">
-														{estimatedEnergy(p.used, p.lowerBound)}
-													</td>
-													<td className="sw-table__num sw-tnum" data-label="No standby">
-														{estimatedEnergy(p.noStandby, p.lowerBound)}
-													</td>
-													<td className="sw-table__num sw-tnum sw-dd__saved-text" data-label="Saved">
-														{fmtEnergy(p.saved)}
-													</td>
-													<td className="sw-table__num sw-tnum" data-label="Below estimate">
-														{savingsPercent(p) ?? fmtPct(null)}
-													</td>
-												</tr>
-											))}
+											{t.pools.map(p => {
+												const est = estimate && p.typical ? ' sw-dd__est-num' : '';
+												return (
+													<tr key={p.pool}>
+														<td data-label="Pool">{p.pool}</td>
+														<td className="sw-table__num sw-tnum" data-label="Drives">
+															{p.drives}
+														</td>
+														<td className={`sw-table__num sw-tnum${est}`} data-label="Estimated use">
+															{estimatedEnergy(p.used, p.lowerBound)}
+														</td>
+														<td className={`sw-table__num sw-tnum${est}`} data-label="No standby">
+															{estimatedEnergy(p.noStandby, p.lowerBound)}
+														</td>
+														<td className={`sw-table__num sw-tnum sw-dd__saved-text${est}`} data-label="Saved">
+															{fmtEnergy(p.saved)}
+														</td>
+														<td className={`sw-table__num sw-tnum${est}`} data-label="Below estimate">
+															{savingsPercent(p) ?? fmtPct(null)}
+														</td>
+													</tr>
+												);
+											})}
 										</tbody>
 									</table>
 								</div>
