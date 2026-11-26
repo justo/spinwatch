@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
-import { axisTicks, chooseStep, DAY } from '../lib/timeWindow';
+import { axisTarget, axisTicks, chooseStep, DAY, rulerMarks } from '../lib/timeWindow';
 import { fmtClock, fmtDay } from '../lib/format';
 import { useTimeFormat } from '../../../hooks/useTimeFormat';
 import type { TrackRenderProps } from './TrackDefinition';
 
-export const TIME_AXIS_HEIGHT = 22;
+export const TIME_AXIS_HEIGHT = 24;
 
 // Always-visible scale track. Ticks come from the shared axisTicks (the source of
 // truth for positions + major flags); the component only formats the labels: a
@@ -13,13 +13,31 @@ function TimeAxisTrackImpl({ scale, window }: TrackRenderProps<null>) {
 	const { hour12 } = useTimeFormat();
 	const { start, end } = window;
 	const span = end - start;
-	const target = Math.max(4, Math.round(scale.width / 110));
+	const target = axisTarget(scale.width);
 	const ticks = useMemo(() => axisTicks(start, end, target), [start, end, target]);
 	const subDay = chooseStep(span, target) < DAY;
 	const xOf = (t: number) => ((t - start) / span) * scale.width;
+	const ruler = useMemo(
+		() =>
+			rulerMarks(start, end, scale.width)
+				.filter(m => m.level > 0)
+				.map(m => ({ x: ((m.t - start) / span) * scale.width, h: m.level === 1 ? 5 : 3 })),
+		[start, end, span, scale.width],
+	);
 
 	return (
 		<div style={{ position: 'relative', width: scale.width, height: TIME_AXIS_HEIGHT }}>
+			<svg
+				width={scale.width}
+				height={8}
+				style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible', pointerEvents: 'none' }}
+				aria-hidden="true"
+			>
+				<line x1={0} x2={scale.width} y1={0.5} y2={0.5} stroke="var(--ink-3)" strokeWidth={1} />
+				{ruler.map(r => (
+					<line key={r.x} x1={r.x} x2={r.x} y1={0} y2={r.h} stroke="var(--ink-4)" strokeWidth={1} />
+				))}
+			</svg>
 			{ticks.map((tk, i) => {
 				const x = xOf(tk.t);
 				if (x < 0 || x > scale.width) return null;
@@ -37,14 +55,15 @@ function TimeAxisTrackImpl({ scale, window }: TrackRenderProps<null>) {
 						<div
 							style={{
 								width: 1,
-								height: tk.major ? 6 : 4,
-								background: tk.major ? 'var(--ink-4)' : 'var(--ink-3)',
+								height: tk.major ? 9 : 7,
+								background: 'var(--fg-3)',
+								opacity: tk.major ? 0.9 : 0.6,
 							}}
 						/>
 						<div
 							style={{
 								position: 'absolute',
-								top: 7,
+								top: 10,
 								display: 'flex',
 								flexDirection: 'column',
 								alignItems: edge === 'center' ? 'center' : edge === 'flex-start' ? 'flex-start' : 'flex-end',

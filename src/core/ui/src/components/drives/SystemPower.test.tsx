@@ -1,25 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { FleetPower, FleetPowerDrive, PowerBin } from '@spinwatch/shared';
+import type { FleetPower, FleetPowerDrive } from '@spinwatch/shared';
 import type { Disk } from '../../api';
 import { SystemPower, systemTotals } from './SystemPower';
 
 const disk = (id: number, pool: string | null, present = true) => ({ id, pool, present }) as Disk;
 
-const bin = (avg: number | null, est: number | null): PowerBin => ({
-	from: 0,
-	to: 3600,
-	seconds: { busy: 0, awake: 0, low_power: 0, standby: 0, unobserved: 0 },
-	used_wh: avg,
-	no_standby_wh: est,
-	avg_w: avg,
-	no_standby_avg_w: est,
-	wakes: 0,
-	by_state: {},
-});
-
-function drive(id: number, used: number | null, saved: number | null, day: PowerBin[] = []): FleetPowerDrive {
+function drive(id: number, used: number | null, saved: number | null): FleetPowerDrive {
 	return {
 		disk_id: id,
 		now: { reading: 'STANDBY_Z', since: null, watts: 1, lower_bound: false },
@@ -32,7 +20,7 @@ function drive(id: number, used: number | null, saved: number | null, day: Power
 			wakes: 1,
 			caveats: [],
 		},
-		day,
+		day: [],
 		typical: false,
 	};
 }
@@ -44,13 +32,7 @@ describe('systemTotals', () => {
 		const disks = [disk(1, 'tank'), disk(2, 'tank'), disk(3, 'pool2'), disk(4, 'pool2'), disk(5, 'tank', false)];
 		const t = systemTotals(
 			disks,
-			fleet([
-				drive(1, 10, 30, [bin(2, 5), bin(null, null)]),
-				drive(2, 20, 10, [bin(3, 4), bin(1, 1)]),
-				drive(3, 5, 5),
-				drive(4, null, null),
-				drive(5, 100, 100),
-			]),
+			fleet([drive(1, 10, 30), drive(2, 20, 10), drive(3, 5, 5), drive(4, null, null), drive(5, 100, 100)]),
 		);
 		expect(t).toMatchObject({
 			drives: 3,
@@ -58,24 +40,16 @@ describe('systemTotals', () => {
 			saved: 45,
 			noStandby: 80,
 			unpriced: 1,
-			wakes: 4,
-			nowW: 4,
-			observedSeconds: 14_400,
 		});
 		expect(t.pools.map(p => [p.pool, p.drives, p.saved])).toEqual([
 			['tank', 2, 40],
 			['pool2', 1, 5],
 		]);
-		expect(t.day.map(b => [b.avg_w, b.no_standby_avg_w])).toEqual([
-			[5, 9],
-			[1, 1],
-		]);
-		expect(t.standbySeconds / t.observedSeconds).toBe(0.5);
 	});
 
-	test('marks current draw as partial when a present drive has no reading', () => {
+	test('counts a present drive without a fleet response in the exclusions', () => {
 		const t = systemTotals([disk(1, 'tank'), disk(2, 'tank')], fleet([drive(1, 10, 30)]));
-		expect(t).toMatchObject({ nowW: 1, nowLowerBound: true, unpriced: 1 });
+		expect(t).toMatchObject({ drives: 1, unpriced: 1 });
 	});
 });
 
@@ -84,7 +58,7 @@ describe('SystemPower', () => {
 		render(
 			<SystemPower
 				disks={[disk(1, 'tank'), disk(2, 'pool2'), disk(3, 'pool2')]}
-				fleet={{ ...fleet([{ ...drive(1, 10, 30), typical: true }, drive(2, 20, 10), drive(3, null, null)]), to: 7200 }}
+				fleet={fleet([{ ...drive(1, 10, 30), typical: true }, drive(2, 20, 10), drive(3, null, null)])}
 				range="day"
 				estimate
 				defaultOpen
@@ -93,7 +67,6 @@ describe('SystemPower', () => {
 		const section = screen.getByRole('region', { name: 'System power' });
 		expect(section).toHaveTextContent('40 Wh');
 		expect(section).toHaveTextContent('57% below the no-standby estimate');
-		expect(section).toHaveTextContent('20.0 W');
 		expect(section).toHaveTextContent('includes typical-drive wattage');
 		expect(section).toHaveClass('is-estimated');
 		expect(screen.getAllByRole('row')).toHaveLength(3);
@@ -139,5 +112,17 @@ describe('SystemPower', () => {
 			/>,
 		);
 		expect(screen.getByText(/system total is unknown/)).toBeInTheDocument();
+	});
+
+	test('shows the comparison as bounded when busy time was priced at idle', () => {
+		const pricedAtIdle = drive(1, 499, 1);
+		pricedAtIdle.totals.caveats = ['busy_unmeasured'];
+		render(
+			<SystemPower disks={[disk(1, 'tank')]} fleet={fleet([pricedAtIdle])} range="day" estimate={false} defaultOpen />,
+		);
+		const section = screen.getByRole('region', { name: 'System power' });
+		expect(section).toHaveTextContent('≤ 1% below the no-standby estimate');
+		expect(screen.getByRole('img')).toHaveAccessibleName('System no-standby estimate ≥ 500 Wh, estimated use ≥ 499 Wh');
+		expect(section).toHaveTextContent('energy are lower bounds');
 	});
 });

@@ -15,6 +15,7 @@ import { PowerStateTrack, POWER_TRACK_HEIGHT } from './tracks/PowerStateTrack';
 import { ActivitySparklineTrack, SPARKLINE_HEIGHT } from './tracks/ActivitySparklineTrack';
 import { ProcessActivityTrack, processTrackHeight } from './tracks/ProcessActivityTrack';
 import { TimeAxisTrack, TIME_AXIS_HEIGHT } from './tracks/TimeAxisTrack';
+import { MaxZoomBadge } from './TimelineRangeStrip';
 import { PlatterIoTrack, PLATTER_TRACK_HEIGHT } from './tracks/PlatterIoTrack';
 import { EMPTY_PLATTER_IO } from './lib/platterIo';
 import { byVdev, ssdSummary, vdevRoleLabel } from './lib/vdevRole';
@@ -375,6 +376,7 @@ export function PoolTimelinePanel({
 				</span>
 				<span style={{ color: 'var(--ink-4)' }}>·</span>
 				<span>{spanLabel(window.end - window.start)} window</span>
+				<MaxZoomBadge span={window.end - window.start} />
 				<div className="dtp-rangestrip__right">
 					<LiveFollowButton follow={follow} window={window} now={now} onToggle={onToggleFollow} />
 					<ZoomDropdown value={preset} onChange={onPreset} />

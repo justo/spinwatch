@@ -526,6 +526,15 @@
 .sw-dd__lvname {
 	color: var(--fg-2);
 }
+/* Right-aligned to a fixed width so every level's "W" sits in one column. */
+.sw-dd__lvw {
+	display: inline-flex;
+	justify-content: flex-end;
+	align-items: baseline;
+	gap: 3px;
+	min-width: 7ch;
+	font-variant-numeric: tabular-nums;
+}
 .sw-dd__levels > .sw-dd__zero {
 	top: auto;
 	bottom: 0;
@@ -886,43 +895,6 @@
 	color: var(--fg-2);
 	font-size: 10px;
 	white-space: normal;
-}
-
-/* System power: fleet totals above the selected drive. */
-.sw-dd__syschart {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-}
-.sw-dd__syschart-head {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px 14px;
-	align-items: baseline;
-	justify-content: space-between;
-	font-size: 11px;
-}
-.sw-dd__syschart-axis {
-	display: flex;
-	justify-content: space-between;
-	font-size: 10px;
-}
-.sw-dd__key {
-	display: inline-block;
-	width: 10px;
-	height: 8px;
-	margin-left: 6px;
-	vertical-align: middle;
-}
-.sw-dd__key--trace {
-	height: 0;
-	border-top: 2px solid var(--accent);
-}
-.sw-dd__key--saved {
-	background: rgba(94, 230, 168, 0.35);
-}
-.is-estimated .sw-dd__key--trace {
-	border-top-color: var(--info);
 }
 
 @media (max-width: 768px) {

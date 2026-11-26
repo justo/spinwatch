@@ -253,37 +253,43 @@ export function DriveTimeline({
 							>
 								{l.watts === null ? (
 									<>
-										<InfoPopover
-											icon="?"
-											label={`Why ${l.state} has no wattage`}
-											dialogLabel={`${l.state} wattage`}
-											width={260}
-											color="var(--warn)"
-											testId="draw-level-info"
-										>
-											{noFigure(l)}
-										</InfoPopover>{' '}
+										<span className="sw-dd__lvw">
+											<InfoPopover
+												icon="?"
+												label={`Why ${l.state} has no wattage`}
+												dialogLabel={`${l.state} wattage`}
+												width={260}
+												color="var(--warn)"
+												testId="draw-level-info"
+											>
+												{noFigure(l)}
+											</InfoPopover>
+										</span>{' '}
 										W <span className="sw-dd__lvname">{l.state}</span>
 									</>
 								) : (
 									<>
-										{l.typical && (
-											<InfoPopover
-												icon="≈"
-												label={`How ${l.state} is estimated`}
-												dialogLabel={`${l.state} estimate`}
-												width={280}
-											>
-												{l.estimate_basis}
-											</InfoPopover>
-										)}
-										<span className={l.typical ? 'sw-dd__est-num' : undefined}>{l.watts} W</span>{' '}
-										<span className="sw-dd__lvname">{l.state}</span>
+										<span className="sw-dd__lvw">
+											{l.typical && (
+												<InfoPopover
+													icon="≈"
+													label={`How ${l.state} is estimated`}
+													dialogLabel={`${l.state} estimate`}
+													width={280}
+												>
+													{l.estimate_basis}
+												</InfoPopover>
+											)}
+											<span className={l.typical ? 'sw-dd__est-num' : undefined}>{l.watts.toFixed(2)}</span>
+										</span>{' '}
+										W <span className="sw-dd__lvname">{l.state}</span>
 									</>
 								)}
 							</span>
 						))}
-					<span className="sw-dd__zero">0 W</span>
+					<span className="sw-dd__zero">
+						<span className="sw-dd__lvw">0</span> W
+					</span>
 				</div>
 
 				<span className="sw-dd__label">ACTIVITY</span>

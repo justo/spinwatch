@@ -1,4 +1,5 @@
 import { fmtDateTime, spanLabel } from './lib/format';
+import { MIN_SPAN } from './lib/timeWindow';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import type { TimeWindow } from './lib/timeWindow';
 import { isAtLive } from './hooks/useGroupWindow';
@@ -30,6 +31,7 @@ export function TimelineRangeStrip({ window, now, follow, onToggleFollow }: Time
 			</span>
 			<span style={{ color: 'var(--ink-4)' }}>·</span>
 			<span>{spanLabel(window.end - window.start)} window</span>
+			<MaxZoomBadge span={window.end - window.start} />
 			<div className="dtp-rangestrip__right">
 				{isHistory && (
 					<span
@@ -50,5 +52,25 @@ export function TimelineRangeStrip({ window, now, follow, onToggleFollow }: Time
 				<LiveFollowButton follow={follow} window={window} now={now} onToggle={onToggleFollow} />
 			</div>
 		</div>
+	);
+}
+
+export function MaxZoomBadge({ span }: { span: number }) {
+	if (span > MIN_SPAN * 1.01) return null;
+	return (
+		<span
+			data-testid="max-zoom"
+			title="Fully zoomed in. Data is recorded in 1-minute intervals, so each block is one interval and nothing finer exists."
+			style={{
+				border: '1px solid var(--ink-3)',
+				borderRadius: 2,
+				padding: '0 5px',
+				fontSize: 9,
+				letterSpacing: '0.08em',
+				color: 'var(--fg-2)',
+			}}
+		>
+			MAX ZOOM · 1 MIN RESOLUTION
+		</span>
 	);
 }
