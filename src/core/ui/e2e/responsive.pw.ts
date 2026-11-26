@@ -1,5 +1,6 @@
 import { test, expect, stubAuth } from './fixtures';
 import type { Page } from '@playwright/test';
+import type { FleetPower } from '@spinwatch/shared';
 import { REMEDIES_ON } from './remedies';
 import { improvementComparison } from '../src/components/changes/fixtures';
 
@@ -89,6 +90,28 @@ const DISKS = [
 		},
 	},
 ];
+const POWER_DISKS = [
+	...DISKS,
+	{ ...DISKS[0]!, id: 2, device: '/dev/sdy', label: 'demo-2', serial: 'SERIAL456', pool: 'pool2' },
+];
+const FLEET_POWER: FleetPower = {
+	from: 1_700_000_000,
+	to: 1_700_086_400,
+	drives: POWER_DISKS.map(disk => ({
+		disk_id: disk.id,
+		now: { reading: 'STANDBY_Z', since: null, watts: 1, lower_bound: false },
+		totals: {
+			used_wh: 48,
+			no_standby_wh: 96,
+			saved_wh: 48,
+			standby_seconds: 43_200,
+			observed_seconds: 86_400,
+			wakes: 4,
+			caveats: [],
+		},
+		day: [],
+	})),
+};
 
 const EVENTS = [
 	{
@@ -135,7 +158,8 @@ const INSPECTION = {
 // reads into it unguarded, and the dashboard white-screens on the difference.
 async function stubData(page: Page) {
 	await stubAuth(page);
-	await page.route(/\/api\/disks$/, r => r.fulfill({ json: DISKS }));
+	await page.route(/\/api\/disks$/, r => r.fulfill({ json: POWER_DISKS }));
+	await page.route(/\/api\/power\?/, r => r.fulfill({ json: FLEET_POWER }));
 	await page.route(/\/api\/events(\?|$)/, r => r.fulfill({ json: EVENTS }));
 	await page.route(/\/api\/identities$/, r => r.fulfill({ json: IDENTITIES }));
 	await page.route(/\/api\/process-groups$/, r => r.fulfill({ json: PROCESS_GROUPS }));
@@ -180,6 +204,9 @@ for (const vp of WIDTHS) {
 			crashes.length = 0;
 			await page.goto(route, { waitUntil: 'domcontentloaded' });
 			await page.waitForSelector('.sw-content');
+			if (route === '/drives') {
+				await expect(page.getByRole('region', { name: 'System power' }).getByRole('table')).toBeVisible();
+			}
 			const o = await overflow(page);
 			crashes.push(...(await page.locator('.sw-render-error').allTextContents()));
 			expect(crashes, `${route} threw while rendering`).toEqual([]);

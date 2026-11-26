@@ -790,3 +790,37 @@
 	font-size: 10px;
 	white-space: normal;
 }
+
+/* System power: fleet totals above the selected drive. */
+.sw-dd__syschart {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.sw-dd__syschart-head {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+	align-items: baseline;
+	justify-content: space-between;
+	font-size: 11px;
+}
+.sw-dd__syschart-axis {
+	display: flex;
+	justify-content: space-between;
+	font-size: 10px;
+}
+.sw-dd__key {
+	display: inline-block;
+	width: 10px;
+	height: 8px;
+	margin-left: 6px;
+	vertical-align: middle;
+}
+.sw-dd__key--trace {
+	height: 0;
+	border-top: 2px solid var(--accent);
+}
+.sw-dd__key--saved {
+	background: rgba(94, 230, 168, 0.35);
+}

@@ -9,6 +9,7 @@ import { FleetStrip } from '../components/drives/FleetStrip';
 import { DriveHead } from '../components/drives/DriveHead';
 import { DriveTimeline } from '../components/drives/DriveTimeline';
 import { PowerSection } from '../components/drives/PowerSection';
+import { SystemPower } from '../components/drives/SystemPower';
 import { IoAttribution } from '../components/drives/IoAttribution';
 import {
 	AlertsPanel,
@@ -117,9 +118,9 @@ export default function Drives() {
 	const [order, setOrder] = useState<Disk[]>([]);
 	const [loading, setLoading] = useState(true);
 	const live = useStore(s => s.drives);
-	const [fleetResult, setFleet] = useState<{ estimate: boolean; data: FleetPower } | null>(null);
+	const [fleetResult, setFleet] = useState<{ range: DriveRange; estimate: boolean; data: FleetPower } | null>(null);
 	const [powerResult, setPower] = useState<{ estimate: boolean; data: DrivePower } | null>(null);
-	const fleet = fleetResult?.estimate === estimate ? fleetResult.data : null;
+	const fleet = fleetResult?.range === range && fleetResult.estimate === estimate ? fleetResult.data : null;
 	const power = powerResult?.estimate === estimate ? powerResult.data : null;
 	const [wakes, setWakes] = useState<WakeEvent[] | null>(null);
 	const [activity, setActivity] = useState<ActivityItemDTO[] | null>(null);
@@ -151,7 +152,7 @@ export default function Drives() {
 		api
 			.getFleetPower({ ...fleetQuery(range, fetchSec), ...(estimate ? { estimate: '1' } : {}) }, ctl.signal)
 			.then(data => {
-				if (!ctl.signal.aborted) setFleet({ estimate, data });
+				if (!ctl.signal.aborted) setFleet({ range, estimate, data });
 			})
 			.catch(() => {});
 		return () => ctl.abort();
@@ -274,6 +275,8 @@ export default function Drives() {
 			</div>
 
 			<FleetStrip disks={disks} power={fleetById} selected={currentId} onSelect={select} />
+
+			{fleet && <SystemPower disks={disks} fleet={fleet} range={range} estimate={estimate} />}
 
 			{current && (
 				<section className="sw-dd__detail" aria-label="Selected drive">

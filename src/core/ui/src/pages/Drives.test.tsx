@@ -295,21 +295,32 @@ describe('selecting a drive', () => {
 
 	test('the range switch refetches with daily bins', async () => {
 		const { power } = mockApi([disk()]);
+		let finishMonth!: (data: FleetPower) => void;
+		const month = new Promise<FleetPower>(resolve => {
+			finishMonth = resolve;
+		});
+		vi.mocked(api.getFleetPower)
+			.mockResolvedValueOnce(fleet([1]))
+			.mockReturnValue(month);
 		renderAt();
-		await screen.findByRole('heading', { name: 'tank-1' });
+		expect(await screen.findByRole('region', { name: 'System power' })).toHaveTextContent('last 24 h');
 		await userEvent.click(screen.getByRole('radio', { name: 'Month' }));
+		expect(screen.queryByRole('region', { name: 'System power' })).not.toBeInTheDocument();
 		await waitFor(() =>
 			expect(power).toHaveBeenLastCalledWith(1, expect.objectContaining({ bin: 'day' }), expect.anything()),
 		);
 		expect(screen.getByRole('radio', { name: 'Month' })).toHaveAttribute('aria-checked', 'true');
+		finishMonth(fleet([1]));
+		expect(await screen.findByRole('region', { name: 'System power' })).toHaveTextContent('last 30 days');
 	});
 
 	test('the timeline shows standby share, wakes and only the power levels used', async () => {
 		mockApi([disk()]);
 		renderAt();
 		await screen.findByText(/· 1-min bins/);
-		expect(screen.getByText('50%')).toBeInTheDocument();
-		expect(screen.getByText('2 in range')).toBeInTheDocument();
+		const drive = screen.getByRole('region', { name: 'Selected drive' });
+		expect(within(drive).getByText('50%')).toBeInTheDocument();
+		expect(within(drive).getByText('2 in range')).toBeInTheDocument();
 		expect(document.querySelector('.sw-dd__levels .is-current')).toHaveTextContent('STANDBY_Z');
 		expect(document.querySelector('.sw-dd__levels')).not.toHaveTextContent('ACTIVE');
 	});
