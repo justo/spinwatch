@@ -65,6 +65,19 @@ describe('poolMemberNotSleepingRule', () => {
 		expect(drafts[0]!.detail).toContain('the other pool member entered standby 2 times');
 	});
 
+	test('a device path change inside the pool does not restart the watch', () => {
+		const db = openMemoryDb();
+		observedSince(db, NOW - 10 * D);
+		const sda = member(db, '/dev/sda', 'tank');
+		member(db, '/dev/sdb', 'tank');
+		naps(db, '/dev/sdb', [30, 20, 10, 5, 3, 1]);
+		registerDisk(db, { device: '/dev/sdc', pool: 'tank', serial: '/dev/sda' }, NOW - H);
+
+		const drafts = poolMemberNotSleepingRule.evaluate(ctx(db));
+		expect(drafts.map(d => d.key)).toEqual([`disk:${sda}`]);
+		expect(drafts[0]!.detail).toContain('No standby in 48h');
+	});
+
 	test('silent until the member has been watched long enough', () => {
 		const db = openMemoryDb();
 		observedSince(db, NOW - 10 * D);

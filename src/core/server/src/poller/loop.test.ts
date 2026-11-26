@@ -2,7 +2,7 @@ import { matchSpec } from '@spinwatch/hdddb';
 import type { PoolAccess } from '@spinwatch/shared';
 import { getDaemonStatus } from '../db/queries/daemon';
 import { upsertConfig } from '../db/queries/config';
-import { describe, test, expect } from 'bun:test';
+import { describe, test, expect, setSystemTime } from 'bun:test';
 import { openMemoryDb, registerDisk, insertState } from '../db';
 import { EventStream } from '../stream';
 import { startPoller } from './loop';
@@ -1496,12 +1496,9 @@ describe('poller power-poll coverage', () => {
 
 	test('coverage, disk state and membership use the same observation time', async () => {
 		const db = openMemoryDb();
-		const p = probe({});
-		p.pools = async () => {
-			await Bun.sleep(1_100);
-			return [];
-		};
-		const handle = startPoller({ db, stream: new EventStream(), probe: p, log: silent });
+		// A JS clock an hour behind SQLite's unixepoch() exposes any stamp taken from the latter.
+		setSystemTime(new Date(Date.now() - 3_600_000));
+		const handle = startPoller({ db, stream: new EventStream(), probe: probe({}), log: silent });
 		try {
 			await handle.started;
 			const poll = db.prepare('SELECT started_at FROM power_poll_spans').get() as { started_at: number };
@@ -1509,6 +1506,7 @@ describe('poller power-poll coverage', () => {
 			expect(db.prepare('SELECT joined_at FROM pool_memberships').get()).toEqual({ joined_at: poll.started_at });
 			expect(db.prepare('SELECT last_seen_at FROM disks').get()).toEqual({ last_seen_at: poll.started_at });
 		} finally {
+			setSystemTime();
 			await handle.stop();
 		}
 	});
