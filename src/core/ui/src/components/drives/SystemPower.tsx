@@ -12,7 +12,6 @@ export type SystemTotals = Sums & {
 	unpriced: number;
 	standbySeconds: number;
 	observedSeconds: number;
-	longestObserved: number;
 	wakes: number;
 	nowW: number | null;
 	nowLowerBound: boolean;
@@ -53,8 +52,8 @@ function sumDays(drives: FleetPowerDrive[]): PowerBin[] {
 }
 
 export function systemTotals(disks: Disk[], fleet: FleetPower): SystemTotals {
-	const byId = new Map(disks.map(d => [d.id, d]));
-	const drives = fleet.drives.filter(d => byId.get(d.disk_id)?.present !== false);
+	const byId = new Map(disks.filter(d => d.present !== false).map(d => [d.id, d]));
+	const drives = fleet.drives.filter(d => byId.has(d.disk_id));
 	const ok = drives.filter(priced);
 	const total: Sums = { drives: 0, used: 0, noStandby: 0, saved: 0 };
 	const pools = new Map<string, Sums & { pool: string }>();
@@ -68,13 +67,12 @@ export function systemTotals(disks: Disk[], fleet: FleetPower): SystemTotals {
 	const now = drives.filter(d => d.now.watts !== null);
 	return {
 		...total,
-		unpriced: drives.length - ok.length,
-		standbySeconds: ok.reduce((s, d) => s + d.totals.standby_seconds, 0),
-		observedSeconds: ok.reduce((s, d) => s + d.totals.observed_seconds, 0),
-		longestObserved: ok.reduce((m, d) => Math.max(m, d.totals.observed_seconds), 0),
+		unpriced: byId.size - ok.length,
+		standbySeconds: drives.reduce((s, d) => s + d.totals.standby_seconds, 0),
+		observedSeconds: drives.reduce((s, d) => s + d.totals.observed_seconds, 0),
 		wakes: drives.reduce((s, d) => s + d.totals.wakes, 0),
 		nowW: now.length ? now.reduce((s, d) => s + d.now.watts!, 0) : null,
-		nowLowerBound: now.some(d => d.now.lower_bound),
+		nowLowerBound: now.length > 0 && (now.length < byId.size || now.some(d => d.now.lower_bound)),
 		pools: [...pools.values()].sort((a, b) => b.saved - a.saved),
 		day: sumDays(ok),
 	};
@@ -98,7 +96,7 @@ function DayChart({ bins }: { bins: PowerBin[] }) {
 	return (
 		<div className="sw-dd__syschart">
 			<div className="sw-dd__syschart-head">
-				<span className="eyebrow">All drives · last 24 h, hourly</span>
+				<span className="eyebrow">Drive draw estimates · last 24 h, hourly</span>
 				<span className="sw-fg-3">
 					<span className="sw-dd__key sw-dd__key--trace" /> draw <span className="sw-dd__key sw-dd__key--saved" /> saved
 					by standby · peak {fmtWatts(peak)}
@@ -110,7 +108,7 @@ function DayChart({ bins }: { bins: PowerBin[] }) {
 				preserveAspectRatio="none"
 				height={CHART_H}
 				role="img"
-				aria-label="Total drive draw over the last 24 hours, with the standby saving above it"
+				aria-label="Estimated draw from drives with power figures over the last 24 hours, with standby savings"
 			>
 				<path className="sw-dd__saved" d={saved} />
 				<path className="sw-dd__trace" d={trace} />
@@ -123,12 +121,22 @@ function DayChart({ bins }: { bins: PowerBin[] }) {
 	);
 }
 
-export function SystemPower({ disks, fleet, range }: { disks: Disk[]; fleet: FleetPower; range: DriveRange }) {
+export function SystemPower({
+	disks,
+	fleet,
+	range,
+	estimate,
+}: {
+	disks: Disk[];
+	fleet: FleetPower;
+	range: DriveRange;
+	estimate: boolean;
+}) {
 	const t = systemTotals(disks, fleet);
 	const short = rangeShort(range);
 	const pct = below(t);
 	const scale = Math.max(t.noStandby, t.used, 1e-9);
-	const hours = t.longestObserved / 3600;
+	const hours = (fleet.to - fleet.from) / 3600;
 	const avgSavedW = hours > 0 ? t.saved / hours : null;
 
 	return (
@@ -136,18 +144,23 @@ export function SystemPower({ disks, fleet, range }: { disks: Disk[]; fleet: Fle
 			<div className="sw-dd__section-head">
 				<span className="eyebrow">System power · {rangeLabel(range, fleet.from)}</span>
 				<span className="sw-fg-3">
-					All {t.drives} drive{t.drives === 1 ? '' : 's'} with power figures, summed · estimated from datasheet wattage
+					{t.drives} present drive{t.drives === 1 ? '' : 's'} with power figures ·{' '}
+					{estimate
+						? 'includes typical-drive estimates where model data is missing'
+						: 'estimated from model-specific wattage'}
 				</span>
 			</div>
 
 			{t.drives === 0 ? (
-				<p className="sw-dd__para">No drive has power figures in the drive database, so the system total is unknown.</p>
+				<p className="sw-dd__para">
+					No present drive has complete power figures for this period, so the system total is unknown.
+				</p>
 			) : (
 				<>
 					<div className="sw-dd__headline">
 						<span className="sw-dd__big sw-dd__saved-text">{fmtEnergy(t.saved)}</span>
 						<span>
-							saved by drive standby, whole system · {short}
+							saved by drive standby · {short}
 							{pct !== null && (
 								<>
 									{' · '}
@@ -185,8 +198,8 @@ export function SystemPower({ disks, fleet, range }: { disks: Disk[]; fleet: Fle
 							value={fmtWatts(avgSavedW)}
 							note={
 								avgSavedW === null
-									? 'no observed time'
-									: `less draw around the clock · ≈ ${fmtEnergy(avgSavedW * 24 * 365)} a year at this rate`
+									? 'no elapsed time'
+									: `over the selected period · ≈ ${fmtEnergy(avgSavedW * 24 * 365)} a year at this rate`
 							}
 						/>
 						<Tile
@@ -245,7 +258,7 @@ export function SystemPower({ disks, fleet, range }: { disks: Disk[]; fleet: Fle
 						<ul className="sw-dd__caveats">
 							<li>
 								{t.unpriced} drive{t.unpriced === 1 ? '' : 's'} without complete power figures{' '}
-								{t.unpriced === 1 ? 'is' : 'are'} left out of these totals.
+								{t.unpriced === 1 ? 'is' : 'are'} left out of the energy totals.
 							</li>
 						</ul>
 					)}

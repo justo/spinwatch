@@ -50,7 +50,16 @@ describe('systemTotals', () => {
 				drive(5, 100, 100),
 			]),
 		);
-		expect(t).toMatchObject({ drives: 3, used: 35, saved: 45, noStandby: 80, unpriced: 1, wakes: 4, nowW: 4 });
+		expect(t).toMatchObject({
+			drives: 3,
+			used: 35,
+			saved: 45,
+			noStandby: 80,
+			unpriced: 1,
+			wakes: 4,
+			nowW: 4,
+			observedSeconds: 14_400,
+		});
 		expect(t.pools.map(p => [p.pool, p.drives, p.saved])).toEqual([
 			['tank', 2, 40],
 			['pool2', 1, 5],
@@ -61,6 +70,11 @@ describe('systemTotals', () => {
 		]);
 		expect(t.standbySeconds / t.observedSeconds).toBe(0.5);
 	});
+
+	test('marks current draw as partial when a present drive has no reading', () => {
+		const t = systemTotals([disk(1, 'tank'), disk(2, 'tank')], fleet([drive(1, 10, 30)]));
+		expect(t).toMatchObject({ nowW: 1, nowLowerBound: true, unpriced: 1 });
+	});
 });
 
 describe('SystemPower', () => {
@@ -68,19 +82,24 @@ describe('SystemPower', () => {
 		render(
 			<SystemPower
 				disks={[disk(1, 'tank'), disk(2, 'pool2'), disk(3, 'pool2')]}
-				fleet={fleet([drive(1, 10, 30), drive(2, 20, 10), drive(3, null, null)])}
+				fleet={{ ...fleet([drive(1, 10, 30), drive(2, 20, 10), drive(3, null, null)]), to: 7200 }}
 				range="day"
+				estimate
 			/>,
 		);
 		const section = screen.getByRole('region', { name: 'System power' });
 		expect(section).toHaveTextContent('40 Wh');
 		expect(section).toHaveTextContent('57% below the no-standby estimate');
+		expect(section).toHaveTextContent('20.0 W');
+		expect(section).toHaveTextContent('includes typical-drive estimates');
 		expect(screen.getAllByRole('row')).toHaveLength(3);
 		expect(section).toHaveTextContent('1 drive without complete power figures is left out');
 	});
 
 	test('says so when no drive has power figures', () => {
-		render(<SystemPower disks={[disk(1, 'tank')]} fleet={fleet([drive(1, null, null)])} range="month" />);
+		render(
+			<SystemPower disks={[disk(1, 'tank')]} fleet={fleet([drive(1, null, null)])} range="month" estimate={false} />,
+		);
 		expect(screen.getByText(/system total is unknown/)).toBeInTheDocument();
 	});
 });

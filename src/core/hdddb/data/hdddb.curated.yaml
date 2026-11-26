@@ -1295,13 +1295,14 @@ overlays:
     notes: >-
       APM support is reported for these exact models. This does not establish that APM is enabled,
       that EPC is absent, or that every APM setting keeps full spindle speed. Published idle power
-      is model-specific; active and standby power are not published in these sheets. Firmware and
+      is model-specific. The 4TB model uses 8.8 W from a random-I/O bench test for ACTIVE. The same
+      review reports 9.2 W for sequential I/O. Standby power remains unverified. Firmware and
       transport can affect which features the host can use.
     variants:
       - match: ^HGST HDN724040ALE640$
         rpm: 7200
-        source: datasheet
-        wattage: { IDLE: 6.9 }
+        source: review
+        wattage: { ACTIVE: 8.8, IDLE: 6.9 }
       - match: ^HGST HDN726060ALE614$
         rpm: 7200
         source: datasheet

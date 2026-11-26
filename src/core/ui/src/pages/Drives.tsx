@@ -46,7 +46,17 @@ function sum(xs: (number | null)[]): { value: number; missing: number } {
 	);
 }
 
-function FleetSummary({ disks, fleet, range }: { disks: Disk[]; fleet: FleetPower | null; range: DriveRange }) {
+function FleetSummary({
+	disks,
+	fleet,
+	range,
+	estimate,
+}: {
+	disks: Disk[];
+	fleet: FleetPower | null;
+	range: DriveRange;
+	estimate: boolean;
+}) {
 	// A missing drive draws nothing now and its totals are history; leave it out.
 	const absent = new Set(disks.filter(d => d.present === false).map(d => d.id));
 	const drives = (fleet?.drives ?? []).filter(d => !absent.has(d.disk_id));
@@ -85,7 +95,11 @@ function FleetSummary({ disks, fleet, range }: { disks: Disk[]; fleet: FleetPowe
 			<span>
 				<b className="sw-dd__warm">{spinning}</b> spinning
 			</span>
-			<span className="sw-fg-3">all figures estimated from datasheet wattage</span>
+			<span className="sw-fg-3">
+				{estimate
+					? 'Ballpark figures include typical-drive wattage where model data is missing'
+					: 'Figures estimated from model-specific wattage'}
+			</span>
 		</div>
 	);
 }
@@ -95,6 +109,7 @@ export default function Drives() {
 	const [search, setSearch] = useSearchParams();
 	const navigate = useNavigate();
 	const range: DriveRange = isRange(search.get('range')) ? (search.get('range') as DriveRange) : 'day';
+	const estimate = search.get('estimate') === '1';
 	const tick = useNow(REFRESH_MS);
 	const nowSec = Math.floor(tick / 1000);
 	// Month and All time recompute whole histories, so they refresh every 10 minutes, not every minute.
@@ -103,8 +118,10 @@ export default function Drives() {
 	const [order, setOrder] = useState<Disk[]>([]);
 	const [loading, setLoading] = useState(true);
 	const live = useStore(s => s.drives);
-	const [fleet, setFleet] = useState<FleetPower | null>(null);
-	const [power, setPower] = useState<DrivePower | null>(null);
+	const [fleetResult, setFleet] = useState<{ range: DriveRange; estimate: boolean; data: FleetPower } | null>(null);
+	const [powerResult, setPower] = useState<{ estimate: boolean; data: DrivePower } | null>(null);
+	const fleet = fleetResult?.range === range && fleetResult.estimate === estimate ? fleetResult.data : null;
+	const power = powerResult?.estimate === estimate ? powerResult.data : null;
 	const [wakes, setWakes] = useState<WakeEvent[] | null>(null);
 	const [activity, setActivity] = useState<ActivityItemDTO[] | null>(null);
 	const [inspection, setInspection] = useState<SleepInspection | null>(null);
@@ -133,11 +150,13 @@ export default function Drives() {
 	useEffect(() => {
 		const ctl = new AbortController();
 		api
-			.getFleetPower(fleetQuery(range, fetchSec), ctl.signal)
-			.then(setFleet)
+			.getFleetPower({ ...fleetQuery(range, fetchSec), ...(estimate ? { estimate: '1' } : {}) }, ctl.signal)
+			.then(data => {
+				if (!ctl.signal.aborted) setFleet({ range, estimate, data });
+			})
 			.catch(() => {});
 		return () => ctl.abort();
-	}, [range, fetchSec]);
+	}, [range, fetchSec, estimate]);
 
 	// Clear what belongs to another drive or range as soon as the selection moves.
 	// Declared before the fetch below, so a value it sets at once (no pool) stays set.
@@ -151,9 +170,17 @@ export default function Drives() {
 		if (currentId === null) return;
 		const ctl = new AbortController();
 		api
-			.getDrivePower(currentId, rangeQuery(range, fetchSec), ctl.signal)
-			.then(setPower)
+			.getDrivePower(currentId, { ...rangeQuery(range, fetchSec), ...(estimate ? { estimate: '1' } : {}) }, ctl.signal)
+			.then(data => {
+				if (!ctl.signal.aborted) setPower({ estimate, data });
+			})
 			.catch(() => {});
+		return () => ctl.abort();
+	}, [currentId, range, fetchSec, estimate]);
+
+	useEffect(() => {
+		if (currentId === null) return;
+		const ctl = new AbortController();
 		if (range === 'day') {
 			const from = fetchSec - 86_400;
 			api
@@ -217,7 +244,20 @@ export default function Drives() {
 	return (
 		<div className="sw-dd">
 			<div className="sw-dd__top">
-				<FleetSummary disks={disks} fleet={fleet} range={range} />
+				<FleetSummary disks={disks} fleet={fleet} range={range} estimate={estimate} />
+				<label className="sw-dd__estimate-toggle">
+					<input
+						type="checkbox"
+						checked={estimate}
+						onChange={event => {
+							const next = new URLSearchParams(search);
+							if (event.currentTarget.checked) next.set('estimate', '1');
+							else next.delete('estimate');
+							setSearch(next, { replace: true });
+						}}
+					/>
+					Use typical wattage for missing states
+				</label>
 				<div className="sw-dd__range" role="radiogroup" aria-label="Time range for this page">
 					{RANGES.map(r => (
 						<button
@@ -236,7 +276,7 @@ export default function Drives() {
 
 			<FleetStrip disks={disks} power={fleetById} selected={currentId} onSelect={select} />
 
-			{fleet && <SystemPower disks={disks} fleet={fleet} range={range} />}
+			{fleet && <SystemPower disks={disks} fleet={fleet} range={range} estimate={estimate} />}
 
 			{current && (
 				<section className="sw-dd__detail" aria-label="Selected drive">
@@ -252,7 +292,7 @@ export default function Drives() {
 					) : (
 						<div className="sw-dd__loading">Loading…</div>
 					)}
-					{shown && <PowerSection power={shown} range={range} />}
+					{shown && <PowerSection power={shown} range={range} estimate={estimate} />}
 					<IoAttribution key={`${current.id}:${range}`} diskId={current.id} range={range} nowSec={fetchSec} />
 					<div className="sw-dd__panels">
 						<InspectionPanel inspection={inspected} disk={current} />

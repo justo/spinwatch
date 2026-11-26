@@ -158,6 +158,43 @@ beforeEach(() => {
 });
 
 describe('the fleet strip', () => {
+	test('opts both power requests into typical wattage and keeps the choice when selecting a drive', async () => {
+		const user = userEvent.setup();
+		mockApi([disk(), disk({ id: 2, label: 'tank-2' })]);
+		renderAt();
+		const toggle = await screen.findByRole('checkbox', { name: 'Use typical wattage for missing states' });
+		expect(toggle).not.toBeChecked();
+		await user.click(toggle);
+		expect(await screen.findByText(/Ballpark figures include typical-drive wattage/)).toBeInTheDocument();
+		await waitFor(() => {
+			expect(api.getFleetPower).toHaveBeenLastCalledWith(expect.objectContaining({ estimate: '1' }), expect.anything());
+			expect(api.getDrivePower).toHaveBeenLastCalledWith(
+				1,
+				expect.objectContaining({ estimate: '1' }),
+				expect.anything(),
+			);
+		});
+		await user.click(screen.getByRole('button', { name: /tank-2/ }));
+		await waitFor(() => {
+			expect(api.getDrivePower).toHaveBeenLastCalledWith(
+				2,
+				expect.objectContaining({ estimate: '1' }),
+				expect.anything(),
+			);
+		});
+		await user.click(toggle);
+		await waitFor(() => {
+			expect(api.getFleetPower).toHaveBeenLastCalledWith(
+				expect.not.objectContaining({ estimate: '1' }),
+				expect.anything(),
+			);
+			expect(api.getDrivePower).toHaveBeenLastCalledWith(
+				2,
+				expect.not.objectContaining({ estimate: '1' }),
+				expect.anything(),
+			);
+		});
+	});
 	test('names every tier the server can store', async () => {
 		mockApi([
 			disk({ id: 1, label: 'a', current_tier: 'spinning' }),
@@ -258,13 +295,23 @@ describe('selecting a drive', () => {
 
 	test('the range switch refetches with daily bins', async () => {
 		const { power } = mockApi([disk()]);
+		let finishMonth!: (data: FleetPower) => void;
+		const month = new Promise<FleetPower>(resolve => {
+			finishMonth = resolve;
+		});
+		vi.mocked(api.getFleetPower)
+			.mockResolvedValueOnce(fleet([1]))
+			.mockReturnValue(month);
 		renderAt();
-		await screen.findByRole('heading', { name: 'tank-1' });
+		expect(await screen.findByRole('region', { name: 'System power' })).toHaveTextContent('last 24 h');
 		await userEvent.click(screen.getByRole('radio', { name: 'Month' }));
+		expect(screen.queryByRole('region', { name: 'System power' })).not.toBeInTheDocument();
 		await waitFor(() =>
 			expect(power).toHaveBeenLastCalledWith(1, expect.objectContaining({ bin: 'day' }), expect.anything()),
 		);
 		expect(screen.getByRole('radio', { name: 'Month' })).toHaveAttribute('aria-checked', 'true');
+		finishMonth(fleet([1]));
+		expect(await screen.findByRole('region', { name: 'System power' })).toHaveTextContent('last 30 days');
 	});
 
 	test('the timeline shows standby share, wakes and only the power levels used', async () => {

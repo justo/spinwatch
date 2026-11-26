@@ -503,7 +503,7 @@ test('MG08 uses the SATA idle row and does not inherit unestablished mode capabi
 });
 
 test('Deskstar generations use exact model suffixes and their own idle values', () => {
-	for (const model of ['HDN724040ALE640', 'HDN726040ALE614', 'HDN726060ALE614', 'HDN728080ALE604'] as const) {
+	for (const model of ['HDN726040ALE614', 'HDN726060ALE614', 'HDN728080ALE604'] as const) {
 		const full = `HGST ${model}`;
 		const v = resolveVariant(full, matchSpec(full));
 		expect(v?.wattage?.ACTIVE).toBeUndefined();

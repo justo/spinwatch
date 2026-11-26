@@ -175,8 +175,8 @@ describe('resolveVariant', () => {
 		const variant = resolveVariant('HGST HDN724040ALE640', spec);
 		expect(variant).not.toBeNull();
 		expect(variant?.rpm).toBe(7200);
-		expect(variant?.source).toBe('datasheet');
-		expect(variant?.wattage?.['ACTIVE']).toBeUndefined();
+		expect(variant?.source).toBe('review');
+		expect(variant?.wattage?.['ACTIVE']).toBe(8.8);
 		expect(variant?.wattage?.['IDLE']).toBe(6.9);
 		expect(variant?.wattage?.['STANDBY']).toBeUndefined();
 	});
