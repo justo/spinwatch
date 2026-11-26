@@ -90,9 +90,9 @@ unmarshal, it decodes to the zero value. The probe would start, log nothing
 unusual, discover no watch paths, and capture no events. Discovery reads the
 kernel's mount table instead since #234, pinned by captures from two releases.
 
-`parentDevice` exists twice — Go and TypeScript — kept in step by review, driven
-by no shared fixture, and covering device shapes we expect TrueNAS to present
-rather than ones observed on it.
+`parentDevice` exists twice — Go and TypeScript. Since 2026-11-25 both are tested
+against one case list (`src/probe/internal/drives/parent-device-cases.json`),
+and its SATA, virtio, NVMe and mmcblk shapes are each observed in a rig capture.
 
 ### 4. The journal's field names and daemon filter — #278
 

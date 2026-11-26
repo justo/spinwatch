@@ -1,0 +1,11 @@
+  pool: pool4
+ state: ONLINE
+config:
+
+	NAME                STATE     READ WRITE CKSUM
+	pool4               ONLINE       0     0     0
+	  mirror-0          ONLINE       0     0     0
+	    /dev/nvme0n1p1  ONLINE       0     0     0  (untrimmed)
+	    /dev/nvme1n1p1  ONLINE       0     0     0  (untrimmed)
+
+errors: No known data errors

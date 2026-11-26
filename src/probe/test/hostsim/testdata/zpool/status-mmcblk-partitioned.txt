@@ -1,0 +1,9 @@
+  pool: pool5
+ state: ONLINE
+config:
+
+	NAME              STATE     READ WRITE CKSUM
+	pool5             ONLINE       0     0     0
+	  /dev/mmcblk0p1  ONLINE       0     0     0  (untrimmed)
+
+errors: No known data errors

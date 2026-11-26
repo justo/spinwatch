@@ -47,6 +47,33 @@ func TestPoolsByDevice_Captured(t *testing.T) {
 	}
 }
 
+// An NVMe row is named by its namespace, never its controller, so ParentDevice's
+// namespace output is the key a vdev joins on (#277). TrueNAS lists the SD card
+// but would not build a pool on it.
+func TestPoolsByDevice_CapturedNVMe(t *testing.T) {
+	var disks []Disk
+	if err := json.Unmarshal(midcltCapture(t, "disk-query-pools-nvme.json"), &disks); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	pools, err := PoolsByDevice(disks)
+	if err != nil {
+		t.Fatalf("PoolsByDevice: %v", err)
+	}
+	for device, pool := range map[string]string{
+		"/dev/nvme0n1": "pool4", "/dev/nvme1n1": "pool4",
+		"/dev/nvme0n2": "pool6", "/dev/nvme1n2": "pool6",
+	} {
+		if pools[device] != pool {
+			t.Errorf("pools[%q] = %q, want %q", device, pools[device], pool)
+		}
+	}
+	for _, device := range []string{"/dev/nvme0", "/dev/mmcblk0"} {
+		if pool, found := pools[device]; found {
+			t.Errorf("pools[%q] = %q, want absent", device, pool)
+		}
+	}
+}
+
 // Without `extra.pools` every row comes back with a null pool, including
 // members whose zfs_guid is set. Taken as an answer that is a NAS with no pools,
 // so it has to be an error the caller can keep its last good layout through.

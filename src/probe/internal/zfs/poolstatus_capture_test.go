@@ -323,6 +323,29 @@ func TestParsePoolStatus_CapturedWholeDiskLeaves(t *testing.T) {
 	}
 }
 
+// NVMe and SD leaves as TrueNAS names them (#277): a namespace partitioned by
+// pool.create, a raw namespace, and a hand-partitioned SD card.
+func TestParsePoolStatus_CapturedNVMeAndMMC(t *testing.T) {
+	cases := map[string][]string{
+		"status-nvme-partitioned.txt":   {"/dev/nvme0n1p1", "/dev/nvme1n1p1"},
+		"status-nvme-whole.txt":         {"/dev/nvme0n2", "/dev/nvme1n2"},
+		"status-mmcblk-partitioned.txt": {"/dev/mmcblk0p1"},
+	}
+	for file, want := range cases {
+		t.Run(file, func(t *testing.T) {
+			got, _ := parsePoolStatus("pool", readCapture(t, file))
+			if len(got.Vdevs) != len(want) {
+				t.Fatalf("got %d vdevs, want %d", len(got.Vdevs), len(want))
+			}
+			for i, device := range want {
+				if got.Vdevs[i].Device != device || got.Vdevs[i].State != "ONLINE" {
+					t.Errorf("vdev %d = %q %s, want %q ONLINE", i, got.Vdevs[i].Device, got.Vdevs[i].State, device)
+				}
+			}
+		})
+	}
+}
+
 func TestParsePoolStatus_CapturedGroups(t *testing.T) {
 	cases := map[string]map[string]string{
 		"status-LP-t-pool1.txt": {
