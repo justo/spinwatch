@@ -150,14 +150,28 @@ function localDayNumber(d: Date): number {
 	return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY);
 }
 
-// Finest recorded interval (platter I/O buckets); nothing is drawn below it.
+// Finest recorded interval (platter I/O buckets). The ruler may mark finer time; the grid never does.
 export const RESOLUTION_MS = MIN;
 
 export function axisTarget(width: number): number {
 	return Math.max(4, Math.round(width / 110));
 }
 
-const MINOR_STEPS = [MIN, 5 * MIN, 10 * MIN, 15 * MIN, 30 * MIN, HOUR, 3 * HOUR, 6 * HOUR, DAY];
+const SEC = 1000;
+const MINOR_STEPS = [
+	10 * SEC,
+	15 * SEC,
+	30 * SEC,
+	MIN,
+	5 * MIN,
+	10 * MIN,
+	15 * MIN,
+	30 * MIN,
+	HOUR,
+	3 * HOUR,
+	6 * HOUR,
+	DAY,
+];
 const MINOR_MIN_PX = 6;
 
 export interface RulerMark {
@@ -174,7 +188,10 @@ export function rulerMarks(start: number, end: number, width: number): RulerMark
 	const ticks = axisTicks(start, end, target);
 	const out: RulerMark[] = ticks.map(tk => ({ t: tk.t, level: 0 }));
 	const step = chooseStep(span, target);
-	const minor = MINOR_STEPS.find(c => c < step && step % c === 0 && (c * width) / span >= MINOR_MIN_PX);
+	// Sub-minute marks only once labels are a minute apart, so they never crowd a coarser ruler.
+	const minor = MINOR_STEPS.find(
+		c => c < step && step % c === 0 && (c >= MIN || step <= MIN) && (c * width) / span >= MINOR_MIN_PX,
+	);
 	if (!minor || ticks.length === 0) return out;
 	const anchor = ticks[0].t;
 	for (let t = anchor - step; t <= end; t += minor) {

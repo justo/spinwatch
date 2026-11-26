@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { axisTarget, axisTicks, chooseStep, DAY, RESOLUTION_MS, rulerMarks } from '../lib/timeWindow';
+import { axisTarget, axisTicks, chooseStep, DAY, rulerMarks } from '../lib/timeWindow';
 import { fmtClock, fmtDay } from '../lib/format';
 import { useTimeFormat } from '../../../hooks/useTimeFormat';
 import type { TrackRenderProps } from './TrackDefinition';
@@ -17,8 +17,6 @@ function TimeAxisTrackImpl({ scale, window }: TrackRenderProps<null>) {
 	const ticks = useMemo(() => axisTicks(start, end, target), [start, end, target]);
 	const subDay = chooseStep(span, target) < DAY;
 	const xOf = (t: number) => ((t - start) / span) * scale.width;
-	const pxPerMs = scale.width / span;
-	const showCells = RESOLUTION_MS * pxPerMs >= 12;
 	const ruler = useMemo(
 		() =>
 			rulerMarks(start, end, scale.width)
@@ -26,18 +24,6 @@ function TimeAxisTrackImpl({ scale, window }: TrackRenderProps<null>) {
 				.map(m => ({ x: ((m.t - start) / span) * scale.width, h: m.level === 1 ? 5 : 3 })),
 		[start, end, span, scale.width],
 	);
-
-	const cells = useMemo(() => {
-		if (!showCells) return [];
-		const out: { x: number; w: number }[] = [];
-		for (let t = Math.floor(start / RESOLUTION_MS) * RESOLUTION_MS; t < end; t += RESOLUTION_MS) {
-			if ((t / RESOLUTION_MS) % 2 !== 0) continue;
-			const a = Math.max(0, ((t - start) / span) * scale.width);
-			const b = Math.min(scale.width, ((t + RESOLUTION_MS - start) / span) * scale.width);
-			if (b > a) out.push({ x: a, w: b - a });
-		}
-		return out;
-	}, [showCells, start, end, span, scale.width]);
 
 	return (
 		<div style={{ position: 'relative', width: scale.width, height: TIME_AXIS_HEIGHT }}>
@@ -47,9 +33,6 @@ function TimeAxisTrackImpl({ scale, window }: TrackRenderProps<null>) {
 				style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible', pointerEvents: 'none' }}
 				aria-hidden="true"
 			>
-				{cells.map(c => (
-					<rect key={c.x} x={c.x} y={0} width={c.w} height={4} fill="var(--ink-4)" opacity={0.45} />
-				))}
 				<line x1={0} x2={scale.width} y1={0.5} y2={0.5} stroke="var(--ink-3)" strokeWidth={1} />
 				{ruler.map(r => (
 					<line key={r.x} x1={r.x} x2={r.x} y1={0} y2={r.h} stroke="var(--ink-4)" strokeWidth={1} />

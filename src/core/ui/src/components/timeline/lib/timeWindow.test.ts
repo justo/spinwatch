@@ -245,8 +245,15 @@ describe('rulerMarks', () => {
 		expect(noon?.level).toBe(1);
 	});
 
-	it('draws nothing finer than a minute at the zoom floor', () => {
+	it('marks ten-second steps at the zoom floor, with the half minute taller', () => {
 		const marks = at(START, MIN_SPAN, 1540);
-		expect(marks.every(m => m.level === 0 && (m.t - START) % MIN === 0)).toBe(true);
+		expect(marks.every(m => (m.t - START) % (10 * 1000) === 0)).toBe(true);
+		expect(marks.filter(m => m.level === 0).every(m => (m.t - START) % MIN === 0)).toBe(true);
+		expect(marks.find(m => m.t === START + 30 * 1000)?.level).toBe(1);
+	});
+
+	it('keeps sub-minute marks off a ruler labelled coarser than a minute', () => {
+		const marks = at(START, 20 * MIN, 1540);
+		expect(marks.every(m => (m.t - START) % MIN === 0)).toBe(true);
 	});
 });
