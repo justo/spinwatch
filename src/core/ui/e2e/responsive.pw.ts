@@ -205,6 +205,22 @@ for (const vp of WIDTHS) {
 			await page.goto(route, { waitUntil: 'domcontentloaded' });
 			await page.waitForSelector('.sw-content');
 			if (route === '/drives') {
+				const controls = page.locator('#sw-subbar .sw-dd__controls');
+				await expect(controls.getByRole('switch')).toBeVisible();
+				await page.evaluate(() => document.fonts.ready);
+				const layout = await controls.evaluate(bar => {
+					const toggle = bar.querySelector('button[role="switch"]')!.getBoundingClientRect();
+					const group = bar.querySelector('[role="radiogroup"]')!;
+					const ranges = group.getBoundingClientRect();
+					const overlap =
+						Math.min(toggle.right, ranges.right) > Math.max(toggle.left, ranges.left) &&
+						Math.min(toggle.bottom, ranges.bottom) > Math.max(toggle.top, ranges.top);
+					return { overlap, overflow: group.scrollWidth - group.clientWidth };
+				});
+				expect(layout.overlap, 'Estimate switch overlaps the range controls').toBe(false);
+				expect(layout.overflow, 'Some range controls are clipped').toBeLessThanOrEqual(1);
+				const system = page.getByRole('button', { name: /System power/ });
+				if ((await system.getAttribute('aria-expanded')) === 'false') await system.click();
 				await expect(page.getByRole('region', { name: 'System power' }).getByRole('table')).toBeVisible();
 			}
 			const o = await overflow(page);

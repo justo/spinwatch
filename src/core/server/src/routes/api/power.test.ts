@@ -128,6 +128,10 @@ describe('GET /disks/:id/power', () => {
 			expect(fleet.drives[0]?.now).toEqual(drive.now);
 			expect(fleet.drives[0]?.totals.used_wh).toBeCloseTo(drive.totals.used_wh!);
 			expect(fleet.drives[0]?.totals.saved_wh).toBeCloseTo(drive.totals.saved_wh!);
+			expect(drive.now.typical).toBe(true);
+			expect(fleet.drives[0]?.totals.typical).toEqual(drive.totals.typical);
+			expect(fleet.drives[0]?.totals.typical).toMatchObject({ used: true, saved: true });
+			expect(fleet.drives[0]?.totals.typical?.no_standby).toBe(model.startsWith('HGST') ? undefined : true);
 			if (model.startsWith('HGST')) {
 				expect(idle).toMatchObject({ watts: 6.9 });
 				expect(active).toMatchObject({ watts: 8.8 });
@@ -178,6 +182,43 @@ describe('GET /power', () => {
 		expect(body.drives).toHaveLength(1);
 		expect(body.drives[0]!.day).toHaveLength(24);
 		expect(body.drives[0]!.totals.saved_wh).toBeCloseTo(2 * 4.2);
+		expect(body.drives[0]!.totals.typical).toBeUndefined();
+		expect(body.drives[0]!.now.typical).toBeUndefined();
+	});
+
+	test('tracks typical wattage used only by the last awake state before the range', async () => {
+		const { db, api } = setup();
+		db.exec('DELETE FROM disk_states');
+		const state = db.prepare('INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at) VALUES (1, ?, ?, ?)');
+		state.run('IDLE_C', 'low_power', NOW - 48 * H);
+		state.run('STANDBY', 'sleep', NOW - 36 * H);
+		const query = `from=${NOW - 24 * H}&to=${NOW}`;
+		const strict = (await (await api.request(`http://x/power?${query}`)).json()) as FleetPower;
+		const estimated = (await (await api.request(`http://x/power?${query}&estimate=1`)).json()) as FleetPower;
+		const drive = (await (await api.request(`http://x/disks/1/power?${query}&estimate=1`)).json()) as DrivePower;
+
+		expect(strict.drives[0]?.totals.saved_wh).toBeNull();
+		expect(estimated.drives[0]?.totals.saved_wh).toBeCloseTo(38.4);
+		expect(estimated.drives[0]?.totals.typical).toEqual({ saved: true, no_standby: true });
+		expect(estimated.drives[0]?.now.typical).toBeUndefined();
+		expect(drive.totals.baseline).toMatchObject({ state: 'IDLE_C', typical: true });
+		expect(drive.totals.typical).toEqual({ saved: true, no_standby: true });
+		expect(drive.states.some(row => row.typical)).toBe(false);
+		expect(drive.bins[0]?.typical).toEqual({ saved: true, no_standby: true });
+	});
+
+	test('keeps historical estimates out of the last 24 hours and current draw', async () => {
+		const { db, api } = setup('HGST HDN724040ALE640');
+		const state = db.prepare('INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at) VALUES (1, ?, ?, ?)');
+		state.run('STANDBY', 'sleep', NOW - 72 * H);
+		state.run('ACTIVE', 'spinning', NOW - 48 * H);
+		const query = `from=${NOW - 365 * 24 * H}&to=${NOW}`;
+		const strict = (await (await api.request(`http://x/power?${query}`)).json()) as FleetPower;
+		const estimated = (await (await api.request(`http://x/power?${query}&estimate=1`)).json()) as FleetPower;
+
+		expect(estimated.drives[0]?.totals.typical).toEqual({ used: true, saved: true });
+		expect(estimated.drives[0]?.day).toEqual(strict.drives[0]?.day);
+		expect(estimated.drives[0]?.now).toEqual(strict.drives[0]?.now);
 	});
 });
 

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { DrivePower, PowerBin } from '@spinwatch/shared';
 import type { ActivityItemDTO, WakeEvent } from '../../api';
@@ -83,6 +83,29 @@ function Readout({
 	);
 }
 
+function LevelWatts({
+	slot,
+	width,
+	icon,
+	value,
+	estimated,
+}: {
+	slot: boolean;
+	width: number;
+	icon: ReactNode;
+	value: ReactNode;
+	estimated: boolean;
+}) {
+	return (
+		<span className="sw-dd__lvw">
+			{slot && <span className="sw-dd__lvicon">{icon}</span>}
+			<span className={`sw-dd__lvnum${estimated ? ' sw-dd__est-num' : ''}`} style={{ minWidth: `${width}ch` }}>
+				{value}
+			</span>
+		</span>
+	);
+}
+
 export function DriveTimeline({
 	power,
 	range,
@@ -104,7 +127,16 @@ export function DriveTimeline({
 	const max = drawScale(bins, power.levels);
 	const lines = levelLines(power.levels, max, pricedState(power.now.reading));
 	const paths = drawPaths(bins, box.from, max, lines);
+	const traceTypical = !unsupported && power.states.some(r => r.typical);
+	const benchmarkTypical =
+		!unsupported && bins.some(b => b.seconds.standby > 0 && b.no_standby_avg_w !== null && b.typical?.no_standby);
+	const savingsTypical =
+		!unsupported && bins.some(b => b.typical?.saved && b.avg_w !== null && (b.no_standby_avg_w ?? 0) > b.avg_w);
+	const chartTypical = traceTypical || benchmarkTypical || savingsTypical;
 	const labels = labelYs(lines);
+	// Every label shares one icon slot and one number width, so the "W"s form a column.
+	const iconSlot = lines.some(l => l.watts !== null && l.typical);
+	const numCh = Math.max(1, ...lines.map(l => l.watts?.toFixed(2).length ?? 0));
 	const columns = columnPaths(bins, box.from, POWER_H);
 	const busy = busyPath(bins, box.from, ACTIVITY_H);
 	const [hover, setHover] = useState<number | null>(null);
@@ -209,7 +241,7 @@ export function DriveTimeline({
 				</span>
 
 				<span className="sw-dd__label sw-dd__label--top">DRAW</span>
-				<div className="sw-dd__draw" style={{ height: DRAW_H }} {...track}>
+				<div className={`sw-dd__draw${chartTypical ? ' is-estimated' : ''}`} style={{ height: DRAW_H }} {...track}>
 					{hovered && (
 						<span
 							className="sw-dd__cursor"
@@ -235,9 +267,9 @@ export function DriveTimeline({
 									y2={l.y}
 								/>
 							))}
-							<path className="sw-dd__saved" d={paths.saved} />
-							<path className="sw-dd__estimate" d={paths.estimate} />
-							<path className="sw-dd__trace" d={paths.trace} />
+							<path className={`sw-dd__saved${savingsTypical ? ' is-estimated' : ''}`} d={paths.saved} />
+							<path className={`sw-dd__estimate${benchmarkTypical ? ' is-estimated' : ''}`} d={paths.estimate} />
+							<path className={`sw-dd__trace${traceTypical ? ' is-estimated' : ''}`} d={paths.trace} />
 						</svg>
 					)}
 				</div>
@@ -249,23 +281,11 @@ export function DriveTimeline({
 								className={l.current ? 'is-current' : undefined}
 								style={{ top: `${(labels[i]! / DRAW_H) * 100}%` }}
 							>
-								{l.watts === null ? (
-									<>
-										<InfoPopover
-											icon="?"
-											label={`Why ${l.state} has no wattage`}
-											dialogLabel={`${l.state} wattage`}
-											width={260}
-											color="var(--warn)"
-											testId="draw-level-info"
-										>
-											{noFigure(l)}
-										</InfoPopover>{' '}
-										W <span className="sw-dd__lvname">{l.state}</span>
-									</>
-								) : (
-									<>
-										{l.typical && (
+								<LevelWatts
+									slot={iconSlot}
+									width={numCh}
+									icon={
+										l.watts !== null && l.typical ? (
 											<InfoPopover
 												icon="≈"
 												label={`How ${l.state} is estimated`}
@@ -274,13 +294,32 @@ export function DriveTimeline({
 											>
 												{l.estimate_basis}
 											</InfoPopover>
-										)}
-										{l.watts} W <span className="sw-dd__lvname">{l.state}</span>
-									</>
-								)}
+										) : null
+									}
+									value={
+										l.watts !== null ? (
+											l.watts.toFixed(2)
+										) : (
+											<InfoPopover
+												icon="?"
+												label={`Why ${l.state} has no wattage`}
+												dialogLabel={`${l.state} wattage`}
+												width={260}
+												color="var(--warn)"
+												testId="draw-level-info"
+											>
+												{noFigure(l)}
+											</InfoPopover>
+										)
+									}
+									estimated={!!l.typical}
+								/>{' '}
+								W <span className="sw-dd__lvname">{l.state}</span>
 							</span>
 						))}
-					<span className="sw-dd__zero">0 W</span>
+					<span className="sw-dd__zero">
+						<LevelWatts slot={iconSlot} width={numCh} icon={null} value="0" estimated={false} /> W
+					</span>
 				</div>
 
 				<span className="sw-dd__label">ACTIVITY</span>
@@ -368,6 +407,12 @@ export function DriveTimeline({
 					<i className="sw-dd__key-saved" />
 					saved by standby
 				</span>
+				{chartTypical && (
+					<span>
+						<i className="sw-dd__key-typical" />
+						includes typical wattage
+					</span>
+				)}
 				{day &&
 					lanes.map((l, i) => (
 						<span key={l.name}>
