@@ -106,6 +106,16 @@ describe('platterLayout', () => {
 		expect(bars.map(b => Math.round(b.w))).toEqual([100, 200, 200, 200, 200, 100]);
 	});
 
+	test('a clipped block keeps the recorded coverage of its whole interval', () => {
+		const { runs } = platterLayout(
+			data([point(-9 * MIN, { measured: 2 })], { stepMs: 10 * MIN }),
+			WINDOW,
+			300,
+			WINDOW.end,
+		);
+		expect(runs[0]).toMatchObject({ measured: false });
+	});
+
 	test('stops at the newest recorded bucket rather than hatching the pending tail', () => {
 		const recordedTo = 48 * MIN;
 		const { runs } = layout(

@@ -252,6 +252,16 @@ describe('rulerMarks', () => {
 		expect(marks.find(m => m.t === START + 30 * 1000)?.level).toBe(1);
 	});
 
+	it('keeps minor marks on the local ruler after the clocks change', () => {
+		vi.stubEnv('TZ', 'America/New_York');
+		const start = new Date(2026, 9, 30).getTime();
+		const marks = rulerMarks(start, start + 7 * DAY, 770);
+		expect(new Set(marks.map(m => m.t)).size).toBe(marks.length);
+		expect(marks.every(m => new Date(m.t).getHours() % 3 === 0)).toBe(true);
+		const noonAfterChange = new Date(2026, 10, 1, 12).getTime();
+		expect(marks.find(m => m.t === noonAfterChange)?.level).toBe(1);
+	});
+
 	it('keeps sub-minute marks off a ruler labelled coarser than a minute', () => {
 		const marks = at(START, 20 * MIN, 1540);
 		expect(marks.every(m => (m.t - START) % MIN === 0)).toBe(true);

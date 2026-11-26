@@ -66,9 +66,7 @@ export interface PlatterLayout {
 
 const SECTOR_BYTES = 512;
 
-// Columns of `bucketPx`, like the sparkline, so the mark count is bounded by
-// width. Each step's counts and coverage are spread by time overlap, so a step
-// straddling the window edge gives the visible columns only their share.
+// When steps are narrower than two columns, spread their counts by visible overlap.
 export function platterLayout(
 	data: PlatterIoData,
 	window: TimeWindow,
@@ -109,9 +107,9 @@ export function platterLayout(
 		const c1 = Math.min(lastCol, Math.floor((end - 1 - origin) / colMs));
 		for (let c = c0; c <= c1; c++) {
 			const colStart = origin + c * colMs;
-			const overlap = Math.min(colStart + colMs, end) - Math.max(colStart, p.at);
+			const overlap = Math.min(colStart + colMs, end, paintEnd) - Math.max(colStart, p.at, window.start);
 			if (overlap <= 0) continue;
-			const share = overlap / stepLen;
+			const share = native ? 1 : overlap / stepLen;
 			covered[c] += overlap * coverage;
 			reads[c] += p.reads * share;
 			writes[c] += p.writes * share;
