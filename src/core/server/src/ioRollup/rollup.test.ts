@@ -171,6 +171,20 @@ describe('driveIo', () => {
 		]);
 	});
 
+	test('keeps hourly IO estimates continuous across a device path change in the same pool', () => {
+		const db = openMemoryDb();
+		const drive = { pool: 'fixture-pool', serial: 'FIXTURE-DRIVE' };
+		const id = registerDisk(db, { ...drive, device: '/dev/fixture-a' }, T0);
+		flushIoSessions(db, [
+			session({ pool: drive.pool, started_at: T0, ended_at: T0 + H / 4, active_seconds: 600, open: false }),
+		]);
+		const edges = [T0, T0 + H / 2, T0 + H];
+		const before = driveIo(db, id, edges);
+		expect(before?.processes[0]).toMatchObject({ active_seconds: 600, bins: [300, 300] });
+		registerDisk(db, { ...drive, device: '/dev/fixture-b' }, T0 + H / 2);
+		expect(driveIo(db, id, edges)).toEqual(before);
+	});
+
 	test('ZFS maintenance spans count as IO for as long as they ran', () => {
 		const db = openMemoryDb();
 		const id = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' });

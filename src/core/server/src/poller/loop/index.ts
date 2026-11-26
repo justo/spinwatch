@@ -444,6 +444,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const stampPoolState = async (cfg: Config) => {
 		try {
 			const pools = await probe.pools(ac.signal);
+			const at = unixSeconds(new Date());
 
 			// `pool_health` stays a flat name → state map: it is the #126 rule's
 			// tested contract and predates everything else here.
@@ -467,15 +468,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				),
 			});
 
-			// Per-drive ZFS state (#209). Pool health alone cannot name the drive in
-			// trouble, and a pool rebuilding after a fault reads ONLINE — so without
-			// this the one moment a drive is provably failing is the moment the UI
-			// looks healthiest.
-			// Matched against the open memberships rather than by path alone: a
-			// member zpool names by partition UUID resolves to no device path,
-			// and before #287 that left the failed drive reading ONLINE.
-			applyVdevState(db, vdevReadingsByDisk(pools, openPoolMembers(db)));
-
 			// ZFS maintenance as spans (#210). Sampled here rather than in the
 			// continuous sampler, which is gated behind continuous_attribution_enabled
 			// (default off) — a six-hour scrub with no explanation is exactly what a
@@ -485,11 +477,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				pools.map(p => p.name),
 				cfg.pollIntervalSeconds,
 			);
-			// After maintenance: pool_health's advice reads the open resilver span.
-			watchPoolState(pools);
-			poolsFetch.ok();
+			return { pools, at };
 		} catch (e) {
 			if (!ac.signal.aborted) poolsFetch.fail(e);
+			return null;
 		}
 	};
 
@@ -560,16 +551,20 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 
 		try {
-			registerDisk(db, {
-				device: drive.device,
-				pool: drive.pool ?? null,
-				model: drive.model || null,
-				serial: drive.serial || null,
-				spec_id: matchSpec(drive.model).match,
-				hdd_standby: drive.hdd_standby || null,
-				adv_power_mgmt: drive.adv_power_mgmt || null,
-				epc: drive.epc ? JSON.stringify(drive.epc) : undefined,
-			});
+			registerDisk(
+				db,
+				{
+					device: drive.device,
+					pool: drive.pool ?? null,
+					model: drive.model || null,
+					serial: drive.serial || null,
+					spec_id: matchSpec(drive.model).match,
+					hdd_standby: drive.hdd_standby || null,
+					adv_power_mgmt: drive.adv_power_mgmt || null,
+					epc: drive.epc ? JSON.stringify(drive.epc) : undefined,
+				},
+				unixSeconds(now),
+			);
 		} catch (e) {
 			log.warn('registerDisk failed', { device: drive.device, err: errString(e) });
 			return null;
@@ -694,23 +689,18 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 		drivesFetch.ok();
 
+		// Date the observation before any unrelated probe reads can delay it.
+		const now = new Date();
 		try {
-			recordPowerPoll(db, unixSeconds(new Date()), pollIntervalSec() + PLATTER_BUCKET_SECONDS);
+			recordPowerPoll(db, unixSeconds(now), pollIntervalSec() + PLATTER_BUCKET_SECONDS);
 		} catch (e) {
 			log.warn('power-poll coverage write failed', { err: errString(e) });
 		}
 
-		// Read before the writes below, not after: this stamps every transition
-		// and centres attributeWake's window, whose high-confidence band is
-		// seconds wide. stampPoolState and syncAttachments are each a probe
-		// round-trip, so taking it afterwards would date a spin-up by however
-		// long an unrelated call took to time out.
-		const now = new Date();
-
 		// With no credential the platform routes can only 503, so they are not asked.
 		const platformDisabled = info.platform?.state === 'disabled';
 
-		await stampPoolState(cfg);
+		const poolState = await stampPoolState(cfg);
 		if (!platformDisabled) await syncAttachments();
 
 		// Re-read: a pool switched off during the awaits above must not get a state
@@ -726,6 +716,18 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 
 		const wakeMembers = drives.map(drive => observeDrive(drive, now)).filter(m => m !== null);
+		if (poolState) {
+			try {
+				// Resolve ZFS leaves after the drive snapshot reconciles device paths.
+				const pools = poolState.pools.filter(p => !abandonedPools.has(p.name));
+				applyVdevState(db, vdevReadingsByDisk(pools, openPoolMembers(db)), poolState.at);
+				// Pool health advice also reads the resilver spans recorded above.
+				watchPoolState(poolState.pools);
+				poolsFetch.ok();
+			} catch (e) {
+				if (!ac.signal.aborted) poolsFetch.fail(e);
+			}
+		}
 		if (wakeMembers.length > 0) await handleWakes(wakeMembers, drives, now, cfg);
 
 		await recordPlatterIo(drives);

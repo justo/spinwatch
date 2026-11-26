@@ -21,6 +21,38 @@ function diskIdFor(db: ReturnType<typeof openMemoryDb>, device: string): number 
 	).disk_id;
 }
 
+test('registerDisk preserves device history when a path is reassigned', () => {
+	const db = openMemoryDb();
+	const drive = { pool: 'fixture-pool', serial: 'FIXTURE-DRIVE-A' };
+	const first = registerDisk(db, { ...drive, device: '/dev/fixture-a' }, 100);
+	const second = registerDisk(db, { ...drive, device: '/dev/fixture-b', serial: 'FIXTURE-DRIVE-B' }, 120);
+	db.prepare("UPDATE disks SET vdev_state = 'DEGRADED' WHERE id = ?").run(first);
+	expect(registerDisk(db, { ...drive, device: '/dev/fixture-b' }, 200)).toBe(first);
+	expect(registerDisk(db, { ...drive, device: '/dev/fixture-b' }, 210)).toBe(first);
+
+	expect(db.prepare('SELECT disk_id, device, joined_at, left_at FROM pool_memberships ORDER BY id').all()).toEqual([
+		{ disk_id: first, device: '/dev/fixture-a', joined_at: 100, left_at: 200 },
+		{ disk_id: second, device: '/dev/fixture-b', joined_at: 120, left_at: 200 },
+		{ disk_id: first, device: '/dev/fixture-b', joined_at: 200, left_at: null },
+	]);
+	expect(db.prepare('SELECT vdev_state FROM disks WHERE id = ?').get(first)).toEqual({ vdev_state: 'DEGRADED' });
+});
+
+test('registerDisk clears old pool health when a reused path closed the previous membership', () => {
+	const db = openMemoryDb();
+	const moved = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'FIXTURE-A' }, 100);
+	registerDisk(db, { device: '/dev/sdb', pool: 'tank', serial: 'FIXTURE-B' }, 100);
+	db.prepare("UPDATE disks SET vdev_state = 'FAULTED', vdev_read = 3 WHERE id = ?").run(moved);
+
+	registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'FIXTURE-B' }, 200);
+	registerDisk(db, { device: '/dev/sdb', pool: 'pool2', serial: 'FIXTURE-A' }, 200);
+
+	expect(db.prepare('SELECT vdev_state, vdev_read FROM disks WHERE id = ?').get(moved)).toEqual({
+		vdev_state: '',
+		vdev_read: 0,
+	});
+});
+
 describe('insertWake platter I/O (#302)', () => {
 	const IO = {
 		reads: 0,

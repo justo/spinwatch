@@ -2,7 +2,7 @@ import { matchSpec } from '@spinwatch/hdddb';
 import type { PoolAccess } from '@spinwatch/shared';
 import { getDaemonStatus } from '../db/queries/daemon';
 import { upsertConfig } from '../db/queries/config';
-import { describe, test, expect } from 'bun:test';
+import { describe, test, expect, setSystemTime } from 'bun:test';
 import { openMemoryDb, registerDisk, insertState } from '../db';
 import { EventStream } from '../stream';
 import { startPoller } from './loop';
@@ -75,6 +75,40 @@ describe('poller topology safety', () => {
 			sleep: async () => {},
 		} as unknown as ProbeClient;
 	}
+
+	test('records each ZFS leaf against its new path owner after restarting', async () => {
+		const db = openMemoryDb();
+		const former = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'FIXTURE-A' });
+		const occupant = registerDisk(db, { device: '/dev/sdb', pool: 'tank', serial: 'FIXTURE-B' });
+		const probe = swappingProbe({ current: 'FIXTURE-B' });
+		const drives = await probe.drives();
+		probe.drives = async () => [...drives, { ...drives[0]!, device: '/dev/sdb', serial: 'FIXTURE-A' }];
+		probe.pools = async () => [
+			{
+				name: 'tank',
+				health: 'DEGRADED',
+				vdevs: [
+					{ device: '/dev/sda1', state: 'FAULTED', read: 3, write: 0, cksum: 0 },
+					{ device: '/dev/sdb1', state: 'ONLINE', read: 0, write: 0, cksum: 0 },
+				],
+			},
+		];
+		probe.zfsActivity = async () => [];
+
+		const handle = startPoller({ db, stream: new EventStream(), probe, log: silent });
+		try {
+			await handle.started;
+			expect(db.prepare('SELECT id, vdev_state FROM disks ORDER BY id').all()).toEqual([
+				{ id: former, vdev_state: 'ONLINE' },
+				{ id: occupant, vdev_state: 'FAULTED' },
+			]);
+			expect(db.prepare("SELECT disk_id FROM vdev_state_history WHERE state = 'FAULTED'").all()).toEqual([
+				{ disk_id: occupant },
+			]);
+		} finally {
+			await handle.stop();
+		}
+	});
 
 	test('abandons the pool and stops writing when a drive identity changes mid-session', async () => {
 		const db = openMemoryDb();
@@ -1492,6 +1526,23 @@ describe('poller power-poll coverage', () => {
 		const db = openMemoryDb();
 		await run(db, probe({ power_poll: 'check_power_mode' }, true));
 		expect(spans(db)).toBe(0);
+	});
+
+	test('coverage, disk state and membership use the same observation time', async () => {
+		const db = openMemoryDb();
+		// A JS clock an hour behind SQLite's unixepoch() exposes any stamp taken from the latter.
+		setSystemTime(new Date(Date.now() - 3_600_000));
+		const handle = startPoller({ db, stream: new EventStream(), probe: probe({}), log: silent });
+		try {
+			await handle.started;
+			const poll = db.prepare('SELECT started_at FROM power_poll_spans').get() as { started_at: number };
+			expect(db.prepare('SELECT recorded_at FROM disk_states').get()).toEqual({ recorded_at: poll.started_at });
+			expect(db.prepare('SELECT joined_at FROM pool_memberships').get()).toEqual({ joined_at: poll.started_at });
+			expect(db.prepare('SELECT last_seen_at FROM disks').get()).toEqual({ last_seen_at: poll.started_at });
+		} finally {
+			setSystemTime();
+			await handle.stop();
+		}
 	});
 
 	test('a probe that stops advertising the light poll clears its date', async () => {

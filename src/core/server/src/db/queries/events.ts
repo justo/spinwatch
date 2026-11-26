@@ -7,7 +7,13 @@ const WAKE_SELECT = `
   SELECT we.id, we.woken_at, we.pool,
     (SELECT json_group_array(json_object(
         'disk_id', wed.disk_id,
-        'device',  COALESCE(pm.device, ''),
+        'device',  CASE WHEN pm.joined_at <= we.woken_at THEN pm.device
+                        ELSE COALESCE((
+                          SELECT m.device FROM pool_memberships m
+                          WHERE m.disk_id = wed.disk_id AND m.joined_at <= we.woken_at
+                            AND (m.left_at IS NULL OR m.left_at > we.woken_at)
+                          ORDER BY m.joined_at DESC, m.id DESC LIMIT 1
+                        ), pm.device, '') END,
         'label',   d.label))
      FROM wake_event_disks wed
      JOIN disks d ON d.id = wed.disk_id

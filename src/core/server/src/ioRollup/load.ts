@@ -56,13 +56,19 @@ export function driveIo(
 		return p;
 	};
 
-	const memberships = db
+	const membershipRows = db
 		.prepare(`
       SELECT pool, MAX(joined_at, ?2) AS "from", MIN(COALESCE(left_at, ?3), ?3) AS "to"
         FROM pool_memberships
-       WHERE disk_id = ?1 AND pool != '' AND joined_at < ?3 AND (left_at IS NULL OR left_at > ?2)
-       ORDER BY joined_at`)
+       WHERE disk_id = ?1 AND pool != '' AND joined_at < ?3 AND (left_at IS NULL OR left_at > MAX(joined_at, ?2))
+       ORDER BY joined_at, id`)
 		.all(diskId, from, to) as { pool: string; from: number; to: number }[];
+	const memberships: typeof membershipRows = [];
+	for (const row of membershipRows) {
+		const previous = memberships.at(-1);
+		if (previous?.pool === row.pool && previous.to === row.from) previous.to = row.to;
+		else memberships.push(row);
+	}
 	const hours = db.prepare(`
       SELECT hour_start, proc_key, identity_id, process_name, active_seconds, read_count, write_count, sessions, last_at
         FROM io_rollup_hourly WHERE pool = ? AND hour_start >= ? AND hour_start < ?`);
