@@ -1,21 +1,22 @@
 import type { PowerCaveat } from '@spinwatch/shared';
 import { fmtDay } from '../timeline/lib/format';
 
-export type DriveRange = 'day' | 'month' | 'all';
+export type DriveRange = 'day' | 'month' | 'year' | 'all';
 
 export const RANGES: { key: DriveRange; label: string }[] = [
 	{ key: 'day', label: 'Day' },
 	{ key: 'month', label: 'Month' },
+	{ key: 'year', label: 'Year' },
 	{ key: 'all', label: 'All time' },
 ];
 
-export const isRange = (v: string | null): v is DriveRange => v === 'day' || v === 'month' || v === 'all';
+export const isRange = (v: string | null): v is DriveRange => RANGES.some(r => r.key === v);
 
 const DAY = 86_400;
 
-function monthStart(sec: number): number {
+function daysBack(sec: number, days: number): number {
 	const d = new Date(sec * 1000);
-	d.setDate(d.getDate() - 29);
+	d.setDate(d.getDate() - (days - 1));
 	d.setHours(0, 0, 0, 0);
 	return Math.floor(d.getTime() / 1000);
 }
@@ -28,12 +29,12 @@ export function viewerTimeZone(): string {
 	}
 }
 
-// Day is the last 24h at 1-minute bins; Month is today and the 29 local days
-// before it; All time starts at the drive's first reading. Both bin by local day.
+// Day is the last 24h at 1-minute bins; Month and Year are today and the 29 or 364
+// local days before it; All time starts at the drive's first reading. All but Day bin by local day.
 export function rangeQuery(range: DriveRange, now: number, tz = viewerTimeZone()): Record<string, string> {
 	const to = String(now);
 	if (range === 'day') return { from: String(now - DAY), to, bin: '60' };
-	const from = range === 'month' ? String(monthStart(now)) : 'all';
+	const from = range === 'all' ? 'all' : String(daysBack(now, range === 'month' ? 30 : 365));
 	return { from, to, bin: 'day', tz };
 }
 
@@ -45,11 +46,12 @@ export function fleetQuery(range: DriveRange, now: number) {
 export function rangeLabel(range: DriveRange, from: number | null): string {
 	if (range === 'day') return 'last 24 h';
 	if (range === 'month') return 'last 30 days';
+	if (range === 'year') return 'last 365 days';
 	return from === null ? 'all time' : `all time · since ${fmtDay(from * 1000)}`;
 }
 
 export function rangeShort(range: DriveRange): string {
-	return range === 'day' ? '24 h' : range === 'month' ? '30 days' : 'all time';
+	return { day: '24 h', month: '30 days', year: '365 days', all: 'all time' }[range];
 }
 
 export function fmtEnergy(wh: number | null): string {

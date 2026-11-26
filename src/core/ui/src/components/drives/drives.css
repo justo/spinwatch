@@ -40,22 +40,16 @@
 	gap: 10px 20px;
 	align-items: center;
 	justify-content: space-between;
-	margin: -8px 0 -8px;
-	padding: 10px 14px;
-	background: rgb(12 20 38 / 0.92);
-	backdrop-filter: blur(8px);
+	margin: -8px 0;
+	padding: 6px 10px;
+	background: rgb(12 20 38 / 0.94);
+	backdrop-filter: blur(6px);
 	border: var(--border-1);
-	border-left: 3px solid var(--ink-4);
 	border-radius: var(--r-md);
-	box-shadow: 0 6px 16px rgb(0 0 0 / 0.35);
-	transition:
-		border-color var(--dur-med, 0.2s) ease,
-		background var(--dur-med, 0.2s) ease;
+	box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
 }
 .sw-dd__controls.is-estimate {
-	border-color: rgb(156 140 255 / 0.45);
-	border-left-color: var(--est);
-	background: linear-gradient(90deg, rgb(83 71 145 / 0.35), rgb(12 20 38 / 0.92) 55%);
+	border-left: 2px solid var(--est);
 }
 .sw-dd__est {
 	display: flex;
@@ -67,15 +61,15 @@
 .sw-dd__est-switch {
 	display: inline-flex;
 	align-items: center;
-	gap: 10px;
-	min-height: 36px;
-	padding: 0 12px 0 8px;
+	gap: 8px;
+	min-height: 32px;
+	padding: 0 10px 0 6px;
 	font: inherit;
-	font-size: 12px;
-	color: var(--fg-1);
-	background: var(--ink-0);
-	border: var(--border-1);
-	border-radius: 999px;
+	font-size: 11px;
+	color: var(--fg-2);
+	background: none;
+	border: 1px solid transparent;
+	border-radius: var(--r-sm);
 	cursor: pointer;
 }
 .sw-dd__est-switch:hover {
@@ -87,8 +81,8 @@
 }
 .sw-dd__est-track {
 	position: relative;
-	width: 34px;
-	height: 18px;
+	width: 26px;
+	height: 14px;
 	border-radius: 999px;
 	background: var(--ink-3);
 	border: 1px solid var(--ink-4);
@@ -98,8 +92,8 @@
 	position: absolute;
 	top: 2px;
 	left: 2px;
-	width: 12px;
-	height: 12px;
+	width: 8px;
+	height: 8px;
 	border-radius: 50%;
 	background: var(--fg-3);
 	transition:
@@ -107,7 +101,6 @@
 		background 0.15s ease;
 }
 .sw-dd__est-name {
-	font-weight: 600;
 	letter-spacing: 0.02em;
 }
 .sw-dd__est-state {
@@ -118,23 +111,22 @@
 	color: var(--fg-3);
 }
 .sw-dd__est-switch[aria-checked="true"] {
-	border-color: var(--est);
-	box-shadow: 0 0 0 3px rgb(156 140 255 / 0.15);
+	color: var(--fg-1);
 }
 .sw-dd__est-switch[aria-checked="true"] .sw-dd__est-track {
 	background: var(--info-2);
 	border-color: var(--est);
 }
 .sw-dd__est-switch[aria-checked="true"] .sw-dd__est-thumb {
-	transform: translateX(16px);
+	transform: translateX(12px);
 	background: var(--fg-0);
 }
 .sw-dd__est-switch[aria-checked="true"] .sw-dd__est-state {
 	color: var(--est);
 }
 .sw-dd__est-desc {
-	font-size: 11px;
-	color: var(--fg-3);
+	font-size: 10px;
+	color: var(--fg-4);
 	max-width: 520px;
 }
 .sw-dd__est-chip {
@@ -960,7 +952,7 @@
 	.sw-dd__controls {
 		top: 64px;
 		margin: -4px 0;
-		padding: 8px;
+		padding: 4px 8px;
 		gap: 8px;
 		flex-wrap: nowrap;
 	}
