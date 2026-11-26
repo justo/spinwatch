@@ -526,14 +526,18 @@
 .sw-dd__lvname {
 	color: var(--fg-2);
 }
-/* Right-aligned to a fixed width so every level's "W" sits in one column. */
 .sw-dd__lvw {
 	display: inline-flex;
-	justify-content: flex-end;
 	align-items: baseline;
-	gap: 3px;
-	min-width: 7ch;
 	font-variant-numeric: tabular-nums;
+}
+.sw-dd__lvicon {
+	display: inline-flex;
+	width: 2ch;
+}
+.sw-dd__lvnum {
+	display: inline-flex;
+	justify-content: flex-end;
 }
 .sw-dd__levels > .sw-dd__zero {
 	top: auto;

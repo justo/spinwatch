@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { DrivePower, PowerBin } from '@spinwatch/shared';
 import type { ActivityItemDTO, WakeEvent } from '../../api';
@@ -83,6 +83,29 @@ function Readout({
 	);
 }
 
+function LevelWatts({
+	slot,
+	width,
+	icon,
+	value,
+	estimated,
+}: {
+	slot: boolean;
+	width: number;
+	icon: ReactNode;
+	value: ReactNode;
+	estimated: boolean;
+}) {
+	return (
+		<span className="sw-dd__lvw">
+			{slot && <span className="sw-dd__lvicon">{icon}</span>}
+			<span className={`sw-dd__lvnum${estimated ? ' sw-dd__est-num' : ''}`} style={{ minWidth: `${width}ch` }}>
+				{value}
+			</span>
+		</span>
+	);
+}
+
 export function DriveTimeline({
 	power,
 	range,
@@ -107,6 +130,9 @@ export function DriveTimeline({
 	const lines = levelLines(power.levels, max, pricedState(power.now.reading));
 	const paths = drawPaths(bins, box.from, max, lines);
 	const labels = labelYs(lines);
+	// Every label shares one icon slot and one number width, so the "W"s form a column.
+	const iconSlot = lines.some(l => l.watts !== null && l.typical);
+	const numCh = Math.max(1, ...lines.map(l => l.watts?.toFixed(2).length ?? 0));
 	const columns = columnPaths(bins, box.from, POWER_H);
 	const busy = busyPath(bins, box.from, ACTIVITY_H);
 	const [hover, setHover] = useState<number | null>(null);
@@ -251,9 +277,25 @@ export function DriveTimeline({
 								className={l.current ? 'is-current' : undefined}
 								style={{ top: `${(labels[i]! / DRAW_H) * 100}%` }}
 							>
-								{l.watts === null ? (
-									<>
-										<span className="sw-dd__lvw">
+								<LevelWatts
+									slot={iconSlot}
+									width={numCh}
+									icon={
+										l.watts !== null && l.typical ? (
+											<InfoPopover
+												icon="≈"
+												label={`How ${l.state} is estimated`}
+												dialogLabel={`${l.state} estimate`}
+												width={280}
+											>
+												{l.estimate_basis}
+											</InfoPopover>
+										) : null
+									}
+									value={
+										l.watts !== null ? (
+											l.watts.toFixed(2)
+										) : (
 											<InfoPopover
 												icon="?"
 												label={`Why ${l.state} has no wattage`}
@@ -264,31 +306,15 @@ export function DriveTimeline({
 											>
 												{noFigure(l)}
 											</InfoPopover>
-										</span>{' '}
-										W <span className="sw-dd__lvname">{l.state}</span>
-									</>
-								) : (
-									<>
-										<span className="sw-dd__lvw">
-											{l.typical && (
-												<InfoPopover
-													icon="≈"
-													label={`How ${l.state} is estimated`}
-													dialogLabel={`${l.state} estimate`}
-													width={280}
-												>
-													{l.estimate_basis}
-												</InfoPopover>
-											)}
-											<span className={l.typical ? 'sw-dd__est-num' : undefined}>{l.watts.toFixed(2)}</span>
-										</span>{' '}
-										W <span className="sw-dd__lvname">{l.state}</span>
-									</>
-								)}
+										)
+									}
+									estimated={!!l.typical}
+								/>{' '}
+								W <span className="sw-dd__lvname">{l.state}</span>
 							</span>
 						))}
 					<span className="sw-dd__zero">
-						<span className="sw-dd__lvw">0</span> W
+						<LevelWatts slot={iconSlot} width={numCh} icon={null} value="0" estimated={false} /> W
 					</span>
 				</div>
 
