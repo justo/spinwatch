@@ -164,7 +164,11 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 					<Sidebar open={navOpen} inert={isDrawer && !navOpen} onNavigate={() => setNavOpen(false)} />
 					<div className="sw-scrim" aria-hidden onClick={() => setNavOpen(false)} hidden={!navOpen} />
 					<div className="sw-main">
-						<TopBar onMenuToggle={() => setNavOpen(v => !v)} navOpen={navOpen} diagnostics={incompatible} />
+						<div className="sw-topstack">
+							<TopBar onMenuToggle={() => setNavOpen(v => !v)} navOpen={navOpen} diagnostics={incompatible} />
+							{/* A page portals its own pinned controls here (the Power page's estimate and range bar). */}
+							<div id="sw-subbar" />
+						</div>
 						<div className="sw-content">
 							{incompatible && <RouteBanner />}
 							<PlatformExpiryBanner platform={platform} />

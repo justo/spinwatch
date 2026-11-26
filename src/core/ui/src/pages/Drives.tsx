@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import type { DrivePower, FleetPower, FleetPowerDrive, InspectionDisk, SleepInspection } from '@spinwatch/shared';
 import { api } from '../api';
@@ -110,14 +111,9 @@ function EstimateSwitch({ on, onChange }: { on: boolean; onChange: (on: boolean)
 				<span className="sw-dd__est-state">{on ? 'On' : 'Off'}</span>
 			</button>
 			<span id="sw-dd-est-desc" className="sw-dd__est-desc">
-				{on ? (
-					<>
-						Missing wattage filled with typical-drive figures. Charts using them are marked{' '}
-						<span className="sw-dd__est-chip">≈ estimated</span>
-					</>
-				) : (
-					'Datasheet wattage only. Turn on to fill missing states with typical-drive figures.'
-				)}
+				{on
+					? 'Missing wattage filled with typical-drive figures; numbers using them are in italics.'
+					: 'Datasheet wattage only. Turn on to fill missing states with typical-drive figures.'}
 			</span>
 		</div>
 	);
@@ -135,6 +131,8 @@ export default function Drives() {
 	const fetchSec = range === 'day' ? nowSec : Math.floor(nowSec / 600) * 600;
 
 	const [order, setOrder] = useState<Disk[]>([]);
+	const [subbar, setSubbar] = useState<HTMLElement | null>(null);
+	useEffect(() => setSubbar(document.getElementById('sw-subbar')), []);
 	const [loading, setLoading] = useState(true);
 	const live = useStore(s => s.drives);
 	const [fleetResult, setFleet] = useState<{ range: DriveRange; estimate: boolean; data: FleetPower } | null>(null);
@@ -267,26 +265,30 @@ export default function Drives() {
 	const shownTypical = estimate && !!shown && shown.states.some(r => r.typical);
 	const driveAlerts = Object.values(alerts).filter(a => a.disk_id === currentId);
 
+	const controls = (
+		<div className={`sw-dd__controls${estimate ? ' is-estimate' : ''}`}>
+			<EstimateSwitch on={estimate} onChange={setEstimate} />
+			<div className="sw-dd__range" role="radiogroup" aria-label="Time range for this page">
+				{RANGES.map(r => (
+					<button
+						key={r.key}
+						type="button"
+						role="radio"
+						aria-checked={r.key === range}
+						className={r.key === range ? 'is-on' : undefined}
+						onClick={() => setRange(r.key)}
+					>
+						{r.label}
+					</button>
+				))}
+			</div>
+		</div>
+	);
+
 	return (
 		<div className={`sw-dd${estimate ? ' sw-dd--estimate' : ''}`}>
 			<FleetSummary disks={disks} fleet={fleet} range={range} />
-			<div className={`sw-dd__controls${estimate ? ' is-estimate' : ''}`}>
-				<EstimateSwitch on={estimate} onChange={setEstimate} />
-				<div className="sw-dd__range" role="radiogroup" aria-label="Time range for this page">
-					{RANGES.map(r => (
-						<button
-							key={r.key}
-							type="button"
-							role="radio"
-							aria-checked={r.key === range}
-							className={r.key === range ? 'is-on' : undefined}
-							onClick={() => setRange(r.key)}
-						>
-							{r.label}
-						</button>
-					))}
-				</div>
-			</div>
+			{subbar ? createPortal(controls, subbar) : controls}
 
 			{fleet && <SystemPower disks={disks} fleet={fleet} range={range} estimate={estimate} />}
 

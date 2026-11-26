@@ -29,27 +29,21 @@
 	color: var(--ok);
 }
 
-/* Page controls, pinned so estimate mode and the range stay in reach while scrolling. */
+/* Page controls, portalled under the topbar (#sw-subbar) so they stay in reach while scrolling. */
 .sw-dd__controls {
 	--est: var(--info);
-	position: sticky;
-	top: -20px;
-	z-index: 20;
 	display: flex;
 	flex-wrap: wrap;
 	gap: 10px 20px;
 	align-items: center;
 	justify-content: space-between;
-	margin: -8px 0;
-	padding: 6px 10px;
-	background: rgb(12 20 38 / 0.94);
-	backdrop-filter: blur(6px);
-	border: var(--border-1);
-	border-radius: var(--r-md);
-	box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
+	padding: 8px 20px;
+	font-family: var(--font-mono);
+	border-bottom: var(--border-1);
+	background: var(--panel-head-bg);
 }
 .sw-dd__controls.is-estimate {
-	border-left: 2px solid var(--est);
+	box-shadow: inset 2px 0 0 var(--est);
 }
 .sw-dd__est {
 	display: flex;
@@ -129,19 +123,6 @@
 	color: var(--fg-4);
 	max-width: 520px;
 }
-.sw-dd__est-chip {
-	display: inline-flex;
-	align-items: center;
-	padding: 1px 7px;
-	font-size: 10px;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
-	white-space: nowrap;
-	color: var(--info);
-	background: rgb(156 140 255 / 0.12);
-	border: 1px solid rgb(156 140 255 / 0.5);
-	border-radius: 999px;
-}
 
 /* Charts drawn with typical-drive wattage: violet trace, dashed violet frame, hatched bars. */
 .is-estimated .sw-dd__trace {
@@ -163,7 +144,12 @@
 .sw-dd__states tr.is-typical td:nth-child(2) {
 	color: var(--info);
 }
-.sw-dd__est-num {
+.sw-dd__est-num,
+.is-estimated .sw-dd__big,
+.is-estimated .sw-dd__bars-value,
+.is-estimated .sw-dd__tilestat-value,
+.sw-dd__system.is-estimated td.sw-table__num,
+.sw-dd__tile.is-estimated .sw-dd__tile-foot {
 	font-style: italic;
 }
 .sw-dd__watts {
@@ -940,11 +926,10 @@
 }
 
 @media (max-width: 768px) {
-	/* The document scrolls here, under the sticky topbar. */
 	.sw-dd__controls {
-		top: 64px;
-		margin: -4px 0;
-		padding: 4px 8px;
+		padding: 6px 16px;
+		padding-left: max(16px, env(safe-area-inset-left));
+		padding-right: max(16px, env(safe-area-inset-right));
 		gap: 8px;
 		flex-wrap: nowrap;
 	}

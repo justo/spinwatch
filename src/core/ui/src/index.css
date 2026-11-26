@@ -697,6 +697,12 @@ a:focus-visible {
 }
 
 /* ── Topbar ──────────────────────────────────────────── */
+.sw-topstack {
+	flex: none;
+}
+#sw-subbar:empty {
+	display: none;
+}
 .sw-topbar {
 	display: flex;
 	align-items: center;
@@ -3126,7 +3132,7 @@ a:focus-visible {
 	.sw-content {
 		overflow: visible;
 	}
-	.sw-topbar {
+	.sw-topstack {
 		position: sticky;
 		top: 0;
 		z-index: 50;

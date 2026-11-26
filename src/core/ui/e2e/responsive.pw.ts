@@ -206,6 +206,8 @@ for (const vp of WIDTHS) {
 			await page.goto(route, { waitUntil: 'domcontentloaded' });
 			await page.waitForSelector('.sw-content');
 			if (route === '/drives') {
+				const system = page.getByRole('button', { name: /System power/ });
+				if ((await system.getAttribute('aria-expanded')) === 'false') await system.click();
 				await expect(page.getByRole('region', { name: 'System power' }).getByRole('table')).toBeVisible();
 			}
 			const o = await overflow(page);

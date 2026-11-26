@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FleetPower, FleetPowerDrive, PowerBin } from '@spinwatch/shared';
 import type { Disk } from '../../api';
@@ -96,7 +96,6 @@ describe('SystemPower', () => {
 		expect(section).toHaveTextContent('20.0 W');
 		expect(section).toHaveTextContent('includes typical-drive wattage');
 		expect(section).toHaveClass('is-estimated');
-		expect(within(section).getByText('≈ estimated')).toBeInTheDocument();
 		expect(screen.getAllByRole('row')).toHaveLength(3);
 		expect(section).toHaveTextContent('1 drive without complete power figures is left out');
 	});
@@ -105,7 +104,6 @@ describe('SystemPower', () => {
 		render(<SystemPower disks={[disk(1, 'tank')]} fleet={fleet([drive(1, 10, 30)])} range="day" estimate />);
 		const section = screen.getByRole('region', { name: 'System power' });
 		expect(section).not.toHaveClass('is-estimated');
-		expect(screen.queryByText('≈ estimated')).toBeNull();
 	});
 
 	test('collapses to its header without the big figure, and remembers', async () => {
@@ -114,9 +112,9 @@ describe('SystemPower', () => {
 		const props = {
 			disks: [disk(1, 'tank')],
 			fleet: fleet([drive(1, 10, 30)]),
-			range: 'day',
+			range: 'day' as const,
 			estimate: false,
-		} as const;
+		};
 		const { unmount } = render(<SystemPower {...props} />);
 		const toggle = screen.getByRole('button', { name: /System power/ });
 		expect(toggle).toHaveAttribute('aria-expanded', 'false');

@@ -2,7 +2,6 @@ import type { DrivePower, PowerStateRow, RawPowerState } from '@spinwatch/shared
 import { fmtDur } from '../timeline/lib/format';
 import { pricedState } from './geometry';
 import { InfoPopover } from '../ui/InfoPopover';
-import { EstimatedBadge } from './EstimatedBadge';
 import { CAVEAT_TEXT, type DriveRange, fmtEnergy, fmtPct, fmtWatts, rangeLabel, rangeShort } from './range';
 
 const NO_ACTIVE = 'No datasheet figure for ACTIVE: busy time is priced at the idle wattage, so this is a lower bound.';
@@ -84,7 +83,6 @@ export function PowerSection({
 		<div className="sw-dd__section">
 			<div className="sw-dd__section-head">
 				<span className="eyebrow">Power · {rangeLabel(range, power.from)}</span>
-				{estimated && <EstimatedBadge />}
 				<span className="sw-fg-3">
 					{estimated
 						? 'Typical-drive wattage fills the states marked ≈'

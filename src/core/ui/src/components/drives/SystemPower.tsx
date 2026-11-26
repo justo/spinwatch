@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import type { FleetPower, FleetPowerDrive, PowerBin } from '@spinwatch/shared';
 import type { Disk } from '../../api';
-import { EstimatedBadge } from './EstimatedBadge';
 import { miniDrawPaths } from './geometry';
 import { type DriveRange, fmtEnergy, fmtPct, fmtWatts, rangeLabel, rangeShort } from './range';
 
@@ -182,7 +181,6 @@ export function SystemPower({
 					</span>
 					<span className="eyebrow">System power · {rangeLabel(range, fleet.from)}</span>
 				</button>
-				{estimated && <EstimatedBadge />}
 				{open ? (
 					<span className="sw-fg-3">
 						{t.drives} present drive{t.drives === 1 ? '' : 's'} with power figures ·{' '}
