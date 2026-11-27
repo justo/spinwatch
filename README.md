@@ -26,10 +26,10 @@ SpinWatch checks drive power state without waking the drives.
   were connected, and which processes kept doing I/O between wakes.
 - **Explanations.** Known causes come with what the program is, why it touches disks,
   and what you can do about it.
-- **Sleep inspection.** One page per pool listing everything that decides whether it can
-  sleep: HDD Standby settings, apps or the system dataset living on the pool, `atime`, a
-  member out of step with the rest of its pool, and a drive that stays spinning with no
-  I/O because something keeps resetting its idle timer.
+- **Sleep inspection.** See what can keep each pool awake, including HDD Standby
+  settings, app or system dataset placement, `atime`, drives that behave differently
+  from their peers, and idle timer resets. Flagged checks appear first, with steps
+  to address them where available.
 - **Before and after.** Mark a change, such as a new HDD Standby setting, and compare
   sleep time and wakes per day on each side of it.
 - **Alerts** for a drive or pool that never sleeps or has stopped sleeping, a drive set to
@@ -153,6 +153,22 @@ network port.
 
 More in [`SECURITY.md`](SECURITY.md) and
 [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md).
+
+## Planned
+
+- **External notifications** for new alerts, so you can see them without opening
+  SpinWatch. [#38](https://github.com/justo/spinwatch/issues/38)
+- **Drive temperature monitoring** for systems using the TrueNAS 25.10 spin-down fix,
+  pending hardware tests to confirm it preserves standby behavior.
+  [#431](https://github.com/justo/spinwatch/issues/431)
+- **Drive commands on the timeline** to show activity that file access and disk I/O
+  tracking can miss. [#529](https://github.com/justo/spinwatch/issues/529)
+- **Wake history export** for a selected date range, so you can analyze it in a
+  spreadsheet. [#39](https://github.com/justo/spinwatch/issues/39)
+- **Redacted diagnostics** to help troubleshoot bug reports.
+  [#154](https://github.com/justo/spinwatch/issues/154)
+
+More in the [issue tracker](https://github.com/justo/spinwatch/issues).
 
 ## Development
 
