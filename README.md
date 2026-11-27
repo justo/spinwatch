@@ -14,7 +14,7 @@ app on the NAS and has a web UI.
 It only observes. Checking a drive's power state does not wake it, and SpinWatch changes
 nothing on the NAS unless you ask it to.
 
-![A pool's 24-hour timeline: each member drive's power state and I/O, wake markers above, and a tooltip naming the Nextcloud container whose php-fpm woke the pool](docs/images/timeline.png)
+![A pool's 24-hour timeline: its power state, the processes and maintenance doing I/O, and a tooltip naming the Nextcloud app whose apache2 woke the pool](docs/images/timeline.png)
 
 ## What you get
 

@@ -318,11 +318,12 @@ const wakerIdentity = (over: Partial<IdentityFields>): IdentityFields => ({
 // the compose identity instead of that string (#172).
 const NEXTCLOUD_CONTAINER = 'ix-nextcloud-nextcloud-1';
 
-const PHP_FPM_IDENTITY = wakerIdentity({
-	rawProcess: 'php-fpm',
-	process: 'php-fpm',
-	commandLine: 'php-fpm: pool www',
-	parentProcess: 'php-fpm',
+// TrueNAS's Nextcloud app runs the Apache image, so its file access is apache2, not php-fpm.
+const NEXTCLOUD_IDENTITY = wakerIdentity({
+	rawProcess: 'apache2',
+	process: 'apache2',
+	commandLine: 'apache2 -DFOREGROUND',
+	parentProcess: 'apache2',
 	containerId: 'c_nextcloud',
 	containerName: NEXTCLOUD_CONTAINER,
 	containerImage: 'nextcloud:34.0.2',
@@ -487,14 +488,14 @@ const cycles: {
 		also: at => [sourceCause('txg', 'ZFS txg sync', at, 'txg 48302 · 2.1 MiB flushed')],
 	},
 	{ sleep: 9.8, wake: 9, cause: at => fileCause('smbd', SMBD_IDENTITY, at, 'tank/shared') },
-	{ sleep: 8.5, wake: 7, cause: at => fileCause('php-fpm', PHP_FPM_IDENTITY, at, 'tank/nextcloud') },
+	{ sleep: 8.5, wake: 7, cause: at => fileCause('apache2', NEXTCLOUD_IDENTITY, at, 'tank/nextcloud') },
 	{
 		sleep: 6.7,
 		wake: 6.1,
 		cause: at => sourceCause('txg', 'ZFS txg sync', at, 'txg 48377 · 36 KiB flushed (3 syncs)'),
 		also: at => [sourceCause('journal', 'cron', at, 'cron.service · (root) CMD (/usr/local/bin/backup.sh)', 'medium')],
 	},
-	{ sleep: 5, wake: 4.2, cause: at => fileCause('php-fpm', PHP_FPM_IDENTITY, at, 'tank/nextcloud') },
+	{ sleep: 5, wake: 4.2, cause: at => fileCause('apache2', NEXTCLOUD_IDENTITY, at, 'tank/nextcloud') },
 	{
 		sleep: 3.9,
 		wake: (now - SCRUB_FIRED - 40) / H,
@@ -761,7 +762,7 @@ setKbState(db, {
 
 // Continuous IO sessions (#84) for the timeline's PROCESS track. Some are timed
 // to straddle a wake instant above and carry the same identity the wake was
-// attributed to (php-fpm, smbd) — those are the runs that spun the pool up, and
+// attributed to (apache2, smbd) — those are the runs that spun the pool up, and
 // the track paints them as such. The rest are ordinary activity on a pool that
 // was already awake, so the track has both to tell apart.
 // Sessions resolve to an attribution identity (#78) so the process track can
@@ -827,8 +828,8 @@ flushIoSessions(db, [
 	// resolve to one identity row: a process that woke a pool and then kept
 	// working is one thing, and the detail panel's totals only read correctly
 	// (#171) if its sessions and its wakes hang off the same identity.
-	ses('php-fpm', NEXTCLOUD_CONTAINER, 'tank', 'tank/nextcloud', WAKE_PHP_1 - 20, WAKE_PHP_1 + 300, PHP_FPM_IDENTITY),
-	ses('php-fpm', NEXTCLOUD_CONTAINER, 'tank', 'tank/nextcloud', WAKE_PHP_2 - 15, WAKE_PHP_2 + 120, PHP_FPM_IDENTITY),
+	ses('apache2', NEXTCLOUD_CONTAINER, 'tank', 'tank/nextcloud', WAKE_PHP_1 - 20, WAKE_PHP_1 + 300, NEXTCLOUD_IDENTITY),
+	ses('apache2', NEXTCLOUD_CONTAINER, 'tank', 'tank/nextcloud', WAKE_PHP_2 - 15, WAKE_PHP_2 + 120, NEXTCLOUD_IDENTITY),
 	ses('smbd', '', 'tank', 'tank/shared', WAKE_SMBD - 40, WAKE_SMBD + 600, SMBD_IDENTITY),
 	// Ordinary activity on an already-awake pool — no wake attributed to these.
 	ses('plexmediaserver', 'ix-plex-plex-1', 'tank', 'tank/shared', now - 20 * H, now - 20 * H + 2400, {
