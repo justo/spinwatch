@@ -493,13 +493,12 @@ over `wss://<rig>/api/current`, authenticated with the probe's key, and send the
 answer. The job must be listed and `RUNNING`. That is what `jobs.Store.Seeded`
 relies on when it marks an unlisted job `LOST` on each reconnect.
 
-## 21. A metadata-only txg with nothing in view is a configuration change — #595
+## 21. Background work that writes metadata-only txgs — #595
 
 `causes/txg.ts` names a committed txg that writes with `ndirty` 0 a `ZFS metadata
-sync`. When no snapshot or ZFS maintenance on the pool explains it, its guidance
-blames a configuration change. The rig showed which commands write such txgs, and
-that file writes and deletes never do. It cannot show background ZFS work with no
-command behind it. **The array**, on a pool that is asleep. **The loop wakes
+sync`. The rig showed that snapshots, dataset changes and scrubs write such txgs.
+The array capture can identify which background ZFS work produces the same pattern.
+Use **the array**, on a pool that is asleep. **The loop wakes
 nothing** (procfs and the in-memory zevent ring). **`zpool history` may wake the
 array**, since the history object is on the pool: run it afterwards, once the
 drives are awake anyway.
@@ -515,8 +514,8 @@ done
 ```
 
 Leave it a day, then send its output with `events-$P.txt` and, once the drives
-are awake, `zpool history -il $P` for the same hours. A line with no command or
-event near it is background work, and the guidance needs another branch.
+are awake, `zpool history -il $P` for the same hours. Look for flushes with no
+command or event nearby to investigate as possible background work.
 
 ## What happens to a sample
 

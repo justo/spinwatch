@@ -14,8 +14,7 @@ import type { WakeAttribution } from '../../../db';
 
 export const TXG_ATTRIBUTION_LABEL = 'ZFS txg sync';
 export const TXG_GUIDANCE_ID = 'zfs-txg-sync';
-// ndirty 0: no file data, only a sync task's metadata (#542).
-// UNVALIDATED(#595): background ZFS work would read as a configuration change.
+// ndirty 0 records a write without dirty bytes in the initial txg accounting (#542).
 export const TXG_METADATA_LABEL = 'ZFS metadata sync';
 export const TXG_METADATA_GUIDANCE_ID = 'zfs-metadata-sync';
 
