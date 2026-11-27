@@ -2,19 +2,20 @@ name: Release
 
 # The one path to a published image. Run it from the Actions tab.
 #
-#   resolve → ci + security → build → promote → publish → tag
+#   resolve → ci + security → build → promote → publish → tag → cleanup
 #
 # Leave `version` blank for an ordinary release: whatever is on develop becomes
 # `edge`. Do this as often as you like — every PR, or every third.
 #
 # Set `version` to cut a real release, which moves `latest` (a pre-release such
-# as 0.2.0-rc.1 does not). That additionally writes a version-bump
-# commit to develop, bakes the version into the image, adds a version tag, and
-# drafts a GitHub Release from that version's CHANGELOG.md section — which must
-# already be on develop.
+# as 0.2.0-rc.1 does not). That additionally makes a version-bump commit, bakes
+# the version into the image, adds a version tag, and drafts a GitHub Release
+# from that version's CHANGELOG.md section — which must already be on develop.
 #
-# Nothing is uploaded until main has already moved, so a failed build cannot
-# leave a half-released state: the run stops at `build` and main is untouched.
+# The bump commit is what CI, Security and Build check, but it waits on a
+# temporary `release/vX.Y.Z` branch and reaches develop only in `promote`, with
+# main, in one atomic push. A failed gate leaves develop, main and the registry
+# untouched.
 on:
   workflow_dispatch:
     inputs:
@@ -45,6 +46,7 @@ jobs:
     outputs:
       sha: ${{ steps.r.outputs.sha }}
       short: ${{ steps.r.outputs.short }}
+      bumped: ${{ steps.bump.outputs.bumped }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -87,10 +89,11 @@ jobs:
             exit 1
           fi
 
-      # The version-bump commit. It lands on develop *before* anything is built,
-      # so the released commit contains its own version — the tag, the VERSION
-      # file and what /api/system reports all name the same thing.
+      # The released commit contains its own version, so the tag, the VERSION
+      # file and /api/system all agree. It is parked on a temporary branch, not
+      # ref, until every gate has passed — see `promote`.
       - name: Bump version
+        id: bump
         if: inputs.version != ''
         env:
           VERSION: ${{ inputs.version }}
@@ -101,11 +104,20 @@ jobs:
             echo "::notice::VERSION already reads $VERSION — nothing to bump."
             exit 0
           fi
+          if ! git ls-remote --exit-code --heads origin "$REF" > /dev/null; then
+            echo "::error::$REF is not a branch, so there is nowhere to land the version bump. Release a branch, or set VERSION on $REF first."
+            exit 1
+          fi
+          if git ls-remote --exit-code --heads origin "release/v$VERSION" > /dev/null; then
+            echo "::error::branch release/v$VERSION is left over from an earlier run — delete it and re-run."
+            exit 1
+          fi
           echo "$VERSION" > VERSION
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -qam "release: v$VERSION"
-          git push origin "HEAD:$REF"
+          git push origin "HEAD:refs/heads/release/v$VERSION"
+          echo "bumped=true" >> "$GITHUB_OUTPUT"
 
       # Pin the commit *after* any bump, and once only. Every later job builds
       # and publishes this exact SHA, so a merge landing on develop mid-run
@@ -174,11 +186,24 @@ jobs:
           fetch-depth: 0
 
       # A plain (non-forced) push is itself the fast-forward check — git rejects
-      # anything else. Note this push does NOT trigger any workflow: pushes made
-      # with GITHUB_TOKEN never do. That is what we want, since publish is an
-      # explicit downstream job.
+      # anything else. With a version bump, ref moves too, atomically: both
+      # branches or neither. Pushes made with GITHUB_TOKEN trigger no workflow.
       - name: Push to main
-        run: git push origin ${{ needs.resolve.outputs.sha }}:refs/heads/main
+        env:
+          SHA: ${{ needs.resolve.outputs.sha }}
+          REF: ${{ inputs.ref }}
+          BUMPED: ${{ needs.resolve.outputs.bumped }}
+        run: |
+          set -euo pipefail
+          if [ "$BUMPED" != "true" ]; then
+            git push origin "$SHA:refs/heads/main"
+            exit 0
+          fi
+          git fetch --no-tags origin "release/v${{ inputs.version }}"
+          if ! git push --atomic origin "$SHA:refs/heads/main" "$SHA:refs/heads/$REF"; then
+            echo "::error::$REF or main moved during the run, so the bump no longer fast-forwards it. Nothing was published; re-run."
+            exit 1
+          fi
 
   # Same commit, same build cache — this resolves the layers built above and
   # uploads them, rather than compiling anything a second time.
@@ -240,3 +265,19 @@ jobs:
             --title "v$VERSION" \
             "${prerelease[@]}"
           echo "Draft release v$VERSION created — review it and publish." >> "$GITHUB_STEP_SUMMARY"
+
+  # Runs however the release ended, so a failed gate does not leave the
+  # bump branch behind to block the next run.
+  cleanup:
+    name: Remove bump branch
+    if: always() && needs.resolve.outputs.bumped == 'true'
+    needs: [resolve, ci, security, build, promote, publish, tag]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+      - name: Delete release/v${{ inputs.version }}
+        run: git push origin --delete "release/v${{ inputs.version }}"
