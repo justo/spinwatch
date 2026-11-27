@@ -132,12 +132,32 @@ describe('a txg flush is the mechanism of a write seen before it', () => {
 		}
 	});
 
-	// A snapshot's own txg carries no dirty data, so the probe never records it:
-	// a recorded flush beside a snapshot is someone else's writes.
-	test('a snapshot claims no recorded flush', () => {
-		const snap = attr({ process_name: 'ZFS snapshot', source: 'zfs', confidence: 'high', dataset: 'tank/a', ...at(9) });
-		const rows = run([txg(8, 1), snap]);
-		expect(byName(rows, 'ZFS txg sync').is_primary).toBe(true);
+	test('a snapshot is the cause of the flush that commits it', () => {
+		for (const op of ['ZFS snapshot', 'ZFS snapshot destroy']) {
+			const snap = attr({ process_name: op, source: 'zfs', confidence: 'high', dataset: 'tank/a', ...at(9) });
+			const rows = run([txg(8, 1), snap]);
+			expect(byName(rows, op).is_primary).toBe(true);
+			expect(byName(rows, 'ZFS txg sync').relation).toBe('flush');
+		}
+	});
+
+	test('a snapshot on another pool, or after the flush, explains nothing', () => {
+		for (const over of [
+			{ dataset: 'pool2/a', ...at(9) },
+			{ dataset: 'tank/a', ...at(7) },
+		]) {
+			const snap = attr({ process_name: 'ZFS snapshot', source: 'zfs', confidence: 'high', ...over });
+			const rows = run([txg(8, 1), snap]);
+			expect(byName(rows, 'ZFS txg sync').is_primary).toBe(true);
+			expect(byName(rows, 'ZFS txg sync').relation).toBeUndefined();
+		}
+	});
+
+	test('a scrub is no writer, so it does not explain a flush', () => {
+		const rows = run([
+			txg(8, 1),
+			attr({ process_name: 'ZFS scrub', source: 'zfs', confidence: 'high', dataset: 'tank', ...at(9) }),
+		]);
 		expect(byName(rows, 'ZFS txg sync').relation).toBeUndefined();
 	});
 

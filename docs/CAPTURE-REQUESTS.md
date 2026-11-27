@@ -233,7 +233,7 @@ The flush carrying a write was always sampled after it, 2.2–9.3s later, so the
 ordering holds. In half the trials the previous trial's `rm` flushed 1–1.5s
 before the write: a delete is no fanotify write, so an unseen writer, and the
 rule declined to credit the write, which is right on a pool that was asleep.
-A `zfs snapshot` commits with `ndirty` 0 and is never recorded (#542). What is
+A `zfs snapshot` commits with `ndirty` 0; since #542 the probe records it and the snapshot explains its flush. What is
 left is the array's: that the first flush in the window is the one that woke it.
 
 **Open — the tie band** (`stages/selectPrimary.ts`). A tie is an exact second.

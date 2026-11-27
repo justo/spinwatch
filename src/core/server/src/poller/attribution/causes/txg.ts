@@ -1,11 +1,11 @@
 // ZFS txg cause classifier.
 //
-// Turns the probe's committed-dirty txg samples into a wake attribution. A txg
-// sync flushes pending writes to disk; when it lands after a drive has parked it
+// Turns the probe's committed txg samples into a wake attribution. A txg sync
+// flushes pending writes to disk; when it lands after a drive has parked it
 // spins the drive back up with no userspace file op behind it. The probe only
-// records txgs that actually flushed dirty data, so a sample in the window means
-// "a pending write flush woke it" rather than "an external poll woke it" (which
-// the journal cause explains instead).
+// records txgs that wrote — file data or a sync task's metadata (#542) — so a
+// sample in the window means "a flush woke it" rather than "an external poll
+// woke it" (which the journal cause explains instead).
 //
 // Sibling of ./zfs — a non-file cause is a file here plus a call in the poll
 // loop, with no change to the file-event pipeline.
@@ -16,7 +16,7 @@ import type { WakeAttribution } from '../../../db';
 export const TXG_ATTRIBUTION_LABEL = 'ZFS txg sync';
 export const TXG_GUIDANCE_ID = 'zfs-txg-sync';
 
-// buildTxgAttributions collapses the window's dirty txg syncs into one
+// buildTxgAttributions collapses the window's txg syncs into one
 // attribution: they are the same cause (a write flush), differing only in how
 // much each wrote. A sync seen before the wake is a strong cause (high); one
 // seen only after likely committed writes issued after the spin-up (low).

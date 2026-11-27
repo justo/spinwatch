@@ -2,13 +2,16 @@
 // so a writer seen on the flushing pool is the cause and the flush its mechanism.
 
 import type { WakeAttribution } from '../../../db';
+import { SNAPSHOT_OP_LABEL } from '../causes/snapshot';
 
-// Only file writes: a snapshot's txg reports no dirty data, so the probe never
-// records it, and a recorded flush is never a snapshot's (#542).
+const SNAPSHOT_LABELS = new Set<string>(Object.values(SNAPSHOT_OP_LABEL));
+
+// A file write, or a snapshot: its sync task commits a txg the probe records (#542).
 // The dataset must resolve, or a boot-pool write would claim this pool's flush.
 function writesTo(a: WakeAttribution, pool: string): boolean {
-	if ((a.source ?? 'file') !== 'file' || a.write_count === 0) return false;
-	return a.dataset?.split('/')[0] === pool;
+	const source = a.source ?? 'file';
+	const writes = source === 'file' ? a.write_count > 0 : source === 'zfs' && SNAPSHOT_LABELS.has(a.process_name);
+	return writes && a.dataset?.split('/')[0] === pool;
 }
 
 // txg row index → the writers it may have committed. A txg's time is a probe

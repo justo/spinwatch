@@ -22,7 +22,7 @@ const defaultPollInterval = 5 * time.Second
 type readFn func(pool string) (string, error)
 
 // Sensor periodically reads each pool's txgs kstat and records newly-committed
-// txgs that flushed dirty data into a Store, stamped with wall-clock time. It
+// txgs that wrote to disk into a Store, stamped with wall-clock time. It
 // satisfies the probe's sensor contract (Name + Run).
 type Sensor struct {
 	store    *Store
@@ -91,8 +91,10 @@ func (s *Sensor) sample() {
 			continue
 		}
 		for _, row := range rows {
-			if row.State != committed || row.Ndirty == 0 {
-				continue // only committed txgs that flushed dirty data are causes
+			// Not ndirty: a sync task (snapshot, zfs set, destroy) writes with ndirty 0,
+			// and an idle txg writes nothing (#542).
+			if row.State != committed || row.Nwritten == 0 {
+				continue
 			}
 			if row.Txg <= last {
 				continue // already recorded on an earlier poll
@@ -105,7 +107,7 @@ func (s *Sensor) sample() {
 				Nwritten: row.Nwritten,
 				At:       now,
 			})
-			s.log.Debug("txg sync sampled", "pool", pool, "txg", row.Txg, "ndirty", row.Ndirty)
+			s.log.Debug("txg sync sampled", "pool", pool, "txg", row.Txg, "ndirty", row.Ndirty, "nwritten", row.Nwritten)
 		}
 	}
 }
