@@ -493,6 +493,27 @@ over `wss://<rig>/api/current`, authenticated with the probe's key, and send the
 answer. The job must be listed and `RUNNING`. That is what `jobs.Store.Seeded`
 relies on when it marks an unlisted job `LOST` on each reconnect.
 
+## 21. A metadata-only txg with nothing in view is a configuration change — #595
+
+`causes/txg.ts` names a committed txg that writes with `ndirty` 0 a `ZFS metadata
+sync`. When no snapshot or ZFS maintenance on the pool explains it, its guidance
+blames a configuration change. The rig showed which commands write such txgs, and
+that file writes and deletes never do. It cannot show background ZFS work with no
+command behind it. **The array**, on a pool that is asleep. **Wakes nothing**:
+procfs, the zevent ring and pool history are all in memory or on the boot pool.
+
+```sh
+P=<pool>; seen=0
+while :; do
+  awk -v s=$seen -v t=$(date +%s) 'NR>1&&$3=="C"&&$1>s&&$4==0&&$6>0{print t, $1, $6}' /proc/spl/kstat/zfs/$P/txgs
+  seen=$(awk 'NR>1&&$3=="C"{t=$1} END{print t}' /proc/spl/kstat/zfs/$P/txgs); sleep 5
+done
+```
+
+Leave it a day, then send its output beside `zpool history -il $P` and
+`zpool events -v $P` for the same hours. A line with no command or event near it
+is background work, and the guidance needs another branch.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

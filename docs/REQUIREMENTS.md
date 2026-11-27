@@ -195,7 +195,7 @@ Query ZFS maintenance activity (scrub / resilver / trim) around a wake. These ta
 
 ### `GET /zfs/txgs`
 
-Query committed ZFS transaction groups that flushed dirty (pending-write) data around a wake. Distinguishes a write-flush wake from an external-poll wake (the latter explained by `/journal/query`). Only committed txgs with `ndirty > 0` are recorded; samples are stamped with wall-clock time, not the txg's monotonic birth.
+Query committed ZFS transaction groups that wrote to disk around a wake. Distinguishes a flush wake from an external-poll wake (the latter explained by `/journal/query`). Only committed txgs with `nwritten > 0` are recorded, and `ndirty` is 0 for one that carried only a sync task's metadata (a snapshot, a property set, a scrub's progress); samples are stamped with wall-clock time, not the txg's monotonic birth.
 
 **Query params:** `woken_at` (unix timestamp, required) · `window_seconds` (default 30, capped at 300) · `pool` (optional; omit for all pools)
 

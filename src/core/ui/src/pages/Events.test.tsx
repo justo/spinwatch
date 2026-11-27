@@ -170,7 +170,7 @@ describe('Events', () => {
 		await userEvent.click(screen.getByText('smbd'));
 
 		expect(await screen.findByTestId('relation-tie')).toHaveTextContent('As likely as the primary');
-		expect(screen.getByTestId('relation-flush')).toHaveTextContent('Committed the writes above');
+		expect(screen.getByTestId('relation-flush')).toHaveTextContent('Committed the change above');
 		expect(screen.getAllByTestId(/^relation-/)).toHaveLength(2);
 	});
 

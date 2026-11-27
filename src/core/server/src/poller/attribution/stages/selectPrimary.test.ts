@@ -168,12 +168,12 @@ describe('a txg flush is the mechanism of a write seen before it', () => {
 		expect(byName(rows, META).relation).toBeUndefined();
 	});
 
-	test('a scrub is no writer, so it does not explain a flush', () => {
-		const rows = run([
-			meta(8, 1),
-			attr({ process_name: 'ZFS scrub', source: 'zfs', confidence: 'high', dataset: 'tank', ...at(9) }),
-		]);
-		expect(byName(rows, META).relation).toBeUndefined();
+	test('a scrub writes scan state, not file data: it explains a metadata flush only', () => {
+		const scrub = attr({ process_name: 'ZFS scrub', source: 'zfs', confidence: 'high', ...at(9) });
+		const rows = run([meta(8, 1), scrub]);
+		expect(byName(rows, 'ZFS scrub').is_primary).toBe(true);
+		expect(byName(rows, META).relation).toBe('flush');
+		expect(byName(run([txg(8, 1), scrub]), 'ZFS txg sync').relation).toBeUndefined();
 	});
 
 	test('two writers before one flush are equally its cause', () => {

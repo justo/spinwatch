@@ -153,8 +153,8 @@ const RELATION_NOTE: Record<'tie' | 'flush', { text: string; title: string }> = 
 		title: 'Just as close to the wake: the evidence cannot tell it apart from the primary',
 	},
 	flush: {
-		text: 'Committed the writes above, not a cause of its own',
-		title: 'A ZFS transaction-group flush is how a write reaches the disk',
+		text: 'Committed the change above, not a cause of its own',
+		title: 'A ZFS transaction-group flush is how a write or a ZFS operation reaches the disk',
 	},
 };
 
