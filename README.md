@@ -1,9 +1,4 @@
-<h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.png">
-    <img src="docs/images/logo-light.png" alt="SpinWatch" width="400">
-  </picture>
-</h1>
+# SpinWatch
 
 **A TrueNAS SCALE app that tracks the power state of your hard drives and identifies what caused each change.**
 
