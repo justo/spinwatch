@@ -73,15 +73,14 @@ describe('paletteFor tinting', () => {
 		};
 		for (const sev of ['normal', 'warning', 'critical'] as const) {
 			const ramp = ['active', 'idle', 'idle_c', 'standby', 'sleep'].map(k => luma(paletteFor(k, sev).fill));
-			// Non-increasing, not strictly decreasing: active and idle share a step.
+			// Non-increasing, not strictly decreasing: tinted ramps share active and idle.
 			for (let i = 1; i < ramp.length; i++) expect(ramp[i - 1]).toBeGreaterThanOrEqual(ramp[i]);
 		}
 	});
 
-	// ATA CHECK POWER MODE answers 0xFF for both, so grading them apart would
-	// colour the chart by a distinction the reading does not make.
-	it('paints active and idle identically in every ramp', () => {
-		for (const sev of ['normal', 'warning', 'critical'] as const) {
+	it('paints active brighter than idle on the normal ramp only', () => {
+		expect(paletteFor('active')).not.toEqual(paletteFor('idle'));
+		for (const sev of ['warning', 'critical'] as const) {
 			expect(paletteFor('active', sev)).toEqual(paletteFor('idle', sev));
 		}
 	});
