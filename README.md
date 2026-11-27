@@ -1,13 +1,14 @@
 # SpinWatch
 
-**A TrueNAS SCALE app that tracks the power state of your hard drives and identifies what caused each change.**
+**A TrueNAS SCALE app that tracks hard drive power state and helps you identify what wakes your drives.**
 
-SpinWatch records when each drive spins down and when it wakes, and names what woke it:
-the process, file and app, or the ZFS, TrueNAS or system task behind it. It runs as an
-app on the NAS and has a web UI.
+SpinWatch runs on your NAS and shows when each drive spins down, what woke it, and
+what keeps it awake. Its web UI brings drive activity, processes, apps, and ZFS and
+TrueNAS jobs together on one timeline.
 
-It only observes. Checking a drive's power state does not wake it, and SpinWatch changes
-nothing on the NAS unless you ask it to.
+SpinWatch checks drive power state without waking the drives.
+
+[Install on TrueNAS before catalog availability](#deploying-to-truenas-scale)
 
 ![A pool's 24-hour timeline: its power state, the processes and maintenance doing I/O, and a tooltip naming the Nextcloud app whose apache2 woke the pool](docs/images/timeline.png)
 
@@ -16,18 +17,13 @@ nothing on the NAS unless you ask it to.
 - **A timeline per pool and drive.** Active, idle and standby, each wake, the processes
   doing I/O, scrubs and scheduled tasks, all on one axis. Drives that report EPC states
   (`IDLE_A/B/C`, `STANDBY_Y`) show those too.
-- **A page per drive with its power use.** The drive database has wattage data for
-  roughly 900 HDD models. The Drives page prices each drive's time active, idle, in
-  low-power modes and in standby to estimate its draw and the energy standby saved, by
-  day, month or all time, next to the processes doing I/O on its pool.
-- **A cause for every wake.** The process that touched the pool, the file it opened, and
-  the TrueNAS app or container it runs in. Wakes with no file access are traced to a
-  scrub, resilver or trim, a snapshot, a SMART test, a host daemon, or a TrueNAS
-  scheduled task (snapshot, replication, cloud sync, rsync, scrub, cron). Each wake also
-  shows whether the drive actually read or wrote data, and which SMB clients were
-  connected.
-- **What keeps drives awake**, not only what woke them: I/O is tracked continuously
-  between wakes.
+- **Power estimates per drive.** The Power page estimates how much energy each drive
+  used and how much standby saved across the selected time range. It uses drive model
+  data where available and shows the basis for each estimate.
+- **Wake causes and ongoing I/O.** When the evidence is available, SpinWatch identifies
+  the process, file or app involved, or a background task such as a scrub, snapshot,
+  SMART test or replication job. It shows whether data moved, which SMB clients
+  were connected, and which processes kept doing I/O between wakes.
 - **Explanations.** Known causes come with what the program is, why it touches disks,
   and what you can do about it.
 - **Sleep inspection.** One page per pool listing everything that decides whether it can
@@ -45,10 +41,9 @@ nothing on the NAS unless you ask it to.
   drive temperatures in TrueNAS, and SMART health alerts checked weekly.
 - **Sleep now.** Put a drive or a whole pool into standby from the UI.
 
-Drives and pools are discovered from TrueNAS and follow disk replacements. Pick which
-pools to monitor in Settings. There is also a REST API with API keys, HTTPS using a
-certificate TrueNAS already manages ([`docs/HTTPS.md`](docs/HTTPS.md)), logs from both
-containers in one page, and database backup and restore.
+Drive discovery follows disk replacements in TrueNAS. SpinWatch also has a REST API
+with API keys, a combined log view, and database backup and restore. It can serve HTTPS
+using a certificate TrueNAS already manages. [HTTPS setup](docs/HTTPS.md)
 
 ![One drive's last 24 hours: power state, estimated draw with the energy standby saved shaded, disk activity, the processes doing I/O, and each wake's cause](docs/images/power.png)
 
@@ -56,44 +51,60 @@ containers in one page, and database backup and restore.
 
 ## Requirements
 
-- **TrueNAS SCALE 25.04 or 25.10.** 27 is supported ahead of its release in December
-  2026. See [`docs/PLATFORM-SUPPORT.md`](docs/PLATFORM-SUPPORT.md).
+- **TrueNAS SCALE 25.04, 25.10 or 27.** See the [platform support policy](docs/PLATFORM-SUPPORT.md).
 - **SATA hard drives on the motherboard's own ports.** SATA drives behind an HBA in IT
   mode should work but are untested.
 - **A TrueNAS API key**, ideally for a user with the `READONLY_ADMIN` role. The setup
   page walks you through creating one.
-- **A CPU from roughly 2011 or later** (x86-64-v2). Some budget chips lack it, notably
-  the AMD processors in the HP MicroServer N40L/N54L. On those the app exits at startup
-  and says why.
+- **An x86-64 CPU with x86-64-v2 support.** Some older CPUs lack it, including the AMD
+  processors in the HP MicroServer N40L/N54L.
 
 **Not supported:** TrueNAS CORE, releases older than 25.04, SAS drives
 ([#355](https://github.com/justo/spinwatch/issues/355)), USB drives, hardware RAID
 volumes, and more than one NAS per install. SSDs and NVMe drives are ignored.
 
-## Install
+## Deploying to TrueNAS SCALE
 
-1. In TrueNAS, go to **Apps → Discover Apps → ⋮ → Install via YAML** and paste in
-   [`infra/docker-compose.yml`](infra/docker-compose.yml).
-2. Open `http://<your-nas>:7070`, create the admin account, and paste in the TrueNAS
-   API key.
+Install SpinWatch as a **Custom App** using Docker Compose while catalog support
+is in development. [Follow the catalog issue](https://github.com/justo/spinwatch/issues/44).
 
-**To update**, redeploy the app; it pulls `latest`, the newest stable release. Set
-`SPINWATCH_TAG=edge` to follow every build instead. **To pin or roll back**, set
-`SPINWATCH_TAG` to a version or `sha-<short>` tag ([`docs/RELEASING.md`](docs/RELEASING.md)).
-An upgrade that changes the database first saves a copy in `backups/` beside it. An
-older version that has this check refuses to start on the upgraded database, and its
-log names that copy and how to restore it; versions released before it have no such
-check ([Rolling back](docs/RELEASING.md#rolling-back)).
+1. Open **Apps** in TrueNAS and choose an Apps pool if prompted.
+2. **If the container packages are private**, sign in under **Apps → Configuration →
+   Sign-in to a Docker registry**. Add `https://ghcr.io` as **Other Registry**.
+   Use a GitHub account with access to both the `core` and `probe` packages, and
+   enter a classic personal access token with `read:packages` as the password.
+   Public packages can be pulled anonymously.
+   [TrueNAS registry setup](https://apps.truenas.com/getting-started/initial-setup/#signing-in-to-a-docker-registry)
+   · [GitHub Container Registry authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)
+3. Go to **Discover Apps → ⋮ → Install via YAML**. Name the app `spinwatch` and copy the
+   entire Compose file into **Custom Config**. If port `7070` is already in use, change
+   the `published:` port under `core` and use that port in the next step. Click **Save**.
+   [`infra/docker-compose.yml`](infra/docker-compose.yml)
+4. When the app is **Running**, open `http://mynas:7070` on your local network.
+   Replace `mynas` with your NAS hostname or IP address. Create the SpinWatch
+   admin account as soon as the page is available.
+5. Follow the setup wizard to connect to TrueNAS with an API key. Use a dedicated
+   TrueNAS user with the `READONLY_ADMIN` role for monitoring. Once connected,
+   SpinWatch discovers your drives and pools. Choose which pools to monitor in
+   **Settings**. [First-run setup](docs/AUTH.md#first-run)
 
-Optional settings are listed in [`.env.example`](.env.example): the port, HTTPS, a
-dedicated IP, and `AUTH_RESET` for a forgotten password ([`docs/AUTH.md`](docs/AUTH.md)).
+Keep SpinWatch on a trusted network. See the [security guide](SECURITY.md#running-spinwatch-safely)
+and the [available deployment settings](.env.example).
 
-SpinWatch is meant for a trusted home network. Don't expose it to the internet.
+### Updating or pinning a version
+
+Both images default to `latest`, which tracks stable releases. To pull newer images,
+select the running app under **Apps → Installed**, click **Edit**, and save the
+existing YAML. This redeploys the app and keeps its history and settings. To pin
+a version, edit both `image:` lines to use the same published version or
+`sha-<short>` tag. Check the database restore instructions before rolling back
+across an upgrade that migrated the database. [Image tags](docs/RELEASING.md#images)
+· [Rolling back](docs/RELEASING.md#rolling-back)
 
 ## Before you remove SpinWatch
 
-If you applied the spin-down fix, undo it on the **Patches** page first. Removing
-SpinWatch does not remove it.
+If you applied the spin-down fix, undo it on the **System Patches** page before
+deleting the app. TrueNAS keeps the fix's startup script and cron job after app removal.
 
 ### Uninstalling the fix by hand
 
@@ -133,12 +144,13 @@ network port.
 - **The probe needs real privilege** to see file access and talk to drives: three added
   capabilities, the host PID namespace, `/dev`, and `/mnt` read-only. It does not run
   `privileged`, and neither container mounts the Docker socket.
-- **TrueNAS access is read-only.** A `READONLY_ADMIN` key can't change anything.
+- **Monitoring uses read-only TrueNAS access.** Use a `READONLY_ADMIN` key to limit
+  what SpinWatch can do through the TrueNAS API.
 - **Write access is separate and optional.** Only the 25.10 fix uses it, through a
   second key you enter if you want SpinWatch to apply the fix for you. That key can run
   commands as root on the NAS, and you can delete it at any time.
-- **Nothing leaves the NAS.** History is kept in SQLite on a local volume. There is no
-  telemetry.
+- **History stays on the NAS.** SpinWatch keeps it in SQLite on a local volume and
+  sends no telemetry.
 
 More in [`SECURITY.md`](SECURITY.md) and
 [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md).
