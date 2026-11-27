@@ -150,7 +150,7 @@ The core service reports it via `/api/system`
 
 ## Deploying to the NAS
 
-See [the README](../README.md#deploying-to-truenas-scale). In short: TrueNAS pulls
+See [the README](../README.md#installation). In short: TrueNAS pulls
 from GHCR, and you redeploy from the Apps UI to pick up a new build.
 
 ### Which compose file the app actually runs
