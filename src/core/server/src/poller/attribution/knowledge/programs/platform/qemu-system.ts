@@ -12,7 +12,7 @@ export const qemu: Program = {
 		{
 			id: 'comm',
 			process: 'qemu-system-x86',
-			verifiedIn: ['TS-25.10.7'],
+			verifiedIn: ['TS-25.10.7', 'TS-27.0.0-RC.1'],
 			source: [
 				'https://github.com/truenas/middleware/blob/TS-25.10.7/src/middlewared/middlewared/plugins/vm/supervisor/domain_xml.py#L70',
 				'https://github.com/truenas/middleware/blob/TS-25.10.7/src/middlewared/middlewared/plugins/vm/devices/storage_devices.py#L90',

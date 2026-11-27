@@ -97,6 +97,22 @@ func TestParse_CapturedZedDaemonAndLogger(t *testing.T) {
 	}
 }
 
+func TestParse_CapturedZedLoggerWithoutUnit(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(captureDir, "zed-27.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := parse(data, 0)
+	if len(got) != 3 {
+		t.Fatalf("got %d entries, want all three ZED records", len(got))
+	}
+	for _, entry := range got {
+		if entry.Comm != "zed" {
+			t.Errorf("ZED record not attributed to zed: %+v", entry)
+		}
+	}
+}
+
 func TestParse_CapturedSmartTestCron(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(captureDir, "smart-test-cron.json"))
 	if err != nil {

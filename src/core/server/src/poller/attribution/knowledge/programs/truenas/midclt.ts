@@ -3,6 +3,7 @@ import type { Program } from '../../types';
 export const midclt: Program = {
 	id: 'midclt',
 	label: 'TrueNAS middleware command line',
+	displayName: 'midclt',
 	category: 'system',
 	expected: true,
 	advice:

@@ -10,6 +10,7 @@ export const sshd: Program = {
 	docsUrl: 'https://www.truenas.com/docs/scale/25.10/scaletutorials/systemsettings/services/sshservicescale/',
 	signatures: [
 		{
+			// 25.x only for pool access: OpenSSH 10 on 27 leaves just the listener as sshd.
 			id: 'comm',
 			process: 'sshd',
 			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.7', 'TS-27.0.0-RC.1'],
@@ -20,9 +21,15 @@ export const sshd: Program = {
 				'https://github.com/truenas/middleware/blob/TS-25.10.7/src/middlewared/middlewared/etc_files/local/ssh/sshd_config.mako#L45',
 			],
 		},
+		{
+			// Logins and internal-sftp transfers, observed on the 27.0.0-RC.1 rig.
+			id: 'session',
+			process: 'sshd-session',
+			verifiedIn: ['TS-27.0.0-RC.1'],
+		},
 	],
 	fixtures: {
-		match: [{ process: 'sshd' }],
-		noMatch: [{ process: 'sshd-helper' }],
+		match: [{ process: 'sshd' }, { process: 'sshd-session' }],
+		noMatch: [{ process: 'sshd-helper' }, { process: 'sshd-auth' }],
 	},
 };

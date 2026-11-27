@@ -11,18 +11,15 @@ export const zed: Program = {
 	docsUrl: 'https://openzfs.github.io/openzfs-docs/man/master/8/zed.8.html',
 	signatures: [
 		{
-			id: 'service',
+			// No cgroup: on 27 most of ZED's logger records reach the journal with no unit.
+			id: 'comm',
 			process: 'zed',
-			cgroupPath: '/system.slice/zfs-zed.service',
-			verifiedIn: ['TS-25.10.7'],
+			verifiedIn: ['TS-25.10.7', 'TS-27.0.0-RC.1'],
 			source: ['https://github.com/truenas/zfs/blob/TS-25.10.7/etc/systemd/system/zfs-zed.service.in#L8'],
 		},
 	],
 	fixtures: {
-		match: [{ process: 'zed', cgroupPath: '/system.slice/zfs-zed.service' }],
-		noMatch: [
-			{ process: 'zed', cgroupPath: '/system.slice/another.service' },
-			{ process: 'logger', cgroupPath: '/system.slice/zfs-zed.service' },
-		],
+		match: [{ process: 'zed', cgroupPath: '/system.slice/zfs-zed.service' }, { process: 'zed' }],
+		noMatch: [{ process: 'logger', cgroupPath: '/system.slice/zfs-zed.service' }, { process: 'zedd' }],
 	},
 };

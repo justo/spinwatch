@@ -26,7 +26,7 @@ import (
 // the #51 provenance stages rank this evidence against fanotify and txg signals
 // rather than trusting it blindly. (trim is intentionally absent: ZFS TRIM is an
 // SSD operation and is never issued against the rotational drives we watch.)
-// On 25.04+ a SMART test is cron's `cronjob.run` line (`\bcron`; `\b` excludes
+// On 25.10+ a SMART test is cron's `cronjob.run` line (`\bcron`; `\b` excludes
 // "Micron") and middlewared's sudo record, admitted by its unit or by the
 // `midclt` it names (#228).
 //
@@ -98,9 +98,10 @@ func parse(data []byte, selfPID int) []Entry {
 			continue
 		}
 		comm := record.Comm
-		// ZED's event handler calls logger with the zed tag. Keep those records
-		// with the daemon so core can attach ZED guidance to the notification.
-		if comm == "" || (comm == "logger" && record.Unit == "zfs-zed.service" && record.Ident == "zed") {
+		// ZED's handlers log through logger with the zed tag. On 27 most of those
+		// records arrive with no unit, as the logger exits before journald reads it.
+		zedLogger := comm == "logger" && record.Ident == "zed" && (record.Unit == "zfs-zed.service" || record.Unit == "")
+		if comm == "" || zedLogger {
 			comm = record.Ident
 		}
 		entries = append(entries, Entry{

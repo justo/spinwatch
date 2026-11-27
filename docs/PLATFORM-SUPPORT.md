@@ -41,8 +41,8 @@ install only, not upgrade or version selection.
 | Add User has **TrueNAS Access** (a role) | ❌ — Auxiliary Groups | ✅ | not checked |
 
 Citations are in `docs/2026-08-28-truenas-platform-integration-research.md`.
-The S.M.A.R.T. toggle is present in the 25.04 source and documentation. The next two
-rows were read off the 25.04.2.6 rig (#486). The first two rows are why the
+The last four rows were read off the 25.04.2.6 rig (#486, and `smartd` running under
+`smartmontools.service` on 2026-11-27). The `drivetemp` and SMART alert rows are why the
 NAS-137887 patch targets 25.10 only: 25.04 has neither behaviour it stops.
 
 **25.04 was validated on its rig on 2026-11-22 (#486):** first-run setup in a browser to
@@ -106,23 +106,18 @@ does. Intended.
 
 ### System → Services recognition
 
-SpinWatch can show these names and guidance when it captures a matching process.
-Services available on a particular system depend on the TrueNAS release and configuration.
+Checked on the 25.10.7 and 27.0.0-RC.1 rigs on 2026-11-27, with each service started.
+A service gets a knowledge-base entry only if its process can reach the KB: a file
+operation on a watched pool, or a journal line the probe's daemon filter admits.
 
-| Services | Process recognition |
+| Services | Recognised as |
 |---|---|
-| FTP, SMB, NFS, SSH | ProFTPD, Samba and Winbind, kernel NFS and its RPC helpers, OpenSSH |
-| SNMP, UPS | `snmpd`, `upsmon`, `upsd` |
-| iSCSI | SCST daemon and named workers, plus LIO target threads on 27 |
-| S.M.A.R.T. (25.04) | `smartd` under `smartmontools.service` |
+| SMB, NFS | `smbd`, kernel `nfsd` (existing entries) |
+| FTP | `proftpd` |
+| SSH | `sshd` on 25.x; `sshd-session` on 27, where OpenSSH 10 moved logins and SFTP out of `sshd` |
 | S3, WebShare (27) | TrueNAS S3 and WebShare process identities |
-| NVMe-oF (25.10 and 27) | Process recognition remains unavailable. The target runs in the kernel, where the TCP target queues work on shared kernel workers. Identifying its I/O requires evidence beyond the worker's process name. |
-
-Sources for the service lists and the kernel target are the tagged
-[25.04 UI](https://github.com/truenas/webui/blob/TS-25.04.2.6/src/app/enums/service-name.enum.ts),
-[25.10 UI](https://github.com/truenas/webui/blob/TS-25.10.7/src/app/enums/service-name.enum.ts),
-[27 RC.1 UI](https://github.com/truenas/webui/blob/TS-27.0.0-RC.1/src/app/enums/service-name.enum.ts),
-and [NVMe target workqueue](https://github.com/truenas/linux/blob/TS-27.0.0-RC.1/drivers/nvme/target/tcp.c#L2295).
+| iSCSI, NVMe-oF, SNMP, UPS | Not recognised: their processes touch no watched pool, and their journal lines are not admitted. iSCSI on 27.0.0-RC.1 still runs SCST, not LIO |
+| S.M.A.R.T. (25.04 only) | Not recognised: `smartd` is a 25.04-only service and the probe's journal filter does not admit it |
 
 ## Per-release re-verification
 

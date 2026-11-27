@@ -3,6 +3,7 @@ import type { Program } from '../../types';
 export const zpool: Program = {
 	id: 'zpool',
 	label: 'OpenZFS pool command',
+	displayName: 'zpool',
 	category: 'system',
 	expected: true,
 	advice:
@@ -12,7 +13,7 @@ export const zpool: Program = {
 		{
 			id: 'comm',
 			process: 'zpool',
-			verifiedIn: ['TS-25.10.7'],
+			verifiedIn: ['TS-25.10.7', 'TS-27.0.0-RC.1'],
 			source: ['https://github.com/truenas/zfs/blob/TS-25.10.7/cmd/zpool/Makefile.am#L8'],
 		},
 	],
