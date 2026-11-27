@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-**Find out why the hard drives in your TrueNAS SCALE box aren't sleeping.**
+**A TrueNAS SCALE app that tracks the power state of your hard drives and identifies what caused each change.**
 
 SpinWatch records when each drive spins down and when it wakes, and names what woke it:
 the process, file and app, or the ZFS, TrueNAS or system task behind it. It runs as an
