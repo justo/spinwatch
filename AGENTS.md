@@ -1,5 +1,22 @@
 # AGENTS.md
 
+## Git publishing checklist
+
+1. **Before editing**, apply [the branch rules](#which-branch-to-work-on) and
+   check for an open PR for the work. Reuse its head branch when one exists.
+   For new work that needs a new branch, Codex uses
+   `codex/<short-kebab-case-topic>`. Check the branch before the first commit.
+2. **Before committing**, check the effective author and committer with
+   `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT`. Both must use the
+   intended GitHub account's GitHub-provided `@users.noreply.github.com` address.
+   If needed, set that address with `git config --local user.email <address>`
+   and recheck both identities. If an environment override is present, correct
+   it for the commit. Keep private addresses out of logs and replies.
+3. **Before finishing**, push the branch, open or reuse the PR, and apply the
+   required labels. Verify the PR head is the intended commit and mark
+   completed work ready for review. Include the PR URL in the final reply.
+   Follow [the PR rules](#opening-prs) for draft and incomplete work.
+
 ## Commands
 
 ```bash
