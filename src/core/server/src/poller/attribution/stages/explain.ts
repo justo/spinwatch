@@ -3,15 +3,20 @@
 
 import type { WakeAttribution } from '../../../db';
 import { SNAPSHOT_OP_LABEL } from '../causes/snapshot';
+import { TXG_METADATA_LABEL } from '../causes/txg';
 
 const SNAPSHOT_LABELS = new Set<string>(Object.values(SNAPSHOT_OP_LABEL));
 
-// A file write, or a snapshot: its sync task commits a txg the probe records (#542).
+// A file write dirties data, so it explains only a data flush; a snapshot's sync
+// task writes metadata with ndirty 0, so only a metadata one (#542).
 // The dataset must resolve, or a boot-pool write would claim this pool's flush.
-function writesTo(a: WakeAttribution, pool: string): boolean {
+function writesTo(a: WakeAttribution, flush: WakeAttribution): boolean {
 	const source = a.source ?? 'file';
-	const writes = source === 'file' ? a.write_count > 0 : source === 'zfs' && SNAPSHOT_LABELS.has(a.process_name);
-	return writes && a.dataset?.split('/')[0] === pool;
+	const metadata = flush.process_name === TXG_METADATA_LABEL;
+	const writes = metadata
+		? source === 'zfs' && SNAPSHOT_LABELS.has(a.process_name)
+		: source === 'file' && a.write_count > 0;
+	return writes && a.dataset?.split('/')[0] === flush.pool;
 }
 
 // txg row index → the writers it may have committed. A txg's time is a probe
@@ -22,9 +27,7 @@ export function flushExplainers(attrs: WakeAttribution[]): Map<number, number[]>
 	const out = new Map<number, number[]>();
 	attrs.forEach((t, ti) => {
 		if (t.source !== 'txg' || !t.pool) return;
-		const writers = attrs.flatMap((w, wi) =>
-			writesTo(w, t.pool!) && w.first_event_at <= t.first_event_at ? [wi] : [],
-		);
+		const writers = attrs.flatMap((w, wi) => (writesTo(w, t) && w.first_event_at <= t.first_event_at ? [wi] : []));
 		if (writers.length > 0) out.set(ti, writers);
 	});
 	return out;

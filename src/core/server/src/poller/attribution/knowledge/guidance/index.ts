@@ -3,7 +3,7 @@
 
 import type { Guidance } from '../types';
 import { zfsExpand, zfsInitialize, zfsRebuild, zfsResilver, zfsScrub, zfsTrim } from './zfs';
-import { zfsTxgSync } from './txg';
+import { zfsMetadataSync, zfsTxgSync } from './txg';
 import { zfsSnapshot, zfsSnapshotDestroy } from './snapshot';
 import { smartTest } from './smart';
 
@@ -15,6 +15,7 @@ export const guidanceOnly: Guidance[] = [
 	zfsInitialize,
 	zfsExpand,
 	zfsTxgSync,
+	zfsMetadataSync,
 	zfsSnapshot,
 	zfsSnapshotDestroy,
 	smartTest,
