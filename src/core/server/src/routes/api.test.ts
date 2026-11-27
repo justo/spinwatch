@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { insertState, insertWake, openMemoryDb, raiseAlert, registerDisk } from '../db/index';
+import { stampProbeContact } from '../db/queries/probeSensors';
 import { ProbeClient } from '../poller/probe-client';
 import { EventStream } from '../stream';
 import { apiRoutes } from './api';
@@ -357,6 +358,19 @@ describe('GET /api/stats', () => {
 });
 
 describe('GET /api/daemon', () => {
+	test('serves sensor failures while the probe report is current', async () => {
+		const { app, db } = makeApp();
+		const now = Math.floor(Date.now() / 1000);
+		const failures = [
+			{ name: 'fanotify', failures: 2, last_error: 'example read failed', last_error_at: now, running: false },
+		];
+		stampProbeContact(db, now, failures);
+		expect(await (await get(app, '/api/daemon')).json()).toHaveProperty('sensor_failures', failures);
+		expect(await (await get(app, '/api/config')).json()).not.toHaveProperty('probe_sensor_failures');
+		stampProbeContact(db, now - 3600, failures);
+		expect(await (await get(app, '/api/daemon')).json()).not.toHaveProperty('sensor_failures');
+	});
+
 	test('returns online when daemon recently pinged daemon_status', async () => {
 		const { app, db } = makeApp();
 		const now = Math.floor(Date.now() / 1000);
