@@ -11,7 +11,7 @@ import { fmtDur } from './timeline/lib/format';
 const SOURCE_TITLE: Record<AttributionSource, string> = {
 	file: 'Userspace file access',
 	zfs: 'Detected from ZFS pool maintenance (scrub/resilver/trim)',
-	txg: 'Detected from a ZFS transaction-group flush of pending writes',
+	txg: 'Detected from a ZFS transaction-group flush (file writes or a ZFS operation)',
 	journal: 'Detected from host-daemon activity in the system journal',
 };
 

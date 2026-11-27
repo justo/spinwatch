@@ -12,7 +12,7 @@ const SOURCE_LABEL: Record<CauseSource, string> = { zfs: 'ZFS', txg: 'TXG', jour
 
 export const CAUSE_EXPLANATION: Record<CauseSource, string> = {
 	zfs: 'ZFS maintenance runs inside the kernel, so it has no process or files to show.',
-	txg: 'A ZFS write flush. The write behind it may have finished seconds earlier.',
+	txg: 'A ZFS transaction-group flush. The write or ZFS operation behind it may have finished seconds earlier.',
 	journal: 'Recognised from a system journal line, not a file access.',
 };
 

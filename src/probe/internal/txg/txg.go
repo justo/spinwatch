@@ -1,15 +1,5 @@
-// Package txg detects ZFS transaction-group sync activity — the periodic flush
-// of dirty (pending-write) data to disk. A txg sync can fire seconds after the
-// write that fanotify already saw, once the drive has re-parked, so when a wake
-// has no userspace file event behind it a committed txg that wrote to disk
-// distinguishes "a pending write flush woke it" from "an external poll woke it"
-// (which the journal sensor explains instead).
-//
-// Source is /proc/spl/kstat/zfs/<pool>/txgs, the SPL kstat ring of recent txgs.
-// Its birth timestamps are monotonic (gethrtime), not wall-clock, so they cannot
-// be correlated to a wake time directly; this sensor sidesteps that by sampling
-// the ring on a wall-clock cadence and stamping each newly-committed txg that
-// wrote with time.Now().
+// Package txg samples /proc/spl/kstat/zfs/<pool>/txgs for committed txgs that
+// wrote, stamped with wall-clock time; see the internal/txg/ row in AGENTS.md.
 package txg
 
 import (

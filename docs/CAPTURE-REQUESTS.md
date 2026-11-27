@@ -504,7 +504,7 @@ array**, since the history object is on the pool: run it afterwards, once the
 drives are awake anyway.
 
 ```sh
-P=<pool>; seen=0
+P=<pool>; seen=$(awk 'NR>1&&$3=="C"{t=$1} END{print t}' /proc/spl/kstat/zfs/$P/txgs)
 zpool events -f -v $P > events-$P.txt &
 while :; do
   awk -v s=$seen -v t=$(date +%s) 'NR>1&&$3=="C"{if($1>s&&$4==0&&$6>0)print t,$1,$6; if($1>m)m=$1} END{print "seen",m}' \

@@ -138,7 +138,7 @@ describe('a txg flush is the mechanism of a write seen before it', () => {
 	test('a snapshot is the cause of the metadata flush that commits it', () => {
 		for (const op of ['ZFS snapshot', 'ZFS snapshot destroy']) {
 			const snap = attr({ process_name: op, source: 'zfs', confidence: 'high', dataset: 'tank/a', ...at(9) });
-			const rows = run([meta(6, 1), snap]);
+			const rows = run([meta(8, 1), snap]);
 			expect(byName(rows, op).is_primary).toBe(true);
 			expect(byName(rows, META).relation).toBe('flush');
 		}
@@ -150,20 +150,27 @@ describe('a txg flush is the mechanism of a write seen before it', () => {
 			{ dataset: 'tank/a', ...at(7) },
 		]) {
 			const snap = attr({ process_name: 'ZFS snapshot', source: 'zfs', confidence: 'high', ...over });
-			const rows = run([meta(8, 3), snap]);
+			const rows = run([meta(8, 1), snap]);
 			expect(byName(rows, META).is_primary).toBe(true);
 			expect(byName(rows, META).relation).toBeUndefined();
 		}
 	});
 
-	test('an earlier operation cannot claim a newer metadata flush on the same pool', () => {
-		const scrub = attr({ process_name: 'ZFS scrub', source: 'zfs', confidence: 'high', ...at(20) });
-		const rows = run([meta(1), scrub]);
-		expect(byName(rows, META).is_primary).toBe(true);
-		expect(byName(rows, META).relation).toBeUndefined();
+	// On a parked pool the txg commits only after the spin-up, seconds after the event.
+	test('a snapshot well before its flush still explains it', () => {
+		const snap = attr({
+			process_name: 'ZFS snapshot',
+			source: 'zfs',
+			confidence: 'high',
+			dataset: 'tank/a',
+			...at(14),
+		});
+		const rows = run([meta(1), snap]);
+		expect(byName(rows, 'ZFS snapshot').is_primary).toBe(true);
+		expect(byName(rows, META).relation).toBe('flush');
 	});
 
-	test('a snapshot near the first metadata flush does not claim a later flush in the same row', () => {
+	test('a snapshot whose two txgs land two samples apart still explains the flush', () => {
 		const snap = attr({
 			process_name: 'ZFS snapshot',
 			source: 'zfs',
@@ -172,8 +179,8 @@ describe('a txg flush is the mechanism of a write seen before it', () => {
 			...at(12),
 		});
 		const rows = run([meta(11, 1), snap]);
-		expect(byName(rows, META).is_primary).toBe(true);
-		expect(byName(rows, META).relation).toBeUndefined();
+		expect(byName(rows, 'ZFS snapshot').is_primary).toBe(true);
+		expect(byName(rows, META).relation).toBe('flush');
 	});
 
 	test('a snapshot carries no file data, so it does not explain a data flush', () => {
@@ -188,15 +195,15 @@ describe('a txg flush is the mechanism of a write seen before it', () => {
 		expect(byName(rows, META).relation).toBeUndefined();
 	});
 
-	test('a scrub writes scan state, not file data: it explains a metadata flush only', () => {
+	test('a running scrub writes scan state in every txg: it explains that metadata flush only', () => {
 		const scrub = attr({
 			process_name: 'ZFS scrub',
 			source: 'zfs',
 			confidence: 'high',
-			...at(20),
-			last_event_at: WAKE_UNIX - 5,
+			...at(9),
+			last_event_at: WAKE_UNIX + 30,
 		});
-		const rows = run([meta(4, 1), scrub]);
+		const rows = run([meta(8, -30), scrub]);
 		expect(byName(rows, 'ZFS scrub').is_primary).toBe(true);
 		expect(byName(rows, META).relation).toBe('flush');
 		expect(byName(run([txg(8, 1), scrub]), 'ZFS txg sync').relation).toBeUndefined();

@@ -40,7 +40,7 @@ const SOURCE_BADGE: Record<Exclude<AttributionSource, 'file'>, { label: string; 
 	},
 	txg: {
 		label: 'TXG',
-		title: 'Detected from a ZFS transaction-group flush of pending writes, not a file access',
+		title: 'Detected from a ZFS transaction-group flush (file writes or a ZFS operation), not a file access',
 	},
 	journal: {
 		label: 'JOURNAL',

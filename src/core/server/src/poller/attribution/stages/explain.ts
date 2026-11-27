@@ -4,31 +4,15 @@
 import type { WakeAttribution } from '../../../db';
 import { TXG_METADATA_LABEL } from '../causes/txg';
 
-const TXG_SAMPLE_SECONDS = 5;
-
-function observedNearMetadataFlush(at: number, flush: WakeAttribution): boolean {
-	return at <= flush.first_event_at && flush.first_event_at - at <= TXG_SAMPLE_SECONDS;
-}
-
 // A file write explains a data flush, a ZFS operation a metadata one (#542).
 // A file's dataset must resolve, or a boot-pool write would claim this pool's flush.
 function writesTo(a: WakeAttribution, flush: WakeAttribution): boolean {
 	const source = a.source ?? 'file';
-	if (flush.process_name === TXG_METADATA_LABEL) {
-		return (
-			source === 'zfs' &&
-			(a.dataset ?? a.pool)?.split('/')[0] === flush.pool &&
-			// A later sample outside the next poll can be a different operation's flush.
-			flush.last_event_at - flush.first_event_at <= TXG_SAMPLE_SECONDS &&
-			(observedNearMetadataFlush(a.first_event_at, flush) || observedNearMetadataFlush(a.last_event_at, flush))
-		);
-	}
-	return (
-		source === 'file' &&
-		a.write_count > 0 &&
-		a.dataset?.split('/')[0] === flush.pool &&
-		a.first_event_at <= flush.first_event_at
-	);
+	const writes =
+		flush.process_name === TXG_METADATA_LABEL
+			? source === 'zfs' && (a.dataset ?? a.pool)?.split('/')[0] === flush.pool
+			: source === 'file' && a.write_count > 0 && a.dataset?.split('/')[0] === flush.pool;
+	return writes && a.first_event_at <= flush.first_event_at;
 }
 
 // txg row index → the writers it may have committed. A txg's time is a probe

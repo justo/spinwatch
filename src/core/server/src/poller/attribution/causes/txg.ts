@@ -1,13 +1,5 @@
-// ZFS txg cause classifier.
-//
-// Turns the probe's committed txg samples into wake attributions. A txg sync
-// flushes pending writes to disk; when it lands after a drive has parked it
-// spins the drive back up with no userspace file op behind it. The probe records
-// every committed txg that wrote, so a sample in the window means "a flush woke
-// it" rather than "an external poll woke it" (which the journal cause explains).
-//
-// Sibling of ./zfs — a non-file cause is a file here plus a call in the poll
-// loop, with no change to the file-event pipeline.
+// ZFS txg causes: data flushes and metadata-only syncs, one row per kind.
+// See the `src/poller/attribution/` row in AGENTS.md.
 
 import type { TxgSample } from '../../probe-client';
 import type { WakeAttribution } from '../../../db';
