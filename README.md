@@ -1,6 +1,11 @@
-# SpinWatch
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.png">
+    <img src="docs/images/logo-light.png" alt="SpinWatch" width="400">
+  </picture>
+</h1>
 
-**Find out why the hard drives in your TrueNAS SCALE box aren't sleeping.**
+**A TrueNAS SCALE app that tracks the power state of your hard drives and identifies what caused each change.**
 
 SpinWatch records when each drive spins down and when it wakes, and names what woke it:
 the process, file and app, or the ZFS, TrueNAS or system task behind it. It runs as an
@@ -8,6 +13,8 @@ app on the NAS and has a web UI.
 
 It only observes. Checking a drive's power state does not wake it, and SpinWatch changes
 nothing on the NAS unless you ask it to.
+
+![A pool's 24-hour timeline: its power state, the processes and maintenance doing I/O, and a tooltip naming the Nextcloud app whose apache2 woke the pool](docs/images/timeline.png)
 
 ## What you get
 
@@ -47,6 +54,10 @@ Drives and pools are discovered from TrueNAS and follow disk replacements. Pick 
 pools to monitor in Settings. There is also a REST API with API keys, HTTPS using a
 certificate TrueNAS already manages ([`docs/HTTPS.md`](docs/HTTPS.md)), logs from both
 containers in one page, and database backup and restore.
+
+![One drive's last 24 hours: power state, estimated draw with the energy standby saved shaded, disk activity, the processes doing I/O, and each wake's cause](docs/images/power.png)
+
+![The wake events list: each wake with the drives it woke, the program and TrueNAS app or scheduled task behind it, and how confident the attribution is](docs/images/events.png)
 
 ## Requirements
 
