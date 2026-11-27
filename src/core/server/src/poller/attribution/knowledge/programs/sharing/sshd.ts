@@ -1,0 +1,28 @@
+import type { Program } from '../../types';
+
+export const sshd: Program = {
+	id: 'sshd',
+	label: 'SSH and SFTP server',
+	category: 'system',
+	expected: true,
+	advice:
+		'OpenSSH handles remote logins and SFTP transfers. If this process is accessing a pool, check for active file transfers and SSH accounts with home directories on that pool.',
+	docsUrl: 'https://www.truenas.com/docs/scale/25.10/scaletutorials/systemsettings/services/sshservicescale/',
+	signatures: [
+		{
+			id: 'comm',
+			process: 'sshd',
+			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.7', 'TS-27.0.0-RC.1'],
+			source: [
+				'https://github.com/truenas/middleware/blob/TS-25.04.2.6/src/middlewared/middlewared/plugins/service_/services/ssh.py#L10',
+				'https://github.com/truenas/middleware/blob/TS-25.10.7/src/middlewared/middlewared/plugins/service_/services/ssh.py#L10',
+				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/plugins/service_/services/ssh.py#L10',
+				'https://github.com/truenas/middleware/blob/TS-25.10.7/src/middlewared/middlewared/etc_files/local/ssh/sshd_config.mako#L45',
+			],
+		},
+	],
+	fixtures: {
+		match: [{ process: 'sshd' }],
+		noMatch: [{ process: 'sshd-helper' }],
+	},
+};

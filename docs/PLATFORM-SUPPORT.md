@@ -35,13 +35,14 @@ install only, not upgrade or version selection.
 | `disk.query` events | ❌ | ❌ | ✅ new |
 | REST `/api/v2.0` | ✅ deprecated | ✅ deprecated | ❌ removed |
 | SCRAM API-key auth | ❌ | ❌ | ✅ new |
-| `smartd` ships | ❌ (dropped in 25.04) | ❌ | ❌ |
+| S.M.A.R.T. service toggle | ✅ | ❌ | ❌ |
 | `drivetemp` loaded at boot | ❌ | ✅ | ✅ |
 | SMART alert source (`alert/source/smart.py`) | ❌ | ✅ | not checked |
 | Add User has **TrueNAS Access** (a role) | ❌ — Auxiliary Groups | ✅ | not checked |
 
 Citations are in `docs/2026-08-28-truenas-platform-integration-research.md`.
-The last three rows were read off the 25.04.2.6 rig (#486). The first two are why the
+The S.M.A.R.T. toggle is present in the 25.04 source and documentation. The next two
+rows were read off the 25.04.2.6 rig (#486). The first two rows are why the
 NAS-137887 patch targets 25.10 only: 25.04 has neither behaviour it stops.
 
 **25.04 was validated on its rig on 2026-11-22 (#486):** first-run setup in a browser to
@@ -102,6 +103,26 @@ The middlewared 25.x `asyncio_loop` shapes retire when 25.04 does.
 
 Removal moves `signatureFingerprint` and triggers a backfill, exactly as addition
 does. Intended.
+
+### System → Services recognition
+
+SpinWatch can show these names and guidance when it captures a matching process.
+Services available on a particular system depend on the TrueNAS release and configuration.
+
+| Services | Process recognition |
+|---|---|
+| FTP, SMB, NFS, SSH | ProFTPD, Samba and Winbind, kernel NFS and its RPC helpers, OpenSSH |
+| SNMP, UPS | `snmpd`, `upsmon`, `upsd` |
+| iSCSI | SCST daemon and named workers, plus LIO target threads on 27 |
+| S.M.A.R.T. (25.04) | `smartd` under `smartmontools.service` |
+| S3, WebShare (27) | TrueNAS S3 and WebShare process identities |
+| NVMe-oF (25.10 and 27) | Process recognition remains unavailable. The target runs in the kernel, where the TCP target queues work on shared kernel workers. Identifying its I/O requires evidence beyond the worker's process name. |
+
+Sources for the service lists and the kernel target are the tagged
+[25.04 UI](https://github.com/truenas/webui/blob/TS-25.04.2.6/src/app/enums/service-name.enum.ts),
+[25.10 UI](https://github.com/truenas/webui/blob/TS-25.10.7/src/app/enums/service-name.enum.ts),
+[27 RC.1 UI](https://github.com/truenas/webui/blob/TS-27.0.0-RC.1/src/app/enums/service-name.enum.ts),
+and [NVMe target workqueue](https://github.com/truenas/linux/blob/TS-27.0.0-RC.1/drivers/nvme/target/tcp.c#L2295).
 
 ## Per-release re-verification
 

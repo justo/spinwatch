@@ -1,0 +1,2 @@
+{"__REALTIME_TIMESTAMP":"1795785573759266","_SYSTEMD_UNIT":"zfs-zed.service","_COMM":"logger","_PID":"3004","SYSLOG_IDENTIFIER":"zed","MESSAGE":"eid=8 class=pool_import pool='pool1'"}
+{"__REALTIME_TIMESTAMP":"1795786584198461","_SYSTEMD_UNIT":"zfs-zed.service","_COMM":"zed","_PID":"2880","SYSLOG_IDENTIFIER":"zed","MESSAGE":"Processing events since eid=0"}

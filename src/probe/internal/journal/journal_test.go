@@ -75,6 +75,28 @@ func TestParse_CommFallsBackToSyslogIdentifier(t *testing.T) {
 	}
 }
 
+func TestParse_CapturedZedDaemonAndLogger(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(captureDir, "zed.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := parse(data, 0)
+	if len(got) != 2 {
+		t.Fatalf("got %d entries, want the ZED notification and daemon record", len(got))
+	}
+	for _, entry := range got {
+		if entry.Comm != "zed" || entry.Unit != "zfs-zed.service" {
+			t.Errorf("unexpected ZED identity: %+v", entry)
+		}
+	}
+	for _, change := range [][2]string{{"zfs-zed.service", "other.service"}, {`"SYSLOG_IDENTIFIER":"zed"`, `"SYSLOG_IDENTIFIER":"other"`}} {
+		changed := bytes.Replace(data, []byte(change[0]), []byte(change[1]), 1)
+		if result := parse(changed, 0); len(result) != 2 || result[0].Comm != "logger" {
+			t.Errorf("logger attribution after replacing %q: %+v", change[0], result)
+		}
+	}
+}
+
 func TestParse_CapturedSmartTestCron(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(captureDir, "smart-test-cron.json"))
 	if err != nil {

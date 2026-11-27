@@ -39,7 +39,7 @@ var daemonRe = regexp.MustCompile(`(?i)middlewared|zettarepl|smbd|\bzed\b|zfs|zp
 type Entry struct {
 	At      time.Time `json:"at"`
 	Unit    string    `json:"unit"`    // _SYSTEMD_UNIT, e.g. "middlewared.service"
-	Comm    string    `json:"comm"`    // _COMM, the process name
+	Comm    string    `json:"comm"`    // process name, with ZED's logger helper reported as zed
 	PID     int       `json:"pid"`     // _PID
 	Message string    `json:"message"` // MESSAGE (empty when journald stored it as binary)
 }
@@ -98,7 +98,9 @@ func parse(data []byte, selfPID int) []Entry {
 			continue
 		}
 		comm := record.Comm
-		if comm == "" {
+		// ZED's event handler calls logger with the zed tag. Keep those records
+		// with the daemon so core can attach ZED guidance to the notification.
+		if comm == "" || (comm == "logger" && record.Unit == "zfs-zed.service" && record.Ident == "zed") {
 			comm = record.Ident
 		}
 		entries = append(entries, Entry{
