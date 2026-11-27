@@ -337,8 +337,7 @@ export type ZfsSnapshotBatch = {
 	end: string; // RFC3339
 };
 
-// TxgSample is one committed ZFS transaction group that flushed dirty (pending-
-// write) data — evidence that a write flush, not an external poll, woke a drive.
+// One committed txg that wrote to disk; ndirty is 0 for a sync task (#542).
 export type TxgSample = {
 	pool: string;
 	txg: number;
@@ -530,7 +529,7 @@ export class ProbeClient {
 		return this.getList<ZfsActivity>('/zfs/activity', params, signal);
 	}
 
-	// zfsTxgs asks the probe for committed ZFS txg syncs that flushed dirty data
+	// zfsTxgs asks the probe for committed ZFS txg syncs that wrote to disk
 	// in the wake window for a pool. Pool-scoped, like zfsActivity.
 	async zfsTxgs(
 		wokenAtUnix: number,

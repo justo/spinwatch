@@ -513,11 +513,12 @@ paths:
       operationId: queryZFSTxgs
       summary: Query ZFS txg sync activity around a wake time
       description: |
-        Returns committed ZFS transaction groups that flushed dirty (pending-write)
-        data within ±window_seconds of woken_at. A txg sync spins drives up to
-        commit writes; a sample here distinguishes "a pending write flush woke it"
-        from "an external poll woke it" (which /journal/query explains instead).
-        Only committed txgs with ndirty > 0 are recorded.
+        Returns committed ZFS transaction groups that wrote to disk within
+        ±window_seconds of woken_at. A txg sync spins drives up to commit writes;
+        a sample here distinguishes "a flush woke it" from "an external poll woke
+        it" (which /journal/query explains instead). Only committed txgs with
+        nwritten > 0 are recorded; ndirty is 0 for one that carried only a sync
+        task's metadata (a snapshot, a property set, a scrub's progress).
       parameters:
         - name: woken_at
           in: query

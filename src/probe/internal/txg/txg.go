@@ -1,15 +1,5 @@
-// Package txg detects ZFS transaction-group sync activity — the periodic flush
-// of dirty (pending-write) data to disk. A txg sync can fire seconds after the
-// write that fanotify already saw, once the drive has re-parked, so when a wake
-// has no userspace file event behind it a committed txg that carried dirty data
-// distinguishes "a pending write flush woke it" from "an external poll woke it"
-// (which the journal sensor explains instead).
-//
-// Source is /proc/spl/kstat/zfs/<pool>/txgs, the SPL kstat ring of recent txgs.
-// Its birth timestamps are monotonic (gethrtime), not wall-clock, so they cannot
-// be correlated to a wake time directly; this sensor sidesteps that by sampling
-// the ring on a wall-clock cadence and stamping each newly-committed dirty txg
-// with time.Now().
+// Package txg samples /proc/spl/kstat/zfs/<pool>/txgs for committed txgs that
+// wrote, stamped with wall-clock time; see the internal/txg/ row in AGENTS.md.
 package txg
 
 import (
@@ -17,9 +7,9 @@ import (
 	"time"
 )
 
-// Sample records that a transaction group committed dirty data on a pool at
-// wall-clock time At. Only committed txgs with Ndirty > 0 are recorded — a clean
-// txg flushes nothing and cannot be the cause of a wake.
+// Sample records that a transaction group wrote to a pool at wall-clock time At.
+// Only committed txgs with Nwritten > 0 are recorded; Ndirty is 0 for a sync task
+// such as a snapshot, which still writes (#542).
 type Sample struct {
 	Pool     string    `json:"pool"`
 	Txg      uint64    `json:"txg"`

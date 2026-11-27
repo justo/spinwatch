@@ -40,7 +40,7 @@ const SOURCE_BADGE: Record<Exclude<AttributionSource, 'file'>, { label: string; 
 	},
 	txg: {
 		label: 'TXG',
-		title: 'Detected from a ZFS transaction-group flush of pending writes, not a file access',
+		title: 'Detected from a ZFS transaction-group flush (file writes or a ZFS operation), not a file access',
 	},
 	journal: {
 		label: 'JOURNAL',
@@ -153,8 +153,8 @@ const RELATION_NOTE: Record<'tie' | 'flush', { text: string; title: string }> = 
 		title: 'Just as close to the wake: the evidence cannot tell it apart from the primary',
 	},
 	flush: {
-		text: 'Committed the writes above, not a cause of its own',
-		title: 'A ZFS transaction-group flush is how a write reaches the disk',
+		text: 'Committed the change above, not a cause of its own',
+		title: 'A ZFS transaction-group flush is how a write or a ZFS operation reaches the disk',
 	},
 };
 

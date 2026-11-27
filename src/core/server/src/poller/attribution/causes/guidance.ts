@@ -1,5 +1,5 @@
 import { ZFS_KIND_GUIDANCE, zfsAttributionLabel } from './zfs';
-import { TXG_ATTRIBUTION_LABEL, TXG_GUIDANCE_ID } from './txg';
+import { TXG_ATTRIBUTION_LABEL, TXG_GUIDANCE_ID, TXG_METADATA_GUIDANCE_ID, TXG_METADATA_LABEL } from './txg';
 import { SNAPSHOT_OP_GUIDANCE, SNAPSHOT_OP_LABEL } from './snapshot';
 import { SMART_TEST_GUIDANCE_ID, SMART_TEST_PROCESS } from './journal';
 import { guidanceById, guidanceView, programs, type GuidanceView } from '../knowledge/registry';
@@ -15,6 +15,7 @@ const ENTRIES: [CauseKey, string][] = [
 		id,
 	]),
 	[{ source: 'txg', name: TXG_ATTRIBUTION_LABEL }, TXG_GUIDANCE_ID],
+	[{ source: 'txg', name: TXG_METADATA_LABEL }, TXG_METADATA_GUIDANCE_ID],
 	...(Object.keys(SNAPSHOT_OP_LABEL) as (keyof typeof SNAPSHOT_OP_LABEL)[]).map((op): [CauseKey, string] => [
 		{ source: 'zfs', name: SNAPSHOT_OP_LABEL[op] },
 		SNAPSHOT_OP_GUIDANCE[op],

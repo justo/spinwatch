@@ -233,7 +233,7 @@ The flush carrying a write was always sampled after it, 2.2–9.3s later, so the
 ordering holds. In half the trials the previous trial's `rm` flushed 1–1.5s
 before the write: a delete is no fanotify write, so an unseen writer, and the
 rule declined to credit the write, which is right on a pool that was asleep.
-A `zfs snapshot` commits with `ndirty` 0 and is never recorded (#542). What is
+A `zfs snapshot` commits with `ndirty` 0; since #542 the probe records it as a `ZFS metadata sync`, which the snapshot explains. What is
 left is the array's: that the first flush in the window is the one that woke it.
 
 **Open — the tie band** (`stages/selectPrimary.ts`). A tie is an exact second.
@@ -492,6 +492,30 @@ runs, call `core.get_jobs` with `[["method","in",["replication.run","cloudsync.s
 over `wss://<rig>/api/current`, authenticated with the probe's key, and send the
 answer. The job must be listed and `RUNNING`. That is what `jobs.Store.Seeded`
 relies on when it marks an unlisted job `LOST` on each reconnect.
+
+## 21. Background work that writes metadata-only txgs — #595
+
+`causes/txg.ts` names a committed txg that writes with `ndirty` 0 a `ZFS metadata
+sync`. The rig showed that snapshots, dataset changes and scrubs write such txgs.
+The array capture can identify which background ZFS work produces the same pattern.
+Use **the array**, on a pool that is asleep. **The loop wakes
+nothing** (procfs and the in-memory zevent ring). **`zpool history` may wake the
+array**, since the history object is on the pool: run it afterwards, once the
+drives are awake anyway.
+
+```sh
+P=<pool>; seen=$(awk 'NR>1&&$3=="C"{t=$1} END{print t}' /proc/spl/kstat/zfs/$P/txgs)
+zpool events -f -v $P > events-$P.txt &
+while :; do
+  awk -v s=$seen -v t=$(date +%s) 'NR>1&&$3=="C"{if($1>s&&$4==0&&$6>0)print t,$1,$6; if($1>m)m=$1} END{print "seen",m}' \
+    /proc/spl/kstat/zfs/$P/txgs > /tmp/t595
+  grep -v '^seen' /tmp/t595; seen=$(awk '/^seen/{print $2}' /tmp/t595); sleep 5
+done
+```
+
+Leave it a day, then send its output with `events-$P.txt` and, once the drives
+are awake, `zpool history -il $P` for the same hours. Look for flushes with no
+command or event nearby to investigate as possible background work.
 
 ## What happens to a sample
 
