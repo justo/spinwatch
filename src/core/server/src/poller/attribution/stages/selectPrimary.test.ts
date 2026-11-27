@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { selectPrimary } from './selectPrimary';
 import type { WakeAttribution } from '../../../db';
+import { buildSnapshotAttributions } from '../causes/snapshot';
+import { buildTxgAttributions } from '../causes/txg';
 
 const WAKE_UNIX = 1_700_000_000;
 const WAKE = new Date(WAKE_UNIX * 1000);
@@ -181,6 +183,38 @@ describe('a txg flush is the mechanism of a write seen before it', () => {
 		const rows = run([meta(11, 1), snap]);
 		expect(byName(rows, 'ZFS snapshot').is_primary).toBe(true);
 		expect(byName(rows, META).relation).toBe('flush');
+	});
+
+	test('a snapshot still explains its flush when second rounding widens the observed gap', () => {
+		const snapshotTime = WAKE.getTime() - 6025;
+		const snapshotAt = new Date(snapshotTime).toISOString();
+		const flushAt = new Date(snapshotTime + 5050).toISOString();
+		const snapshots = buildSnapshotAttributions(
+			[
+				{
+					pool: 'tank',
+					op: 'create',
+					dataset: 'tank/a',
+					names: ['auto-1'],
+					count: 1,
+					start: snapshotAt,
+					end: snapshotAt,
+				},
+			],
+			WAKE,
+			'tank',
+		);
+		const flushes = buildTxgAttributions(
+			[{ pool: 'tank', txg: 175, ndirty: 0, nwritten: 696320, at: flushAt }],
+			WAKE,
+			'tank',
+		);
+		const rows = run([...flushes, ...snapshots]);
+		const snapshot = byName(rows, 'ZFS snapshot');
+		const flush = byName(rows, META);
+		expect(flush.first_event_at - snapshot.first_event_at).toBe(6);
+		expect(snapshot.is_primary).toBe(true);
+		expect(flush.relation).toBe('flush');
 	});
 
 	test('a snapshot carries no file data, so it does not explain a data flush', () => {
