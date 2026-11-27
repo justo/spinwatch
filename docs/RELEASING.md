@@ -20,11 +20,13 @@ release an older commit. Then:
 
 | Job | What it does | If it fails |
 | --- | --- | --- |
-| `resolve` | Checks the ref fast-forwards `main`; if versioned, checks the notes exist and the tag does not, and bumps `VERSION`; pins the SHA | Nothing published; a bump commit may be on `develop` |
-| `build` | Builds both images and [boots them](#boot-check), **pushing nothing** | `main` untouched, nothing published |
-| `promote` | Fast-forwards `main` to that SHA | `main` untouched |
+| `resolve` | Checks the ref fast-forwards `main`; if versioned, checks the notes exist and the tag does not, and commits the `VERSION` bump to a temporary `release/vX.Y.Z` branch; pins the SHA | Nothing published, `develop` untouched |
+| `ci`, `security` | Tests, lint and dependency audits on that SHA | `main` and `develop` untouched, nothing published |
+| `build` | Builds both images and [boots them](#boot-check), **pushing nothing** | `main` and `develop` untouched, nothing published |
+| `promote` | Fast-forwards `main` to that SHA — and, with a bump, `develop` too, in one atomic push | Neither moved; re-run |
 | `publish` | Pushes `sha-<short>` plus `edge`, or `X.Y.Z` (and `latest` unless a pre-release) | `main` moved but images did not — re-run |
 | `tag` | Versioned only: pushes `vX.Y.Z` and drafts the release | Images are out; tag by hand or re-run |
+| `cleanup` | Deletes `release/vX.Y.Z`, however the run ended | Delete it by hand, or the next run refuses |
 
 The ordering is the point: a broken build stops the run before `main` moves, so
 there is no half-released state to clean up. The commit is pinned once, after any
@@ -42,9 +44,10 @@ ever a stable release.
 What it does differently:
 
 1. Writes the version to [`VERSION`](../VERSION) and commits `release: v0.2.0`
-   **to `develop`**, before building. That way the released commit contains its
-   own version — the git tag, the `VERSION` file, and what `/api/system` reports
-   all name the same thing.
+   before building, so the released commit contains its own version — the git
+   tag, the `VERSION` file, and what `/api/system` reports all name the same
+   thing. The commit reaches `develop` only once every gate has passed; if
+   `develop` moved during the run, `promote` fails and you re-run.
 2. Bakes that exact version into the core image, so the UI shows `0.2.0` rather
    than a commit SHA.
 3. Tags both images `0.2.0` and moves `latest` to them; `edge` stays put.
