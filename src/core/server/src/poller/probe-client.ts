@@ -337,9 +337,7 @@ export type ZfsSnapshotBatch = {
 	end: string; // RFC3339
 };
 
-// TxgSample is one committed ZFS transaction group that wrote to disk — evidence
-// that a flush, not an external poll, woke a drive. ndirty is 0 for a sync task
-// such as a snapshot (#542).
+// One committed txg that wrote to disk; ndirty is 0 for a sync task (#542).
 export type TxgSample = {
 	pool: string;
 	txg: number;

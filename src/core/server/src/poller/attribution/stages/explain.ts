@@ -4,10 +4,8 @@
 import type { WakeAttribution } from '../../../db';
 import { TXG_METADATA_LABEL } from '../causes/txg';
 
-// A file write dirties data, so it explains only a data flush. A ZFS operation
-// (snapshot, scrub, trim…) writes metadata with ndirty 0, so only a metadata one
-// (#542); its rows are queried per pool and may name no dataset.
-// The dataset must resolve, or a boot-pool write would claim this pool's flush.
+// A file write explains a data flush, a ZFS operation a metadata one (#542).
+// A file's dataset must resolve, or a boot-pool write would claim this pool's flush.
 function writesTo(a: WakeAttribution, flush: WakeAttribution): boolean {
 	const source = a.source ?? 'file';
 	if (flush.process_name === TXG_METADATA_LABEL) {

@@ -499,20 +499,24 @@ relies on when it marks an unlisted job `LOST` on each reconnect.
 sync`. When no snapshot or ZFS maintenance on the pool explains it, its guidance
 blames a configuration change. The rig showed which commands write such txgs, and
 that file writes and deletes never do. It cannot show background ZFS work with no
-command behind it. **The array**, on a pool that is asleep. **Wakes nothing**:
-procfs, the zevent ring and pool history are all in memory or on the boot pool.
+command behind it. **The array**, on a pool that is asleep. **The loop wakes
+nothing** (procfs and the in-memory zevent ring). **`zpool history` may wake the
+array**, since the history object is on the pool: run it afterwards, once the
+drives are awake anyway.
 
 ```sh
 P=<pool>; seen=0
+zpool events -f -v $P > events-$P.txt &
 while :; do
-  awk -v s=$seen -v t=$(date +%s) 'NR>1&&$3=="C"&&$1>s&&$4==0&&$6>0{print t, $1, $6}' /proc/spl/kstat/zfs/$P/txgs
-  seen=$(awk 'NR>1&&$3=="C"{t=$1} END{print t}' /proc/spl/kstat/zfs/$P/txgs); sleep 5
+  awk -v s=$seen -v t=$(date +%s) 'NR>1&&$3=="C"{if($1>s&&$4==0&&$6>0)print t,$1,$6; if($1>m)m=$1} END{print "seen",m}' \
+    /proc/spl/kstat/zfs/$P/txgs > /tmp/t595
+  grep -v '^seen' /tmp/t595; seen=$(awk '/^seen/{print $2}' /tmp/t595); sleep 5
 done
 ```
 
-Leave it a day, then send its output beside `zpool history -il $P` and
-`zpool events -v $P` for the same hours. A line with no command or event near it
-is background work, and the guidance needs another branch.
+Leave it a day, then send its output with `events-$P.txt` and, once the drives
+are awake, `zpool history -il $P` for the same hours. A line with no command or
+event near it is background work, and the guidance needs another branch.
 
 ## What happens to a sample
 
