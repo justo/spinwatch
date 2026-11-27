@@ -35,13 +35,14 @@ install only, not upgrade or version selection.
 | `disk.query` events | ❌ | ❌ | ✅ new |
 | REST `/api/v2.0` | ✅ deprecated | ✅ deprecated | ❌ removed |
 | SCRAM API-key auth | ❌ | ❌ | ✅ new |
-| `smartd` ships | ❌ (dropped in 25.04) | ❌ | ❌ |
+| S.M.A.R.T. service toggle | ✅ | ❌ | ❌ |
 | `drivetemp` loaded at boot | ❌ | ✅ | ✅ |
 | SMART alert source (`alert/source/smart.py`) | ❌ | ✅ | not checked |
 | Add User has **TrueNAS Access** (a role) | ❌ — Auxiliary Groups | ✅ | not checked |
 
 Citations are in `docs/2026-08-28-truenas-platform-integration-research.md`.
-The last three rows were read off the 25.04.2.6 rig (#486). The first two are why the
+The last four rows were read off the 25.04.2.6 rig (#486, and `smartd` running under
+`smartmontools.service` on 2026-11-27). The `drivetemp` and SMART alert rows are why the
 NAS-137887 patch targets 25.10 only: 25.04 has neither behaviour it stops.
 
 **25.04 was validated on its rig on 2026-11-22 (#486):** first-run setup in a browser to
@@ -102,6 +103,21 @@ The middlewared 25.x `asyncio_loop` shapes retire when 25.04 does.
 
 Removal moves `signatureFingerprint` and triggers a backfill, exactly as addition
 does. Intended.
+
+### System → Services recognition
+
+Checked on the 25.10.7 and 27.0.0-RC.1 rigs on 2026-11-27, with each service started.
+A service gets a knowledge-base entry only if its process can reach the KB: a file
+operation on a watched pool, or a journal line the probe's daemon filter admits.
+
+| Services | Recognised as |
+|---|---|
+| SMB, NFS | `smbd`, kernel `nfsd` (existing entries) |
+| FTP | `proftpd` |
+| SSH | `sshd` on 25.x; `sshd-session` on 27, where OpenSSH 10 moved logins and SFTP out of `sshd` |
+| S3, WebShare (27) | TrueNAS S3 and WebShare process identities |
+| iSCSI, NVMe-oF, SNMP, UPS | Not recognised: their processes touch no watched pool, and their journal lines are not admitted. iSCSI on 27.0.0-RC.1 still runs SCST, not LIO |
+| S.M.A.R.T. (25.04 only) | Not recognised: `smartd` is a 25.04-only service and the probe's journal filter does not admit it |
 
 ## Per-release re-verification
 

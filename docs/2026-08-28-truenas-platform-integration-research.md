@@ -275,9 +275,10 @@ pool and when, which is issue #40 ("Expected wake schedule") essentially served
 by one API surface.
 
 `cronjob.query` deserves its own line. TrueNAS **removed SMART from middleware
-and the UI in 25.04** ([drop_smart.py][mw-dropsmart]) and migrated self-tests
+and the UI in 25.10** ([drop_smart.py][mw-dropsmart], a 25.10 migration; corrected
+2026-11-27, after `smartd` was seen running on the 25.04.2.6 rig) and migrated self-tests
 to plain cron entries running `midclt call disk.smart_test`
-([fix_smart_cron.py][mw-fixsmart]). So on 25.04+ there is no `smartd`, our
+([fix_smart_cron.py][mw-fixsmart]). So on 25.10+ there is no `smartd`, our
 journal-based `smartd` cause cannot fire, and the real signal is a cron job
 whose `command` string names itself.
 

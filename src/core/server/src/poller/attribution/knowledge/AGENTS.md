@@ -119,8 +119,9 @@ cgroup. A journal line carries no argv or parent, so only `process` and
 `cgroupPath` signatures can fire there, and a recognised daemon is recorded under
 its `displayName` — that name is how its guidance is found, so a journal-facing
 program needs one. Write an entry for a daemon that only wakes drives below the
-filesystem (`zed`) only once a journal capture spanning a real wake shows it
-(`docs/CAPTURE-REQUESTS.md` §4, #278).
+filesystem only once a journal capture shows its identity: `zed`'s comes from the
+25.10.7 and 27.0.0-RC.1 rigs. Whether it ever causes a wake is still #278
+(`docs/CAPTURE-REQUESTS.md` §4).
 
 **Causes the probe names outright** (ZFS maintenance, txg sync, snapshot
 create/destroy, a SMART test) are not programs either: there is nothing to

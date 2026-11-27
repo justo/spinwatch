@@ -127,12 +127,18 @@ describe('buildSleepInspection', () => {
 		primary('ZFS snapshot', 'zfs', NOW - 3 * H);
 		primary('middlewared', 'journal', NOW - 2 * H);
 		primary('zed', 'journal', NOW - H);
+		primary('unrecognised-daemon', 'journal', NOW - 4 * H);
 		const c = find(buildSleepInspection(db, NOW).pools[0]!.checks, 'knowledge');
 		expect(c).toMatchObject({
 			status: 'shipped',
-			summary: '2 of 3 waking causes carry guidance from the knowledge base.',
+			summary: '3 of 4 waking causes carry guidance from the knowledge base.',
 		});
-		expect(c.facts.map(f => f.value)).toEqual(['1× · ZFS snapshot', '1× · TrueNAS middlewared', '1× · no guidance']);
+		expect(c.facts.map(f => f.value)).toEqual([
+			'1× · no guidance',
+			'1× · ZFS snapshot',
+			'1× · TrueNAS middlewared',
+			'1× · ZFS event daemon (ZED)',
+		]);
 	});
 
 	describe('atime insight', () => {
