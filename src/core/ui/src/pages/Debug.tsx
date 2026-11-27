@@ -128,7 +128,8 @@ const TABLE_ORDER = [
 export default function Debug() {
 	const [data, setData] = useState<DebugData | null>(null);
 	const [loading, setLoading] = useState(true);
-	const [ts, setTs] = useState('');
+	const [ts, setTs] = useState<Date | null>(null);
+	const { hour12 } = useTimeFormat();
 
 	const refresh = () => {
 		setLoading(true);
@@ -136,7 +137,7 @@ export default function Debug() {
 			.then(r => r.json())
 			.then((d: DebugData) => {
 				setData(d);
-				setTs(new Date().toLocaleTimeString());
+				setTs(new Date());
 				setLoading(false);
 			})
 			.catch(() => setLoading(false));
@@ -149,7 +150,11 @@ export default function Debug() {
 			<div className="page-header">
 				<span className="page-title">Debug</span>
 				<div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-					{ts && <span className="header-meta">as of {ts}</span>}
+					{ts && (
+						<span className="header-meta">
+							as of {ts.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12 })}
+						</span>
+					)}
 					<button type="button" className="sw-btn sw-btn--secondary" onClick={refresh} disabled={loading}>
 						{loading ? 'Loading…' : 'Refresh'}
 					</button>

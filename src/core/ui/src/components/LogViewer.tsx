@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import type { LogLine, LogService } from '../api';
+import { fmtDatetime, useTimeFormat } from '../hooks/useTimeFormat';
 
 export const LEVEL_CHIPS = ['ALL', 'ERROR', 'WARN', 'INFO', 'DEBUG'] as const;
 export type LevelChip = (typeof LEVEL_CHIPS)[number];
@@ -10,12 +11,6 @@ export type SourceChip = (typeof SOURCE_CHIPS)[number];
 
 export function sourceOf(chip: SourceChip): LogService | undefined {
 	return chip === 'BOTH' ? undefined : (chip.toLowerCase() as LogService);
-}
-
-function fmtLogTime(t: number): string {
-	const d = new Date(t);
-	const p = (n: number, len = 2) => String(n).padStart(len, '0');
-	return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
 }
 
 function fmtAttrVal(v: unknown): string {
@@ -32,6 +27,7 @@ function fmtAttrValFull(v: unknown): string {
 
 function LogEntry({ item }: { item: LogLine }) {
 	const [expanded, setExpanded] = useState(false);
+	const { hour12 } = useTimeFormat();
 	const lvl = item.level.toLowerCase();
 	const attrs = item.attrs ? Object.entries(item.attrs) : [];
 	return (
@@ -48,7 +44,7 @@ function LogEntry({ item }: { item: LogLine }) {
 			}}
 			aria-expanded={expanded}
 		>
-			<span className="prb-log-ts">{fmtLogTime(item.time)}</span>
+			<span className="prb-log-ts">{fmtDatetime(item.time / 1000, hour12)}</span>
 			<span className={`prb-log-src prb-log-src--${item.source}`}>{item.source}</span>
 			<span className={`prb-log-lvl prb-lvl-${lvl}`}>{item.level.toUpperCase()}</span>
 			<span className={`prb-log-msg prb-log-msg--${lvl}`}>
@@ -66,8 +62,23 @@ function LogEntry({ item }: { item: LogLine }) {
 			{expanded && (
 				<dl className="prb-log-detail">
 					<div className="prb-log-detail-row">
-						<dt className="prb-log-detail-key">time</dt>
+						<dt className="prb-log-detail-key">time (UTC)</dt>
 						<dd className="prb-log-detail-val">{new Date(item.time).toISOString()}</dd>
+					</div>
+					<div className="prb-log-detail-row">
+						<dt className="prb-log-detail-key">local time</dt>
+						<dd className="prb-log-detail-val">
+							{new Date(item.time).toLocaleString([], {
+								year: 'numeric',
+								month: 'short',
+								day: 'numeric',
+								hour: '2-digit',
+								minute: '2-digit',
+								second: '2-digit',
+								fractionalSecondDigits: 3,
+								hour12,
+							})}
+						</dd>
 					</div>
 					<div className="prb-log-detail-row">
 						<dt className="prb-log-detail-key">source</dt>
