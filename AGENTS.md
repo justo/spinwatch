@@ -76,10 +76,6 @@ Manage issues during sessions:
 - Open new issues for bugs or scope discovered mid-session rather than adding to local markdown files
 - Close issues when work is complete, or note partial progress in a comment
 
-**Which tool:** in a **local** session use the `gh` CLI; in a **cloud** session (Claude Code on the web — no `gh` available) use the GitHub MCP tools (`mcp__github__*`). Pick based on what's present in the environment.
-
-If the chosen tool fails (auth error, timeout, etc.), **stop and ask the user what to do**. Do not silently fall back to anything else.
-
 Do not maintain separate task lists in memory files or markdown — GitHub issues are the source of truth.
 
 ### Before planning on an issue
@@ -124,93 +120,21 @@ integration). The same rules apply to any epic:
 - Design research belongs in `docs/` with a date-prefixed filename, referenced from
   the epic — not pasted into issue bodies where it cannot be diffed or reviewed.
 
-## Agent-driven development process
-
-Agent dispatch is for **sizable changes** — new features, multi-file work, non-trivial logic, or anything where specialized expertise meaningfully helps. Smaller, well-scoped changes (single-file edits, simple endpoints, button/UI tweaks, renames, cleanup) should be handled inline by the main agent without dispatching agents.
-
-For sizable changes, before writing any code, scan `.claude/agents/` and select every agent whose description matches the work. Agent descriptions are self-documenting — notable ones: `Explore` for broad codebase search; `golang-pro` for non-trivial probe work; `react-specialist` + `typescript-pro` for the UI; `devops-engineer` / `docker-expert` for infra; `feature-dev:code-architect` before designing anything new.
-
-Identify which tasks are independent and can run in parallel. Propose the dispatch plan to the user and get confirmation before dispatching agents.
-
-> `frontend-design` is a *skill* (not an agent) — invoke it with the Skill tool for inline UI work. Use `ui-ux-designer` as a subagent for a dedicated review pass on existing UI.
-
 ## Which branch to work on
 
-Evaluate this **before the first commit of every session**, in order. Stop at the
-first rule that matches.
-
-1. **Find the branch the session started on.** Not the branch you are on now —
-   the one the session was opened on. In a cloud session it is in
-   `$CLAUDE_CODE_BASE_REF`; the SessionStart hook prints it either way.
-2. **If HEAD was switched to a different branch after the session started, that
-   is a mistake.** Something automated did it; it is not an instruction. Switch
-   back (`git checkout "$CLAUDE_CODE_BASE_REF"`) and work there. A branch name
-   handed to you in task config never outranks the branch the session opened on.
-3. **Check for an open PR on that branch before your first commit.** If there is
-   one, this is that PR's branch.
-4. **If the work concerns a PR — fixes, additions (even large ones), cleanup,
-   anything — commit directly to that PR's head branch.** Never open a second
-   branch for work belonging to an open PR.
-5. **If the session started on a non-develop branch, stay on it.** Assume it was
-   chosen deliberately.
-6. **If the session started on `develop`, move to a different branch** before
-   committing — the PR's head branch under rule 4 if one applies, otherwise a
-   new branch.
-7. **Make a new branch only when the work is genuinely new** — a task from
-   scratch, or an issue with no prior work on it.
-8. **Say which branch you are committing to, once per session, before the first
-   commit.** Name the branch, and give either the open PR's link or the reason a
-   new branch is correct.
-
-Why rule 2 keeps happening: a cloud session treats the branch you selected as the
-*base to branch from*, derives a name from the prompt and checks it out before the
-first turn — so the wrong branch arrives looking like settled fact.
-`create_session`'s `outcome_branch` suppresses that.
-
-`.claude/hooks/branch-notice.sh` prints the comparison at SessionStart. It is
-read-only — it never blocks a command, writes state, or changes git config, and
-it prints nothing outside a Claude session.
-
-## Never merge; leave develop alone
-
-**Do not merge a pull request. Ever.** Not when CI is green, not when it is
-plainly ready, not when the request sounds like a go-ahead. Evaluate,
-trial-merge locally to prove it works, report. The merge button is the user's.
-
-**Check the subject of the sentence before acting on it.** "I want to merge them
-all if possible" has the subject *I* — the user stating what they will do.
-Permission requires the subject to be you: "I want **you** to merge…", "go ahead
-and merge #N". Someone describing their own intent is not delegating it, however
-enthusiastic. Ambiguous subject → ask. This is the one that has actually gone
-wrong: four PRs merged off "I want to merge them all if possible".
-
-The same holds for every write to `develop` (and `main`): no commits, merges,
-pushes, reverts, branch moves, or PR state changes such as closing or
-reopening. Act only on an instruction naming the specific thing and the specific
-branch, in that message. A general approval, an earlier session's permission, or
-a branch name in task config is not that instruction.
-
-Everywhere else — a `claude/*` branch, a branch you created, an open PR's own
-head branch — is normal work and needs no permission. That includes moving a PR
-you opened out of draft once its work is done: ready-for-review asks for a
-review, it does not merge.
+Start new contribution branches from `develop`. Follow-up work on an open PR
+belongs on that PR's head branch.
 
 ## Opening PRs
 
-**Being asked to work on something is being asked for its PR.** When the user asks
-you to work on an issue, a feature or a fix, opening the PR is part of that work —
-don't stop at a pushed branch and ask whether to open one. Open it as a draft early
-to claim the work (see [Long-running epics](#long-running-epics-and-concurrent-sessions)),
-or ready for review once it is done. Opening a PR asks for review; merging stays the
-user's (see [Never merge](#never-merge-leave-develop-alone)).
+Submit contributions for review in a PR targeting `develop`. Maintainers handle
+merges and updates to the protected branches. Use the PR labels below for
+release notes and link the issue when the PR resolves one.
 
 ## Draft PRs
 
-**A PR is draft only while you are actively working on it** — for the user to look
-at mid-work — **or while it is incomplete.** When you stop working on a PR whose
-work is done, mark it ready for review in the same turn; don't leave it in draft
-and don't ask first. If you stop on an incomplete one, it stays draft, and the PR
-body says what is left.
+Use draft status for work in progress. Mark the PR ready when it is ready for
+review, and document any outstanding work in the draft PR description.
 
 ## PR labels
 
@@ -228,8 +152,7 @@ label has to be on the PR.
   compose change, a rollback barrier. Say what under "Anything to watch out
   for?" in the PR body — the label only points at it.
 
-In a cloud session, `issue_write` (`method: update`) with the PR number sets
-labels, and replaces the whole set; locally, `gh pr edit N --add-label`.
+Use GitHub's label controls or `gh pr edit N --add-label`.
 
 ## Unproven assumptions
 
@@ -307,14 +230,9 @@ files` table.
 
 ## Guidelines
 
-- Give brief status updates when working on a long task; don't go silent for more than ~30 seconds.
 - Always run the formatter and linters for the files you changed **before committing** — see [Linting & formatting](#linting--formatting). CI fails on unformatted/unlinted code. Use the repo's pinned Biome (not a `bunx`-fetched newer one).
 - Any change that touches the UI (UI components, pages, CSS, or the API shape a page renders) must be validated with screenshots of the running app. Self-invoke the **`screenshot-app` skill** — it seeds a demo DB, runs server + ui in the cloud VM, and captures full-page shots. Runtime-only bugs (e.g. a bad store selector that blanks the page) only surface here.
-- **Never commit a screenshot.** Shoot to a temp dir, look at it, send it to the user with `SendUserFile`, and describe what it shows in words in the PR body. `docs/screenshots/` is gitignored. Screenshots earn their keep during review and are worthless a month later, when the design has moved and the image has not — the repo is not where they go. This covers PNGs anywhere in the tree, not just that one directory; `src/core/ui/src/assets/` is for assets the app actually ships. The exception is images for documentation — the README or other docs — and only when the user asks for them. They go in `docs/images/`, shot from the demo seed.
-- Committing and pushing automatically is fine on **new branches you create** and on **existing `claude/*` branches** — no need to ask first. On any other existing branch (`develop`, `main`, a human's feature branch, anyone else's work), commit and push only when explicitly asked, and only once per request. When in doubt about which case you're in, check `git branch --show-current` before committing.
-- NEVER force push (`--force`, `--force-with-lease`). Not ever, not for any reason, without explicit approval from the user first.
-- **Never merge a PR, and never write to `develop`** unless told to do that specific thing to that specific branch — see [Never merge; leave develop alone](#never-merge-leave-develop-alone).
-- Pick the branch by [Which branch to work on](#which-branch-to-work-on) — evaluate it before your first commit, every session. One branch per piece of work, always; work belonging to an open PR goes on that PR's head branch and nowhere else.
+- **Never commit a screenshot.** Capture and inspect screenshots in a temporary directory. Describe the result in the PR body. `docs/screenshots/` is gitignored. Screenshots earn their keep during review and are worthless a month later, when the design has moved and the image has not — the repo is not where they go. This covers PNGs anywhere in the tree, not just that one directory; `src/core/ui/src/assets/` is for assets the app actually ships. The exception is images for documentation — the README or other docs — and only when the user asks for them. They go in `docs/images/`, shot from the demo seed.
 - Commit messages must be concise — a short subject line plus at most one paragraph of body. For small or obvious changes (renames, single-line tweaks, cleanup), a one-line subject with no body is preferred.
 - Private information must never reach the repo — see [No private information](#no-private-information) below. This is a hard rule, not a guideline.
 

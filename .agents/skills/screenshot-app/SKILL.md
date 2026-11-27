@@ -85,9 +85,8 @@ fuser -k 3000/tcp 5173/tcp 2>/dev/null
 
 ## Getting the screenshots in front of a human
 
-Send them with the **SendUserFile** tool. That is the whole delivery path — they
-show up in chat, the user looks at them, and they disappear with the container.
-For a before/after, shoot on `develop` first, then on the branch, and send both.
+Share the screenshots through the review channel at hand. For a before-and-after
+comparison, capture the same routes on `develop` and on the contribution branch.
 
 Do **not** commit them to embed in the PR body. There is no API that uploads an
 image to a GitHub comment, which is why the old rule reached for `git` — but the
@@ -109,7 +108,5 @@ tint orange" than by a screenshot of a design that has since moved on.
 - The demo's drive-state bars can read `NO DATA` if the seed's coverage window
   drifts from wall-clock — that's a seeding artifact, not a UI bug; call it out so
   reviewers don't misread it.
-- Working directory persists between Bash calls in this harness — prefer
-  subshells `( cd … && … )` so a stray `cd` doesn't strand later commands.
 - Customize the demo by editing `seed-demo.ts`; keep all data fictional per
   `AGENTS.md` (placeholder pools/devices/app names only).
