@@ -8,7 +8,7 @@ TrueNAS jobs together on one timeline.
 
 SpinWatch checks drive power state without waking the drives.
 
-[Install on TrueNAS before catalog availability](#deploying-to-truenas-scale)
+[Install on TrueNAS](#deploying-to-truenas-scale)
 
 ![A pool's 24-hour timeline: its power state, the processes and maintenance doing I/O, and a tooltip naming the Nextcloud app whose apache2 woke the pool](docs/images/timeline.png)
 
@@ -65,8 +65,7 @@ volumes, and more than one NAS per install. SSDs and NVMe drives are ignored.
 
 ## Deploying to TrueNAS SCALE
 
-Install SpinWatch as a **Custom App** using Docker Compose while catalog support
-is in development. [Follow the catalog issue](https://github.com/justo/spinwatch/issues/44).
+Install SpinWatch as a **Custom App** using Docker Compose.
 
 1. Open **Apps** in TrueNAS and choose an Apps pool if prompted.
 2. **If the container packages are private**, sign in under **Apps → Configuration →
@@ -154,28 +153,6 @@ network port.
 
 More in [`SECURITY.md`](SECURITY.md) and
 [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md).
-
-## Planned
-
-- **Sleep advice**: per pool, why it isn't sleeping and what to change, ordered by how
-  much sleep each cause costs ([#220](https://github.com/justo/spinwatch/issues/220)).
-- **TrueNAS catalog app**, so it installs like any other app
-  ([#44](https://github.com/justo/spinwatch/issues/44)).
-- **Notifications** on unexpected wakes
-  ([#38](https://github.com/justo/spinwatch/issues/38)).
-- **Drive temperatures that don't wake drives**, replacing what the 25.10 fix turns off
-  ([#431](https://github.com/justo/spinwatch/issues/431)).
-- **Drive commands on the timeline**, to name what woke a drive when no data moved
-  ([#529](https://github.com/justo/spinwatch/issues/529)).
-- **Sleep self-test**: prove a drive can reach standby at all
-  ([#412](https://github.com/justo/spinwatch/issues/412)).
-- **Export** of wake history as CSV or JSON
-  ([#39](https://github.com/justo/spinwatch/issues/39)), and a diagnostic report for bug
-  reports ([#154](https://github.com/justo/spinwatch/issues/154)).
-- **SAS drives**, once there is hardware to test on
-  ([#355](https://github.com/justo/spinwatch/issues/355)).
-
-Everything else is in the [issue tracker](https://github.com/justo/spinwatch/issues).
 
 ## Development
 
