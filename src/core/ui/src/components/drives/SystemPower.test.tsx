@@ -62,8 +62,7 @@ describe('SystemPower', () => {
 			/>,
 		);
 		const section = screen.getByRole('region', { name: 'Drive power' });
-		expect(section).toHaveTextContent('40 Wh');
-		expect(section).toHaveTextContent('57% below the no-standby estimate');
+		expect(section).toHaveTextContent('57% less energy than the no-standby estimate');
 		expect(section).toHaveTextContent('includes typical-drive wattage');
 		expect(section).toHaveClass('is-estimated');
 		const rows = screen.getAllByRole('row');
@@ -99,7 +98,7 @@ describe('SystemPower', () => {
 		pricedAtIdle.totals.caveats = ['busy_unmeasured'];
 		render(<SystemPower disks={[disk(1, 'tank')]} fleet={fleet([pricedAtIdle])} />);
 		const section = screen.getByRole('region', { name: 'Drive power' });
-		expect(section).toHaveTextContent('≤ 1% below the no-standby estimate');
+		expect(section).toHaveTextContent('≤ 1% less energy than the no-standby estimate');
 		expect(screen.getByRole('img')).toHaveAccessibleName('System no-standby estimate ≥ 500 Wh, estimated use ≥ 499 Wh');
 		expect(section).toHaveTextContent('energy are lower bounds');
 	});

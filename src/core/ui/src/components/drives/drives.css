@@ -3,28 +3,11 @@
 .sw-dd {
 	display: flex;
 	flex-direction: column;
-	gap: 20px;
+	gap: 32px;
 	max-width: 1240px;
 	font-family: var(--font-mono);
 }
 
-.sw-dd__summary {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px 16px;
-	font-size: 11px;
-	color: var(--fg-2);
-}
-.sw-dd__summary b {
-	color: var(--fg-0);
-	font-weight: 500;
-}
-.sw-dd__summary b.sw-dd__saved-text {
-	color: var(--ok);
-}
-.sw-dd__summary b.sw-dd__warm {
-	color: var(--warn);
-}
 .sw-dd__saved-text {
 	color: var(--ok);
 }
@@ -195,22 +178,23 @@
 }
 
 /* Fleet strip */
+/* One row per pool, so every tile is the same width whatever the pool sizes. */
 .sw-dd__fleet {
 	display: flex;
-	flex-wrap: wrap;
-	gap: 16px;
+	flex-direction: column;
+	gap: 12px;
 }
 .sw-dd__pool {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	flex: 1 1 320px;
-	min-width: 0;
+	display: grid;
+	grid-template-columns: 110px minmax(0, 1fr);
+	gap: 8px 16px;
+	align-items: start;
 }
 .sw-dd__pool-head {
 	display: flex;
-	align-items: baseline;
-	gap: 8px;
+	flex-direction: column;
+	gap: 4px;
+	padding-top: 10px;
 	font-size: 10px;
 	letter-spacing: 0.12em;
 	text-transform: uppercase;
@@ -222,7 +206,7 @@
 }
 .sw-dd__tiles {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
 	gap: 8px;
 }
 .sw-dd__tile {
@@ -640,6 +624,15 @@
 	.sw-dd__tiles {
 		grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
 	}
+	.sw-dd__pool {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.sw-dd__pool-head {
+		flex-direction: row;
+		align-items: baseline;
+		gap: 8px;
+		padding-top: 0;
+	}
 	.sw-dd__axis > span:nth-child(even) {
 		display: none;
 	}
@@ -928,18 +921,29 @@
 	gap: 12px;
 }
 
+/* Three levels: the page title, these section headings, then pool and card labels. */
+.sw-dd__group {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
 .sw-dd__heading {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: baseline;
-	gap: 4px 12px;
-	margin: 8px 2px -8px;
+	gap: 4px 14px;
+	padding: 0 2px 8px;
+	border-bottom: 1px solid var(--ink-3);
 }
 .sw-dd__heading h2 {
 	margin: 0;
+	font-size: 11px;
 	color: var(--accent);
 }
 .sw-dd__heading-meta {
 	font-size: 10px;
 	color: var(--fg-3);
+}
+.sw-dd__stats.sw-stat-row {
+	margin-bottom: 0;
 }

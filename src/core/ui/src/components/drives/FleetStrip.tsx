@@ -109,7 +109,7 @@ export function FleetStrip({
 	return (
 		<section className="sw-dd__fleet" aria-label="All drives">
 			{[...pools.entries()].map(([pool, members]) => (
-				<div key={pool} className="sw-dd__pool" style={{ flexGrow: members.length }}>
+				<div key={pool} className="sw-dd__pool">
 					<div className="sw-dd__pool-head">
 						<span className="sw-dd__pool-name">{pool}</span>
 						<span>

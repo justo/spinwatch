@@ -80,6 +80,7 @@ export function SystemPower({ disks, fleet }: { disks: Disk[]; fleet: FleetPower
 			aria-label="Drive power"
 		>
 			<div className="sw-dd__section-head">
+				<span className="eyebrow">Standby savings</span>
 				<span className="sw-fg-3">
 					{t.drives} present drive{t.drives === 1 ? '' : 's'} with power figures ·{' '}
 					{estimated
@@ -96,15 +97,18 @@ export function SystemPower({ disks, fleet }: { disks: Disk[]; fleet: FleetPower
 				) : (
 					<>
 						<div className="sw-dd__headline">
-							<span className={`sw-dd__big sw-dd__saved-text${t.savingsTypical ? ' sw-dd__est-num' : ''}`}>
-								{fmtEnergy(t.saved)}
-							</span>
 							<span>
-								saved by drive standby
-								{pct !== null && (
+								{pct === null ? (
 									<>
-										{' · '}
-										<b className={percentTypical ? 'sw-dd__est-num' : undefined}>{pct}</b> below the no-standby estimate
+										<b className={`sw-dd__saved-text${t.savingsTypical ? ' sw-dd__est-num' : ''}`}>
+											{fmtEnergy(t.saved)}
+										</b>{' '}
+										saved by drive standby
+									</>
+								) : (
+									<>
+										Drives used <b className={`sw-dd__saved-text${percentTypical ? ' sw-dd__est-num' : ''}`}>{pct}</b>{' '}
+										less energy than the no-standby estimate
 									</>
 								)}
 							</span>
