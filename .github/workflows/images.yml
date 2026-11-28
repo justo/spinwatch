@@ -1,4 +1,5 @@
 name: Images
+run-name: "Images (build only, ${{ inputs.ref }})"
 
 # Builds the probe and core images. This workflow never decides *when* to publish
 # — it is a building block:

@@ -1,4 +1,5 @@
 name: Release
+run-name: "Release (${{ inputs.version != '' && format('v{0}', inputs.version) || 'edge' }}${{ inputs.move_dev_tag && ', tag: dev' || '' }}${{ inputs.ref != 'develop' && format(', from {0}', inputs.ref) || '' }})"
 
 # The one path to a published image. Run it from the Actions tab.
 #

@@ -199,7 +199,7 @@ describe('the detail panel renders a maintenance layout', () => {
 				<IdentityPanel />
 			</MemoryRouter>,
 		);
-		expect(await screen.findByTestId('open-cause-page')).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
+		expect(await screen.findByTestId('detail-name-link')).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
 		useStore.getState().closeIdentity();
 	});
 });
