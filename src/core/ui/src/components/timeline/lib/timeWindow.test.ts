@@ -50,12 +50,15 @@ describe('chooseStep', () => {
 });
 
 describe('axisTicks', () => {
-	it('returns ticks spaced by the chosen step within the window', () => {
-		const ticks = axisTicks(0, 24 * HOUR, 6);
-		const step = chooseStep(24 * HOUR, 6);
-		expect(ticks.length).toBeGreaterThan(0);
-		for (const t of ticks) expect(t.t % step).toBe(0);
-		expect(ticks.every(t => t.t >= 0 && t.t <= 24 * HOUR)).toBe(true);
+	it('returns ticks on the local six-hour boundaries within the window', () => {
+		const start = new Date(2026, 0, 15, 1).getTime();
+		const end = new Date(2026, 0, 16, 1).getTime();
+		expect(axisTicks(start, end, 6).map(tick => tick.t)).toEqual([
+			new Date(2026, 0, 15, 6).getTime(),
+			new Date(2026, 0, 15, 12).getTime(),
+			new Date(2026, 0, 15, 18).getTime(),
+			new Date(2026, 0, 16).getTime(),
+		]);
 	});
 });
 

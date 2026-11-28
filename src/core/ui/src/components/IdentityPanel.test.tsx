@@ -454,7 +454,7 @@ describe('IdentityPanel', () => {
 			open();
 
 			const label = await screen.findByText(/no longer configured/);
-			expect(label.textContent).toContain(fmtDatetime(lastSeen, false));
+			expect(label.textContent).toContain(fmtDatetime(lastSeen, true));
 		});
 
 		// The ordinary case, so an empty section would be noise on most panels.
