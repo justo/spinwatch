@@ -13,13 +13,9 @@ export interface StateStyle {
 // never throws.
 export const FALLBACK_STYLE: StateStyle = { fill: '#1B2740', text: '#8FA0C4' };
 
-// `active` and `idle` deliberately share one fill. ATA CHECK POWER MODE answers
-// 0xFF for both, which smartctl spells "ACTIVE or IDLE" and the poller folds to
-// ACTIVE — so a separate, brighter band for `active` would grade a drive on a
-// reading that does not distinguish the two. A drive reporting an EPC IDLE_A/_B
-// differs from that indeterminate answer by well under a watt in any case. The
-// crosshair still names the raw state; real I/O intensity is the ACTIVITY and
-// PROCESSES tracks' job, which measure it instead of inferring it.
+// `active` is a step brighter than `idle`. ATA 0xFF ("ACTIVE or IDLE") is stored
+// as ACTIVE, so a bright band means awake, not necessarily busy; the ACTIVITY and
+// PROCESSES tracks measure busy.
 const SPINNING: StateStyle = { fill: '#3FA8CE', text: '#7FD3E8' };
 
 // The remaining ramp is spaced by perceptual lightness (CIE L*) in proportion to
@@ -41,7 +37,7 @@ const SPINNING: StateStyle = { fill: '#3FA8CE', text: '#7FD3E8' };
 // is a shade darker only to mark ATA SLEEP as the state past the floor —
 // command-only, and a bus reset to leave.
 const STATE_STYLES: Record<string, StateStyle> = {
-	active: SPINNING,
+	active: { fill: '#7CE7FF', text: '#C4F3FF' },
 	idle: SPINNING,
 	idle_c: { fill: '#24536B', text: '#8FBBD0' },
 	standby: { fill: '#1E2A44', text: '#9AADD0' },

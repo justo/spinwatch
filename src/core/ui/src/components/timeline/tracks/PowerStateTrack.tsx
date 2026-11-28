@@ -76,7 +76,7 @@ function PowerStateTrackImpl({
 			{/* Discrete dim-on-process-hover spotlight (leaf layer; keeps bands static). */}
 			<PowerDimOverlay scale={scale} window={window} now={now} />
 
-			{/* Per-frame crosshair highlight: brightens the single segment under the
+			{/* Per-frame crosshair highlight: darkens the single segment under the
           synced cursor (design §2.2 — the sanctioned cheap continuous effect).
           A separate leaf so the memoized bands never re-render on hover. */}
 			{group && (
@@ -151,8 +151,8 @@ function PowerDimOverlay({ scale, window, now }: { scale: TimeScale; window: Tim
 // crosshair. Subscribes to hoverTime/hoverOrigin alone (via useTimelineHover), so
 // the per-frame work is one segment lookup + one overlay rect — the memoized bands
 // stay off this path (design §1.1/§2.2). The highlight shows on every grouped
-// panel so the spotlight stays coherent across the group, but is brighter on the
-// panel the cursor is physically in (`isCursorInPanel`) and brightest on this very
+// panel so the spotlight stays coherent across the group, but is stronger on the
+// panel the cursor is physically in (`isCursorInPanel`) and strongest on this very
 // track (`isCursorHere`), so secondary panels read as secondary.
 function PowerCrosshairHighlight({
 	series,
@@ -182,7 +182,7 @@ function PowerCrosshairHighlight({
 	const w = right - left;
 	if (w <= 0.5) return null;
 
-	const opacity = isCursorHere ? 0.16 : isCursorInPanel ? 0.1 : 0.06;
+	const opacity = isCursorHere ? 0.22 : isCursorInPanel ? 0.13 : 0.08;
 
 	return (
 		<div
@@ -194,9 +194,8 @@ function PowerCrosshairHighlight({
 				width: w,
 				top: 0,
 				bottom: 0,
-				background: 'var(--fg-0, #fff)',
+				background: '#000',
 				opacity,
-				mixBlendMode: 'overlay',
 				pointerEvents: 'none',
 			}}
 		/>
