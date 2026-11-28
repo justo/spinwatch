@@ -1,0 +1,37 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, test, vi } from 'vitest';
+import { api } from '../api';
+import { DiagnosticsCard } from './DiagnosticsCard';
+
+afterEach(() => vi.restoreAllMocks());
+
+test('discards an outdated preview when the selection changes', async () => {
+	let resolve!: (report: Record<string, unknown>) => void;
+	const request = vi.spyOn(api, 'createDiagnosticReport').mockReturnValue(
+		new Promise(r => {
+			resolve = r;
+		}),
+	);
+	render(<DiagnosticsCard />);
+	fireEvent.click(screen.getByRole('button', { name: 'Preview report' }));
+	expect(request).toHaveBeenCalledWith({ reason: 'bug', sections: [] });
+	fireEvent.click(screen.getByRole('checkbox', { name: 'Drives' }));
+	await act(async () => resolve({ stale: true }));
+	expect(screen.queryByLabelText('Diagnostic report preview')).not.toBeInTheDocument();
+	expect(screen.getByRole('button', { name: 'Download report (.txt)' })).toBeDisabled();
+});
+
+test('downloads the exact displayed JSON', async () => {
+	vi.spyOn(api, 'createDiagnosticReport').mockResolvedValue({ example: ['one', 'two'] });
+	const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:report');
+	vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+	vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+	render(<DiagnosticsCard />);
+	fireEvent.click(screen.getByRole('button', { name: 'Preview report' }));
+	const preview = await screen.findByLabelText('Diagnostic report preview');
+	fireEvent.click(screen.getByRole('button', { name: 'Download report (.txt)' }));
+	const blob = createUrl.mock.calls[0]![0] as Blob;
+	expect(await blob.text()).toBe(preview.textContent);
+	fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'drive-recognition' } });
+	expect(screen.getByRole('button', { name: 'Download report (.txt)' })).toBeDisabled();
+});
