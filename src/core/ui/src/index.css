@@ -3652,6 +3652,9 @@ a:focus-visible {
 	max-width: 64ch;
 	margin: 0 0 12px;
 }
+.sw-probe-sensors {
+	overflow-wrap: anywhere;
+}
 .sw-poolaccess__head {
 	display: flex;
 	flex-wrap: wrap;

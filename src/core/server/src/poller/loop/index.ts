@@ -37,6 +37,7 @@ import {
 	type WakeAttribution,
 } from '../../db';
 import { upsertConfig } from '../../db/queries/config';
+import { stampProbeContact } from '../../db/queries/probeSensors';
 import { disabledPools } from '../../db/queries/poolMonitoring';
 import {
 	ATTACHMENTS_PENDING,
@@ -294,14 +295,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		};
 		prune();
 		pruneTimer = setInterval(prune, PRUNE_INTERVAL_MS);
-	};
-
-	const stampProbeContact = () => {
-		try {
-			upsertConfig(db, { probe_last_contact: String(unixSeconds(new Date())) });
-		} catch (e) {
-			log.warn('failed to stamp probe contact', { err: errString(e) });
-		}
 	};
 
 	// Placement facts (#130) — which monitored pools host the Docker data-root,
@@ -660,7 +653,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 		infoFetch.ok();
 
-		stampProbeContact();
+		try {
+			stampProbeContact(db, unixSeconds(new Date()), info.sensor_failures);
+		} catch (e) {
+			log.warn('failed to stamp probe contact', { err: errString(e) });
+		}
 		stampPowerPoll(info);
 		stampPlacement(info);
 		stampPoolAccess(info);

@@ -11,6 +11,7 @@ function stubApi(
 	compat: Awaited<ReturnType<typeof api.getProbeCompat>>,
 	pool_access?: Awaited<ReturnType<typeof api.getDaemonStatus>>['pool_access'],
 	monitoring: Awaited<ReturnType<typeof api.getPoolMonitoring>> = [],
+	sensor_failures?: Awaited<ReturnType<typeof api.getDaemonStatus>>['sensor_failures'],
 ) {
 	vi.spyOn(api, 'getPoolMonitoring').mockResolvedValue(monitoring);
 	vi.spyOn(api, 'getSystemInfo').mockResolvedValue({
@@ -25,6 +26,7 @@ function stubApi(
 		seconds_ago: 4,
 		fatrace_paths: ['/mnt/tank'],
 		pool_access,
+		sensor_failures,
 	});
 	vi.spyOn(api, 'getProbeCompat').mockResolvedValue(compat);
 	vi.spyOn(api, 'getConfig').mockResolvedValue({ poll_interval_seconds: '45', ping_interval_seconds: '5' });
@@ -39,6 +41,35 @@ describe('System poll loop', () => {
 });
 
 describe('System page', () => {
+	test('shows stopped and recovered probe sensors with their latest error', async () => {
+		const failure = { failures: 2, last_error_at: 1_700_000_000 };
+		stubApi(
+			{ ok: true, checks: [] },
+			undefined,
+			[],
+			[
+				{ ...failure, name: 'fanotify', last_error: 'example read failed', running: false },
+				{ ...failure, name: 'txg', last_error: 'example temporary error', running: true },
+			],
+		);
+		render(<System />);
+
+		expect(await screen.findByText('fanotify')).toBeInTheDocument();
+		expect(screen.getByText('Stopped')).toBeInTheDocument();
+		expect(screen.getByText('example read failed')).toBeInTheDocument();
+		expect(screen.getByText('txg')).toBeInTheDocument();
+		expect(screen.getByText('Recovered')).toBeInTheDocument();
+	});
+
+	test.each([
+		[[], 'No sensor failures reported.'],
+		[undefined, 'Sensor status unavailable.'],
+	])('shows the status of an empty or missing report', async (report, message) => {
+		stubApi({ ok: true, checks: [] }, undefined, [], report);
+		render(<System />);
+		expect(await screen.findByText(message)).toBeInTheDocument();
+	});
+
 	test('lists every pool with what SpinWatch was given', async () => {
 		stubApi({ ok: true, checks: [] }, [
 			{

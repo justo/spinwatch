@@ -7,7 +7,7 @@
 // All endpoints are best-effort: callers should tolerate transient failures
 // and not crash the loop on a single error.
 
-import type { ManagedPlan, PoolAccess, RemedyActionResult, Transport } from '@spinwatch/shared';
+import type { ManagedPlan, PoolAccess, ProbeSensorFailure, RemedyActionResult, Transport } from '@spinwatch/shared';
 
 export type Drive = {
 	device: string;
@@ -296,6 +296,7 @@ export type ProbeInfo = {
 	log_level_boot: string;
 	// Whether the SATA temperature driver is loaded (#427); absent when unreadable.
 	drivetemp_loaded?: boolean;
+	sensor_failures?: ProbeSensorFailure[];
 };
 
 // Event-buffer counters from GET /metrics (#88). Nothing in the poll loop reads

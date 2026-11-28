@@ -1,4 +1,4 @@
-import type { CauseSource, DriveProfile, PoolAccess } from '@spinwatch/shared';
+import type { CauseSource, DriveProfile, PoolAccess, ProbeSensorFailure } from '@spinwatch/shared';
 
 // Wire types for the browser API. Mirrors what src/core/server/src/routes/api
 // serves; the request layer that fetches them is in ./index.ts.
@@ -225,6 +225,7 @@ export type DaemonStatus = {
 	fatrace_paths: string[] | null | undefined;
 	// undefined = the probe has not reported which datasets it was given
 	pool_access: PoolAccess[] | undefined;
+	sensor_failures?: ProbeSensorFailure[];
 };
 
 // One host-dependency check from the probe's startup preflight (#33).
