@@ -25,6 +25,7 @@ release an older commit. Then:
 | `build` | Builds both images and [boots them](#boot-check), **pushing nothing** | `main` and `develop` untouched, nothing published |
 | `promote` | Fast-forwards `main` to that SHA — and, with a bump, `develop` too, in one atomic push | Neither moved; re-run |
 | `publish` | Pushes `sha-<short>` plus `edge`, or `X.Y.Z` (and `latest` unless a pre-release) | `main` moved but images did not — re-run |
+| `dev-tag` | Only with `move_dev_tag` ticked: copies the released images to `dev` (and `sha-<short>`) on the `-dev` packages | Release is out; re-run, or dispatch dev images |
 | `tag` | Versioned only: pushes `vX.Y.Z` and drafts the release | Images are out; tag by hand or re-run |
 | `cleanup` | Deletes `release/vX.Y.Z`, however the run ended | Delete it by hand, or the next run refuses |
 
@@ -201,7 +202,8 @@ dev images** with the branch, then set `SPINWATCH_PACKAGE_SUFFIX=-dev` and
 `SPINWATCH_TAG=dev`. `dev` moves to every dispatch, whichever branch it built, so
 a redeploy picks up the latest one; set a `sha-<short>` from the run summary
 instead to pin. `-dev` packages never carry `latest`, `edge` or a version, so the tag is
-required there.
+required there. To put a release on that host, tick `move_dev_tag` on the Release
+run: `dev` then points at the exact released image.
 
 **Caveat: the database only moves forward.** Migrations are forward-only, so an
 older image meets whatever schema the newer one left behind, and roll back past a
