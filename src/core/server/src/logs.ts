@@ -253,6 +253,35 @@ export function hasLogFiles(logDir: string, sources: readonly LogService[]): boo
 	return sources.some(s => logFiles(logDir, s, 'oldest').length > 0);
 }
 
+export async function readLogSample(logDir: string, source: LogService, from: number, to: number) {
+	const reader = new Merger(logDir, [source], 'newest', () => true, false);
+	const entries: LogLine[] = [];
+	let recent = 100;
+	let earlierWarnings = 100;
+	let truncated = false;
+	for (;;) {
+		if (reader.needsFill()) await reader.fill();
+		const line = reader.next();
+		if (!line || line.time < from) break;
+		if (line.time > to) continue;
+		const entry = line.entry!;
+		if (recent > 0) {
+			recent--;
+			entries.push(entry);
+		} else if (
+			earlierWarnings > 0 &&
+			(entry.level === 'WARN' || entry.level === 'WARNING' || entry.level === 'ERROR')
+		) {
+			earlierWarnings--;
+			entries.push(entry);
+		} else {
+			truncated = true;
+			if (earlierWarnings === 0) break;
+		}
+	}
+	return { entries, truncated };
+}
+
 const DOWNLOAD_BATCH_LINES = 500;
 
 function tagLine({ raw, source }: Line): string {

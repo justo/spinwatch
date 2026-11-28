@@ -177,6 +177,11 @@ catalog matches and structural details, and omits serials, paths, command lines
 and host names. For an unrecognized drive or process, you can add a public model
 or software name to the issue description yourself.
 
+Select **Probe and core logs** for recent events from the last 24 hours. The
+report preserves relative timing, known messages, and selected details, with
+room for earlier warnings and errors. Unrecognized messages use temporary
+labels so repeated events are visible without sharing their text.
+
 ## Development
 
 The probe is Go; core is a Bun workspace (server, React UI, shared types, drive

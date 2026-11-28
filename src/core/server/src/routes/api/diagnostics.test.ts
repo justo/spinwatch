@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import type { DiagnosticReportRequest } from '@spinwatch/shared';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { openMemoryDb, registerDisk, insertWake } from '../../db';
 import { EventStream } from '../../stream';
 import { apiRoutes } from './index';
@@ -119,5 +122,83 @@ test('allows a metadata-only report and rejects arbitrary options', async () => 
 		const result = await app.fetch(request(body));
 		expect(result.status).toBe(400);
 		expect(await result.json()).toEqual({ error: 'invalid diagnostic report selection' });
+	}
+});
+
+test('includes log evidence only on request and keeps arbitrary log text private', async () => {
+	const original = process.env.LOG_DIR;
+	const dir = mkdtempSync(join(tmpdir(), 'spinwatch-diagnostic-logs-'));
+	const app = apiRoutes(db, new EventStream());
+	const now = Date.now();
+	const line = (age: number, level: string, msg: string, fields: Record<string, unknown> = {}) =>
+		JSON.stringify({ time: new Date(now - age * 1000).toISOString(), level, msg, ...fields });
+	const privateText = 'fictional-secret "name"';
+	const pool = 'fictional-logs-pool';
+	const device = '/dev/fictional-logs-device';
+	registerDisk(db, { pool, device });
+	writeFileSync(
+		join(dir, 'core.log'),
+		[
+			line(60, 'ERROR', privateText, { stack: `stack ${privateText}` }),
+			line(30, 'WARN', privateText, { token: 'fictional-secret-token' }),
+			line(10, 'WARN', 'probe /pools failed', { pool, err: `probe /pools: status 503 — ${privateText}` }),
+		].join('\n'),
+	);
+	writeFileSync(
+		join(dir, 'probe.log.1'),
+		line(20, 'WARN', 'sensor exited unexpectedly; restarting', {
+			sensor: 'zevents',
+			device,
+			err: `permission denied for ${device}`,
+			found: 'fictional-secret-metric',
+		}) + '\n',
+	);
+	process.env.LOG_DIR = dir;
+	try {
+		const minimal = await app.fetch(request({ reason: 'bug', sections: ['drives'] }));
+		expect(await minimal.json()).not.toHaveProperty('sections.logs');
+		const response = await app.fetch(request({ reason: 'bug', sections: ['drives', 'logs'] }));
+		expect(response.status).toBe(200);
+		const text = await response.text();
+		for (const privateValue of ['fictional-secret', pool, device, dir]) expect(text).not.toContain(privateValue);
+		expect(JSON.parse(text)).toMatchObject({
+			sections: {
+				drives: { disks: [{ pool: 'pool-1' }] },
+				logs: {
+					window_hours: 24,
+					file_logging_configured: true,
+					core: {
+						files_found: true,
+						entries: [
+							{
+								event: 'probe /pools failed',
+								level: 'warn',
+								pool: 'pool-1',
+								http_status: 503,
+								error_kind: 'http_error',
+							},
+							{ event: null, level: 'warn', message_ref: 'log-message-1' },
+							{ event: null, level: 'error', message_ref: 'log-message-1' },
+						],
+					},
+					probe: {
+						files_found: true,
+						entries: [
+							{
+								event: 'sensor exited unexpectedly; restarting',
+								level: 'warn',
+								device: 'device-1',
+								sensor: 'zevents',
+								error_kind: 'permission_denied',
+							},
+						],
+					},
+				},
+			},
+		});
+	} finally {
+		if (original === undefined) delete process.env.LOG_DIR;
+		else process.env.LOG_DIR = original;
+		rmSync(dir, { recursive: true, force: true });
 	}
 });

@@ -22,12 +22,16 @@ test('discards an outdated preview when the selection changes', async () => {
 });
 
 test('downloads the exact displayed JSON', async () => {
-	vi.spyOn(api, 'createDiagnosticReport').mockResolvedValue({ example: ['one', 'two'] });
+	const request = vi.spyOn(api, 'createDiagnosticReport').mockResolvedValue({ sections: { logs: { entries: [] } } });
 	const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:report');
 	vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
 	vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 	render(<DiagnosticsCard />);
+	const logs = screen.getByRole('checkbox', { name: 'Probe and core logs' });
+	expect(logs).not.toBeChecked();
+	fireEvent.click(logs);
 	fireEvent.click(screen.getByRole('button', { name: 'Preview report' }));
+	expect(request).toHaveBeenCalledWith({ reason: 'bug', sections: ['logs'] });
 	const preview = await screen.findByLabelText('Diagnostic report preview');
 	fireEvent.click(screen.getByRole('button', { name: 'Download report (.txt)' }));
 	const blob = createUrl.mock.calls[0]![0] as Blob;

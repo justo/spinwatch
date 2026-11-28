@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { DiagnosticReason, DiagnosticSection } from '@spinwatch/shared';
+import { DIAGNOSTIC_LOG_HOURS, type DiagnosticReason, type DiagnosticSection } from '@spinwatch/shared';
 import { api } from '../api';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
@@ -8,6 +8,11 @@ const sections: { value: DiagnosticSection; label: string; description: string }
 	{ value: 'drives', label: 'Drives', description: 'Drive and pool topology' },
 	{ value: 'activity', label: 'Activity', description: 'Wakes and I/O from the last seven days' },
 	{ value: 'processes', label: 'Processes', description: 'Recognition of processes observed in the last seven days' },
+	{
+		value: 'logs',
+		label: 'Probe and core logs',
+		description: `Log events from the last ${DIAGNOSTIC_LOG_HOURS} hours with private text removed`,
+	},
 ];
 
 function issueTemplate(reason: DiagnosticReason) {

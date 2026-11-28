@@ -11,6 +11,7 @@ import {
 	matchesSearch,
 	rawFilterFor,
 	readLogEntries,
+	readLogSample,
 	type LogCursor,
 	type LogQuery,
 } from './logs';
@@ -37,6 +38,30 @@ beforeEach(() => {
 });
 afterEach(() => {
 	rmSync(dir, { recursive: true, force: true });
+});
+
+test('samples recent entries and reserves space for earlier warnings and errors across rotation', async () => {
+	const now = Date.parse(at(30));
+	const before = (offset: number) => new Date(now - offset * 1000).toISOString();
+	write('core.log.1', [
+		line(before(1000), 'ERROR', 'outside window'),
+		...Array.from({ length: 101 }, (_, i) => line(before(300 - i), 'WARN', `warning ${i}`)),
+		line(before(180), 'ERROR', 'earlier error'),
+	]);
+	write('core.log', [
+		...Array.from({ length: 110 }, (_, i) => line(before(120 - i), 'INFO', `context ${i}`)),
+		line(before(-10), 'ERROR', 'future entry'),
+	]);
+	const sample = await readLogSample(dir, 'core', now - 400_000, now);
+	expect(sample.truncated).toBe(true);
+	expect(sample.entries.map(entry => entry.msg)).toEqual([
+		...Array.from({ length: 100 }, (_, i) => `context ${109 - i}`),
+		'earlier error',
+		...Array.from({ length: 99 }, (_, i) => `warning ${100 - i}`),
+	]);
+	const recentOnly = await readLogSample(dir, 'core', now - 30_000, now);
+	expect(recentOnly.truncated).toBe(false);
+	expect(recentOnly.entries).toHaveLength(20);
 });
 
 describe('merging core and probe', () => {

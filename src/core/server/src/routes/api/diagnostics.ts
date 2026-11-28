@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { collectDiagnosticActivity } from '../../diagnostics/activity';
 import { createDiagnosticAliases } from '../../diagnostics/aliases';
 import { collectDiagnosticDrives } from '../../diagnostics/drives';
+import { collectDiagnosticLogs } from '../../diagnostics/logs';
 import { collectDiagnosticProcesses } from '../../diagnostics/processes';
 
 function reportRequest(body: unknown): DiagnosticReportRequest | null {
@@ -25,7 +26,8 @@ export function diagnosticsRoutes(db: Database) {
 		if (!request) return c.json({ error: 'invalid diagnostic report selection' }, 400);
 
 		const alias = createDiagnosticAliases();
-		const now = Math.floor(Date.now() / 1000);
+		const nowMs = Date.now();
+		const now = Math.floor(nowMs / 1000);
 		const version = process.env.SPINWATCH_VERSION ?? '0.0.0-dev';
 		const commit = process.env.SPINWATCH_COMMIT ?? '';
 		const sections = db.transaction(() => ({
@@ -33,6 +35,9 @@ export function diagnosticsRoutes(db: Database) {
 			...(request.sections.includes('activity') && { activity: collectDiagnosticActivity(db, alias, now) }),
 			...(request.sections.includes('processes') && { processes: collectDiagnosticProcesses(db, alias, now) }),
 		}))();
+		const logs = request.sections.includes('logs')
+			? await collectDiagnosticLogs(process.env.LOG_DIR ?? '', alias, nowMs)
+			: undefined;
 		return c.json({
 			schema_version: 1,
 			spinwatch_version: /^\d{1,6}\.\d{1,6}\.\d{1,6}(?:-(?:dev|alpha|beta|rc)(?:\.\d{1,6})?)?$/.test(version)
@@ -40,7 +45,7 @@ export function diagnosticsRoutes(db: Database) {
 				: null,
 			spinwatch_commit: /^(?:[a-f0-9]{7,12}|[a-f0-9]{40})$/.test(commit) ? commit : null,
 			reason: request.reason,
-			sections,
+			sections: { ...sections, ...(logs && { logs }) },
 		});
 	});
 	return app;

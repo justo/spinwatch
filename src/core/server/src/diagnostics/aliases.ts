@@ -1,4 +1,4 @@
-type AliasKind = 'disk' | 'pool' | 'group' | 'leaf' | 'process' | 'dataset' | 'wake';
+type AliasKind = 'disk' | 'pool' | 'group' | 'leaf' | 'process' | 'dataset' | 'wake' | 'device' | 'log-message';
 
 export type DiagnosticAlias = (
 	kind: AliasKind,

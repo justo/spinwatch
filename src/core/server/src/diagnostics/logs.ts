@@ -1,0 +1,215 @@
+import { DIAGNOSTIC_LOG_HOURS, type LogLine, type LogService } from '@spinwatch/shared';
+import { parseLogLevel } from '../log';
+import { hasLogFiles, readLogSample } from '../logs';
+import type { DiagnosticAlias } from './aliases';
+
+const ATTRIBUTION_ENDPOINTS = [
+	['/events/query', 'file'],
+	['/zfs/activity', 'zfs'],
+	['/zfs/txgs', 'txg'],
+	['/journal/query', 'journal'],
+] as const;
+
+// Only exact template matches can enter the report. The original message and
+// attributes can contain interpolated host data, including in errors.
+const messages = {
+	core: [
+		'api error',
+		'auth enabled',
+		'spinwatch-core listening',
+		'database could not be opened or upgraded',
+		'database import failed',
+		'core log level changed',
+		'poller wired to probe',
+		'probe ready',
+		'waiting for probe',
+		'poll tick failed',
+		'first poll tick failed; the loop will retry',
+		'probe /info failed',
+		'probe /drives failed',
+		'probe /pools failed',
+		'probe /diskstats/query failed; wake recorded without platter evidence',
+		'probe /diagnostics failed; compat detail unavailable',
+		'probe /zfs/snapshots failed; snapshot attribution skipped',
+		'probe /smb/sessions failed; wake recorded without SMB clients',
+		'probe has not read pool membership yet; drive polling waits for it',
+		'probe is in diagnostic mode; drive polling is suspended',
+		'probe watch paths',
+		'maintenance sampling failed for pool',
+		'drive identity changed under a live device path — pool monitoring stopped until restart',
+		'registerDisk failed',
+		'insertState failed',
+		'state change',
+		'unrecognised power state',
+		'power-poll coverage write failed',
+		'platter I/O write failed',
+		'insertWake failed',
+		'joinWake failed',
+		'drive woke',
+		'continuous attribution enabled',
+		'continuous attribution disabled; finalizing sessions',
+		'continuous sampler tick failed',
+		'probe event buffer overflowed; some continuous activity was lost',
+		'io_sessions flush failed',
+		'io_sessions final flush failed',
+		'failed to stamp platform status',
+		'could not install the platform credential on the probe',
+		'remedy action failed',
+		...ATTRIBUTION_ENDPOINTS.flatMap(([endpoint, kind]) => [
+			`probe ${endpoint} failed; ${kind} attribution skipped`,
+			`probe ${endpoint} returned unusable data; ${kind} attribution skipped`,
+		]),
+	],
+	probe: [
+		'probe starting',
+		'probe listening',
+		'probe stopped',
+		'server error',
+		'preflight passed',
+		'preflight failed — starting in diagnostic mode; functional endpoints will return 503 until these are fixed',
+		'preflight check fail',
+		'preflight check warn',
+		'no monitored devices — functional endpoints return 503 until pool members appear',
+		'pool members found — leaving diagnostic mode',
+		'log level changed',
+		'sensor exited unexpectedly; restarting',
+		'drive not polled',
+		'power mode unreadable',
+		'pool health read failed — pool omitted from /pools',
+		'pools query',
+		'standby requested',
+		'standby failed',
+		'fanotify_mark skipped: statfs failed',
+		'fanotify_mark failed',
+		'fanotify queue overflowed; events were lost',
+		'mount watch stopped',
+		'wake attribution query',
+		'attribution summary',
+		'attributed event',
+		'diskstats query',
+		'journal query',
+		'journal query failed',
+		'zfs activity query',
+		'zfs txgs query',
+		'zfs snapshots query',
+		'zfs atime read failed',
+		'zpool status failed — scrub/resilver/trim detection unavailable for this pool',
+		'zpool events follower fell behind the kernel ring — events lost',
+		'zpool events follower exited — restarting; scan start/finish times fall back to zpool status sampling meanwhile',
+		'smbstatus query failed',
+		'middleware job feed not started',
+	],
+} satisfies Record<LogService, string[]>;
+
+const MESSAGE_CATALOG = {
+	core: new Map(messages.core.map(message => [message, message])),
+	probe: new Map(messages.probe.map(message => [message, message])),
+};
+
+const SENSORS = [
+	'fanotify',
+	'zfs',
+	'zevents',
+	'zfs-statechange',
+	'txg',
+	'platform',
+	'diskstats',
+	'discovery',
+	'containers',
+];
+const METRICS = [
+	'attributions',
+	'events',
+	'events_found',
+	'dropped',
+	'distinct',
+	'found',
+	'retry_in_ms',
+	'window_seconds',
+];
+const POWER_STATES = [
+	'ACTIVE',
+	'IDLE',
+	'IDLE_A',
+	'IDLE_B',
+	'IDLE_C',
+	'STANDBY',
+	'STANDBY_Y',
+	'STANDBY_Z',
+	'SLEEP',
+	'UNREADABLE',
+	'UNSUPPORTED',
+	'UNKNOWN',
+];
+
+const ERROR_PATTERNS = [
+	['timeout', /\b(?:ETIMEDOUT|timed out|timeout|deadline exceeded)\b/i],
+	['connection_refused', /\b(?:ECONNREFUSED|connection refused)\b/i],
+	['permission_denied', /\b(?:EACCES|EPERM|permission denied|operation not permitted)\b/i],
+	['unavailable', /\b(?:ENOENT|ENODEV|no such file or directory|no such device)\b/i],
+	['no_space', /\b(?:ENOSPC|no space left on device)\b/i],
+	['io_error', /\b(?:EIO|input\/output error)\b/i],
+	['database_busy', /\b(?:SQLITE_BUSY|database is locked)\b/i],
+] as const;
+
+function logDetails(entry: LogLine, alias: DiagnosticAlias) {
+	const attrs = entry.attrs ?? {};
+	const error = typeof attrs.err === 'string' ? attrs.err.slice(0, 2048) : '';
+	const httpStatus = /^probe \/[^\s]*: status ([1-5]\d\d)(?:$| — )/.exec(error)?.[1];
+	const errorKind = ERROR_PATTERNS.find(([, pattern]) => pattern.test(error))?.[0];
+	const sensor = SENSORS.find(value => value === attrs.sensor);
+	const from = entry.msg === 'state change' ? POWER_STATES.find(value => value === attrs.from) : undefined;
+	const to = entry.msg === 'state change' ? POWER_STATES.find(value => value === attrs.to) : undefined;
+	const pool = typeof attrs.pool === 'string' && alias('pool', attrs.pool);
+	const device = typeof attrs.device === 'string' && alias('device', attrs.device);
+	const devices = Array.isArray(attrs.devices)
+		? attrs.devices.slice(0, 64).flatMap(value => (typeof value === 'string' && value ? [alias('device', value)] : []))
+		: [];
+	const metrics = Object.fromEntries(
+		METRICS.flatMap(key => {
+			const value = attrs[key];
+			return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 10_000_000
+				? [[key, value]]
+				: [];
+		}),
+	);
+	return {
+		...(pool && { pool }),
+		...(device && { device }),
+		...(devices.length > 0 && { devices }),
+		...(sensor && { sensor }),
+		...(from && { from_state: from }),
+		...(to && { to_state: to }),
+		...(httpStatus && { http_status: Number(httpStatus) }),
+		...(error && { error_kind: errorKind ?? (httpStatus ? 'http_error' : 'unclassified') }),
+		...(Object.keys(metrics).length > 0 && { metrics }),
+	};
+}
+
+async function collectService(logDir: string, source: LogService, alias: DiagnosticAlias, now: number) {
+	const filesFound = !!logDir && hasLogFiles(logDir, [source]);
+	const { entries, truncated } = filesFound
+		? await readLogSample(logDir, source, now - DIAGNOSTIC_LOG_HOURS * 60 * 60 * 1000, now)
+		: { entries: [], truncated: false };
+	return {
+		files_found: filesFound,
+		truncated,
+		entries: entries.map(entry => {
+			const raw = typeof entry.msg === 'string' ? entry.msg : '';
+			const event = MESSAGE_CATALOG[source].get(raw);
+			return {
+				age_seconds: Math.floor((now - entry.time) / 1000),
+				level: parseLogLevel(entry.level) ?? 'unknown',
+				event: event ?? null,
+				...(!event && raw && { message_ref: alias('log-message', raw) }),
+				...logDetails(entry, alias),
+			};
+		}),
+	};
+}
+
+export async function collectDiagnosticLogs(logDir: string, alias: DiagnosticAlias, now: number) {
+	const core = await collectService(logDir, 'core', alias, now);
+	const probe = await collectService(logDir, 'probe', alias, now);
+	return { window_hours: DIAGNOSTIC_LOG_HOURS, file_logging_configured: !!logDir, core, probe };
+}
