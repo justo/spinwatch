@@ -98,17 +98,6 @@ function Body({ detail, hour12, session }: { detail: IdentityDetail; hour12: boo
 					<CommandLine value={detail.identity.command_line} />
 				</div>
 			</Section>
-
-			{/* Nothing closes the panel here: the route change does, and closing it
-			    first rewinds the history this link is pushing onto. */}
-			<Link to={processPath(detail.identity.id)} className="sw-detail-switch" data-testid="open-process-page">
-				Everything collected about this process
-				<span>
-					{' '}
-					· {detail.activity.sessions.toLocaleString()} event{detail.activity.sessions === 1 ? '' : 's'}
-				</span>
-				<span aria-hidden> →</span>
-			</Link>
 		</>
 	);
 }
@@ -159,20 +148,11 @@ function MaintenanceBody({ sel, hour12 }: { sel: MaintenanceSelection; hour12: b
 			</Section>
 
 			<CauseGuidance guidance={guidance} scheduled={sel.scheduled} heading="GUIDANCE" />
-
-			<Link
-				to={causePath('zfs', zfsCauseName(sel.operation))}
-				className="sw-detail-switch"
-				data-testid="open-cause-page"
-			>
-				Everything collected about ZFS {maintenanceLabel(sel.operation)}
-				<span aria-hidden> →</span>
-			</Link>
 		</>
 	);
 }
 
-// A wake cause with no process: what the bar knows, and the way to its page.
+// A wake cause with no process: what the bar knows.
 function CauseBody({ sel, hour12 }: { sel: CauseSelection; hour12: boolean }) {
 	const guidance = useCauseGuidance(sel.source, sel.name);
 	return (
@@ -210,10 +190,6 @@ function CauseBody({ sel, hour12 }: { sel: CauseSelection; hour12: boolean }) {
 				</div>
 			)}
 			<CauseGuidance guidance={guidance} scheduled={sel.scheduled} heading="GUIDANCE" />
-			<Link to={causePath(sel.source, sel.name)} className="sw-detail-switch" data-testid="open-cause-page">
-				Everything collected about {sel.name}
-				<span aria-hidden> →</span>
-			</Link>
 		</>
 	);
 }

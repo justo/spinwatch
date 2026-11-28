@@ -4102,9 +4102,7 @@ a:focus-visible {
 	font-variant-numeric: tabular-nums;
 }
 
-/* The move between the run and the identity's whole history. Styled as a link
-   rather than a button: it navigates within the panel, it does not act. */
-.sw-detail-switch,
+/* Styled as a link rather than a button: it navigates within the panel, it does not act. */
 .sw-detail-back {
 	align-self: flex-start;
 	padding: 0;
@@ -4117,13 +4115,9 @@ a:focus-visible {
 	text-align: left;
 }
 @media (hover: hover) {
-	.sw-detail-switch:hover,
 	.sw-detail-back:hover {
 		text-decoration: underline;
 	}
-}
-.sw-detail-switch span {
-	color: var(--fg-3);
 }
 .sw-detail-back {
 	margin-bottom: -4px;

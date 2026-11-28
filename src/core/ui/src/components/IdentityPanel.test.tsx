@@ -192,9 +192,8 @@ describe('IdentityPanel', () => {
 		show();
 		openBar();
 
-		await waitFor(() => expect(screen.getByTestId('open-process-page')).toBeInTheDocument());
-		expect(screen.getByTestId('open-process-page')).toHaveAttribute('href', '/processes/1');
-		expect(screen.getByTestId('open-process-page')).toHaveTextContent('12 events');
+		await waitFor(() => expect(screen.getByTestId('detail-name-link')).toHaveAttribute('href', '/processes/1'));
+		expect(screen.queryByTestId('open-process-page')).not.toBeInTheDocument();
 	});
 
 	test('renders the recognition verdict and the command line', async () => {
@@ -254,8 +253,6 @@ describe('IdentityPanel', () => {
 		});
 		await waitFor(() => expect(screen.getByTestId('maintenance-note')).toBeInTheDocument());
 		expect(screen.getByTestId('detail-scope')).toHaveTextContent('EVENT');
-		expect(screen.getByTestId('open-cause-page')).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
-		// The name goes to the same place, for a maintenance run as for a process.
 		expect(screen.getByTestId('detail-name-link')).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
 	});
 
@@ -275,7 +272,7 @@ describe('IdentityPanel', () => {
 		await waitFor(() => expect(screen.getByTestId('cause-note')).toBeInTheDocument());
 		expect(screen.getByTestId('identity-panel')).toHaveTextContent('txg 9 · 4 KiB flushed');
 		expect(screen.getByTestId('cause-woke')).toBeInTheDocument();
-		expect(screen.getByTestId('open-cause-page')).toHaveAttribute('href', '/processes/txg:ZFS%20txg%20sync');
+		expect(screen.getByTestId('detail-name-link')).toHaveAttribute('href', '/processes/txg:ZFS%20txg%20sync');
 		expect(screen.getByTestId('detail-name-link')).toHaveTextContent('ZFS txg sync');
 		expect(getIdentity).not.toHaveBeenCalled();
 	});
