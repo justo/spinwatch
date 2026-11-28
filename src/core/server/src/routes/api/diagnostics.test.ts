@@ -77,14 +77,14 @@ test('exports only selected evidence and links it without exposing stored identi
 	expect(all.status).toBe(200);
 	expect(all.headers.get('Cache-Control')).toBe('no-store');
 	const text = await all.text();
-	for (const privateValue of [device, pool, dataset, name, model, serial, command, hash, path, invalidMetric]) {
+	for (const privateValue of [device, pool, dataset, name, serial, command, hash, path, invalidMetric]) {
 		expect(text).not.toContain(privateValue);
 	}
 	expect(JSON.parse(text)).toMatchObject({
 		schema_version: 1,
 		reason: 'bug',
 		sections: {
-			drives: { disks: [{ id: 'disk-1', pool: 'pool-1', catalog_spec: null }] },
+			drives: { disks: [{ id: 'disk-1', pool: 'pool-1', model, catalog_spec: null }] },
 			activity: {
 				collection: { watch_path_count: 1 },
 				wakes: [
@@ -141,7 +141,7 @@ test('includes log evidence only on request and keeps arbitrary log text private
 		[
 			line(60, 'ERROR', privateText, { stack: `stack ${privateText}`, found: 1_234_567 }),
 			line(30, 'WARN', privateText, { token: 'fictional-secret-token' }),
-			line(10, 'WARN', 'probe /pools failed', { pool, err: `probe /pools: status 503 — ${privateText}` }),
+			line(10, 'ERROR', 'poll tick failed', { pool, err: `probe /pools: status 503 — ${privateText}` }),
 		].join('\n'),
 	);
 	writeFileSync(
@@ -172,9 +172,10 @@ test('includes log evidence only on request and keeps arbitrary log text private
 						files_found: true,
 						entries: [
 							{
-								event: 'probe /pools failed',
-								level: 'warn',
+								event: 'poll tick failed',
+								level: 'error',
 								pool: 'pool-1',
+								probe_endpoint: '/pools',
 								http_status: 503,
 								error_kind: 'http_error',
 							},
@@ -188,7 +189,7 @@ test('includes log evidence only on request and keeps arbitrary log text private
 							{
 								event: 'sensor exited unexpectedly; restarting',
 								level: 'warn',
-								device: 'device-1',
+								device: 'disk-1',
 								sensor: 'zevents',
 								error_kind: 'permission_denied',
 							},
@@ -202,4 +203,37 @@ test('includes log evidence only on request and keeps arbitrary log text private
 		else process.env.LOG_DIR = original;
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test('includes real names only on request, and never secrets', async () => {
+	const app = apiRoutes(db, new EventStream());
+	const now = Math.floor(Date.now() / 1000);
+	registerDisk(
+		db,
+		{ device: '/dev/fictional-named', pool: 'fictional-named-pool', serial: 'fictional-named-serial' },
+		now,
+	);
+	db.run(
+		`INSERT INTO attribution_identities (id, identity_hash, raw_process, command_line, first_seen, last_seen)
+		 VALUES (5, 'fictional-hash', 'fictional-sync', 'fictional-sync --password=fictional-secret /mnt/x', ?, ?)`,
+		[now, now],
+	);
+	const body = { reason: 'process-recognition', sections: ['drives', 'processes'] };
+	const labelled = await (await app.fetch(request(body))).json();
+	expect(labelled).toMatchObject({ identifiers: 'labelled' });
+	expect(labelled).not.toHaveProperty('legend');
+
+	const response = await app.fetch(request({ ...body, identifiers: 'included' }));
+	const text = await response.text();
+	expect(text).not.toContain('fictional-secret');
+	expect(JSON.parse(text)).toMatchObject({
+		identifiers: 'included',
+		legend: {
+			'pool-1': 'fictional-named-pool',
+			'disk-1': { device: '/dev/fictional-named', serial: 'fictional-named-serial' },
+			'process-1': { raw_process: 'fictional-sync', command_line: 'fictional-sync --password=[redacted] /mnt/x' },
+		},
+	});
+	const invalid = await app.fetch(request({ ...body, identifiers: 'everything' }));
+	expect(invalid.status).toBe(400);
 });

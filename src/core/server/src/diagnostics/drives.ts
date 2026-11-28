@@ -1,10 +1,37 @@
 import type { Database } from 'bun:sqlite';
 import { matchSpec } from '@spinwatch/hdddb';
+import { assignLeaves } from '../db/queries/pools';
 import { isUnresolvedPath, parentDevice } from '../poller/vdevState';
 import type { DiagnosticAlias } from './aliases';
 
 const LIMIT = 256;
 const SNAPSHOT_LIMIT = 1_000_000;
+export const DRIVE_ENUMS = [
+	'ONLINE',
+	'DEGRADED',
+	'FAULTED',
+	'OFFLINE',
+	'UNAVAIL',
+	'REMOVED',
+	'UNRESOLVED',
+	'spinning',
+	'low_power',
+	'sleep',
+	'unreadable',
+	'unsupported',
+	'data',
+	'log',
+	'cache',
+	'spare',
+	'special',
+	'dedup',
+	'mirror',
+	'raidz',
+	'missing',
+	'available',
+	'invalid',
+	'too_large',
+] as const;
 const STATES = new Set(['ONLINE', 'DEGRADED', 'FAULTED', 'OFFLINE', 'UNAVAIL', 'REMOVED', 'UNRESOLVED']);
 const TIERS = new Set(['spinning', 'low_power', 'sleep', 'unreadable', 'unsupported']);
 const ROLES = new Set(['data', 'log', 'cache', 'spare', 'special', 'dedup']);
@@ -48,11 +75,11 @@ function ageMinutes(value: unknown, now: number): number | null {
 		: null;
 }
 
-function groupKind(value: unknown): 'mirror' | 'raidz' | 'draid' | null {
+// dRAID is left out until a zpool status capture shows its group names.
+function groupKind(value: unknown): 'mirror' | 'raidz' | null {
 	if (typeof value !== 'string') return null;
 	if (/^mirror-\d+$/.test(value)) return 'mirror';
 	if (/^raidz[123]-\d+$/.test(value)) return 'raidz';
-	if (/^draid[123](?::\d+[dcs])*\-\d+$/.test(value)) return 'draid';
 	return null;
 }
 export function collectDiagnosticDrives(db: Database, alias: DiagnosticAlias, now: number) {
@@ -85,40 +112,53 @@ export function collectDiagnosticDrives(db: Database, alias: DiagnosticAlias, no
 			}
 		}
 	}
-	const entries = Object.entries(snapshot);
-	const leafBudget = { remaining: LIMIT };
-	const pools = entries.slice(0, LIMIT).map(([pool, raw]) => {
+	const entries = Object.entries(snapshot).slice(0, LIMIT);
+	let leafBudget = LIMIT;
+	const parsed = entries.map(([pool, raw]) => {
 		const rec = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
 		const vdevs = Array.isArray(rec.vdevs) ? rec.vdevs : [];
-		const selected = vdevs.slice(0, leafBudget.remaining);
-		leafBudget.remaining -= selected.length;
+		const selected = vdevs.slice(0, leafBudget);
+		leafBudget -= selected.length;
 		if (selected.length < vdevs.length) snapshotTruncated = true;
 		const leaves = selected.flatMap((item: unknown) => {
 			if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
 			const leaf = item as Leaf;
 			if (typeof leaf.device !== 'string' || !leaf.device) return [];
-			const normalized = parentDevice(leaf.device);
-			const direct = !isUnresolvedPath(leaf.device)
-				? disks.find(d => d.pool === pool && d.device === normalized)
-				: undefined;
-			const role = typeof leaf.class === 'string' && ROLES.has(leaf.class) ? leaf.class : null;
-			return [
-				{
-					id: alias('leaf', `${pool}\0${normalized}`),
-					disk: direct ? alias('disk', direct.id) : null,
-					group: typeof leaf.group === 'string' && leaf.group ? alias('group', `${pool}\0${leaf.group}`) : null,
-					group_kind: groupKind(leaf.group),
-					role,
-					rotational: typeof leaf.rotational === 'boolean' ? leaf.rotational : null,
-					state: safeState(leaf.state),
-					read_errors: count(leaf.read),
-					write_errors: count(leaf.write),
-					checksum_errors: count(leaf.cksum),
-				},
-			];
+			const cls = typeof leaf.class === 'string' && leaf.class ? leaf.class : null;
+			return [{ raw: leaf, device: parentDevice(leaf.device), unresolved: isUnresolvedPath(leaf.device), class: cls }];
 		});
-		return { id: alias('pool', pool), health: safeState(rec.health), leaves };
+		return { pool, health: rec.health, leaves };
 	});
+	const members = db
+		.prepare("SELECT pool, device, disk_id FROM pool_memberships WHERE left_at IS NULL AND pool != ''")
+		.all() as { pool: string; device: string; disk_id: number }[];
+	const diskByMember = new Map(members.map(m => [`${m.pool}\0${m.device}`, m.disk_id]));
+	const diskByLeaf = new Map(
+		[...assignLeaves(new Map(parsed.map(p => [p.pool, p.leaves])), members)].map(([key, leaf]) => [
+			leaf,
+			diskByMember.get(key),
+		]),
+	);
+	const pools = parsed.map(({ pool, health, leaves }) => ({
+		id: alias('pool', pool),
+		health: safeState(health),
+		leaves: leaves.map(leaf => {
+			const { raw } = leaf;
+			const disk = diskByLeaf.get(leaf);
+			return {
+				id: alias('leaf', `${pool}\0${raw.device}`),
+				disk: disk === undefined ? null : alias('disk', disk),
+				group: typeof raw.group === 'string' && raw.group ? alias('group', `${pool}\0${raw.group}`) : null,
+				group_kind: groupKind(raw.group),
+				role: leaf.class && ROLES.has(leaf.class) ? leaf.class : null,
+				rotational: typeof raw.rotational === 'boolean' ? raw.rotational : null,
+				state: safeState(raw.state),
+				read_errors: count(raw.read),
+				write_errors: count(raw.write),
+				checksum_errors: count(raw.cksum),
+			};
+		}),
+	}));
 	return {
 		disks: disks.map(d => {
 			const spec = matchSpec(d.model);
@@ -126,7 +166,7 @@ export function collectDiagnosticDrives(db: Database, alias: DiagnosticAlias, no
 				id: alias('disk', d.id),
 				pool: d.pool ? alias('pool', d.pool) : null,
 				active: d.device !== null,
-				model_present: !!d.model,
+				model: d.model || null,
 				catalog_spec: d.model && spec.match !== '.*' ? spec.name : null,
 				last_seen_age_minutes: ageMinutes(d.last_seen_at, now),
 				tier: d.tier && TIERS.has(d.tier) ? d.tier : null,
@@ -139,6 +179,6 @@ export function collectDiagnosticDrives(db: Database, alias: DiagnosticAlias, no
 		}),
 		topology_status: topologyStatus,
 		pools,
-		truncated: rows.length > LIMIT || entries.length > LIMIT || snapshotTruncated,
+		truncated: rows.length > LIMIT || Object.keys(snapshot).length > LIMIT || snapshotTruncated,
 	};
 }

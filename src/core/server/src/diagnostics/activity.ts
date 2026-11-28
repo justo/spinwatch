@@ -13,6 +13,7 @@ const MAX_SESSIONS = 100;
 const CONFIDENCE = ['high', 'medium', 'low', 'unknown'] as const;
 const SOURCES = ['file', ...CAUSE_SOURCES] as const;
 const RELATIONS = ['tie', 'flush'] as const;
+export const ACTIVITY_ENUMS = [...CONFIDENCE, ...SOURCES, ...RELATIONS] as const;
 
 type WakeRow = { id: number; woken_at: number; pool: string };
 type WakeDiskRow = {

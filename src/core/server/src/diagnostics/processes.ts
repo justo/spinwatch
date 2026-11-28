@@ -4,6 +4,7 @@ import { programById } from '../poller/attribution/knowledge/registry';
 import type { DiagnosticAlias } from './aliases';
 
 const MAX_IDENTITIES = 500;
+export const PROCESS_ENUMS = ['recognized', 'stale', 'unrecognized'] as const;
 
 type Identity = {
 	id: number;

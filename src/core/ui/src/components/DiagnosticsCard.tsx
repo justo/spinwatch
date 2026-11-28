@@ -5,23 +5,14 @@ import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 
 const sections: { value: DiagnosticSection; label: string; description: string }[] = [
-	{ value: 'drives', label: 'Drives', description: 'Drive and pool topology' },
-	{ value: 'activity', label: 'Activity', description: 'Wakes and I/O from the last seven days' },
-	{ value: 'processes', label: 'Processes', description: 'Recognition of processes observed in the last seven days' },
-	{
-		value: 'logs',
-		label: 'Probe and core logs',
-		description: `Log events from the last ${DIAGNOSTIC_LOG_HOURS} hours with private text removed`,
-	},
+	{ value: 'drives', label: 'Drives', description: 'Drive and pool layout' },
+	{ value: 'activity', label: 'Activity', description: 'Recent wakes and I/O' },
+	{ value: 'processes', label: 'Processes', description: 'Process recognition' },
+	{ value: 'logs', label: 'Logs', description: `Last ${DIAGNOSTIC_LOG_HOURS} hours` },
 ];
 
 function issueTemplate(reason: DiagnosticReason) {
-	const recognition =
-		reason === 'drive-recognition'
-			? '\n## Drive model (optional)\nIf known and public, provide the drive model here.\n'
-			: reason === 'process-recognition'
-				? '\n## Software name (optional)\nIf known and public, provide the software name here.\n'
-				: '';
+	const recognition = reason === 'process-recognition' ? '\n## Software name (if known)\n' : '';
 	return `## What happened?
 
 ## What did you expect?
@@ -30,13 +21,14 @@ function issueTemplate(reason: DiagnosticReason) {
 1.
 ${recognition}
 ## Diagnostics
-Attach the reviewed spinwatch-diagnostics.txt file to this issue.
+Attach spinwatch-diagnostics.txt.
 `;
 }
 
 export function DiagnosticsCard() {
 	const [reason, setReason] = useState<DiagnosticReason>('bug');
 	const [selected, setSelected] = useState<DiagnosticSection[]>([]);
+	const [includeNames, setIncludeNames] = useState(false);
 	const [preview, setPreview] = useState<string | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -56,7 +48,11 @@ export function DiagnosticsCard() {
 		setError(null);
 		setPreview(null);
 		try {
-			const report = await api.createDiagnosticReport({ reason, sections: selected });
+			const report = await api.createDiagnosticReport({
+				reason,
+				sections: selected,
+				identifiers: includeNames ? 'included' : 'labelled',
+			});
 			if (revision.current === current) setPreview(JSON.stringify(report, null, 2));
 		} catch (err) {
 			if (revision.current === current) setError(err instanceof Error ? err.message : String(err));
@@ -67,12 +63,15 @@ export function DiagnosticsCard() {
 
 	function download() {
 		if (preview === null) return;
-		const url = URL.createObjectURL(new Blob([preview], { type: 'application/json' }));
+		const url = URL.createObjectURL(new Blob([preview], { type: 'text/plain' }));
 		const link = document.createElement('a');
 		link.href = url;
 		link.download = 'spinwatch-diagnostics.txt';
+		document.body.appendChild(link);
 		link.click();
-		URL.revokeObjectURL(url);
+		link.remove();
+		// Firefox and Safari read the URL after this task, so revoking it now can cancel the download.
+		setTimeout(() => URL.revokeObjectURL(url), 60_000);
 	}
 
 	async function copyTemplate() {
@@ -87,10 +86,6 @@ export function DiagnosticsCard() {
 	return (
 		<Card title="Diagnostics">
 			<div className="sw-diagnostics" id="diagnostics" tabIndex={-1}>
-				<p>
-					Choose what to include and review the report before sharing. It uses temporary labels in place of names and
-					identifiers. You decide where to send the downloaded file.
-				</p>
 				<label className="sw-diagnostics-field">
 					<span className="sw-set-label">Reason</span>
 					<select
@@ -108,8 +103,7 @@ export function DiagnosticsCard() {
 					</select>
 				</label>
 				<fieldset className="sw-diagnostics-sections">
-					<legend className="sw-set-label">Optional data sections</legend>
-					<div className="sw-set-help">Select only the data you want to include.</div>
+					<legend className="sw-set-label">Include</legend>
 					{sections.map(section => (
 						<label key={section.value}>
 							<input
@@ -130,13 +124,30 @@ export function DiagnosticsCard() {
 							</span>
 						</label>
 					))}
+					<label>
+						<input
+							type="checkbox"
+							aria-label="Real names"
+							checked={includeNames}
+							onChange={e => {
+								invalidate();
+								setIncludeNames(e.target.checked);
+							}}
+						/>{' '}
+						<span>
+							Real names
+							<span className="sw-set-help sw-diagnostics-description">
+								Names, serials and paths instead of labels. Secrets are always removed.
+							</span>
+						</span>
+					</label>
 				</fieldset>
 				<div className="sw-set-actions">
 					<Button variant="primary" onClick={createPreview} disabled={loading}>
 						{loading ? 'Preparing…' : 'Preview report'}
 					</Button>
 					<Button onClick={download} disabled={preview === null}>
-						Download report (.txt)
+						Download report
 					</Button>
 				</div>
 				{error && (
@@ -145,21 +156,17 @@ export function DiagnosticsCard() {
 					</div>
 				)}
 				{preview !== null && (
-					<>
-						<div className="sw-set-label">Report preview</div>
-						<pre className="sw-diagnostics-preview" tabIndex={0} aria-label="Diagnostic report preview">
-							{preview}
-						</pre>
-					</>
+					<pre className="sw-diagnostics-preview" tabIndex={0} aria-label="Diagnostic report preview">
+						{preview}
+					</pre>
 				)}
 				<div className="sw-diagnostics-handoff">
-					<div className="sw-set-label">Share your report</div>
 					<p>
-						After reviewing and downloading the JSON,{' '}
+						Attach the file to a{' '}
 						<a href="https://github.com/justo/spinwatch/issues/new" target="_blank" rel="noreferrer">
-							open a new issue
+							new issue
 						</a>
-						, describe the problem and attach the file. Use the template below to get started.
+						.
 					</p>
 					<textarea
 						className="sw-diagnostics-template"

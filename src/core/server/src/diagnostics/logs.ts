@@ -2,6 +2,7 @@ import { DIAGNOSTIC_LOG_HOURS, type LogLine, type LogService } from '@spinwatch/
 import { parseLogLevel } from '../log';
 import { hasLogFiles, readLogSample } from '../logs';
 import type { DiagnosticAlias } from './aliases';
+import { redactSecrets } from './redact';
 
 const ATTRIBUTION_ENDPOINTS = [
 	['/events/query', 'file'],
@@ -25,9 +26,6 @@ const messages = {
 		'waiting for probe',
 		'poll tick failed',
 		'first poll tick failed; the loop will retry',
-		'probe /info failed',
-		'probe /drives failed',
-		'probe /pools failed',
 		'probe /diskstats/query failed; wake recorded without platter evidence',
 		'probe /diagnostics failed; compat detail unavailable',
 		'probe /zfs/snapshots failed; snapshot attribution skipped',
@@ -101,6 +99,8 @@ const messages = {
 	],
 } satisfies Record<LogService, string[]>;
 
+export const LOG_MESSAGES = messages;
+
 const MESSAGE_CATALOG = {
 	core: new Map(messages.core.map(message => [message, message])),
 	probe: new Map(messages.probe.map(message => [message, message])),
@@ -142,6 +142,31 @@ const POWER_STATES = [
 	'UNKNOWN',
 ];
 
+const PROBE_ENDPOINTS = [
+	'/diagnostics',
+	'/diskstats/query',
+	'/drives',
+	'/events/drain',
+	'/events/query',
+	'/health',
+	'/info',
+	'/journal/query',
+	'/loglevel',
+	'/platform/attachments',
+	'/platform/credential',
+	'/platform/jobs',
+	'/platform/schedules',
+	'/platform/tagged',
+	'/pools',
+	'/remedies/action',
+	'/sleep',
+	'/smb/sessions',
+	'/zfs/activity',
+	'/zfs/atime',
+	'/zfs/snapshots',
+	'/zfs/txgs',
+];
+
 const ERROR_PATTERNS = [
 	['timeout', /\b(?:ETIMEDOUT|timed out|timeout|deadline exceeded)\b/i],
 	['connection_refused', /\b(?:ECONNREFUSED|connection refused)\b/i],
@@ -152,18 +177,30 @@ const ERROR_PATTERNS = [
 	['database_busy', /\b(?:SQLITE_BUSY|database is locked)\b/i],
 ] as const;
 
-function logDetails(entry: LogLine, alias: DiagnosticAlias) {
+export type LogContext = { alias: DiagnosticAlias; diskByDevice: Map<string, number>; identifiers: boolean };
+
+function deviceLabel(value: string, { alias, diskByDevice }: LogContext) {
+	const disk = diskByDevice.get(value.startsWith('/dev/') ? value : `/dev/${value}`);
+	return disk === undefined ? alias('device', value) : alias('disk', disk);
+}
+
+function logDetails(entry: LogLine, context: LogContext) {
+	const { alias } = context;
 	const attrs = entry.attrs ?? {};
 	const error = typeof attrs.err === 'string' ? attrs.err.slice(0, 2048) : '';
 	const httpStatus = /^probe \/[^\s]*: status ([1-5]\d\d)(?:$| — )/.exec(error)?.[1];
+	const endpointPath = /^probe (\/[a-z0-9/_-]+)/.exec(error)?.[1];
+	const endpoint = PROBE_ENDPOINTS.find(value => value === endpointPath);
 	const errorKind = ERROR_PATTERNS.find(([, pattern]) => pattern.test(error))?.[0];
 	const sensor = SENSORS.find(value => value === attrs.sensor);
 	const from = entry.msg === 'state change' ? POWER_STATES.find(value => value === attrs.from) : undefined;
 	const to = entry.msg === 'state change' ? POWER_STATES.find(value => value === attrs.to) : undefined;
 	const pool = typeof attrs.pool === 'string' && alias('pool', attrs.pool);
-	const device = typeof attrs.device === 'string' && alias('device', attrs.device);
+	const device = typeof attrs.device === 'string' && attrs.device && deviceLabel(attrs.device, context);
 	const devices = Array.isArray(attrs.devices)
-		? attrs.devices.slice(0, 64).flatMap(value => (typeof value === 'string' && value ? [alias('device', value)] : []))
+		? attrs.devices
+				.slice(0, 64)
+				.flatMap(value => (typeof value === 'string' && value ? [deviceLabel(value, context)] : []))
 		: [];
 	const metrics = Object.fromEntries(
 		METRICS.flatMap(key => {
@@ -180,13 +217,15 @@ function logDetails(entry: LogLine, alias: DiagnosticAlias) {
 		...(sensor && { sensor }),
 		...(from && { from_state: from }),
 		...(to && { to_state: to }),
+		...(endpoint && { probe_endpoint: endpoint }),
 		...(httpStatus && { http_status: Number(httpStatus) }),
 		...(error && { error_kind: errorKind ?? (httpStatus ? 'http_error' : 'unclassified') }),
 		...(Object.keys(metrics).length > 0 && { metrics }),
+		...(context.identifiers && error && { error: redactSecrets(error) }),
 	};
 }
 
-async function collectService(logDir: string, source: LogService, alias: DiagnosticAlias, now: number) {
+async function collectService(logDir: string, source: LogService, context: LogContext, now: number) {
 	const filesFound = !!logDir && hasLogFiles(logDir, [source]);
 	const { entries, truncated } = filesFound
 		? await readLogSample(logDir, source, now - DIAGNOSTIC_LOG_HOURS * 60 * 60 * 1000, now)
@@ -201,15 +240,32 @@ async function collectService(logDir: string, source: LogService, alias: Diagnos
 				age_seconds: Math.floor((now - entry.time) / 1000),
 				level: parseLogLevel(entry.level) ?? 'unknown',
 				event: event ?? null,
-				...(!event && raw && { message_ref: alias('log-message', raw) }),
-				...(event && logDetails(entry, alias)),
+				...(!event && raw && { message_ref: context.alias('log-message', raw) }),
+				...(!event && raw && context.identifiers && { message: redactSecrets(raw) }),
+				...((event || context.identifiers) && logDetails(entry, context)),
 			};
 		}),
 	};
 }
 
-export async function collectDiagnosticLogs(logDir: string, alias: DiagnosticAlias, now: number) {
-	const core = await collectService(logDir, 'core', alias, now);
-	const probe = await collectService(logDir, 'probe', alias, now);
+export const LOG_ENUMS = [
+	...messages.core,
+	...messages.probe,
+	...SENSORS,
+	...POWER_STATES,
+	...PROBE_ENDPOINTS,
+	...ERROR_PATTERNS.map(([kind]) => kind),
+	'http_error',
+	'unclassified',
+	'debug',
+	'info',
+	'warn',
+	'error',
+	'unknown',
+];
+
+export async function collectDiagnosticLogs(logDir: string, context: LogContext, now: number) {
+	const core = await collectService(logDir, 'core', context, now);
+	const probe = await collectService(logDir, 'probe', context, now);
 	return { window_hours: DIAGNOSTIC_LOG_HOURS, file_logging_configured: !!logDir, core, probe };
 }

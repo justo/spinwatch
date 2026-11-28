@@ -166,21 +166,16 @@ Everything else is in the [issue tracker](https://github.com/justo/spinwatch/iss
 
 ## Report a problem
 
-Open **Settings → Diagnostics** to prepare a bug or recognition report. Choose
-which sections to include, preview the report, then download and attach it to
-an issue. The download contains the exact preview as JSON in a `.txt` file for
-GitHub attachments. [Open an issue](https://github.com/justo/spinwatch/issues/new)
+Open **Settings → Diagnostics**, choose what to include, preview the report and
+download it. Attach the file to an
+[issue](https://github.com/justo/spinwatch/issues/new).
 
-SpinWatch uses data it already recorded. The report replaces disk, pool, dataset
-and process identifiers with labels that are local to that report. It includes
-catalog matches and structural details, and omits serials, paths, command lines
-and host names. For an unrecognized drive or process, you can add a public model
-or software name to the issue description yourself.
-
-Select **Probe and core logs** for recent events from the last 24 hours. The
-report preserves relative timing, known messages, and selected details, with
-room for earlier warnings and errors. Unrecognized messages use temporary
-labels so repeated events are visible without sharing their text.
+By default the report replaces pool, dataset, disk and process names with
+labels, and leaves out serials, paths, command lines and unrecognized log text.
+Drive models are included. SpinWatch refuses to produce a labelled report if
+anything other than a label or a known value would be in it. Turn on **Real
+names** to include names, serials, paths and log text as well. Passwords,
+tokens and keys are removed either way.
 
 ## Development
 
