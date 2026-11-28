@@ -202,7 +202,7 @@ async function collectService(logDir: string, source: LogService, alias: Diagnos
 				level: parseLogLevel(entry.level) ?? 'unknown',
 				event: event ?? null,
 				...(!event && raw && { message_ref: alias('log-message', raw) }),
-				...logDetails(entry, alias),
+				...(event && logDetails(entry, alias)),
 			};
 		}),
 	};

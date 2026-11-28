@@ -139,7 +139,7 @@ test('includes log evidence only on request and keeps arbitrary log text private
 	writeFileSync(
 		join(dir, 'core.log'),
 		[
-			line(60, 'ERROR', privateText, { stack: `stack ${privateText}` }),
+			line(60, 'ERROR', privateText, { stack: `stack ${privateText}`, found: 1_234_567 }),
 			line(30, 'WARN', privateText, { token: 'fictional-secret-token' }),
 			line(10, 'WARN', 'probe /pools failed', { pool, err: `probe /pools: status 503 — ${privateText}` }),
 		].join('\n'),
@@ -160,7 +160,8 @@ test('includes log evidence only on request and keeps arbitrary log text private
 		const response = await app.fetch(request({ reason: 'bug', sections: ['drives', 'logs'] }));
 		expect(response.status).toBe(200);
 		const text = await response.text();
-		for (const privateValue of ['fictional-secret', pool, device, dir]) expect(text).not.toContain(privateValue);
+		for (const privateValue of ['fictional-secret', '1234567', pool, device, dir])
+			expect(text).not.toContain(privateValue);
 		expect(JSON.parse(text)).toMatchObject({
 			sections: {
 				drives: { disks: [{ pool: 'pool-1' }] },
