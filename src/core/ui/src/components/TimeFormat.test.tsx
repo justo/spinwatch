@@ -45,12 +45,13 @@ describe('time format', () => {
 		expect(timestamp?.textContent).toMatch(/Sep 23, 11:54:48\s*PM/i);
 		expect(clock?.textContent).toMatch(/11:54:48\s*PM · 2026-09-23/i);
 		fireEvent.click(screen.getByText('example'));
+		const localTime = screen.getByText('local time').nextElementSibling;
 		expect(screen.getByText(date.toISOString())).toBeInTheDocument();
-		expect(screen.getByText(/11:54:48\.000\s*PM/i)).toBeInTheDocument();
+		expect(localTime?.textContent).toMatch(/11:54:48\.000\s*PM/i);
 		fireEvent.click(screen.getByText('24 hour'));
 		expect(timestamp?.textContent).toContain('Sep 23, 23:54:48');
 		expect(clock?.textContent).toContain('23:54:48 · 2026-09-23');
 		expect(screen.getByText(date.toISOString())).toBeInTheDocument();
-		expect(screen.getByText(/23:54:48\.000/)).toBeInTheDocument();
+		expect(localTime?.textContent).toMatch(/23:54:48\.000/);
 	});
 });
