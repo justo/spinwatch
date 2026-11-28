@@ -304,15 +304,15 @@ describe('selecting a drive', () => {
 			.mockResolvedValueOnce(fleet([1]))
 			.mockReturnValue(month);
 		renderAt();
-		expect(await screen.findByRole('region', { name: 'System power' })).toHaveTextContent('last 24 h');
+		expect(await screen.findByRole('heading', { name: 'Drive power · last 24 h' })).toBeInTheDocument();
 		await userEvent.click(screen.getByRole('radio', { name: 'Month' }));
-		expect(screen.queryByRole('region', { name: 'System power' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('region', { name: 'Drive power' })).not.toBeInTheDocument();
 		await waitFor(() =>
 			expect(power).toHaveBeenLastCalledWith(1, expect.objectContaining({ bin: 'day' }), expect.anything()),
 		);
 		expect(screen.getByRole('radio', { name: 'Month' })).toHaveAttribute('aria-checked', 'true');
 		finishMonth(fleet([1]));
-		expect(await screen.findByRole('region', { name: 'System power' })).toHaveTextContent('last 30 days');
+		expect(await screen.findByRole('heading', { name: 'Drive power · last 30 days' })).toBeInTheDocument();
 	});
 
 	test('marks historical standby estimates without styling model-specific draw', async () => {

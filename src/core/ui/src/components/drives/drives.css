@@ -927,35 +927,19 @@
 	flex-direction: column;
 	gap: 12px;
 }
-.sw-dd__system.is-collapsed {
-	padding-top: 10px;
-	padding-bottom: 10px;
+
+.sw-dd__heading {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 12px;
+	margin: 8px 2px -8px;
 }
-.sw-dd__collapse {
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-	min-height: 28px;
-	padding: 0;
-	font: inherit;
-	color: inherit;
-	background: none;
-	border: 0;
-	cursor: pointer;
+.sw-dd__heading h2 {
+	margin: 0;
+	color: var(--accent);
 }
-.sw-dd__collapse:hover .eyebrow {
-	color: var(--fg-1);
-}
-.sw-dd__collapse:focus-visible {
-	outline: 1px solid var(--accent);
-	outline-offset: 2px;
-}
-.sw-dd__chevron {
-	display: inline-block;
+.sw-dd__heading-meta {
 	font-size: 10px;
 	color: var(--fg-3);
-	transition: transform 0.15s ease;
-}
-.sw-dd__collapse[aria-expanded="true"] .sw-dd__chevron {
-	transform: rotate(90deg);
 }

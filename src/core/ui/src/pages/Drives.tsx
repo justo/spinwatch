@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import type { DrivePower, FleetPower, FleetPowerDrive, InspectionDisk, SleepInspection } from '@spinwatch/shared';
@@ -25,6 +25,7 @@ import {
 	fmtEnergy,
 	isRange,
 	RANGES,
+	rangeLabel,
 	rangeQuery,
 	rangeShort,
 } from '../components/drives/range';
@@ -95,6 +96,15 @@ function FleetSummary({ disks, fleet, range }: { disks: Disk[]; fleet: FleetPowe
 			<span>
 				<b className="sw-dd__warm">{spinning}</b> spinning
 			</span>
+		</div>
+	);
+}
+
+function PageHeading({ title, children }: { title: string; children: ReactNode }) {
+	return (
+		<div className="sw-dd__heading">
+			<h2 className="eyebrow">{title}</h2>
+			<span className="sw-dd__heading-meta">{children}</span>
 		</div>
 	);
 }
@@ -314,8 +324,16 @@ export default function Drives() {
 			<FleetSummary disks={disks} fleet={fleet} range={range} />
 			{pinned ?? controls}
 
-			{fleet && <SystemPower disks={disks} fleet={fleet} range={range} />}
+			{fleet && (
+				<>
+					<PageHeading title={`Drive power · ${rangeLabel(range, fleet.from)}`}>
+						Hard drives SpinWatch monitors, not the whole NAS
+					</PageHeading>
+					<SystemPower disks={disks} fleet={fleet} />
+				</>
+			)}
 
+			<PageHeading title="Per drive">Select a drive for its timeline, power and settings</PageHeading>
 			<FleetStrip disks={disks} power={fleetById} selected={currentId} onSelect={select} />
 
 			{current && (
