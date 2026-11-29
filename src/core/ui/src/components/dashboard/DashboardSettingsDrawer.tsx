@@ -63,7 +63,7 @@ function Segmented<T extends string>({
 	);
 }
 
-// Drag by the handle (pointer, so touch works too), or move with the arrow buttons.
+// Drag by the handle (pointer events, so touch works too), or focus it and use the arrow keys.
 function CardList({ cards, onChange }: { cards: StatCardSetting[]; onChange: (cards: StatCardSetting[]) => void }) {
 	const rows = useRef(new Map<string, HTMLLIElement>());
 	const [dragging, setDragging] = useState<string | null>(null);
@@ -86,60 +86,55 @@ function CardList({ cards, onChange }: { cards: StatCardSetting[]; onChange: (ca
 	const end = () => setDragging(null);
 
 	return (
-		<ol className="sw-dset-cards" aria-label="Stat cards">
-			{cards.map((c, i) => {
-				const meta = STAT_CARDS[c.id];
-				return (
-					<li
-						key={c.id}
-						ref={el => {
-							if (el) rows.current.set(c.id, el);
-							else rows.current.delete(c.id);
-						}}
-						className={'sw-dset-card' + (dragging === c.id ? ' is-dragging' : '') + (c.on ? '' : ' is-off')}
-						data-testid={`stat-card-${c.id}`}
-					>
-						<span
-							className="sw-dset-handle"
-							aria-hidden
-							onPointerDown={e => onPointerDown(e, c.id)}
-							onPointerMove={onPointerMove}
-							onPointerUp={end}
-							onPointerCancel={end}
+		<>
+			<span id="sw-dset-reorder-help" hidden>
+				Drag, or press the up and down arrow keys, to move this card.
+			</span>
+			<ol className="sw-dset-cards" aria-label="Stat cards">
+				{cards.map((c, i) => {
+					const meta = STAT_CARDS[c.id];
+					return (
+						<li
+							key={c.id}
+							ref={el => {
+								if (el) rows.current.set(c.id, el);
+								else rows.current.delete(c.id);
+							}}
+							className={'sw-dset-card' + (dragging === c.id ? ' is-dragging' : '') + (c.on ? '' : ' is-off')}
+							data-testid={`stat-card-${c.id}`}
 						>
-							⋮⋮
-						</span>
-						<div className="sw-dset-text">
-							<span className="sw-dset-label">{meta.name}</span>
-							<span className="sw-dset-help">{meta.description}</span>
-						</div>
-						<div className="sw-dset-move">
 							<button
 								type="button"
-								aria-label={`Move ${meta.name} up`}
-								disabled={i === 0}
-								onClick={() => onChange(moveCard(cards, i, i - 1))}
+								className="sw-dset-handle"
+								aria-label={`Reorder ${meta.name}`}
+								aria-describedby="sw-dset-reorder-help"
+								onPointerDown={e => onPointerDown(e, c.id)}
+								onPointerMove={onPointerMove}
+								onPointerUp={end}
+								onPointerCancel={end}
+								onKeyDown={e => {
+									const to = e.key === 'ArrowUp' ? i - 1 : e.key === 'ArrowDown' ? i + 1 : null;
+									if (to === null) return;
+									e.preventDefault();
+									onChange(moveCard(cards, i, to));
+								}}
 							>
-								↑
+								<span aria-hidden>⋮⋮</span>
 							</button>
-							<button
-								type="button"
-								aria-label={`Move ${meta.name} down`}
-								disabled={i === cards.length - 1}
-								onClick={() => onChange(moveCard(cards, i, i + 1))}
-							>
-								↓
-							</button>
-						</div>
-						<Toggle
-							checked={c.on}
-							label={`Show ${meta.name}`}
-							onChange={on => onChange(cards.map(x => (x.id === c.id ? { ...x, on } : x)))}
-						/>
-					</li>
-				);
-			})}
-		</ol>
+							<div className="sw-dset-text">
+								<span className="sw-dset-label">{meta.name}</span>
+								<span className="sw-dset-help">{meta.description}</span>
+							</div>
+							<Toggle
+								checked={c.on}
+								label={`Show ${meta.name}`}
+								onChange={on => onChange(cards.map(x => (x.id === c.id ? { ...x, on } : x)))}
+							/>
+						</li>
+					);
+				})}
+			</ol>
+		</>
 	);
 }
 
@@ -198,7 +193,7 @@ export function DashboardSettingsDrawer({ pools }: { pools: { key: string; label
 				<header className="sw-drawer-head">
 					<div className="sw-drawer-title">
 						<span className="sw-drawer-name">Dashboard settings</span>
-						<span className="sw-drawer-comm">Saved in this browser</span>
+						<span className="sw-drawer-comm">Saved to SpinWatch, for every browser</span>
 					</div>
 					<button type="button" className="sw-drawer-close" onClick={() => setOpen(false)} aria-label="Close">
 						×

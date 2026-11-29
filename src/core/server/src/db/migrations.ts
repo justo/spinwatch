@@ -510,6 +510,21 @@ export const migrations: Migration[] = [
 			backfillRollup(db);
 		},
 	},
+	{
+		id: 27,
+		name: 'UI preferences (#605)',
+		up(db) {
+			// Its own table, not `config`: that is served wholesale and validates every key
+			// as an operator setting, and these are JSON blobs the UI owns.
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS ui_preferences (
+          key        TEXT PRIMARY KEY,
+          value      TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        ) WITHOUT ROWID;
+      `);
+		},
+	},
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations

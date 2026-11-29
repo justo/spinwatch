@@ -59,6 +59,10 @@ export default function Dashboard() {
 	}, [settings.window, now, setView]);
 
 	useEffect(() => {
+		void useStore.getState().syncDashboard();
+	}, []);
+
+	useEffect(() => {
 		api
 			.getStats()
 			.then(setStats)

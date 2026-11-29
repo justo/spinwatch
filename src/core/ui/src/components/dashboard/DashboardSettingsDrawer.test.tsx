@@ -15,6 +15,7 @@ const pools = [
 
 function reset() {
 	localStorage.clear();
+	vi.spyOn(api, 'putPreference').mockResolvedValue({ ok: true });
 	useStore.setState({ dashboard: defaultDashboardSettings(), dashboardSettingsOpen: false, selectedDetail: null });
 }
 
@@ -53,23 +54,26 @@ describe('DashboardSettingsDrawer', () => {
 		return waitFor(() => expect(useStore.getState().dashboardSettingsOpen).toBe(false));
 	});
 
-	it('reorders and toggles stat cards', () => {
+	it('reorders with the arrow keys on the drag handle, and toggles stat cards', () => {
 		useStore.setState({ dashboardSettingsOpen: true });
 		render(<DashboardSettingsDrawer pools={pools} />);
-		fireEvent.click(screen.getByRole('button', { name: 'Move Power saved · 24h up' }));
+		expect(screen.queryByRole('button', { name: /^Move / })).toBeNull();
+		fireEvent.keyDown(screen.getByRole('button', { name: 'Reorder Power saved · 24h' }), { key: 'ArrowUp' });
 		expect(
 			useStore
 				.getState()
 				.dashboard.cards.slice(0, 2)
 				.map(c => c.id),
 		).toEqual(['live-power', 'saved-24h']);
-		fireEvent.click(screen.getByRole('button', { name: 'Move Live power (estimate) up' }));
+		fireEvent.keyDown(screen.getByRole('button', { name: 'Reorder Live power' }), { key: 'ArrowUp' });
+		expect(useStore.getState().dashboard.cards[0]!.id).toBe('live-power');
+		fireEvent.keyDown(screen.getByRole('button', { name: 'Reorder Live power' }), { key: 'ArrowDown' });
 		expect(
 			useStore
 				.getState()
-				.dashboard.cards.slice(0, 3)
+				.dashboard.cards.slice(0, 2)
 				.map(c => c.id),
-		).toEqual(['live-power', 'live-power-est', 'saved-24h']);
+		).toEqual(['saved-24h', 'live-power']);
 		fireEvent.click(within(screen.getByTestId('stat-card-wakes-7d')).getByRole('switch'));
 		expect(useStore.getState().dashboard.cards.find(c => c.id === 'wakes-7d')?.on).toBe(true);
 	});

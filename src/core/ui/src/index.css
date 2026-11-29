@@ -3890,7 +3890,7 @@ a:focus-visible {
 	display: flex;
 	align-items: center;
 	gap: 10px;
-	padding: 8px 10px 8px 6px;
+	padding: 8px 10px 8px 4px;
 	background: var(--ink-2);
 	border: var(--border-1);
 	border-radius: var(--r-sm);
@@ -3904,37 +3904,28 @@ a:focus-visible {
 }
 .sw-dset-handle {
 	flex: none;
-	padding: 4px 2px;
+	align-self: stretch;
+	display: grid;
+	place-items: center;
+	padding: 0 6px;
 	font-size: 12px;
 	letter-spacing: -3px;
 	color: var(--fg-4);
+	background: transparent;
+	border: 0;
+	border-radius: var(--r-sm);
 	cursor: grab;
 	touch-action: none;
 	user-select: none;
 }
+@media (hover: hover) {
+	.sw-dset-handle:hover {
+		color: var(--fg-1);
+	}
+}
 .sw-dset-card.is-dragging .sw-dset-handle {
 	cursor: grabbing;
 	color: var(--accent);
-}
-.sw-dset-move {
-	display: flex;
-	flex: none;
-	gap: 2px;
-}
-.sw-dset-move button {
-	width: 22px;
-	height: 22px;
-	padding: 0;
-	font-size: 11px;
-	color: var(--fg-3);
-	background: transparent;
-	border: var(--border-1);
-	border-radius: var(--r-sm);
-	cursor: pointer;
-}
-.sw-dset-move button:disabled {
-	opacity: 0.3;
-	cursor: default;
 }
 
 .sw-drawer-head {

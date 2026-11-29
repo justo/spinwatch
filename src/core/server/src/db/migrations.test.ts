@@ -107,6 +107,7 @@ describe('the consolidated baseline', () => {
 			'sessions',
 			'tier_rederive_changes',
 			'tier_rederive_runs',
+			'ui_preferences',
 			'vdev_state_history',
 			'wake_attributions',
 			'wake_event_disks',
