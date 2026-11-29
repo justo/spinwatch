@@ -5,8 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { IdentityPanel } from './IdentityPanel';
 import { useStore } from '../store';
 import { api } from '../api';
-import { fmtDatetime } from '../hooks/useTimeFormat';
-import type { DatasetAttachment, IdentityDetail, Identity } from '../api';
+import type { IdentityDetail, Identity } from '../api';
 import type { SessionSpan } from './timeline/lib/processSelection';
 
 function identity(p: Partial<Identity> = {}): Identity {
@@ -401,88 +400,5 @@ describe('IdentityPanel', () => {
 		await waitFor(() => expect(screen.getByText('FACTS')).toBeInTheDocument());
 		expect(screen.queryByText('RECOGNITION')).toBeNull();
 		expect(screen.queryByText(/Not recognised/)).toBeNull();
-	});
-
-	// #235: what the KB cannot know — the shares and tasks this machine has
-	// configured against the dataset the process touched.
-	describe('dataset attachments', () => {
-		const attachment = (p: Partial<DatasetAttachment> = {}): DatasetAttachment => ({
-			dataset: 'tank/shared',
-			path: '/mnt/tank/shared',
-			type: 'SMB Share',
-			service: 'cifs',
-			names: ['Shared'],
-			first_seen_at: 1_770_000_000,
-			last_seen_at: 1_770_003_600,
-			retired_at: null,
-			...p,
-		});
-
-		test('names the configured thing, not just the program', async () => {
-			vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ attachments: [attachment()] }));
-			show();
-			open();
-
-			await waitFor(() => expect(screen.getByText('Shared')).toBeInTheDocument());
-			expect(screen.getByText('SMB Share')).toBeInTheDocument();
-			expect(screen.getByText('tank/shared')).toBeInTheDocument();
-			expect(screen.getByText(/not inferred from activity/i)).toBeInTheDocument();
-		});
-
-		test('reads before the knowledge-base recognition', async () => {
-			vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ attachments: [attachment()] }));
-			show();
-			open();
-
-			await waitFor(() => expect(screen.getByText('Shared')).toBeInTheDocument());
-			const order = screen.getByTestId('identity-panel').textContent ?? '';
-			expect(order.indexOf('Shared')).toBeLessThan(order.indexOf('TrueNAS middleware'));
-		});
-
-		test('marks a retired attachment as history rather than current config', async () => {
-			vi.spyOn(api, 'getIdentity').mockResolvedValue(
-				detail({ attachments: [attachment({ names: ['Projects'] }), attachment({ retired_at: 1_770_003_600 })] }),
-			);
-			show();
-			open();
-
-			await waitFor(() => expect(screen.getByText('Projects')).toBeInTheDocument());
-			expect(screen.getByText(/no longer configured/)).toBeInTheDocument();
-		});
-
-		// retired_at is when core gave up on it, which a mass retire stamps on every
-		// row at once; last_seen_at is the answer to "last seen".
-		test('the retired label dates the last sweep that saw it, not the retirement', async () => {
-			const lastSeen = 1_770_003_600;
-			vi.spyOn(api, 'getIdentity').mockResolvedValue(
-				detail({ attachments: [attachment({ last_seen_at: lastSeen, retired_at: lastSeen + 86_400 })] }),
-			);
-			show();
-			open();
-
-			const label = await screen.findByText(/no longer configured/);
-			expect(label.textContent).toContain(fmtDatetime(lastSeen, true));
-		});
-
-		// The ordinary case, so an empty section would be noise on most panels.
-		test('the section is absent when nothing is configured', async () => {
-			vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ attachments: [] }));
-			show();
-			openBar();
-
-			await waitFor(() => expect(screen.getByText('TrueNAS middleware')).toBeInTheDocument());
-			expect(screen.queryByText(/ALSO ON THESE DATASETS/i)).not.toBeInTheDocument();
-		});
-
-		// A server predating #235 omits the field entirely.
-		test('an absent field is not a crash', async () => {
-			const d = detail();
-			delete (d as Partial<IdentityDetail>).attachments;
-			vi.spyOn(api, 'getIdentity').mockResolvedValue(d);
-			show();
-			openBar();
-
-			await waitFor(() => expect(screen.getByText('TrueNAS middleware')).toBeInTheDocument());
-		});
 	});
 });

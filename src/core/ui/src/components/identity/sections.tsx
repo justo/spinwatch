@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { DatasetAttachment, IdentityDetail, KbGuidance } from '../../api';
+import type { IdentityDetail, KbGuidance } from '../../api';
 import { fmtDatetime } from '../../hooks/useTimeFormat';
 import { fmtDur } from '../timeline/lib/format';
 import { containerIdentityLabel, systemdUnitLabel } from '@spinwatch/shared';
@@ -103,74 +103,6 @@ export function Section({ title, children }: { title: string | null; children: R
 			{title !== null && <span className="eyebrow">{title}</span>}
 			{children}
 		</section>
-	);
-}
-
-// Configuration on the datasets this process touched, not a claim the two are related.
-export const ATTACHMENTS_HEADING = 'ALSO ON THESE DATASETS';
-
-// Above RECOGNITION deliberately (#235): the KB answers "what is rclone", true
-// of every NAS; this answers "what is it on yours". Absent for most identities,
-// which is ordinary rather than a gap — hence no empty state.
-export function Attachments({
-	detail,
-	hour12,
-	heading = ATTACHMENTS_HEADING,
-}: {
-	detail: Pick<IdentityDetail, 'attachments'>;
-	hour12: boolean;
-	heading?: string | null;
-}) {
-	const attachments = detail.attachments ?? [];
-	if (attachments.length === 0) return null;
-
-	// Led by something the operator has since deleted, the panel would read as
-	// stale rather than as history. Current first.
-	const current = attachments.filter(a => a.retired_at === null);
-	const retired = attachments.filter(a => a.retired_at !== null);
-
-	return (
-		<Section title={heading}>
-			<ul className="sw-detail-attachments">
-				{current.map(a => (
-					<AttachmentRow key={attachmentKey(a)} attachment={a} />
-				))}
-				{/* last_seen_at, not retired_at: a mass retire stamps every row with the moment
-				    core gave up, not the moment each share actually went away. */}
-				{retired.map(a => (
-					<AttachmentRow key={attachmentKey(a)} attachment={a} retiredLabel={fmtDatetime(a.last_seen_at, hour12)} />
-				))}
-			</ul>
-			<div className="sw-detail-field-note">
-				configured in TrueNAS on the datasets this process touched. Not inferred from activity, and not necessarily
-				related to it
-			</div>
-		</Section>
-	);
-}
-
-// `retired_at` is part of the key because an attachment that comes back opens a
-// fresh row beside the retired one — same dataset, type, service and names.
-function attachmentKey(a: DatasetAttachment): string {
-	return [a.dataset, a.type, a.service, a.names.join(','), a.retired_at ?? ''].join('\x1f');
-}
-
-function AttachmentRow({ attachment, retiredLabel }: { attachment: DatasetAttachment; retiredLabel?: string }) {
-	const { type, names, dataset, path, service } = attachment;
-	return (
-		<li className={'sw-detail-attachment' + (retiredLabel ? ' sw-detail-attachment--retired' : '')}>
-			<div className="sw-detail-attachment-head">
-				<span className="sw-detail-label">{names.join(', ')}</span>
-				<span className="sw-detail-chip" title={service || undefined}>
-					{type}
-				</span>
-			</div>
-			{/* The mountpoint on hover: how someone confirms it is the share they meant. */}
-			<div className="sw-detail-attachment-meta sw-mono" title={path || undefined}>
-				{dataset}
-			</div>
-			{retiredLabel && <div className="sw-detail-attachment-meta">no longer configured, last seen {retiredLabel}</div>}
-		</li>
 	);
 }
 
@@ -412,10 +344,9 @@ export function Facts({
 					{i.user_id === null ? EMPTY : i.user_id}
 				</Field>
 				<ContainerFields identity={i} />
-				<div className="sw-detail-field sw-detail-field--stack">
-					<span className="sw-detail-field-label">sample path</span>
-					<span className="sw-detail-field-value sw-mono sw-detail-path">{orDash(i.sample_path)}</span>
-				</div>
+				<Field label="path" mono>
+					<span className="sw-detail-path">{orDash(i.sample_path)}</span>
+				</Field>
 				<Field label="pools" mono>
 					{detail.activity.pools.length > 0 ? detail.activity.pools.join(', ') : EMPTY}
 				</Field>

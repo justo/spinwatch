@@ -7,16 +7,7 @@ import type { SessionSpan } from './timeline/lib/processSelection';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { maintenanceLabel, zfsCauseName } from '@spinwatch/shared';
 import { fmtDur } from './timeline/lib/format';
-import {
-	Attachments,
-	CommandLine,
-	ContainerFields,
-	EMPTY,
-	Field,
-	inContainer,
-	Recognition,
-	Section,
-} from './identity/sections';
+import { CommandLine, ContainerFields, EMPTY, Field, inContainer, Recognition, Section } from './identity/sections';
 import { causePath, processPath } from './identity/route';
 import { CAUSE_EXPLANATION, CauseGuidance, useCauseGuidance } from './identity/CauseSections';
 
@@ -96,8 +87,6 @@ function Body({ detail, hour12, session }: { detail: IdentityDetail; hour12: boo
 	return (
 		<>
 			{session && <SelectedEvent session={session} hour12={hour12} />}
-
-			<Attachments detail={detail} hour12={hour12} />
 
 			<Recognition detail={detail} hideUnrecognised />
 

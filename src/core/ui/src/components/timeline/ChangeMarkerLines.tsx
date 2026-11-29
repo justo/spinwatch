@@ -46,6 +46,7 @@ export function ChangeMarkerLines({
 						key={first.id}
 						data-testid="change-marker"
 						data-marker-id={first.id}
+						className="sw-cmk-line"
 						style={{
 							position: 'absolute',
 							top: 0,
@@ -54,7 +55,6 @@ export function ChangeMarkerLines({
 							width: 0,
 							borderLeft: `1px dashed ${COLOR}`,
 							pointerEvents: 'none',
-							zIndex: 3,
 						}}
 					>
 						<Link
