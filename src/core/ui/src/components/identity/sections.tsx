@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { DatasetAttachment, IdentityDetail, KbGuidance } from '../../api';
 import { fmtDatetime } from '../../hooks/useTimeFormat';
 import { fmtDur } from '../timeline/lib/format';
@@ -43,49 +43,13 @@ export function UnitField({ cgroupPath }: { cgroupPath: string }): ReactNode {
 	return <span title={cgroupPath}>{unit}</span>;
 }
 
-// The command line is the field that proves *why* an identity is called what it
-// is, so it is the one thing here that is worth copying out to a terminal.
 export function CommandLine({ value }: { value: string }) {
-	const [copied, setCopied] = useState(false);
-
-	useEffect(() => {
-		if (!copied) return;
-		const t = setTimeout(() => setCopied(false), 1500);
-		return () => clearTimeout(t);
-	}, [copied]);
-
 	if (!value) {
 		return (
-			<div className="sw-detail-cmdline sw-detail-empty">
-				not captured — this identity predates command-line capture
-			</div>
+			<div className="sw-detail-cmdline sw-detail-empty">not captured: this identity predates command-line capture</div>
 		);
 	}
-
-	// Clipboard access is unavailable over plain HTTP on a non-localhost origin,
-	// which is exactly how a NAS app tends to be reached. Hide the control there
-	// rather than offer a button that silently fails; the text is selectable.
-	const canCopy = typeof navigator !== 'undefined' && !!navigator.clipboard;
-
-	return (
-		<div className="sw-detail-cmdline-wrap">
-			<code className="sw-detail-cmdline">{value}</code>
-			{canCopy && (
-				<button
-					type="button"
-					className="sw-detail-copy"
-					onClick={() => {
-						navigator.clipboard.writeText(value).then(
-							() => setCopied(true),
-							() => {},
-						);
-					}}
-				>
-					{copied ? 'copied' : 'copy'}
-				</button>
-			)}
-		</div>
-	);
+	return <code className="sw-detail-cmdline">{value}</code>;
 }
 
 // Shared by every event table (a process's own runs, a cause's) so the same
@@ -178,7 +142,7 @@ export function Attachments({
 				))}
 			</ul>
 			<div className="sw-detail-field-note">
-				configured in TrueNAS on the datasets this process touched — not inferred from activity, and not necessarily
+				configured in TrueNAS on the datasets this process touched. Not inferred from activity, and not necessarily
 				related to it
 			</div>
 		</Section>
@@ -205,8 +169,44 @@ function AttachmentRow({ attachment, retiredLabel }: { attachment: DatasetAttach
 			<div className="sw-detail-attachment-meta sw-mono" title={path || undefined}>
 				{dataset}
 			</div>
-			{retiredLabel && <div className="sw-detail-attachment-meta">no longer configured — last seen {retiredLabel}</div>}
+			{retiredLabel && <div className="sw-detail-attachment-meta">no longer configured, last seen {retiredLabel}</div>}
 		</li>
+	);
+}
+
+export function inContainer(i: IdentityDetail['identity']): boolean {
+	return Boolean(i.container_id || i.container_name || i.runtime);
+}
+
+export function ContainerFields({
+	identity: i,
+	showId = true,
+}: {
+	identity: IdentityDetail['identity'];
+	showId?: boolean;
+}) {
+	return (
+		<>
+			{/* The app and the role within it (#172), the readable form of a container
+			    name like ix-immich-pgvecto-1; the raw name below matches `docker ps`. */}
+			<Field label="app" mono>
+				{orDash(containerIdentityLabel({ composeProject: i.compose_project, composeService: i.compose_service }))}
+			</Field>
+			<Field label="container" mono>
+				{orDash(i.container_name)}
+			</Field>
+			<Field label="image" mono>
+				{orDash(i.container_image)}
+			</Field>
+			{showId && (
+				<Field label="container id" mono>
+					{i.container_id ? <span title={i.container_id}>{i.container_id.slice(0, 12)}</span> : EMPTY}
+				</Field>
+			)}
+			<Field label="runtime" mono>
+				{orDash(i.runtime)}
+			</Field>
+		</>
 	);
 }
 
@@ -411,26 +411,7 @@ export function Facts({
 				<Field label="uid" mono>
 					{i.user_id === null ? EMPTY : i.user_id}
 				</Field>
-				{/* The app and the role within it (#172), which is the readable form
-				    of a container name like ix-immich-pgvecto-1. The raw name is
-				    still shown below it — that is what matches `docker ps`. */}
-				<Field label="app" mono>
-					{orDash(containerIdentityLabel({ composeProject: i.compose_project, composeService: i.compose_service }))}
-				</Field>
-				<Field label="container" mono>
-					{orDash(i.container_name)}
-				</Field>
-				<Field label="image" mono>
-					{orDash(i.container_image)}
-				</Field>
-				<Field label="container id" mono>
-					{/* Truncated to the 12 chars every other surface shows, with the
-					    full value on hover. */}
-					{i.container_id ? <span title={i.container_id}>{i.container_id.slice(0, 12)}</span> : EMPTY}
-				</Field>
-				<Field label="runtime" mono>
-					{orDash(i.runtime)}
-				</Field>
+				<ContainerFields identity={i} />
 				<div className="sw-detail-field sw-detail-field--stack">
 					<span className="sw-detail-field-label">sample path</span>
 					<span className="sw-detail-field-value sw-mono sw-detail-path">{orDash(i.sample_path)}</span>

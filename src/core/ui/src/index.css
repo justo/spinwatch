@@ -4029,10 +4029,7 @@ a:focus-visible {
 
 /* A command line is the field that proves an identity, and it is the one field
    that genuinely runs to hundreds of characters. It wraps rather than scrolling
-   sideways, and stays selectable — copying it into a terminal is the point. */
-.sw-detail-cmdline-wrap {
-	position: relative;
-}
+   sideways, and stays selectable so it can be copied into a terminal. */
 .sw-detail-cmdline {
 	display: block;
 	padding: 8px 9px;
@@ -4047,26 +4044,6 @@ a:focus-visible {
 	overflow-wrap: anywhere;
 	user-select: text;
 }
-.sw-detail-copy {
-	position: absolute;
-	top: 5px;
-	right: 5px;
-	padding: 1px 6px;
-	font-family: var(--font-mono);
-	font-size: var(--t-xs);
-	color: var(--fg-3);
-	background: var(--ink-2);
-	border: 1px solid var(--ink-4);
-	border-radius: var(--r-sm);
-	cursor: pointer;
-}
-@media (hover: hover) {
-	.sw-detail-copy:hover {
-		color: var(--accent);
-		border-color: var(--accent-dim);
-	}
-}
-
 /* ── Activity ── */
 .sw-detail-stats {
 	display: grid;

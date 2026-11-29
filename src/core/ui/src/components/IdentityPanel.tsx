@@ -7,7 +7,16 @@ import type { SessionSpan } from './timeline/lib/processSelection';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { maintenanceLabel, zfsCauseName } from '@spinwatch/shared';
 import { fmtDur } from './timeline/lib/format';
-import { Attachments, CommandLine, EMPTY, Field, Recognition, Section } from './identity/sections';
+import {
+	Attachments,
+	CommandLine,
+	ContainerFields,
+	EMPTY,
+	Field,
+	inContainer,
+	Recognition,
+	Section,
+} from './identity/sections';
 import { causePath, processPath } from './identity/route';
 import { CAUSE_EXPLANATION, CauseGuidance, useCauseGuidance } from './identity/CauseSections';
 
@@ -97,6 +106,7 @@ function Body({ detail, hour12, session }: { detail: IdentityDetail; hour12: boo
 					<span className="sw-detail-field-label">command line</span>
 					<CommandLine value={detail.identity.command_line} />
 				</div>
+				{inContainer(detail.identity) && <ContainerFields identity={detail.identity} showId={false} />}
 			</Section>
 		</>
 	);
