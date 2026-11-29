@@ -426,7 +426,7 @@ describe('IdentityPanel', () => {
 			await waitFor(() => expect(screen.getByText('Shared')).toBeInTheDocument());
 			expect(screen.getByText('SMB Share')).toBeInTheDocument();
 			expect(screen.getByText('tank/shared')).toBeInTheDocument();
-			expect(screen.getByText(/not inferred from activity/)).toBeInTheDocument();
+			expect(screen.getByText(/not inferred from activity/i)).toBeInTheDocument();
 		});
 
 		test('reads before the knowledge-base recognition', async () => {

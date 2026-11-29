@@ -66,7 +66,7 @@ func (s *Supervisor) Disks(ctx context.Context) ([]Disk, error) {
 
 // ErrPoolsExtraIgnored means disk.query answered without resolving pools. Read
 // as membership it would be a NAS with no pools, so it is a failed refresh.
-var ErrPoolsExtraIgnored = errors.New("disk.query returned ZFS members but no pools — extra.pools was not honored")
+var ErrPoolsExtraIgnored = errors.New("disk.query returned ZFS members but no pools; extra.pools was not honored")
 
 // PoolsByDevice maps /dev/<name> → pool name, for members only. disk.query
 // returns every block device middleware knows about — disks in no pool, and on

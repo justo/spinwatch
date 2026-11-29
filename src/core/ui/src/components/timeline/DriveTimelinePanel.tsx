@@ -346,7 +346,7 @@ export function DriveTimelinePanel({
 								// pointer: ← → pan, + − zoom, Home re-anchors on the live edge.
 								tabIndex={0}
 								role="group"
-								aria-label={`${dev} activity timeline — arrow keys pan, plus and minus zoom`}
+								aria-label={`${dev} activity timeline. Arrow keys pan, plus and minus zoom`}
 								onPointerMove={onMove}
 								onPointerLeave={onLeave}
 								onPointerCancel={onLeave}

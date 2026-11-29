@@ -25,7 +25,7 @@ export function InspectionPanel({ inspection, disk }: { inspection: InspectionDi
 	if (disk.current_tier === 'unsupported') {
 		return (
 			<Panel title="Sleep inspection">
-				<p className="sw-dd__para">Power state not supported — excluded from sleep checks.</p>
+				<p className="sw-dd__para">Power state not supported, so this drive is excluded from sleep checks.</p>
 			</Panel>
 		);
 	}

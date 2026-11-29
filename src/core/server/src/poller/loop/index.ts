@@ -508,7 +508,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const abandonPool = (poolKey: string, drive: Drive) => {
 		abandonedPools.add(poolKey);
 		tracker.forget(drive.device);
-		log.error('drive identity changed under a live device path — pool monitoring stopped until restart', {
+		log.error('drive identity changed under a live device path; pool monitoring stopped until restart', {
 			device: drive.device,
 			pool: drive.pool ?? null,
 			serial: drive.serial || null,

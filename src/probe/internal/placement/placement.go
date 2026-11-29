@@ -263,7 +263,7 @@ func (c *Collector) systemDatasetFact() (fact *Fact, answered bool) {
 	defer cancel()
 	sys, err := c.systemDatasetFn(ctx)
 	if err != nil {
-		c.log.Debug("system dataset placement unavailable — falling back to the mount table", "err", err)
+		c.log.Debug("system dataset placement unavailable; falling back to the mount table", "err", err)
 		return nil, false
 	}
 	if sys.Pool == "" || sys.Dataset == "" || !slices.Contains(c.poolNames(), sys.Pool) {
@@ -290,7 +290,7 @@ func (c *Collector) appsFacts() (facts []Fact, answered bool) {
 	defer cancel()
 	apps, err := c.appsFn(ctx)
 	if err != nil {
-		c.log.Debug("apps placement unavailable — falling back to the mount table", "err", err)
+		c.log.Debug("apps placement unavailable; falling back to the mount table", "err", err)
 		return nil, false
 	}
 	if apps.Pool == "" || apps.Dataset == "" || !slices.Contains(c.poolNames(), apps.Pool) {

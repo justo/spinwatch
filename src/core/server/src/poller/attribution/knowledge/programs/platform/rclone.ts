@@ -19,7 +19,7 @@ export const rclone: Program = {
 	expected: true,
 	advice:
 		'A cloud sync is reading files from the pool to upload them. On TrueNAS this is ' +
-		'almost always a Cloud Sync Task — Data Protection → Cloud Sync Tasks holds its ' +
+		'almost always a Cloud Sync Task; Data Protection → Cloud Sync Tasks holds its ' +
 		'schedule. Drives have to spin up for it, so the useful question is whether the ' +
 		'task needs to run as often as it does, not whether rclone is misbehaving. A task ' +
 		'that scans a large dataset to discover a handful of changes will wake every drive ' +

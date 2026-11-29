@@ -17,7 +17,7 @@ const hostMountinfo = "/proc/1/mountinfo"
 // is listed. Its keys are the watch paths, and the table is served on GET /info.
 func DiscoverDatasets(pools map[string]string) map[string]string {
 	if len(pools) == 0 {
-		slog.Warn("no ZFS member devices found — watch paths will be empty")
+		slog.Warn("no ZFS member devices found; watch paths will be empty")
 		return nil
 	}
 	monitored := make(map[string]bool)
@@ -27,7 +27,7 @@ func DiscoverDatasets(pools map[string]string) map[string]string {
 
 	mounts, err := mounttable.Read(hostMountinfo)
 	if err != nil {
-		slog.Warn("host mount table unreadable — watch path discovery unavailable", "err", err)
+		slog.Warn("host mount table unreadable; watch path discovery unavailable", "err", err)
 		return nil
 	}
 

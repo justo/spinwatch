@@ -72,7 +72,7 @@ export function fmtPct(share: number | null): string {
 
 export const CAVEAT_TEXT: Record<PowerCaveat, string> = {
 	no_profile: 'The drive database has no power figures for this model.',
-	unpriced_state: 'Time in a state the drive database has no power figure for — totals that include it are not shown.',
+	unpriced_state: 'Time in a state the drive database has no power figure for. Totals that include it are not shown.',
 	busy_unmeasured: 'Part of the awake time has no busy-time record and is priced as idle, so energy is a lower bound.',
 	active_assumed_idle:
 		'The drive database has no ACTIVE figure for this model, so busy time is priced at idle and energy is a lower bound.',

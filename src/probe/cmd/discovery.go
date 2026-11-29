@@ -46,12 +46,12 @@ func superviseDiscovery(ctx context.Context, src *discovery.Source, platformStat
 			failing.Checks = slices.Clone(report.Checks)
 			failing.Add(check)
 			srv.SetPreflight(failing)
-			log.Error("no monitored devices — functional endpoints return 503 until pool members appear",
+			log.Error("no monitored devices; functional endpoints return 503 until pool members appear",
 				"detail", check.Detail, "discovery_error", src.Status().Error)
 			degraded, shown = true, check.Detail
 		case degraded:
 			srv.SetPreflight(report)
-			log.Info("pool members found — leaving diagnostic mode", "pools", src.Names())
+			log.Info("pool members found, leaving diagnostic mode", "pools", src.Names())
 			degraded = false
 		}
 		select {

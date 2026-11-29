@@ -36,7 +36,7 @@ export const middlewared: Program = {
 	expected: true,
 	advice:
 		'TrueNAS’ management daemon. It periodically queries datasets and pools for ' +
-		'space, quota and snapshot information, and for the alert and reporting subsystems — ' +
+		'space, quota and snapshot information, and for the alert and reporting subsystems. These are ' +
 		'almost always reads, never writes. This is normal on any TrueNAS system and is not a ' +
 		'misbehaving application. If it is keeping drives awake, the reporting and alert ' +
 		'intervals are the settings worth looking at.',

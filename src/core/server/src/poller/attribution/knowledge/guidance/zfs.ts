@@ -15,7 +15,7 @@ export const zfsScrub: Guidance = {
 	expected: true,
 	advice:
 		'A scrub reads every allocated block in the pool to verify its checksum and repair what it can, so every ' +
-		'member drive stays spun up for its whole run — hours on a large pool. TrueNAS creates a scrub task with ' +
+		'member drive stays spun up for its whole run, which takes hours on a large pool. TrueNAS creates a scrub task with ' +
 		'each pool: it fires Sundays at 00:00 by default, but only starts a scrub once the last one is about 35 days ' +
 		'old (the threshold). On 25.10 the schedule is under Scheduled Scrub on the pool’s Storage Health card. ' +
 		'Moving it to a time the drives are already awake costs nothing; scrubbing less often trades sleep for ' +
@@ -35,8 +35,8 @@ export const zfsResilver: Guidance = {
 	category: 'system',
 	expected: false,
 	advice:
-		'A resilver rebuilds data a device is missing — after a disk is replaced or attached, or comes back after ' +
-		'being offline — so the pool’s drives stay busy until it finishes. Let it run: the pool is not fully ' +
+		'A resilver rebuilds data a device is missing after a disk is replaced or attached, or comes back after ' +
+		'being offline, so the pool’s drives stay busy until it finishes. Let it run: the pool is not fully ' +
 		'redundant until it does. It is not routine, so check the pool’s status for the device behind it. TrueNAS ' +
 		'raises resilver priority during a configurable window (18:00–09:00 every day by default), which finishes ' +
 		'it sooner at the expense of other I/O.',
@@ -50,7 +50,7 @@ export const zfsRebuild: Guidance = {
 	expected: false,
 	advice:
 		'A sequential rebuild restores redundancy after a device is replaced or attached with `-s`: it copies ' +
-		'allocated space in order, as fast as possible, without verifying checksums — so ZFS starts a scrub when ' +
+		'allocated space in order, as fast as possible, without verifying checksums, so ZFS starts a scrub when ' +
 		'it completes, and the drives stay busy through both. Like a resilver it is not routine; check the pool’s ' +
 		'status for the device behind it.',
 	sources: [`${ZFS}/man/man8/zpool-replace.8#L85-L91`],
@@ -63,7 +63,7 @@ export const zfsTrim: Guidance = {
 	expected: true,
 	advice:
 		'TRIM tells devices which blocks the pool no longer uses. ZFS only issues it to devices that accept ' +
-		'discards — mostly SSDs — either continuously while the pool’s autotrim property is on, or all at once ' +
+		'discards (mostly SSDs), either continuously while the pool’s autotrim property is on, or all at once ' +
 		'when someone runs `zpool trim`. TrueNAS exposes only the autotrim setting (Auto TRIM on the pool’s ' +
 		'Storage Health card on 25.10). A trim that wakes spinning drives means the pool holds a device that ' +
 		'accepts discards, or an on-demand trim was started by hand.',

@@ -170,7 +170,7 @@ func (s *Source) Refresh(ctx context.Context) error {
 		layout.Aliases = withAliases(s.Aliases(), aliases)
 	} else {
 		layout.Aliases = s.Aliases()
-		s.log.Debug("partuuid aliases unavailable — keeping the previous snapshot", "err", err)
+		s.log.Debug("partuuid aliases unavailable; keeping the previous snapshot", "err", err)
 	}
 	s.mu.Lock()
 	s.layout = layout
@@ -204,7 +204,7 @@ func (s *Source) Run(ctx context.Context) error {
 	delay := s.retry
 	for {
 		if err := s.Refresh(ctx); err != nil {
-			s.log.Debug("pool discovery refresh failed — serving the last known layout", "err", err)
+			s.log.Debug("pool discovery refresh failed; serving the last known layout", "err", err)
 			delay = min(delay*2, s.retryCeiling())
 		} else {
 			delay = s.interval

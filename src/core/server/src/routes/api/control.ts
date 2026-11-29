@@ -23,7 +23,7 @@ export function controlRoutes(db: Database, probe?: ProbeClient | null) {
 			const msg: string = e?.message ?? 'probe unreachable';
 			log.warn('standby request failed', { device, err: msg });
 			// ProbeClient throws "probe /sleep: status NNN — <body>" for non-OK probe responses.
-			const statusMatch = msg.match(/status \d{3}(?: — (.+))?$/);
+			const statusMatch = msg.match(/status \d{3}(?:: (.+))?$/);
 			if (statusMatch) return c.json({ error: statusMatch[1] || 'probe sleep failed' }, 500);
 			return c.json({ error: msg }, 502);
 		}

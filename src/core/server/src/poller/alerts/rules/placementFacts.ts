@@ -119,5 +119,5 @@ export function isPlatformSourced(fact: PlacementFact): boolean {
 // rule, so the standing alert and the observed one explain the cause the same way.
 export function describePlacement(fact: PlacementFact): string {
 	const copy = placementCopy(fact.kind);
-	return `${fact.pool} hosts ${copy.noun} (${fact.dataset}) — ${copy.keeps}.`;
+	return `${fact.pool} hosts ${copy.noun} (${fact.dataset}), and ${copy.keeps}.`;
 }

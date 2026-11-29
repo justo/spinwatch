@@ -395,7 +395,7 @@ export function PoolTimelinePanel({
 							// pointer: ← → pan, + − zoom, Home re-anchors on the live edge.
 							tabIndex={0}
 							role="group"
-							aria-label={`${label ?? pool} pool activity timeline — arrow keys pan, plus and minus zoom`}
+							aria-label={`${label ?? pool} pool activity timeline. Arrow keys pan, plus and minus zoom`}
 							onPointerMove={onMove}
 							onPointerLeave={onLeave}
 							onPointerCancel={onLeave}
