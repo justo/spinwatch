@@ -4,6 +4,7 @@ import { resolve } from 'path';
 import { matchSpec, resolveTier } from '@spinwatch/hdddb';
 import { recordMarker, standbyMarkerLabel } from './queries/changeMarkers';
 import { backfillRollup } from '../ioRollup/rollup';
+import { maskStoredSecrets } from './maskStoredSecrets';
 
 // Ordered, idempotent migrations applied on boot, each id recorded in
 // `schema_migrations` so it never runs twice.
@@ -523,6 +524,13 @@ export const migrations: Migration[] = [
           updated_at INTEGER NOT NULL
         ) WITHOUT ROWID;
       `);
+		},
+	},
+	{
+		id: 28,
+		name: 'mask credentials in stored command lines (#608)',
+		up(db) {
+			maskStoredSecrets(db);
 		},
 	},
 ];

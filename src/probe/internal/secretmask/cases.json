@@ -1,0 +1,41 @@
+{
+	"about": "One case list for secretmask (Go) and secretMask (core/server/src/secretMask.ts), #608. `argv` cases are a process's arguments; `command` cases are shell command strings such as a TrueNAS cron task. Every value here is fictional.",
+	"argv": [
+		{ "in": ["/usr/bin/rsync", "-a", "/mnt/tank/a/", "/mnt/tank/b/"], "out": ["/usr/bin/rsync", "-a", "/mnt/tank/a/", "/mnt/tank/b/"] },
+		{ "in": ["sshpass", "-p", "hunter2", "ssh", "user@host"], "out": ["sshpass", "-p", "[redacted]", "ssh", "user@host"] },
+		{ "in": ["sshpass", "-phunter2", "ssh", "host"], "out": ["sshpass", "-p[redacted]", "ssh", "host"] },
+		{ "in": ["mysql", "-uroot", "-phunter2", "mydb"], "out": ["mysql", "-uroot", "-p[redacted]", "mydb"] },
+		{ "in": ["mysql", "-p", "mydb"], "out": ["mysql", "-p", "mydb"] },
+		{ "in": ["/usr/bin/sudo", "mysqldump", "-phunter2", "mydb"], "out": ["/usr/bin/sudo", "mysqldump", "-p[redacted]", "mydb"] },
+		{ "in": ["curl", "-u", "user:hunter2", "https://example.invalid/"], "out": ["curl", "-u", "user:[redacted]", "https://example.invalid/"] },
+		{ "in": ["curl", "--user=user:hunter2", "https://example.invalid/"], "out": ["curl", "--user=user:[redacted]", "https://example.invalid/"] },
+		{ "in": ["curl", "-uuser:hunter2", "https://example.invalid/"], "out": ["curl", "-uuser:[redacted]", "https://example.invalid/"] },
+		{ "in": ["smbclient", "-U", "user%hunter2", "//host/share"], "out": ["smbclient", "-U", "user%[redacted]", "//host/share"] },
+		{ "in": ["redis-cli", "-a", "hunter2", "ping"], "out": ["redis-cli", "-a", "[redacted]", "ping"] },
+		{ "in": ["openssl", "enc", "-passin", "pass:hunter2"], "out": ["openssl", "enc", "-passin", "pass:[redacted]"] },
+		{ "in": ["openssl", "enc", "-passin", "file:/root/pw"], "out": ["openssl", "enc", "-passin", "file:/root/pw"] },
+		{ "in": ["rclone", "sync", "--password=hunter2", "src", "dst"], "out": ["rclone", "sync", "--password=[redacted]", "src", "dst"] },
+		{ "in": ["app", "--api-key", "abcd1234", "--verbose"], "out": ["app", "--api-key", "[redacted]", "--verbose"] },
+		{ "in": ["app", "--token", "--verbose"], "out": ["app", "--token", "--verbose"] },
+		{ "in": ["restic", "--password-file", "/root/pw", "backup"], "out": ["restic", "--password-file", "[redacted]", "backup"] },
+		{ "in": ["app", "--passive", "host"], "out": ["app", "--passive", "host"] },
+		{ "in": ["git", "log", "--author", "someone"], "out": ["git", "log", "--author", "someone"] },
+		{ "in": ["app", "DB_PASSWORD=hunter2", "MYSQL_PWD=hunter2", "MODE=fast"], "out": ["app", "DB_PASSWORD=[redacted]", "MYSQL_PWD=[redacted]", "MODE=fast"] },
+		{ "in": ["app", "password:hunter2"], "out": ["app", "password:[redacted]"] },
+		{ "in": ["rclone", "copy", "https://user:hunter2@example.invalid/x", "dst"], "out": ["rclone", "copy", "https://user:[redacted]@example.invalid/x", "dst"] },
+		{ "in": ["rsync", "-a", "/mnt/tank/x", "rsync://user@example.invalid/x"], "out": ["rsync", "-a", "/mnt/tank/x", "rsync://user@example.invalid/x"] },
+		{ "in": ["app", "Ab3dEfGh1jKlMnOpQrStUvWxYz0123456789XyZ"], "out": ["app", "[redacted]"] },
+		{ "in": ["app", "--key=1-Ab3dEfGh1jKlMnOpQrStUvWxYz0123456789XyZ"], "out": ["app", "--key=1-[redacted]"] },
+		{ "in": ["containerd-shim-runc-v2", "-id", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"], "out": ["containerd-shim-runc-v2", "-id", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"] },
+		{ "in": ["/usr/bin/python3", "/usr/local/lib/python3/dist-packages/middlewared/main.py"], "out": ["/usr/bin/python3", "/usr/local/lib/python3/dist-packages/middlewared/main.py"] },
+		{ "in": ["sh", "-c", "mysql -phunter2 mydb"], "out": ["sh", "-c", "mysql -p[redacted] mydb"] },
+		{ "in": ["DB_PASSWORD=hunter2"], "out": ["DB_PASSWORD=[redacted]"] }
+	],
+	"command": [
+		{ "in": "midclt call disk.smart_test LONG", "out": "midclt call disk.smart_test LONG" },
+		{ "in": "PGPASSWORD=hunter2 pg_dump mydb > /mnt/tank/db.sql", "out": "PGPASSWORD=[redacted] pg_dump mydb > /mnt/tank/db.sql" },
+		{ "in": "cd /mnt/tank && sshpass -p hunter2 rsync -a . host:/x", "out": "cd /mnt/tank && sshpass -p [redacted] rsync -a . host:/x" },
+		{ "in": "mysql -p mydb; redis-cli -a hunter2 save", "out": "mysql -p mydb; redis-cli -a [redacted] save" },
+		{ "in": "curl  -u user:hunter2\thttps://example.invalid/", "out": "curl  -u user:[redacted]\thttps://example.invalid/" }
+	]
+}
