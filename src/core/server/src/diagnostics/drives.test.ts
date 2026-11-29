@@ -45,8 +45,8 @@ test('exports linked cached topology without captured identifiers', () => {
 	expect(report.pools[0]!.leaves[1]!.rotational).toBe(false);
 	expect(report.pools[0]!.leaves[0]!.group).toBe(report.pools[0]!.leaves[1]!.group);
 	const text = JSON.stringify(report);
-	expect(report.disks[0]!.model).toBe('private-model-token');
-	for (const secret of ['fixture-pool', 'fixture-serial', '/dev/', 'mirror-0', 'private-status'])
+	expect(report.disks[0]!.model_present).toBe(true);
+	for (const secret of ['fixture-pool', 'private-model-token', 'fixture-serial', '/dev/', 'mirror-0', 'private-status'])
 		expect(text).not.toContain(secret);
 	db.close();
 });
@@ -98,5 +98,25 @@ test('links an unresolved data leaf to the one member left without one, as the a
 	expect(leaves[0]!.disk).toBe(alias('disk', kept));
 	expect(leaves[1]!.disk).toBe(alias('disk', failed));
 	expect(leaves[1]!.state).toBe('FAULTED');
+	db.close();
+});
+
+test('links disks against the whole snapshot before capping the leaves shown', () => {
+	const db = openMemoryDb();
+	registerDisk(db, { device: '/dev/sdb', pool: 'fixture-pool', serial: 'fixture-a' }, 100);
+	const filler = Array.from({ length: 300 }, (_, i) => ({
+		device: `/dev/nvme${i}n1`,
+		class: 'cache',
+		state: 'ONLINE',
+	}));
+	filler[0] = { device: '/dev/disk/by-partuuid/fixture-uuid', class: 'data', state: 'ONLINE' };
+	filler[280] = { device: '/dev/sdb1', class: 'data', state: 'ONLINE' };
+	db.prepare("INSERT OR REPLACE INTO config (key, value) VALUES ('pool_status', ?)").run(
+		JSON.stringify({ 'fixture-pool': { health: 'ONLINE', vdevs: filler } }),
+	);
+	const report = collectDiagnosticDrives(db, createDiagnosticAliases(), 180);
+	expect(report.truncated).toBe(true);
+	expect(report.pools[0]!.leaves).toHaveLength(256);
+	expect(report.pools[0]!.leaves.some(leaf => leaf.disk !== null)).toBe(false);
 	db.close();
 });

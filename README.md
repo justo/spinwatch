@@ -171,11 +171,11 @@ download it. Attach the file to an
 [issue](https://github.com/justo/spinwatch/issues/new).
 
 By default the report replaces pool, dataset, disk and process names with
-labels, and leaves out serials, paths, command lines and unrecognized log text.
-Drive models are included. SpinWatch refuses to produce a labelled report if
-anything other than a label or a known value would be in it. Turn on **Real
-names** to include names, serials, paths and log text as well. Passwords,
-tokens and keys are removed either way.
+labels and includes catalog matches, not raw text: no serials, paths, drive
+models, command lines or log messages. SpinWatch refuses to produce a labelled
+report if anything other than a label or a known value would be in it. Turn on
+**Real names** to add what each label stands for: names, serials, models and
+paths. Command lines and log text are never included.
 
 ## Development
 

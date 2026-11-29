@@ -8,7 +8,6 @@ import { apiRoutes } from '../routes/api/index';
 import { EventStream } from '../stream';
 import { LOG_MESSAGES } from './logs';
 import { findUnlabelledValue } from './privacy';
-import { redactSecrets } from './redact';
 
 let dir: string;
 let db: Database;
@@ -78,19 +77,9 @@ test('a report with identifiers included carries a legend for its labels', async
 test('the privacy check names the first value that is not a label, enum or catalog name', () => {
 	expect(findUnlabelledValue({ pools: [{ id: 'pool-1', health: 'ONLINE' }] })).toBeNull();
 	expect(findUnlabelledValue({ pools: [{ id: 'pool-1', health: 'mypool' }] })).toBe('$.pools[0].health');
-	expect(findUnlabelledValue({ disks: [{ model: 'WDC WD80EFZZ', catalog_spec: 'not the match' }] })).toBe(
-		'$.disks[0].catalog_spec',
-	);
+	expect(findUnlabelledValue({ disks: [{ catalog_spec: 'not a catalog name' }] })).toBe('$.disks[0].catalog_spec');
+	expect(findUnlabelledValue({ disks: [{ model: 'WDC WD80EFZZ' }] })).toBe('$.disks[0].model');
 	expect(findUnlabelledValue({ 'my-pool': 1 })).toBe('$.<key>');
-});
-
-test('secrets are removed from free text', () => {
-	const text = redactSecrets(
-		'rclone --password=hunter2 sync https://user:pw@host/x API_KEY="abc def" Bearer abc.def 1-Abcdefghijklmnopqrstuvwxyz0123456789ABCDEF',
-	);
-	for (const secret of ['hunter2', 'user:pw', 'abc def', 'abc.def', 'Abcdefghijklmnopqrstuvwxyz0123456789ABCDEF'])
-		expect(text).not.toContain(secret);
-	expect(text).toContain('https://[redacted]@host/x');
 });
 
 function sources(root: string): string[] {

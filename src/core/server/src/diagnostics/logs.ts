@@ -2,7 +2,6 @@ import { DIAGNOSTIC_LOG_HOURS, type LogLine, type LogService } from '@spinwatch/
 import { parseLogLevel } from '../log';
 import { hasLogFiles, readLogSample } from '../logs';
 import type { DiagnosticAlias } from './aliases';
-import { redactSecrets } from './redact';
 
 const ATTRIBUTION_ENDPOINTS = [
 	['/events/query', 'file'],
@@ -177,7 +176,7 @@ const ERROR_PATTERNS = [
 	['database_busy', /\b(?:SQLITE_BUSY|database is locked)\b/i],
 ] as const;
 
-export type LogContext = { alias: DiagnosticAlias; diskByDevice: Map<string, number>; identifiers: boolean };
+export type LogContext = { alias: DiagnosticAlias; diskByDevice: Map<string, number> };
 
 function deviceLabel(value: string, { alias, diskByDevice }: LogContext) {
 	const disk = diskByDevice.get(value.startsWith('/dev/') ? value : `/dev/${value}`);
@@ -221,7 +220,6 @@ function logDetails(entry: LogLine, context: LogContext) {
 		...(httpStatus && { http_status: Number(httpStatus) }),
 		...(error && { error_kind: errorKind ?? (httpStatus ? 'http_error' : 'unclassified') }),
 		...(Object.keys(metrics).length > 0 && { metrics }),
-		...(context.identifiers && error && { error: redactSecrets(error) }),
 	};
 }
 
@@ -241,8 +239,7 @@ async function collectService(logDir: string, source: LogService, context: LogCo
 				level: parseLogLevel(entry.level) ?? 'unknown',
 				event: event ?? null,
 				...(!event && raw && { message_ref: context.alias('log-message', raw) }),
-				...(!event && raw && context.identifiers && { message: redactSecrets(raw) }),
-				...((event || context.identifiers) && logDetails(entry, context)),
+				...(event && logDetails(entry, context)),
 			};
 		}),
 	};

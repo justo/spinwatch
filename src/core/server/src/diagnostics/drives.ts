@@ -112,15 +112,11 @@ export function collectDiagnosticDrives(db: Database, alias: DiagnosticAlias, no
 			}
 		}
 	}
-	const entries = Object.entries(snapshot).slice(0, LIMIT);
-	let leafBudget = LIMIT;
+	const entries = Object.entries(snapshot);
 	const parsed = entries.map(([pool, raw]) => {
 		const rec = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
 		const vdevs = Array.isArray(rec.vdevs) ? rec.vdevs : [];
-		const selected = vdevs.slice(0, leafBudget);
-		leafBudget -= selected.length;
-		if (selected.length < vdevs.length) snapshotTruncated = true;
-		const leaves = selected.flatMap((item: unknown) => {
+		const leaves = vdevs.flatMap((item: unknown) => {
 			if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
 			const leaf = item as Leaf;
 			if (typeof leaf.device !== 'string' || !leaf.device) return [];
@@ -139,7 +135,14 @@ export function collectDiagnosticDrives(db: Database, alias: DiagnosticAlias, no
 			diskByMember.get(key),
 		]),
 	);
-	const pools = parsed.map(({ pool, health, leaves }) => ({
+	let leafBudget = LIMIT;
+	const shown = parsed.slice(0, LIMIT).map(pool => {
+		const leaves = pool.leaves.slice(0, leafBudget);
+		leafBudget -= leaves.length;
+		if (leaves.length < pool.leaves.length) snapshotTruncated = true;
+		return { ...pool, leaves };
+	});
+	const pools = shown.map(({ pool, health, leaves }) => ({
 		id: alias('pool', pool),
 		health: safeState(health),
 		leaves: leaves.map(leaf => {
@@ -166,7 +169,7 @@ export function collectDiagnosticDrives(db: Database, alias: DiagnosticAlias, no
 				id: alias('disk', d.id),
 				pool: d.pool ? alias('pool', d.pool) : null,
 				active: d.device !== null,
-				model: d.model || null,
+				model_present: !!d.model,
 				catalog_spec: d.model && spec.match !== '.*' ? spec.name : null,
 				last_seen_age_minutes: ageMinutes(d.last_seen_at, now),
 				tier: d.tier && TIERS.has(d.tier) ? d.tier : null,
@@ -179,6 +182,6 @@ export function collectDiagnosticDrives(db: Database, alias: DiagnosticAlias, no
 		}),
 		topology_status: topologyStatus,
 		pools,
-		truncated: rows.length > LIMIT || Object.keys(snapshot).length > LIMIT || snapshotTruncated,
+		truncated: rows.length > LIMIT || entries.length > LIMIT || snapshotTruncated,
 	};
 }

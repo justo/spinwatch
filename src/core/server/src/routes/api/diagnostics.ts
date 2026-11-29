@@ -56,17 +56,14 @@ export function diagnosticsRoutes(db: Database) {
 			...(request.sections.includes('processes') && { processes: collectDiagnosticProcesses(db, alias, now) }),
 		}))();
 		const logs = request.sections.includes('logs')
-			? await collectDiagnosticLogs(
-					process.env.LOG_DIR ?? '',
-					{ alias, diskByDevice: diskByDevice(db), identifiers: included },
-					nowMs,
-				)
+			? await collectDiagnosticLogs(process.env.LOG_DIR ?? '', { alias, diskByDevice: diskByDevice(db) }, nowMs)
 			: undefined;
 		const report = {
 			schema_version: 1,
-			spinwatch_version: /^\d{1,6}\.\d{1,6}\.\d{1,6}(?:-(?:dev|alpha|beta|rc)(?:\.\d{1,6})?)?$/.test(version)
-				? version
-				: null,
+			spinwatch_version:
+				/^\d{1,6}\.\d{1,6}\.\d{1,6}(?:-(?:dev|alpha|beta|rc)(?:\.\d{1,6})?)?(?:\+[a-f0-9]{7,40})?$/.test(version)
+					? version
+					: null,
 			spinwatch_commit: /^(?:[a-f0-9]{7,12}|[a-f0-9]{40})$/.test(commit) ? commit : null,
 			reason: request.reason,
 			identifiers: request.identifiers,

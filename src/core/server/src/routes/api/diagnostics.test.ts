@@ -77,14 +77,14 @@ test('exports only selected evidence and links it without exposing stored identi
 	expect(all.status).toBe(200);
 	expect(all.headers.get('Cache-Control')).toBe('no-store');
 	const text = await all.text();
-	for (const privateValue of [device, pool, dataset, name, serial, command, hash, path, invalidMetric]) {
+	for (const privateValue of [device, pool, dataset, name, model, serial, command, hash, path, invalidMetric]) {
 		expect(text).not.toContain(privateValue);
 	}
 	expect(JSON.parse(text)).toMatchObject({
 		schema_version: 1,
 		reason: 'bug',
 		sections: {
-			drives: { disks: [{ id: 'disk-1', pool: 'pool-1', model, catalog_spec: null }] },
+			drives: { disks: [{ id: 'disk-1', pool: 'pool-1', model_present: true, catalog_spec: null }] },
 			activity: {
 				collection: { watch_path_count: 1 },
 				wakes: [
@@ -210,30 +210,59 @@ test('includes real names only on request, and never secrets', async () => {
 	const now = Math.floor(Date.now() / 1000);
 	registerDisk(
 		db,
-		{ device: '/dev/fictional-named', pool: 'fictional-named-pool', serial: 'fictional-named-serial' },
+		{
+			device: '/dev/fictional-named',
+			pool: 'fictional-named-pool',
+			serial: 'fictional-named-serial',
+			model: 'Fictional – Model',
+		},
 		now,
 	);
 	db.run(
 		`INSERT INTO attribution_identities (id, identity_hash, raw_process, command_line, first_seen, last_seen)
-		 VALUES (5, 'fictional-hash', 'fictional-sync', 'fictional-sync --password=fictional-secret /mnt/x', ?, ?)`,
+		 VALUES (5, 'fictional-hash', 'fictional-sync', 'sshpass -p fictional-secret fictional-sync /mnt/x', ?, ?)`,
 		[now, now],
 	);
 	const body = { reason: 'process-recognition', sections: ['drives', 'processes'] };
-	const labelled = await (await app.fetch(request(body))).json();
+	const labelledResponse = await app.fetch(request(body));
+	expect(labelledResponse.status).toBe(200);
+	const labelled = await labelledResponse.json();
 	expect(labelled).toMatchObject({ identifiers: 'labelled' });
+	expect(JSON.stringify(labelled)).not.toContain('Fictional');
 	expect(labelled).not.toHaveProperty('legend');
 
 	const response = await app.fetch(request({ ...body, identifiers: 'included' }));
 	const text = await response.text();
 	expect(text).not.toContain('fictional-secret');
+	expect(text).not.toContain('sshpass');
 	expect(JSON.parse(text)).toMatchObject({
 		identifiers: 'included',
 		legend: {
 			'pool-1': 'fictional-named-pool',
-			'disk-1': { device: '/dev/fictional-named', serial: 'fictional-named-serial' },
-			'process-1': { raw_process: 'fictional-sync', command_line: 'fictional-sync --password=[redacted] /mnt/x' },
+			'disk-1': { device: '/dev/fictional-named', serial: 'fictional-named-serial', model: 'Fictional – Model' },
+			'process-1': { raw_process: 'fictional-sync' },
 		},
 	});
 	const invalid = await app.fetch(request({ ...body, identifiers: 'everything' }));
 	expect(invalid.status).toBe(400);
+});
+
+test('accepts release and edge version strings and drops anything else', async () => {
+	const app = apiRoutes(db, new EventStream());
+	const original = process.env.SPINWATCH_VERSION;
+	try {
+		for (const [version, expected] of [
+			['1.2.3', '1.2.3'],
+			['1.2.3-rc.1', '1.2.3-rc.1'],
+			['0.0.1+abc1234', '0.0.1+abc1234'],
+			['1.2.3 private', null],
+		] as const) {
+			process.env.SPINWATCH_VERSION = version;
+			const report = await (await app.fetch(request({ reason: 'bug', sections: [] }))).json();
+			expect(report).toMatchObject({ spinwatch_version: expected });
+		}
+	} finally {
+		if (original === undefined) delete process.env.SPINWATCH_VERSION;
+		else process.env.SPINWATCH_VERSION = original;
+	}
 });

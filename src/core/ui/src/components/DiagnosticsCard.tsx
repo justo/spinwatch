@@ -136,9 +136,7 @@ export function DiagnosticsCard() {
 						/>{' '}
 						<span>
 							Real names
-							<span className="sw-set-help sw-diagnostics-description">
-								Names, serials and paths instead of labels. Secrets are always removed.
-							</span>
+							<span className="sw-set-help sw-diagnostics-description">Names, serials and paths instead of labels</span>
 						</span>
 					</label>
 				</fieldset>
