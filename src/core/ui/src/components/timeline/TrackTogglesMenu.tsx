@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useEscape } from './hooks/useEscape';
-import { useStore, selectTracks } from '../../store';
+import { useTrackConfig } from './TrackConfigContext';
 import type { NowMarkerStyle } from './NowMarker';
 
 // Boolean track-visibility rows. `nowMarkerStyle` is not one of these — it picks
@@ -40,8 +40,7 @@ function GearIcon() {
 export function TrackTogglesMenu() {
 	const [open, setOpen] = useState(false);
 	useEscape(open, () => setOpen(false));
-	const tracks = useStore(selectTracks);
-	const setTrackConfig = useStore(s => s.setTrackConfig);
+	const { tracks, setTrackConfig } = useTrackConfig();
 
 	return (
 		<div style={{ position: 'relative', display: 'flex' }} onClick={e => e.stopPropagation()}>

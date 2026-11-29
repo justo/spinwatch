@@ -4,9 +4,10 @@ import { createConnectionSlice, type ConnectionSlice } from './connectionSlice';
 import { createTimelineSlice, type TimelineSlice, type ViewState } from './timelineSlice';
 import { createAlertsSlice, type AlertsSlice } from './alertsSlice';
 import { createIdentitySlice, type IdentitySlice } from './identitySlice';
+import { createDashboardSlice, type DashboardSlice } from './dashboardSlice';
 import type { Disk, Alert } from '../api';
 
-export type RootState = DrivesSlice & ConnectionSlice & TimelineSlice & AlertsSlice & IdentitySlice;
+export type RootState = DrivesSlice & ConnectionSlice & TimelineSlice & AlertsSlice & IdentitySlice & DashboardSlice;
 
 export const useStore = create<RootState>()((...a) => ({
 	...createDrivesSlice(...a),
@@ -14,6 +15,7 @@ export const useStore = create<RootState>()((...a) => ({
 	...createTimelineSlice(...a),
 	...createAlertsSlice(...a),
 	...createIdentitySlice(...a),
+	...createDashboardSlice(...a),
 }));
 
 export const selectDrives = (s: RootState): Disk[] => Object.values(s.drives);
