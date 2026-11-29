@@ -48,9 +48,14 @@ export type PowerFigure = { value: string; unit?: string; note?: string; estimat
 const coverage = (priced: number, total: number) => (priced < total ? `${priced} of ${total} drives` : null);
 
 export function livePower(fleet: FleetPower, disks: Disk[]): PowerFigure {
-	const present = new Set(disks.filter(d => d.present !== false).map(d => d.id));
+	// The same drives the asleep count covers: a drive whose power state is never read has no live wattage.
+	const present = new Set(disks.filter(d => d.present !== false && d.current_tier !== 'unsupported').map(d => d.id));
 	const priced = fleet.drives.filter(d => present.has(d.disk_id) && d.now.watts !== null);
-	if (priced.length === 0) return { value: '—', note: 'no wattage data', estimated: false };
+	if (priced.length === 0) {
+		// Profiled drives with no current reading are a stopped or paused probe, not missing wattage.
+		const live = fleet.drives.some(d => present.has(d.disk_id));
+		return { value: '—', note: live ? 'no live reading' : 'no wattage data', estimated: false };
+	}
 	const watts = priced.reduce((sum, d) => sum + (d.now.watts ?? 0), 0);
 	const lowerBound = priced.some(d => d.now.lower_bound);
 	const [num, unit] = fmtWatts(watts).split(' ');
