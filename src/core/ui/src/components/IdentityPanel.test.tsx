@@ -393,6 +393,16 @@ describe('IdentityPanel', () => {
 		await waitFor(() => expect(spy).toHaveBeenCalledWith(2));
 	});
 
+	test('omits the recognition section when nothing is recognised', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ program: null }));
+		show();
+		open();
+
+		await waitFor(() => expect(screen.getByText('FACTS')).toBeInTheDocument());
+		expect(screen.queryByText('RECOGNITION')).toBeNull();
+		expect(screen.queryByText(/Not recognised/)).toBeNull();
+	});
+
 	// #235: what the KB cannot know — the shares and tasks this machine has
 	// configured against the dataset the process touched.
 	describe('dataset attachments', () => {
@@ -461,7 +471,7 @@ describe('IdentityPanel', () => {
 			openBar();
 
 			await waitFor(() => expect(screen.getByText('TrueNAS middleware')).toBeInTheDocument());
-			expect(screen.queryByText(/CONFIGURED ON THIS SYSTEM/i)).not.toBeInTheDocument();
+			expect(screen.queryByText(/ALSO ON THESE DATASETS/i)).not.toBeInTheDocument();
 		});
 
 		// A server predating #235 omits the field entirely.

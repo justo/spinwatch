@@ -142,13 +142,16 @@ export function Section({ title, children }: { title: string | null; children: R
 	);
 }
 
+// Configuration on the datasets this process touched, not a claim the two are related.
+export const ATTACHMENTS_HEADING = 'ALSO ON THESE DATASETS';
+
 // Above RECOGNITION deliberately (#235): the KB answers "what is rclone", true
 // of every NAS; this answers "what is it on yours". Absent for most identities,
 // which is ordinary rather than a gap — hence no empty state.
 export function Attachments({
 	detail,
 	hour12,
-	heading = 'CONFIGURED ON THIS SYSTEM',
+	heading = ATTACHMENTS_HEADING,
 }: {
 	detail: Pick<IdentityDetail, 'attachments'>;
 	hour12: boolean;
@@ -174,7 +177,10 @@ export function Attachments({
 					<AttachmentRow key={attachmentKey(a)} attachment={a} retiredLabel={fmtDatetime(a.last_seen_at, hour12)} />
 				))}
 			</ul>
-			<div className="sw-detail-field-note">from TrueNAS configuration, not inferred from activity</div>
+			<div className="sw-detail-field-note">
+				configured in TrueNAS on the datasets this process touched — not inferred from activity, and not necessarily
+				related to it
+			</div>
 		</Section>
 	);
 }
@@ -207,10 +213,19 @@ function AttachmentRow({ attachment, retiredLabel }: { attachment: DatasetAttach
 // What we decided this is, and what to do about it. Absent for an unrecognised
 // identity — which is not an error state but the case where the facts below
 // matter most, so it says so plainly and points down rather than apologising.
-export function Recognition({ detail, heading = 'RECOGNITION' }: { detail: IdentityDetail; heading?: string | null }) {
+export function Recognition({
+	detail,
+	heading = 'RECOGNITION',
+	hideUnrecognised = false,
+}: {
+	detail: IdentityDetail;
+	heading?: string | null;
+	hideUnrecognised?: boolean;
+}) {
 	const { program, stale_cause } = detail;
 
 	if (!program) {
+		if (hideUnrecognised && !stale_cause) return null;
 		return (
 			<Section title={heading}>
 				<p className="sw-detail-prose sw-detail-unknown">

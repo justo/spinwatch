@@ -73,7 +73,7 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 			<Field label="woke disk">
 				{session.wokeDisk ? (
 					<span data-testid="event-woke" style={{ color: 'var(--tier-wake)', fontWeight: 600 }}>
-						yes — this event spun the pool up
+						yes
 					</span>
 				) : (
 					<span style={{ color: 'var(--fg-3)' }}>no</span>
@@ -90,7 +90,7 @@ function Body({ detail, hour12, session }: { detail: IdentityDetail; hour12: boo
 
 			<Attachments detail={detail} hour12={hour12} />
 
-			<Recognition detail={detail} />
+			<Recognition detail={detail} hideUnrecognised />
 
 			<Section title="FACTS">
 				<div className="sw-detail-field sw-detail-field--stack">
@@ -139,7 +139,7 @@ function MaintenanceBody({ sel, hour12 }: { sel: MaintenanceSelection; hour12: b
 				<Field label="woke disk">
 					{sel.wokeDisk ? (
 						<span data-testid="maintenance-woke" style={{ color: 'var(--tier-wake)', fontWeight: 600 }}>
-							yes — this run spun the pool up
+							yes
 						</span>
 					) : (
 						<span style={{ color: 'var(--fg-3)' }}>no</span>
@@ -180,7 +180,7 @@ function CauseBody({ sel, hour12 }: { sel: CauseSelection; hour12: boolean }) {
 				)}
 				<Field label="woke disk">
 					<span data-testid="cause-woke" style={{ color: 'var(--tier-wake)', fontWeight: 600 }}>
-						yes — {sel.count > 1 ? 'each of these' : 'this'} spun the pool up
+						yes
 					</span>
 				</Field>
 			</Section>

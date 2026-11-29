@@ -300,7 +300,7 @@ describe('ProcessDetail', () => {
 		show();
 
 		await waitFor(() => expect(screen.getByText('TrueNAS middleware')).toBeInTheDocument());
-		expect(screen.queryByText(/CONFIGURED ON THIS SYSTEM/i)).not.toBeInTheDocument();
+		expect(screen.queryByText(/ALSO ON THESE DATASETS/i)).not.toBeInTheDocument();
 	});
 
 	test('a maintenance cause renders the other template, explained rather than described', async () => {
