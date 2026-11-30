@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { DIAGNOSTIC_LOG_HOURS, type DiagnosticReason, type DiagnosticSection } from '@spinwatch/shared';
+import { DIAGNOSTIC_LOG_HOURS, type DiagnosticSection } from '@spinwatch/shared';
 import { api } from '../api';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
@@ -11,28 +11,12 @@ const sections: { value: DiagnosticSection; label: string; description: string }
 	{ value: 'logs', label: 'Logs', description: `Last ${DIAGNOSTIC_LOG_HOURS} hours` },
 ];
 
-function issueTemplate(reason: DiagnosticReason) {
-	const recognition = reason === 'process-recognition' ? '\n## Software name (if known)\n' : '';
-	return `## What happened?
-
-## What did you expect?
-
-## Steps to reproduce
-1.
-${recognition}
-## Diagnostics
-Attach spinwatch-diagnostics.txt.
-`;
-}
-
 export function DiagnosticsCard() {
-	const [reason, setReason] = useState<DiagnosticReason>('bug');
 	const [selected, setSelected] = useState<DiagnosticSection[]>([]);
 	const [includeNames, setIncludeNames] = useState(false);
 	const [preview, setPreview] = useState<string | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const [copyStatus, setCopyStatus] = useState('');
 	const revision = useRef(0);
 
 	function invalidate() {
@@ -49,7 +33,6 @@ export function DiagnosticsCard() {
 		setPreview(null);
 		try {
 			const report = await api.createDiagnosticReport({
-				reason,
 				sections: selected,
 				identifiers: includeNames ? 'included' : 'labelled',
 			});
@@ -74,34 +57,9 @@ export function DiagnosticsCard() {
 		setTimeout(() => URL.revokeObjectURL(url), 60_000);
 	}
 
-	async function copyTemplate() {
-		try {
-			await navigator.clipboard.writeText(issueTemplate(reason));
-			setCopyStatus('Copied');
-		} catch {
-			setCopyStatus('Select the template and copy it manually.');
-		}
-	}
-
 	return (
 		<Card title="Diagnostics">
 			<div className="sw-diagnostics" id="diagnostics" tabIndex={-1}>
-				<label className="sw-diagnostics-field">
-					<span className="sw-set-label">Reason</span>
-					<select
-						className="sw-diagnostics-select"
-						value={reason}
-						onChange={e => {
-							invalidate();
-							setReason(e.target.value as DiagnosticReason);
-							setCopyStatus('');
-						}}
-					>
-						<option value="bug">Bug report</option>
-						<option value="drive-recognition">Drive recognition</option>
-						<option value="process-recognition">Process recognition</option>
-					</select>
-				</label>
 				<fieldset className="sw-diagnostics-sections">
 					<legend className="sw-set-label">Include</legend>
 					{sections.map(section => (
@@ -165,28 +123,13 @@ export function DiagnosticsCard() {
 						{preview}
 					</pre>
 				)}
-				<div className="sw-diagnostics-handoff">
-					<p>
-						Attach the file to a{' '}
-						<a href="https://github.com/justo/spinwatch/issues/new" target="_blank" rel="noreferrer">
-							new issue
-						</a>
-						.
-					</p>
-					<textarea
-						className="sw-diagnostics-template"
-						aria-label="Issue template"
-						readOnly
-						value={issueTemplate(reason)}
-						onFocus={e => e.currentTarget.select()}
-					/>
-					<div className="sw-set-actions">
-						<Button onClick={copyTemplate}>Copy issue template</Button>
-						<span className="sw-set-status" role="status">
-							{copyStatus}
-						</span>
-					</div>
-				</div>
+				<p className="sw-diagnostics-handoff">
+					Attach the file to a{' '}
+					<a href="https://github.com/justo/spinwatch/issues/new" target="_blank" rel="noreferrer">
+						new issue
+					</a>
+					.
+				</p>
 			</div>
 		</Card>
 	);

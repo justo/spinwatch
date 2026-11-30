@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { isCatalogSpecName } from '@spinwatch/hdddb';
-import { DIAGNOSTIC_IDENTIFIERS, DIAGNOSTIC_REASONS } from '@spinwatch/shared';
+import { DIAGNOSTIC_IDENTIFIERS } from '@spinwatch/shared';
 import { guidanceById, programById } from '../poller/attribution/knowledge/registry';
 import { ACTIVITY_ENUMS } from './activity';
 import { ALIAS_LABEL, type DiagnosticAlias } from './aliases';
@@ -14,7 +14,6 @@ const ENUMS = new Set<string>([
 	...ACTIVITY_ENUMS,
 	...PROCESS_ENUMS,
 	...LOG_ENUMS,
-	...DIAGNOSTIC_REASONS,
 	...DIAGNOSTIC_IDENTIFIERS,
 ]);
 const KEY = /^[a-z_]+$/;

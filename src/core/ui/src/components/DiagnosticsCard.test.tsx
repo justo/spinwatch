@@ -14,7 +14,7 @@ test('discards an outdated preview when the selection changes', async () => {
 	);
 	render(<DiagnosticsCard />);
 	fireEvent.click(screen.getByRole('button', { name: 'Preview report' }));
-	expect(request).toHaveBeenCalledWith({ reason: 'bug', sections: [], identifiers: 'labelled' });
+	expect(request).toHaveBeenCalledWith({ sections: [], identifiers: 'labelled' });
 	fireEvent.click(screen.getByRole('checkbox', { name: 'Drives' }));
 	await act(async () => resolve({ stale: true }));
 	expect(screen.queryByLabelText('Diagnostic report preview')).not.toBeInTheDocument();
@@ -31,12 +31,12 @@ test('downloads the exact displayed JSON', async () => {
 	expect(logs).not.toBeChecked();
 	fireEvent.click(logs);
 	fireEvent.click(screen.getByRole('button', { name: 'Preview report' }));
-	expect(request).toHaveBeenCalledWith({ reason: 'bug', sections: ['logs'], identifiers: 'labelled' });
+	expect(request).toHaveBeenCalledWith({ sections: ['logs'], identifiers: 'labelled' });
 	const preview = await screen.findByLabelText('Diagnostic report preview');
 	fireEvent.click(screen.getByRole('button', { name: 'Download report' }));
 	const blob = createUrl.mock.calls[0]![0] as Blob;
 	expect(await blob.text()).toBe(preview.textContent);
-	fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'drive-recognition' } });
+	fireEvent.click(screen.getByRole('checkbox', { name: 'Drives' }));
 	expect(screen.getByRole('button', { name: 'Download report' })).toBeDisabled();
 });
 
@@ -47,6 +47,6 @@ test('asks for real names only when they are switched on', async () => {
 	fireEvent.click(screen.getByRole('checkbox', { name: 'Real names' }));
 	expect(screen.getByRole('note')).toHaveTextContent('password');
 	fireEvent.click(screen.getByRole('button', { name: 'Preview report' }));
-	expect(request).toHaveBeenCalledWith({ reason: 'bug', sections: [], identifiers: 'included' });
+	expect(request).toHaveBeenCalledWith({ sections: [], identifiers: 'included' });
 	await screen.findByLabelText('Diagnostic report preview');
 });

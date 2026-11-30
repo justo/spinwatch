@@ -5368,19 +5368,6 @@ a:focus-visible {
 	margin: 0;
 	line-height: 1.5;
 }
-.sw-diagnostics-field {
-	display: grid;
-	gap: 6px;
-	justify-items: start;
-}
-.sw-diagnostics-select {
-	max-width: 100%;
-	background: var(--ink-2);
-	color: var(--fg-1);
-	border: 1px solid var(--ink-3);
-	border-radius: 4px;
-	padding: 7px;
-}
 .sw-diagnostics-sections {
 	border: 0;
 	padding: 0;
@@ -5404,8 +5391,7 @@ a:focus-visible {
 .sw-diagnostics-description {
 	display: block;
 }
-.sw-diagnostics-preview,
-.sw-diagnostics-template {
+.sw-diagnostics-preview {
 	box-sizing: border-box;
 	width: 100%;
 	max-width: 100%;
@@ -5422,13 +5408,7 @@ a:focus-visible {
 	overflow: auto;
 	white-space: pre;
 }
-.sw-diagnostics-template {
-	height: 145px;
-	resize: vertical;
-}
 .sw-diagnostics-handoff {
-	display: grid;
-	gap: 8px;
 	border-top: 1px dashed var(--ink-3);
 	padding-top: 12px;
 }

@@ -1,10 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import {
-	DIAGNOSTIC_IDENTIFIERS,
-	DIAGNOSTIC_REASONS,
-	DIAGNOSTIC_SECTIONS,
-	type DiagnosticReportRequest,
-} from '@spinwatch/shared';
+import { DIAGNOSTIC_IDENTIFIERS, DIAGNOSTIC_SECTIONS, type DiagnosticReportRequest } from '@spinwatch/shared';
 import { Hono } from 'hono';
 import { collectDiagnosticActivity } from '../../diagnostics/activity';
 import { createDiagnosticAliases } from '../../diagnostics/aliases';
@@ -14,19 +9,18 @@ import { findUnlabelledValue, identifierLegend } from '../../diagnostics/privacy
 import { collectDiagnosticProcesses } from '../../diagnostics/processes';
 import { log } from '../../log';
 
-const REQUEST_KEYS = new Set(['reason', 'sections', 'identifiers']);
+const REQUEST_KEYS = new Set(['sections', 'identifiers']);
 
 function reportRequest(body: unknown): Required<DiagnosticReportRequest> | null {
 	if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
 	if (Object.keys(body).some(key => !REQUEST_KEYS.has(key))) return null;
-	const { reason, sections, identifiers = 'labelled' } = body as Record<string, unknown>;
-	const knownReason = DIAGNOSTIC_REASONS.find(value => value === reason);
+	const { sections, identifiers = 'labelled' } = body as Record<string, unknown>;
 	const knownIdentifiers = DIAGNOSTIC_IDENTIFIERS.find(value => value === identifiers);
-	if (!knownReason || !knownIdentifiers) return null;
+	if (!knownIdentifiers) return null;
 	if (!Array.isArray(sections) || sections.length > DIAGNOSTIC_SECTIONS.length) return null;
 	const knownSections = DIAGNOSTIC_SECTIONS.filter(value => sections.includes(value));
 	if (knownSections.length !== sections.length) return null;
-	return { reason: knownReason, sections: knownSections, identifiers: knownIdentifiers };
+	return { sections: knownSections, identifiers: knownIdentifiers };
 }
 
 function diskByDevice(db: Database) {
@@ -69,7 +63,6 @@ export function diagnosticsRoutes(db: Database) {
 					? version
 					: null,
 			spinwatch_commit: /^(?:[a-f0-9]{7,12}|[a-f0-9]{40})$/.test(commit) ? commit : null,
-			reason: request.reason,
 			identifiers: request.identifiers,
 			sections: { ...sections, ...(logs && { logs }) },
 			...(included && { legend: identifierLegend(db, alias) }),

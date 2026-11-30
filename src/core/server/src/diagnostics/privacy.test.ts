@@ -32,7 +32,7 @@ function report(identifiers: 'labelled' | 'included') {
 		new Request('http://localhost/diagnostics/report', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ reason: 'bug', sections: ['drives', 'activity', 'processes', 'logs'], identifiers }),
+			body: JSON.stringify({ sections: ['drives', 'activity', 'processes', 'logs'], identifiers }),
 		}),
 	);
 }

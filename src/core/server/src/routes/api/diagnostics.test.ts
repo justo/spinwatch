@@ -73,7 +73,7 @@ test('exports only selected evidence and links it without exposing stored identi
 	);
 	db.run("INSERT INTO config (key, value) VALUES ('daemon_fatrace_paths', ?)", [JSON.stringify([path])]);
 
-	const all = await app.fetch(request({ reason: 'bug', sections: ['drives', 'activity', 'processes'] }));
+	const all = await app.fetch(request({ sections: ['drives', 'activity', 'processes'] }));
 	expect(all.status).toBe(200);
 	expect(all.headers.get('Cache-Control')).toBe('no-store');
 	const text = await all.text();
@@ -82,7 +82,6 @@ test('exports only selected evidence and links it without exposing stored identi
 	}
 	expect(JSON.parse(text)).toMatchObject({
 		schema_version: 1,
-		reason: 'bug',
 		sections: {
 			drives: { disks: [{ id: 'disk-1', pool: 'pool-1', model_present: true, catalog_spec: null }] },
 			activity: {
@@ -101,7 +100,7 @@ test('exports only selected evidence and links it without exposing stored identi
 			processes: { items: [{ id: 'process-1', recognition: 'unrecognized' }] },
 		},
 	});
-	const selection: DiagnosticReportRequest = { reason: 'drive-recognition', sections: ['drives'] };
+	const selection: DiagnosticReportRequest = { sections: ['drives'] };
 	const selected = await app.fetch(request(selection));
 	const report = (await selected.json()) as { sections: object };
 	expect(Object.keys(report.sections)).toEqual(['drives']);
@@ -110,14 +109,14 @@ test('exports only selected evidence and links it without exposing stored identi
 
 test('allows a metadata-only report and rejects arbitrary options', async () => {
 	const app = apiRoutes(db, new EventStream());
-	const minimal = await app.fetch(request({ reason: 'process-recognition', sections: [] }));
-	expect(await minimal.json()).toMatchObject({ reason: 'process-recognition', sections: {} });
+	const minimal = await app.fetch(request({ sections: [] }));
+	expect(await minimal.json()).toMatchObject({ sections: {} });
 	for (const body of [
-		{ reason: 'custom', sections: [] },
-		{ reason: 'bug', sections: ['disks'] },
-		{ reason: 'bug', sections: ['drives', 'drives'] },
-		{ reason: 'bug', sections: [], path: '/fictional/path' },
-		{ reason: 'bug' },
+		{ reason: 'bug', sections: [] },
+		{ sections: ['disks'] },
+		{ sections: ['drives', 'drives'] },
+		{ sections: [], path: '/fictional/path' },
+		{},
 	]) {
 		const result = await app.fetch(request(body));
 		expect(result.status).toBe(400);
@@ -155,9 +154,9 @@ test('includes log evidence only on request and keeps arbitrary log text private
 	);
 	process.env.LOG_DIR = dir;
 	try {
-		const minimal = await app.fetch(request({ reason: 'bug', sections: ['drives'] }));
+		const minimal = await app.fetch(request({ sections: ['drives'] }));
 		expect(await minimal.json()).not.toHaveProperty('sections.logs');
-		const response = await app.fetch(request({ reason: 'bug', sections: ['drives', 'logs'] }));
+		const response = await app.fetch(request({ sections: ['drives', 'logs'] }));
 		expect(response.status).toBe(200);
 		const text = await response.text();
 		for (const privateValue of ['fictional-secret', '1234567', pool, device, dir])
@@ -202,7 +201,7 @@ test('includes log evidence only on request and keeps arbitrary log text private
 			join(dir, 'core.log'),
 			`\n${line(5, 'WARN', 'fictional-job --password=fictional-pw exited', { err: 'exit 1 from https://u:fictional-pw@x.invalid' })}`,
 		);
-		const named = await app.fetch(request({ reason: 'bug', sections: ['logs'], identifiers: 'included' }));
+		const named = await app.fetch(request({ sections: ['logs'], identifiers: 'included' }));
 		const namedText = await named.text();
 		expect(namedText).not.toContain('fictional-pw');
 		const core = JSON.parse(namedText).sections.logs.core.entries;
@@ -237,7 +236,7 @@ test('includes real names only on request, and never secrets', async () => {
 		 VALUES (5, 'fictional-hash', 'fictional-sync', 'sshpass -p fictional-secret fictional-sync /mnt/x', ?, ?)`,
 		[now, now],
 	);
-	const body = { reason: 'process-recognition', sections: ['drives', 'processes'] };
+	const body = { sections: ['drives', 'processes'] };
 	const labelledResponse = await app.fetch(request(body));
 	expect(labelledResponse.status).toBe(200);
 	const labelled = await labelledResponse.json();
@@ -271,7 +270,7 @@ test('accepts release and edge version strings and drops anything else', async (
 			['1.2.3 private', null],
 		] as const) {
 			process.env.SPINWATCH_VERSION = version;
-			const report = await (await app.fetch(request({ reason: 'bug', sections: [] }))).json();
+			const report = await (await app.fetch(request({ sections: [] }))).json();
 			expect(report).toMatchObject({ spinwatch_version: expected });
 		}
 	} finally {
