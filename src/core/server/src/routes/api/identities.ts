@@ -54,9 +54,6 @@ export function identitiesRoutes(db: Database) {
 			group_size: detail.groupSize,
 			audit: detail.audit,
 			activity: detail.activity,
-			// Stored, unlike `program` above: a rename is a real change to what
-			// uses the dataset, not a rewording (#235).
-			attachments: detail.attachments,
 		});
 	});
 
@@ -92,7 +89,6 @@ export function identitiesRoutes(db: Database) {
 		return c.json({
 			name: detail.name,
 			activity: detail.activity,
-			attachments: detail.attachments,
 			programs: causes.flatMap(id => {
 				const p = programById(id);
 				return p ? [guidanceView(p)] : [];

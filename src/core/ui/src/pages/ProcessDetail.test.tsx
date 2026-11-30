@@ -388,7 +388,6 @@ function group(p: Partial<GroupDetail> = {}): GroupDetail {
 	return {
 		name: 'smbd',
 		activity: detail().activity,
-		attachments: [],
 		programs: [],
 		stale_causes: [],
 		members: [member({ id: 1 }), member({ id: 2, raw_process: 'smbd[192.0.2.2]', command_line: 'client [192.0.2.2]' })],

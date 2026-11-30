@@ -198,14 +198,13 @@ export function stampAttachmentFailure(
 	upsertConfig(db, { [SYNC_KEY]: JSON.stringify(sync) });
 }
 
-// For a probe that cannot report at all: leaving rows open would keep the panel
+// For a probe that cannot report at all: leaving rows open would keep the registry
 // asserting configuration nothing can re-confirm. Retired, not deleted.
 export function retireAllDatasetAttachments(db: Database, nowUnix: number): void {
 	db.prepare('UPDATE dataset_attachments SET retired_at = ? WHERE retired_at IS NULL').run(nowUnix);
 }
 
-// Current first. Retired rows are included — the caller decides how to show
-// them — so a panel about past activity can still name what used the dataset.
+// Current first, retired rows included.
 export function getDatasetAttachments(db: Database, datasets: string[]): DatasetAttachment[] {
 	if (datasets.length === 0) return [];
 	const placeholders = datasets.map(() => '?').join(',');

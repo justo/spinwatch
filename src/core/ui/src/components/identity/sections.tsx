@@ -142,9 +142,8 @@ export function ContainerFields({
 	);
 }
 
-// What we decided this is, and what to do about it. Absent for an unrecognised
-// identity — which is not an error state but the case where the facts below
-// matter most, so it says so plainly and points down rather than apologising.
+// What we decided this is, and what to do about it. An unrecognised identity reads
+// "Not recognised" on the process page; the panel passes hideUnrecognised and drops it.
 export function Recognition({
 	detail,
 	heading = 'RECOGNITION',

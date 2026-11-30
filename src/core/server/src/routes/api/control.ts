@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
-import type { ProbeClient } from '../../poller/probe-client';
+import { ProbeHttpError, type ProbeClient } from '../../poller/probe-client';
 import { getActiveDevice } from '../../db/queries/disks';
 import { log } from '../../log';
 
@@ -19,12 +19,15 @@ export function controlRoutes(db: Database, probe?: ProbeClient | null) {
 			await probe.sleep(device);
 			log.info('standby requested', { device });
 			return c.json({ ok: true });
-		} catch (e: any) {
-			const msg: string = e?.message ?? 'probe unreachable';
+		} catch (e: unknown) {
+			const msg = e instanceof Error ? e.message : 'probe unreachable';
 			log.warn('standby request failed', { device, err: msg });
-			// ProbeClient throws "probe /sleep: status NNN — <body>" for non-OK probe responses.
-			const statusMatch = msg.match(/status \d{3}(?:: (.+))?$/);
-			if (statusMatch) return c.json({ error: statusMatch[1] || 'probe sleep failed' }, 500);
+			if (e instanceof ProbeHttpError) {
+				// A probe refusal (non-ATA drive, unknown device) is the caller's answer; a probe
+				// auth failure is ours, and a 401 would read as the browser session expiring.
+				const refusal = e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 403;
+				return c.json({ error: e.body || 'probe sleep failed' }, refusal ? (e.status as 400) : 500);
+			}
 			return c.json({ error: msg }, 502);
 		}
 	});

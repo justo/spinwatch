@@ -606,6 +606,39 @@ describe('POST /api/control/sleep/:diskId', () => {
 		expect(body.error).toBe('hdparm: failed to flush cache');
 	});
 
+	test('passes a probe refusal through with its status and full body', async () => {
+		const { app, db } = makeApp('/tmp/probe.sock');
+		seed(db);
+		const diskId = (
+			db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as {
+				disk_id: number;
+			}
+		).disk_id;
+
+		globalThis.fetch = (async () =>
+			new Response('not an ATA drive\nstandby is unsupported', { status: 409 })) as unknown as typeof fetch;
+
+		const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }));
+		expect(resp.status).toBe(409);
+		const body = (await resp.json()) as { error: string };
+		expect(body.error).toBe('not an ATA drive\nstandby is unsupported');
+	});
+
+	test('a probe auth failure is a server error, not a browser 401', async () => {
+		const { app, db } = makeApp('/tmp/probe.sock');
+		seed(db);
+		const diskId = (
+			db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as {
+				disk_id: number;
+			}
+		).disk_id;
+
+		globalThis.fetch = (async () => new Response('bad api key', { status: 401 })) as unknown as typeof fetch;
+
+		const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }));
+		expect(resp.status).toBe(500);
+	});
+
 	test('returns 502 when probe is unreachable', async () => {
 		const { app, db } = makeApp('/tmp/probe.sock');
 		seed(db);

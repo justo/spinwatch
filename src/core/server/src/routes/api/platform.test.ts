@@ -287,7 +287,7 @@ describe('a PUT is validated against the NAS before it is stored (#243)', () => 
 			verdict: {
 				ok: false,
 				code: 'missing_role',
-				message: 'authenticated, but user spinwatch lacks DISK_READ — add the READONLY_ADMIN role to its privilege',
+				message: 'authenticated, but user spinwatch lacks DISK_READ. Add the READONLY_ADMIN role to its privilege',
 				privilege: { roles: ['APPS_READ'], full_admin: false, missing_required_roles: ['DISK_READ'] },
 			},
 		});
