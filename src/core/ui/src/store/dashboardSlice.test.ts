@@ -58,6 +58,20 @@ describe('dashboardSlice', () => {
 		expect(reloaded.hiddenPools).toEqual(['tank']);
 	});
 
+	test('stored track options of the wrong type keep the shared values', () => {
+		localStorage.setItem(
+			'spinwatch:dashboard',
+			JSON.stringify({ tracks: { nowMarkerStyle: 'dot', showPlatterIo: 'no', showProcessEvents: false } }),
+		);
+		const { tracks } = loadDashboardSettings();
+		expect(tracks).toEqual({
+			showSparkline: false,
+			showProcessEvents: false,
+			showPlatterIo: true,
+			nowMarkerStyle: 'line',
+		});
+	});
+
 	test('an unknown stored window falls back to 24h', () => {
 		localStorage.setItem('spinwatch:dashboard', JSON.stringify({ window: '2y' }));
 		expect(loadDashboardSettings().window).toBe('24h');
@@ -87,12 +101,34 @@ describe('dashboard settings on the server', () => {
 		expect(api.getPreference).toHaveBeenCalledTimes(1);
 	});
 
-	test('with nothing stored, this browser’s settings are uploaded', async () => {
+	test('nothing stored reads as the defaults, and this browser’s cache is not pushed back', async () => {
 		localStorage.setItem('spinwatch:dashboard', JSON.stringify({ window: '1h' }));
 		vi.spyOn(api, 'getPreference').mockResolvedValue({ value: null });
 		const put = vi.spyOn(api, 'putPreference').mockResolvedValue({ ok: true });
-		await makeStore().getState().syncDashboard();
-		expect(put).toHaveBeenCalledWith('dashboard', expect.objectContaining({ window: '1h' }));
+		const store = makeStore();
+		await store.getState().syncDashboard();
+		expect(put).not.toHaveBeenCalled();
+		expect(store.getState().dashboard.window).toBe('24h');
+	});
+
+	test('a refused save is flagged, kept, and sent instead of the server copy on the next load', async () => {
+		vi.spyOn(api, 'putPreference').mockRejectedValue(new Error('401'));
+		const first = makeStore();
+		first.getState().setDashboard({ window: '7d' });
+		await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+		expect(first.getState().dashboardSaveFailed).toBe(true);
+
+		vi.spyOn(api, 'getPreference').mockResolvedValue({ value: { window: '6h' } });
+		const put = vi.spyOn(api, 'putPreference').mockResolvedValue({ ok: true });
+		const next = makeStore();
+		await next.getState().syncDashboard();
+		expect(next.getState().dashboard.window).toBe('7d');
+		expect(put).toHaveBeenCalledWith('dashboard', expect.objectContaining({ window: '7d' }));
+		expect(next.getState().dashboardSaveFailed).toBe(false);
+
+		const later = makeStore();
+		await later.getState().syncDashboard();
+		expect(later.getState().dashboard.window).toBe('6h');
 	});
 
 	test('an edit made while loading wins over the server copy', async () => {

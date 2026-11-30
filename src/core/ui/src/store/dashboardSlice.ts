@@ -51,6 +51,22 @@ export function defaultDashboardSettings(tracks: TrackConfig = loadTracksFromSto
 	return { cards: normalizeCards(null), tracks, window: '24h', expandPools: false, hiddenPools: [] };
 }
 
+const MARKER_STYLES: ReadonlySet<string> = new Set(['line', 'caret']);
+
+// Only known keys of the right type survive; anything else keeps the shared value.
+function parseTracks(raw: unknown, base: TrackConfig): TrackConfig {
+	const t = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+	const bool = (k: 'showProcessEvents' | 'showPlatterIo') => (typeof t[k] === 'boolean' ? (t[k] as boolean) : base[k]);
+	return {
+		showSparkline: false,
+		showProcessEvents: bool('showProcessEvents'),
+		showPlatterIo: bool('showPlatterIo'),
+		nowMarkerStyle: MARKER_STYLES.has(t.nowMarkerStyle as string)
+			? (t.nowMarkerStyle as TrackConfig['nowMarkerStyle'])
+			: base.nowMarkerStyle,
+	};
+}
+
 // Missing track options are seeded from the shared ones, so splitting them off
 // the Timeline page changes nothing anyone has already set.
 export function parseDashboardSettings(raw: unknown): DashboardSettings {
@@ -59,7 +75,7 @@ export function parseDashboardSettings(raw: unknown): DashboardSettings {
 	const s = raw as Partial<DashboardSettings>;
 	return {
 		cards: normalizeCards(s.cards),
-		tracks: { ...base.tracks, ...(s.tracks ?? {}), showSparkline: false },
+		tracks: parseTracks(s.tracks, base.tracks),
 		window: PRESETS.some(p => p.key === s.window) ? (s.window as string) : base.window,
 		expandPools: s.expandPools === true,
 		hiddenPools: Array.isArray(s.hiddenPools) ? s.hiddenPools.filter(p => typeof p === 'string') : [],
@@ -76,13 +92,35 @@ export function loadDashboardSettings(): DashboardSettings {
 	}
 }
 
+// Set by an edit and cleared by the save that carries it, so an edit whose save
+// failed is still sent, not overwritten, on the next load.
+const UNSAVED_KEY = 'spinwatch:dashboard:unsaved';
+
+function storage(fn: (s: Storage) => void) {
+	try {
+		fn(localStorage);
+	} catch {
+		// storage blocked: this tab still holds the settings
+	}
+}
+
+const hasUnsaved = () => {
+	try {
+		return localStorage.getItem(UNSAVED_KEY) === '1';
+	} catch {
+		return false;
+	}
+};
+
 export const SAVE_DELAY_MS = 400;
 
 export interface DashboardSlice {
 	dashboard: DashboardSettings;
 	dashboardSettingsOpen: boolean;
-	/** 'idle' until the server copy is read; an edit made before then wins over it. */
+	/** 'idle' until the server copy is read; an unsaved edit wins over it. */
 	dashboardSync: 'idle' | 'loading' | 'synced';
+	/** The last save was refused; the edit stays in this browser and is sent again. */
+	dashboardSaveFailed: boolean;
 	setDashboard: (patch: Partial<DashboardSettings>) => void;
 	setDashboardTracks: (patch: Partial<TrackConfig>) => void;
 	setDashboardSettingsOpen: (open: boolean) => void;
@@ -91,19 +129,27 @@ export interface DashboardSlice {
 
 export const createDashboardSlice: StateCreator<DashboardSlice, [], [], DashboardSlice> = (set, get) => {
 	let timer: ReturnType<typeof setTimeout> | undefined;
-	let edited = false;
-	const cache = (next: DashboardSettings) => {
+	let unsaved = false;
+	const cache = (next: DashboardSettings) => storage(s => s.setItem(STORAGE_KEY, JSON.stringify(next)));
+	const upload = async () => {
+		const sent = get().dashboard;
 		try {
-			localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+			await api.putPreference('dashboard', sent);
+			// A newer edit made while this was in flight is still unsaved.
+			if (get().dashboard === sent) {
+				unsaved = false;
+				storage(s => s.removeItem(UNSAVED_KEY));
+			}
+			set({ dashboardSaveFailed: false });
 		} catch {
-			// storage blocked: the server copy still holds it
+			set({ dashboardSaveFailed: true });
 		}
 	};
-	const upload = () => api.putPreference('dashboard', get().dashboard).catch(() => {});
 	// A drag fires a change per row crossed; one PUT once it settles.
 	const save = (next: DashboardSettings) => {
-		edited = true;
 		cache(next);
+		unsaved = true;
+		storage(s => s.setItem(UNSAVED_KEY, '1'));
 		clearTimeout(timer);
 		timer = setTimeout(upload, SAVE_DELAY_MS);
 		return { dashboard: next };
@@ -112,6 +158,7 @@ export const createDashboardSlice: StateCreator<DashboardSlice, [], [], Dashboar
 		dashboard: loadDashboardSettings(),
 		dashboardSettingsOpen: false,
 		dashboardSync: 'idle',
+		dashboardSaveFailed: false,
 		setDashboard: patch => set(s => save({ ...s.dashboard, ...patch })),
 		setDashboardTracks: patch => set(s => save({ ...s.dashboard, tracks: { ...s.dashboard.tracks, ...patch } })),
 		setDashboardSettingsOpen: open => set({ dashboardSettingsOpen: open }),
@@ -120,8 +167,9 @@ export const createDashboardSlice: StateCreator<DashboardSlice, [], [], Dashboar
 			set({ dashboardSync: 'loading' });
 			try {
 				const { value } = await api.getPreference('dashboard');
-				// Nothing stored yet: this browser's settings become the server's.
-				if (value === null || edited) await upload();
+				// Nothing stored (a fresh or reset database) reads as the defaults; this
+				// browser's cache is never pushed back, or a reset would undo itself.
+				if (unsaved || hasUnsaved()) await upload();
 				else {
 					const next = parseDashboardSettings(value);
 					cache(next);

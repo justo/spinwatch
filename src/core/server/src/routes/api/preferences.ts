@@ -20,7 +20,7 @@ export function preferencesRoutes(db: Database) {
 			return c.json({ error: 'value must be an object' }, 400);
 		}
 		const json = JSON.stringify(value);
-		if (json.length > MAX_PREFERENCE_BYTES) return c.json({ error: 'value too large' }, 413);
+		if (Buffer.byteLength(json) > MAX_PREFERENCE_BYTES) return c.json({ error: 'value too large' }, 413);
 		setPreference(db, key, json);
 		return c.json({ ok: true });
 	});

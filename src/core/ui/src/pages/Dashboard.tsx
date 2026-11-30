@@ -55,7 +55,7 @@ export default function Dashboard() {
 	useEffect(() => {
 		if (lastWindow.current === settings.window) return;
 		lastWindow.current = settings.window;
-		setView(DASHBOARD_GROUP, { ...presetWindow(settings.window, now), preset: settings.window, follow: false });
+		setView(DASHBOARD_GROUP, { ...presetWindow(settings.window, now), preset: settings.window });
 	}, [settings.window, now, setView]);
 
 	useEffect(() => {

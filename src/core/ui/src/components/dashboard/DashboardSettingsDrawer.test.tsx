@@ -16,7 +16,12 @@ const pools = [
 function reset() {
 	localStorage.clear();
 	vi.spyOn(api, 'putPreference').mockResolvedValue({ ok: true });
-	useStore.setState({ dashboard: defaultDashboardSettings(), dashboardSettingsOpen: false, selectedDetail: null });
+	useStore.setState({
+		dashboard: defaultDashboardSettings(),
+		dashboardSettingsOpen: false,
+		dashboardSaveFailed: false,
+		selectedDetail: null,
+	});
 }
 
 describe('moveCard', () => {
@@ -45,6 +50,27 @@ describe('DashboardSettingsDrawer', () => {
 		expect(gear).toHaveAttribute('aria-expanded', 'true');
 		fireEvent.keyDown(document, { key: 'Escape' });
 		expect(screen.getByTestId('dashboard-settings')).not.toHaveClass('is-open');
+	});
+
+	it('returns focus to the gear when the scrim closes it', () => {
+		const { container } = render(
+			<>
+				<DashboardSettingsButton />
+				<DashboardSettingsDrawer pools={pools} />
+			</>,
+		);
+		const gear = screen.getByRole('button', { name: 'Dashboard settings' });
+		gear.focus();
+		fireEvent.click(gear);
+		(document.activeElement as HTMLElement).blur();
+		fireEvent.click(container.querySelector('.sw-drawer-scrim')!);
+		expect(document.activeElement).toBe(gear);
+	});
+
+	it('says when a save was refused', () => {
+		useStore.setState({ dashboardSettingsOpen: true, dashboardSaveFailed: true });
+		render(<DashboardSettingsDrawer pools={pools} />);
+		expect(screen.getByRole('status')).toHaveTextContent('Not saved to SpinWatch yet');
 	});
 
 	it('closes when a timeline detail opens', () => {

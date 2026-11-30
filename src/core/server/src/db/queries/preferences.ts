@@ -1,8 +1,6 @@
 import type { Database } from 'bun:sqlite';
 
-// UI settings kept on the server so they follow the operator between browsers
-// (#605). Values are opaque JSON: the UI owns their shape and normalises what it
-// reads back, so a setting it adds later needs no server change.
+// UI settings, as opaque JSON the UI normalises (#605); see the Key files table.
 export const PREFERENCE_KEYS = ['dashboard'] as const;
 export type PreferenceKey = (typeof PREFERENCE_KEYS)[number];
 export const MAX_PREFERENCE_BYTES = 16 * 1024;

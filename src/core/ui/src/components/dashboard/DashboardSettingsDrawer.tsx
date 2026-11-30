@@ -145,6 +145,7 @@ export function DashboardSettingsDrawer({ pools }: { pools: { key: string; label
 	const setDashboard = useStore(s => s.setDashboard);
 	const setTracks = useStore(s => s.setDashboardTracks);
 	const detailOpen = useStore(s => selectSelectedDetail(s) !== null);
+	const saveFailed = useStore(s => s.dashboardSaveFailed);
 	const panelRef = useRef<HTMLElement>(null);
 	const returnFocusTo = useRef<HTMLElement | null>(null);
 
@@ -165,7 +166,9 @@ export function DashboardSettingsDrawer({ pools }: { pools: { key: string; label
 		panel?.focus();
 		return () => {
 			document.removeEventListener('keydown', onKey);
-			if (panel?.contains(document.activeElement)) returnFocusTo.current?.focus?.();
+			// A click on the scrim has already moved focus to the body.
+			const active = document.activeElement;
+			if (!active || active === document.body || panel?.contains(active)) returnFocusTo.current?.focus?.();
 		};
 	}, [open, setOpen]);
 
@@ -193,7 +196,13 @@ export function DashboardSettingsDrawer({ pools }: { pools: { key: string; label
 				<header className="sw-drawer-head">
 					<div className="sw-drawer-title">
 						<span className="sw-drawer-name">Dashboard settings</span>
-						<span className="sw-drawer-comm">Saved to SpinWatch, for every browser</span>
+						{saveFailed ? (
+							<span className="sw-drawer-comm sw-dset-unsaved" role="status">
+								Not saved to SpinWatch yet. Kept in this browser; sent with your next change or visit.
+							</span>
+						) : (
+							<span className="sw-drawer-comm">Saved to SpinWatch, for every browser</span>
+						)}
 					</div>
 					<button type="button" className="sw-drawer-close" onClick={() => setOpen(false)} aria-label="Close">
 						×

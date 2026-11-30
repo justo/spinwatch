@@ -3811,6 +3811,9 @@ a:focus-visible {
 .sw-drawer--settings {
 	z-index: 71;
 }
+.sw-dset-unsaved {
+	color: var(--warn);
+}
 .sw-gear-btn {
 	display: inline-grid;
 	place-items: center;

@@ -36,5 +36,7 @@ describe('preferences routes', () => {
 		expect((await put(app, 'dashboard', { value: 'x' })).status).toBe(400);
 		expect((await put(app, 'dashboard', {})).status).toBe(400);
 		expect((await put(app, 'dashboard', { value: { blob: 'x'.repeat(20_000) } })).status).toBe(413);
+		// Under the cap in characters, over it in bytes.
+		expect((await put(app, 'dashboard', { value: { blob: '池'.repeat(6_000) } })).status).toBe(413);
 	});
 });
