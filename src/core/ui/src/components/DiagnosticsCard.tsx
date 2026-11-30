@@ -136,9 +136,16 @@ export function DiagnosticsCard() {
 						/>{' '}
 						<span>
 							Real names
-							<span className="sw-set-help sw-diagnostics-description">Names, serials and paths instead of labels</span>
+							<span className="sw-set-help sw-diagnostics-description">
+								Names, serials, paths, command lines and log text
+							</span>
 						</span>
 					</label>
+					{includeNames && (
+						<div className="sw-set-status sw-set-status--warn" role="note">
+							We scrub secrets, but a password passed to a program as an argument may still appear.
+						</div>
+					)}
 				</fieldset>
 				<div className="sw-set-actions">
 					<Button variant="primary" onClick={createPreview} disabled={loading}>

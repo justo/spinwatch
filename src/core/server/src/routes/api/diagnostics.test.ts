@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import type { DiagnosticReportRequest } from '@spinwatch/shared';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openMemoryDb, registerDisk, insertWake } from '../../db';
@@ -198,6 +198,20 @@ test('includes log evidence only on request and keeps arbitrary log text private
 				},
 			},
 		});
+		appendFileSync(
+			join(dir, 'core.log'),
+			`\n${line(5, 'WARN', 'fictional-job --password=fictional-pw exited', { err: 'exit 1 from https://u:fictional-pw@x.invalid' })}`,
+		);
+		const named = await app.fetch(request({ reason: 'bug', sections: ['logs'], identifiers: 'included' }));
+		const namedText = await named.text();
+		expect(namedText).not.toContain('fictional-pw');
+		const core = JSON.parse(namedText).sections.logs.core.entries;
+		expect(core[0]).toMatchObject({
+			event: null,
+			message: 'fictional-job --password=[redacted] exited',
+			error: 'exit 1 from https://u:[redacted]@x.invalid',
+		});
+		expect(core[1]).toMatchObject({ event: 'poll tick failed', error: `probe /pools: status 503 — ${privateText}` });
 	} finally {
 		if (original === undefined) delete process.env.LOG_DIR;
 		else process.env.LOG_DIR = original;
@@ -234,13 +248,12 @@ test('includes real names only on request, and never secrets', async () => {
 	const response = await app.fetch(request({ ...body, identifiers: 'included' }));
 	const text = await response.text();
 	expect(text).not.toContain('fictional-secret');
-	expect(text).not.toContain('sshpass');
 	expect(JSON.parse(text)).toMatchObject({
 		identifiers: 'included',
 		legend: {
 			'pool-1': 'fictional-named-pool',
 			'disk-1': { device: '/dev/fictional-named', serial: 'fictional-named-serial', model: 'Fictional – Model' },
-			'process-1': { raw_process: 'fictional-sync' },
+			'process-1': { raw_process: 'fictional-sync', command_line: 'sshpass -p [redacted] fictional-sync /mnt/x' },
 		},
 	});
 	const invalid = await app.fetch(request({ ...body, identifiers: 'everything' }));

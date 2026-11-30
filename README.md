@@ -174,8 +174,10 @@ By default the report replaces pool, dataset, disk and process names with
 labels and includes catalog matches, not raw text: no serials, paths, drive
 models, command lines or log messages. SpinWatch refuses to produce a labelled
 report if anything other than a label or a known value would be in it. Turn on
-**Real names** to add what each label stands for: names, serials, models and
-paths. Command lines and log text are never included.
+**Real names** to add what each label stands for (names, serials, models and
+paths) along with command lines and log text. SpinWatch masks passwords, tokens
+and keys in those, but a password passed to a program as a plain argument may
+still appear, so read the preview before sharing.
 
 ## Development
 

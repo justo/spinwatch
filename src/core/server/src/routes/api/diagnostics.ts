@@ -56,7 +56,11 @@ export function diagnosticsRoutes(db: Database) {
 			...(request.sections.includes('processes') && { processes: collectDiagnosticProcesses(db, alias, now) }),
 		}))();
 		const logs = request.sections.includes('logs')
-			? await collectDiagnosticLogs(process.env.LOG_DIR ?? '', { alias, diskByDevice: diskByDevice(db) }, nowMs)
+			? await collectDiagnosticLogs(
+					process.env.LOG_DIR ?? '',
+					{ alias, diskByDevice: diskByDevice(db), identifiers: included },
+					nowMs,
+				)
 			: undefined;
 		const report = {
 			schema_version: 1,

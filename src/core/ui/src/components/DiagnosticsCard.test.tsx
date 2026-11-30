@@ -43,7 +43,9 @@ test('downloads the exact displayed JSON', async () => {
 test('asks for real names only when they are switched on', async () => {
 	const request = vi.spyOn(api, 'createDiagnosticReport').mockResolvedValue({});
 	render(<DiagnosticsCard />);
+	expect(screen.queryByRole('note')).not.toBeInTheDocument();
 	fireEvent.click(screen.getByRole('checkbox', { name: 'Real names' }));
+	expect(screen.getByRole('note')).toHaveTextContent('password');
 	fireEvent.click(screen.getByRole('button', { name: 'Preview report' }));
 	expect(request).toHaveBeenCalledWith({ reason: 'bug', sections: [], identifiers: 'included' });
 	await screen.findByLabelText('Diagnostic report preview');

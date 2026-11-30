@@ -7,6 +7,7 @@ import { ALIAS_LABEL, type DiagnosticAlias } from './aliases';
 import { DRIVE_ENUMS } from './drives';
 import { LOG_ENUMS } from './logs';
 import { PROCESS_ENUMS } from './processes';
+import { maskCommandLine } from '../secretMask';
 
 const ENUMS = new Set<string>([
 	...DRIVE_ENUMS,
@@ -63,6 +64,7 @@ const IDENTITY_FIELDS = [
 	'raw_process',
 	'process',
 	'parent_process',
+	'command_line',
 	'runtime',
 	'user_id',
 	'container_id',
@@ -75,7 +77,11 @@ const IDENTITY_FIELDS = [
 ] as const;
 
 function compact(row: Record<string, unknown>) {
-	return Object.fromEntries(Object.entries(row).flatMap(([k, v]) => (v === null || v === '' ? [] : [[k, v]])));
+	return Object.fromEntries(
+		Object.entries(row).flatMap(([k, v]) =>
+			v === null || v === '' ? [] : [[k, k === 'command_line' && typeof v === 'string' ? maskCommandLine(v) : v]],
+		),
+	);
 }
 
 // What each label stands for, for a report the user chose to send with real names.
