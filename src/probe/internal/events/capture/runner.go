@@ -165,7 +165,7 @@ func (r *Runner) setMountTable(table map[string]string) {
 	if r.ownMounts != nil && len(table) > 0 {
 		own, err := r.ownMounts()
 		if err != nil {
-			r.log.Warn("own mount table unreadable — watching every dataset as if mounted", "err", err)
+			r.log.Warn("own mount table unreadable; watching every dataset as if mounted", "err", err)
 		} else {
 			paths = slices.DeleteFunc(paths, func(path string) bool { return own[path] != table[path] })
 			access = poolAccess(table, own)
@@ -173,7 +173,7 @@ func (r *Runner) setMountTable(table map[string]string) {
 	}
 	mounts, err := mounttable.Read(r.mountinfoPath)
 	if err != nil {
-		r.log.Warn("host mount roots unreadable — keeping known roots for event paths", "err", err)
+		r.log.Warn("host mount roots unreadable; keeping known roots for event paths", "err", err)
 		r.mu.RLock()
 		mounts = r.hostMounts
 		r.mu.RUnlock()

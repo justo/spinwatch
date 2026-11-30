@@ -268,7 +268,7 @@ func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
 				// that no longer exists, which is what the web service's
 				// drive-vanished and pool-health alerts key on. Repeats
 				// collapse via logthrottle.
-				s.log.Warn("pool health read failed — pool omitted from /pools",
+				s.log.Warn("pool health read failed; pool omitted from /pools",
 					"pool", name, "err", err)
 				continue
 			}

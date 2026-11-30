@@ -27,7 +27,7 @@ function hint(access: PoolAccess): string | null {
 const UNMONITORED = { tone: 'neutral', row: 'neutral', label: 'Not monitored' } as const;
 
 function unmonitoredHint(state: PoolMonitoringState | undefined): string | null {
-	if (state === 'flash_only') return 'No spinning drives — SSD pools are never monitored.';
+	if (state === 'flash_only') return 'No spinning drives. SSD pools are never monitored.';
 	if (state === 'disabled') return 'Monitoring is switched off for this pool in Settings.';
 	return null;
 }

@@ -12,7 +12,6 @@ import {
 import { Card } from '../components/ui/Card';
 import { useTimeFormat } from '../hooks/useTimeFormat';
 import {
-	Attachments,
 	DurationCell,
 	Facts,
 	EventTableWrap,
@@ -230,13 +229,6 @@ function ProcessTemplate({ id }: { id: number }) {
 				</div>
 			)}
 
-			{/* Above RECOGNITION (#235): the specific name outranks the generic one. */}
-			{(detail.attachments ?? []).length > 0 && (
-				<Card title="CONFIGURED ON THIS SYSTEM">
-					<Attachments detail={detail} hour12={hour12} heading={null} />
-				</Card>
-			)}
-
 			<Card title="RECOGNITION">
 				<Recognition detail={detail} heading={null} />
 			</Card>
@@ -371,12 +363,6 @@ function GroupTemplate({ name }: { name: string }) {
 				</>
 			}
 		>
-			{detail.attachments.length > 0 && (
-				<Card title="CONFIGURED ON THIS SYSTEM">
-					<Attachments detail={detail} hour12={hour12} heading={null} />
-				</Card>
-			)}
-
 			<Card title="RECOGNITION">
 				{detail.programs.length === 0 ? (
 					<p className="sw-detail-prose sw-detail-unknown">

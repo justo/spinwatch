@@ -41,7 +41,7 @@ export const smbd: Program = {
 	expected: true,
 	advice:
 		'A connected SMB client is reading or writing the share. This is ordinary file ' +
-		'serving — the drives are awake because something asked for data. If the wakes look ' +
+		'serving: the drives are awake because something asked for data. If the wakes look ' +
 		'unattended, the usual causes are a client-side indexer, a thumbnail generator, or a ' +
 		'backup tool walking the share rather than a person using it. Samba forks one process ' +
 		'per connection, so several at once is normal and means several clients, not a fault.',

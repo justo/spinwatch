@@ -6,8 +6,8 @@ import { Card } from './ui/Card';
 import { Toggle } from './ui/Toggle';
 
 export function poolHelp(p: PoolMonitoring): string {
-	if (p.state === 'flash_only') return 'No spinning drives — SSD pools are never monitored';
-	if (p.state === 'disabled') return 'Not monitored — no power states, wakes or alerts are recorded';
+	if (p.state === 'flash_only') return 'No spinning drives. SSD pools are never monitored';
+	if (p.state === 'disabled') return 'Not monitored: no power states, wakes or alerts are recorded';
 	const parts = [`${p.drives} drive${p.drives === 1 ? '' : 's'}`];
 	if (p.health) parts.push(p.health);
 	// Mounting decides attribution, not monitoring: the drive list comes from TrueNAS either way.

@@ -417,7 +417,7 @@ function poolRestart(ctx: Ctx, pool: string, members: Member[]): InspectionCheck
 			summary: all
 				? 'Every member slept regularly until a SpinWatch restart and none has since.'
 				: lost > 0
-					? `${lost} of ${members.length} members affected — see the drive rows.`
+					? `${lost} of ${members.length} members affected. See the drive rows.`
 					: 'No member lost standby across a restart.',
 			...(all ? { remedy: { text: RESTART_REMEDY } } : {}),
 		});
@@ -448,7 +448,7 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 		c = check({
 			...base,
 			verdict: 'flag',
-			summary: `${top.identity} had IO ${pct(top.share)} of the last ${hours(BUSY_WINDOW)} — the pool cannot sleep while it does.`,
+			summary: `${top.identity} had IO ${pct(top.share)} of the last ${hours(BUSY_WINDOW)}. The pool cannot sleep while it does.`,
 			facts,
 			cost: top.share,
 			remedy: { text: `Move this workload to an SSD pool, or stop it, to let ${pool} sleep.` },
@@ -487,7 +487,7 @@ function poolPlacement(ctx: Ctx, pool: string): InspectionCheck {
 				summary:
 					facts.length > 0
 						? system
-							? 'Hosts the TrueNAS system dataset — nothing else matters until it moves.'
+							? 'Hosts the TrueNAS system dataset. Nothing else matters until it moves.'
 							: `Hosts ${facts.map(f => placementCopy(f.kind).noun).join(' and ')}.`
 						: raw === undefined
 							? 'The probe has not reported placement facts.'
@@ -716,7 +716,7 @@ function apmLabel(value: string): string {
 
 function epcFacts(raw: string | null): InspectionFact[] {
 	const fact = (label: string, value: string) => ({ group: REPORTED, label, value });
-	if (raw === null) return [fact('EPC timers', 'not read yet — read while the drive is active')];
+	if (raw === null) return [fact('EPC timers', 'not read yet; read while the drive is active')];
 	const timers = JSON.parse(raw) as EpcTimers;
 	const gaveUp = timers.status === 'retired' ? [fact('EPC read', EPC_GAVE_UP)] : [];
 	if (timers.supported === undefined && gaveUp.length > 0) return gaveUp;
@@ -764,7 +764,7 @@ function diskSleep(ctx: Ctx, m: Member, data: DiskData): InspectionCheck {
 const RESTART_COPY: Record<StandbyLossReason, { verdict: InspectionCheck['verdict']; summary: string }> = {
 	lost: {
 		verdict: 'flag',
-		summary: 'Slept regularly until a SpinWatch restart and not since — the standby timer was likely dropped.',
+		summary: 'Slept regularly until a SpinWatch restart and not since. The standby timer was likely dropped.',
 	},
 	asleep_now: { verdict: 'ok', summary: 'Asleep now.' },
 	no_restart_since_sleep: { verdict: 'ok', summary: 'No SpinWatch restart since it last slept.' },
@@ -774,7 +774,7 @@ const RESTART_COPY: Record<StandbyLossReason, { verdict: InspectionCheck['verdic
 	no_state: { verdict: 'unknown', summary: 'No power-state readings yet.' },
 	restart_too_recent: {
 		verdict: 'unknown',
-		summary: 'Has not slept since a SpinWatch restart under 24h ago — too soon to judge.',
+		summary: 'Has not slept since a SpinWatch restart under 24h ago, which is too soon to judge.',
 	},
 	few_sleeps_before_restart: {
 		verdict: 'info',
@@ -834,7 +834,7 @@ function diskPeers(ctx: Ctx, pool: string, m: Member, members: Member[]): Inspec
 		},
 		not_recording: { verdict: 'unknown', summary: PAUSED },
 		unsupported: { verdict: 'unknown', summary: NOT_READ },
-		too_soon: { verdict: 'unknown', summary: `Only ${window} in the pool — too soon to compare.` },
+		too_soon: { verdict: 'unknown', summary: `Only ${window} in the pool, which is too soon to compare.` },
 		under_observed: { verdict: 'unknown', summary: `SpinWatch observed under half of the last ${window}.` },
 		slept: {
 			verdict: 'ok',
@@ -843,7 +843,7 @@ function diskPeers(ctx: Ctx, pool: string, m: Member, members: Member[]): Inspec
 		},
 		unobserved: { verdict: 'unknown', summary: `Never read as awake or asleep in the last ${window}.` },
 		standby_lost: { verdict: 'info', summary: 'No standby, but the restart row above explains it.' },
-		always_on: { verdict: 'info', summary: 'No standby, but HDD Standby is Always On — see that row.' },
+		always_on: { verdict: 'info', summary: 'No standby, but HDD Standby is Always On. See that row.' },
 		peers_did_not_sleep: {
 			verdict: 'info',
 			summary: `No standby in ${window}, but no other pool member entered standby ${MIN_PEER_NAPS}+ times either.`,
@@ -951,7 +951,7 @@ function diskPlatter(ctx: Ctx, m: Member): InspectionCheck {
 		summary:
 			rows.length === 0
 				? 'No wakes in 7d.'
-				: `${idle} of ${rows.length} wakes in 7d moved no data on the platter — a command, not a file access. Which command is not named yet.`,
+				: `${idle} of ${rows.length} wakes in 7d moved no data on the platter: a command, not a file access. Which command is not named yet.`,
 		facts: [
 			{ label: 'Wakes, 7d', value: String(rows.length) },
 			{ label: 'Platter idle', value: String(idle) },

@@ -164,7 +164,7 @@ export function DriveProfileButton({
 						.filter(s => s.note)
 						.map(s => (
 							<div key={s.state} style={{ fontSize: 10.5, marginBottom: 3 }}>
-								<b>{s.state}</b> — {s.note}
+								<b>{s.state}</b>: {s.note}
 							</div>
 						))}
 				</div>

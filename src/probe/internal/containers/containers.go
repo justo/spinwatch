@@ -84,7 +84,7 @@ func (r *Resolver) refresh(ctx context.Context) bool {
 	defer cancel()
 	list, err := r.fetch(ctx)
 	if err != nil {
-		r.log.Debug("app.query unavailable — container names held at the last snapshot", "err", err)
+		r.log.Debug("app.query unavailable; container names held at the last snapshot", "err", err)
 		return false
 	}
 	byID := make(map[string]Container, len(list))

@@ -723,7 +723,7 @@ export class ProbeClient {
 			if (!resp.ok) {
 				const body = await resp.text().catch(() => '');
 				throw new ProbeHttpError(
-					`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`,
+					`probe ${path}: status ${resp.status}${body ? `: ${body.trim()}` : ''}`,
 					resp.status,
 					body.trim(),
 				);

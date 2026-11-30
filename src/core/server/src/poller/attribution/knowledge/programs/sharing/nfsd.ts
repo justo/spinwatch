@@ -25,7 +25,7 @@ export const nfsd: Program = {
 	expected: true,
 	advice:
 		'An NFS client is reading or writing an export. Like SMB, this is ordinary file ' +
-		'serving — a remote machine asked for data and the drives had to spin up. Because ' +
+		'serving: a remote machine asked for data and the drives had to spin up. Because ' +
 		'nfsd runs in the kernel, SpinWatch cannot see which client is responsible from the ' +
 		'process alone; the exported path in the event detail is the better clue. If the ' +
 		'wakes look unattended, suspect an automount that re-scans on a timer, a backup ' +

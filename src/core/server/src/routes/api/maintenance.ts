@@ -259,7 +259,7 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 			// a failed safety copy, a full disk — is ours, and its message can name
 			// internal paths, so it stays in the log.
 			if (err instanceof InvalidBackupError) return c.json({ error: err.message }, 400);
-			return c.json({ error: 'import failed — see the server log' }, 500);
+			return c.json({ error: 'import failed; see the server log' }, 500);
 		} finally {
 			discard(path);
 		}

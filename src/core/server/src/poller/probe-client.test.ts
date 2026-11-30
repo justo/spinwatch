@@ -178,7 +178,7 @@ describe('failures', () => {
 				tls_skip_verify: true,
 				auth_mechanism: 'auto',
 			}),
-		).rejects.toThrow('probe /platform/credential: status 400 — username is required');
+		).rejects.toThrow('probe /platform/credential: status 400: username is required');
 	});
 
 	test('an error carries the response, never the request that carried the key', async () => {

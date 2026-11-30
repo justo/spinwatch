@@ -37,7 +37,7 @@ function applyAuthReset(db: Database, env: NodeJS.ProcessEnv, log: BootstrapLogg
 	const hadKey = deletePlatformCredential(db);
 	const hadWriteKey = deleteRemedyWriteKey(db);
 	log.warn(
-		`AUTH_RESET is set — deleted ${hadAccount ? 'the admin account' : 'no admin account'} and ` +
+		`AUTH_RESET is set, so deleted ${hadAccount ? 'the admin account' : 'no admin account'} and ` +
 			`${hadKey ? 'the TrueNAS API key' : 'no TrueNAS API key'}${hadWriteKey ? ' and the remedy write key' : ''}. This instance is back at first-run setup. ` +
 			'Unset AUTH_RESET, or it fires again on every restart.',
 	);

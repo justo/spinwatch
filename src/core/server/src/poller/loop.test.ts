@@ -911,7 +911,7 @@ describe('poller dataset attachments', () => {
 			db,
 			probeWithAttachments(async () => {
 				throw new ProbeHttpError(
-					'probe /platform/attachments: status 503 — attachments sweep pending',
+					'probe /platform/attachments: status 503: attachments sweep pending',
 					503,
 					'attachments sweep pending',
 				);
@@ -1586,7 +1586,7 @@ describe('poll loop logging (#34, #400)', () => {
 	}
 
 	const notReady = (route: string, body: string) => async () => {
-		throw new ProbeHttpError(`probe ${route}: status 503 — ${body}`, 503, body);
+		throw new ProbeHttpError(`probe ${route}: status 503: ${body}`, 503, body);
 	};
 
 	function fakeProbe(over: Record<string, unknown>, calls: string[] = []): ProbeClient {

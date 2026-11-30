@@ -83,7 +83,7 @@ func (k *StatusKicker) Run(ctx context.Context) error {
 		last = time.Now()
 		for _, pool := range pools {
 			if _, err := k.refresh(pool); err != nil {
-				k.log.Warn("zpool status re-read after a vdev state change failed — the sampler's next tick will retry",
+				k.log.Warn("zpool status re-read after a vdev state change failed; the sampler's next tick will retry",
 					"pool", pool, "err", err)
 				continue
 			}

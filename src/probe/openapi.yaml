@@ -799,8 +799,8 @@ paths:
                     found: ""
                     status: fail
                     detail: >-
-                      the host does not provide zpool — pool health and
-                      scrub/resilver/trim state come from `zpool status`.
+                      the host does not provide zpool (pool health and
+                      scrub/resilver/trim state come from `zpool status`).
                       Install it on the host (the probe image deliberately does
                       not bundle it)
                   - name: journalctl
@@ -808,8 +808,8 @@ paths:
                     found: ""
                     status: warn
                     detail: >-
-                      the host does not provide journalctl — host-daemon wake
-                      attribution reads the journal. Install it on the host
+                      the host does not provide journalctl (host-daemon wake
+                      attribution reads the journal). Install it on the host
 
   /loglevel:
     post:
@@ -1541,8 +1541,8 @@ components:
           type: string
           description: Operator-facing message, including the remediation.
           example: >-
-            the host does not provide zpool — pool health and
-            scrub/resilver/trim state come from `zpool status`. Install it on
+            the host does not provide zpool (pool health and
+            scrub/resilver/trim state come from `zpool status`). Install it on
             the host (the probe image deliberately does not bundle it)
 
     Diagnostics:

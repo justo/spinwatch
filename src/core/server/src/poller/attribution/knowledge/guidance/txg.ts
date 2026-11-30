@@ -10,7 +10,7 @@ export const zfsTxgSync: Guidance = {
 	advice:
 		'ZFS gathers writes into transaction groups and flushes each one to disk at least every 5 seconds ' +
 		'(zfs_txg_timeout), or sooner once enough dirty data builds up. This flush carried dirty data, ' +
-		'so something wrote to this pool just before the wake — the flush is only how the write ' +
+		'so something wrote to this pool just before the wake. The flush is only how the write ' +
 		'reached the disks. When the flush matches a scheduled task, that task is the writer; otherwise look for ' +
 		'what writes to the pool on its own: logs, a database, an app’s data, a client with a share open. Moving ' +
 		'that writer to another pool is what lets these drives stay asleep; tuning the txg timeout only shifts ' +
