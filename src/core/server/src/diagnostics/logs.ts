@@ -1,8 +1,8 @@
 import { DIAGNOSTIC_LOG_HOURS, type LogLine, type LogService } from '@spinwatch/shared';
 import { parseLogLevel } from '../log';
 import { hasLogFiles, readLogSample } from '../logs';
-import { maskCommand } from '../secretMask';
 import type { DiagnosticAlias } from './aliases';
+import { maskText } from './maskText';
 
 const ATTRIBUTION_ENDPOINTS = [
 	['/events/query', 'file'],
@@ -34,7 +34,7 @@ const messages = {
 		'probe is in diagnostic mode; drive polling is suspended',
 		'probe watch paths',
 		'maintenance sampling failed for pool',
-		'drive identity changed under a live device path — pool monitoring stopped until restart',
+		'drive identity changed under a live device path; pool monitoring stopped until restart',
 		'registerDisk failed',
 		'insertState failed',
 		'state change',
@@ -67,13 +67,13 @@ const messages = {
 		'preflight failed — starting in diagnostic mode; functional endpoints will return 503 until these are fixed',
 		'preflight check fail',
 		'preflight check warn',
-		'no monitored devices — functional endpoints return 503 until pool members appear',
-		'pool members found — leaving diagnostic mode',
+		'no monitored devices; functional endpoints return 503 until pool members appear',
+		'pool members found, leaving diagnostic mode',
 		'log level changed',
 		'sensor exited unexpectedly; restarting',
 		'drive not polled',
 		'power mode unreadable',
-		'pool health read failed — pool omitted from /pools',
+		'pool health read failed; pool omitted from /pools',
 		'pools query',
 		'standby requested',
 		'standby failed',
@@ -91,9 +91,9 @@ const messages = {
 		'zfs txgs query',
 		'zfs snapshots query',
 		'zfs atime read failed',
-		'zpool status failed — scrub/resilver/trim detection unavailable for this pool',
-		'zpool events follower fell behind the kernel ring — events lost',
-		'zpool events follower exited — restarting; scan start/finish times fall back to zpool status sampling meanwhile',
+		'zpool status failed; scrub/resilver/trim detection unavailable for this pool',
+		'zpool events follower fell behind the kernel ring; events lost',
+		'zpool events follower exited, restarting. Scan start/finish times fall back to zpool status sampling meanwhile',
 		'smbstatus query failed',
 		'middleware job feed not started',
 	],
@@ -187,7 +187,8 @@ function deviceLabel(value: string, { alias, diskByDevice }: LogContext) {
 function logDetails(entry: LogLine, context: LogContext) {
 	const { alias } = context;
 	const attrs = entry.attrs ?? {};
-	const error = typeof attrs.err === 'string' ? attrs.err.slice(0, 2048) : '';
+	const rawError = typeof attrs.err === 'string' ? attrs.err : '';
+	const error = rawError.slice(0, 2048);
 	const httpStatus = /^probe \/[^\s]*: status ([1-5]\d\d)(?:$| — )/.exec(error)?.[1];
 	const endpointPath = /^probe (\/[a-z0-9/_-]+)/.exec(error)?.[1];
 	const endpoint = PROBE_ENDPOINTS.find(value => value === endpointPath);
@@ -221,7 +222,7 @@ function logDetails(entry: LogLine, context: LogContext) {
 		...(httpStatus && { http_status: Number(httpStatus) }),
 		...(error && { error_kind: errorKind ?? (httpStatus ? 'http_error' : 'unclassified') }),
 		...(Object.keys(metrics).length > 0 && { metrics }),
-		...(context.identifiers && error && { error: maskCommand(error) }),
+		...(context.identifiers && error && { error: maskText(rawError).slice(0, 2048) }),
 	};
 }
 
@@ -241,7 +242,7 @@ async function collectService(logDir: string, source: LogService, context: LogCo
 				level: parseLogLevel(entry.level) ?? 'unknown',
 				event: event ?? null,
 				...(!event && raw && { message_ref: context.alias('log-message', raw) }),
-				...(!event && raw && context.identifiers && { message: maskCommand(raw.slice(0, 2048)) }),
+				...(!event && raw && context.identifiers && { message: maskText(raw).slice(0, 2048) }),
 				...((event || context.identifiers) && logDetails(entry, context)),
 			};
 		}),

@@ -101,7 +101,7 @@ export function DiagnosticsCard() {
 					</label>
 					{includeNames && (
 						<div className="sw-set-status sw-set-status--warn" role="note">
-							We scrub secrets, but a password passed to a program as an argument may still appear.
+							Obvious secrets are masked, but this is best effort. Check the preview before sharing.
 						</div>
 					)}
 				</fieldset>

@@ -175,9 +175,9 @@ labels and includes catalog matches, not raw text: no serials, paths, drive
 models, command lines or log messages. SpinWatch refuses to produce a labelled
 report if anything other than a label or a known value would be in it. Turn on
 **Real names** to add what each label stands for (names, serials, models and
-paths) along with command lines and log text. SpinWatch masks passwords, tokens
-and keys in those, but a password passed to a program as a plain argument may
-still appear, so read the preview before sharing.
+paths) along with command lines and log text. Masking there is best effort:
+SpinWatch hides obvious passwords, tokens and keys, but others can get through,
+so check the preview before sharing.
 
 ## Development
 

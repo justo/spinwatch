@@ -45,7 +45,7 @@ test('asks for real names only when they are switched on', async () => {
 	render(<DiagnosticsCard />);
 	expect(screen.queryByRole('note')).not.toBeInTheDocument();
 	fireEvent.click(screen.getByRole('checkbox', { name: 'Real names' }));
-	expect(screen.getByRole('note')).toHaveTextContent('password');
+	expect(screen.getByRole('note')).toHaveTextContent('best effort');
 	fireEvent.click(screen.getByRole('button', { name: 'Preview report' }));
 	expect(request).toHaveBeenCalledWith({ sections: [], identifiers: 'included' });
 	await screen.findByLabelText('Diagnostic report preview');
