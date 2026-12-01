@@ -14,6 +14,8 @@ const FLAG_ONLY = /^--?[A-Za-z][A-Za-z0-9_.-]*$/;
 const URL_USERINFO = /([A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s/@:]*):[^\s/@]+@/g;
 const KEY_SHAPED = /[A-Za-z0-9_+]{32,}/g;
 const SEPARATORS = new Set([';', '&&', '||', '|']);
+const HEADER_NAME = /^["']?([A-Za-z][A-Za-z0-9_-]*):$/;
+const AUTH_SCHEME = /^(bearer|basic)$/i;
 
 const PROGRAM_FLAGS: Record<string, Record<string, Style>> = {
 	sshpass: { '-p': 'all' },
@@ -30,7 +32,6 @@ const PROGRAM_FLAGS: Record<string, Record<string, Style>> = {
 };
 
 const basename = (arg: string) => arg.replace(/\/+$/, '').split('/').pop() || arg;
-const isSeparator = (arg: string) => SEPARATORS.has(arg) || arg.endsWith(';');
 
 function secretName(name: string): boolean {
 	const words = name
@@ -48,7 +49,7 @@ function maskValue(style: Style, value: string): string {
 	if (style === 'after-colon') return cut(':');
 	if (style === 'after-percent') return cut('%');
 	if (style === 'after-pass') return value.startsWith('pass:') ? `pass:${SECRET_MASK}` : value;
-	return SECRET_MASK;
+	return SECRET_MASK + (/["']$/.exec(value)?.[0] ?? '');
 }
 
 function maskKeys(token: string): string {
@@ -75,29 +76,45 @@ function maskArg(arg: string, program: string, setPending: (style: Style) => voi
 		}
 	}
 	const named = NAMED_VALUE.exec(unwrapped);
-	if (named && secretName(named[1]!)) return `${named[1]}${named[2]}${SECRET_MASK}`;
-	if (FLAG_ONLY.test(unwrapped) && secretName(unwrapped)) {
+	if (named && secretName(named[1]!)) {
+		if (AUTH_SCHEME.test(named[3]!)) setPending('all');
+		return `${named[1]}${named[2]}${SECRET_MASK}`;
+	}
+	const header = HEADER_NAME.exec(unwrapped);
+	if ((FLAG_ONLY.test(unwrapped) && secretName(unwrapped)) || (header && secretName(header[1]!))) {
 		setPending('all');
 		return unwrapped;
 	}
-	return maskKeys(unwrapped);
+	if (AUTH_SCHEME.test(unwrapped)) {
+		setPending('all');
+		return unwrapped;
+	}
+	return maskKeys(unwrapped.split(',').map(maskNamed).join(','));
+}
+
+// Mount-style option lists: user=u,password=x
+function maskNamed(pair: string): string {
+	const named = NAMED_VALUE.exec(pair);
+	return named && secretName(named[1]!) ? `${named[1]}${named[2]}${SECRET_MASK}` : pair;
 }
 
 // A process's arguments. argv[0] is kept, so the executable survives.
 export function maskArgv(args: readonly string[]): string[] {
 	let program = '';
 	let pending: Style | null = null;
-	return args.map((arg, i) => {
+	const one = (arg: string, i: number): string => {
 		if (i === 0) {
 			program = basename(arg);
-			const named = NAMED_VALUE.exec(arg);
-			return named && secretName(named[1]!) ? `${named[1]}${named[2]}${SECRET_MASK}` : arg;
+			const header = HEADER_NAME.exec(arg);
+			if (header && secretName(header[1]!)) pending = 'all';
+			return maskNamed(arg);
 		}
-		if (isSeparator(arg)) {
+		if (SEPARATORS.has(arg)) {
 			program = '';
 			pending = null;
 			return arg;
 		}
+		if (pending && AUTH_SCHEME.test(arg)) return arg;
 		if (pending && !arg.startsWith('-')) {
 			const style: Style = pending;
 			pending = null;
@@ -108,6 +125,13 @@ export function maskArgv(args: readonly string[]): string[] {
 			pending = style;
 		});
 		if (PROGRAM_FLAGS[basename(arg)] && pending === null) program = basename(arg);
+		return out;
+	};
+	return args.map((arg, i) => {
+		if (arg.length < 2 || !arg.endsWith(';')) return one(arg, i);
+		const out = `${one(arg.slice(0, -1), i)};`;
+		program = '';
+		pending = null;
 		return out;
 	});
 }
@@ -120,8 +144,11 @@ export function maskCommand(command: string): string {
 	const masked: string[] = [];
 	let start = 0;
 	words.forEach((word, i) => {
-		if (isSeparator(word)) {
+		if (SEPARATORS.has(word)) {
 			masked.push(...maskArgv(words.slice(start, i)), word);
+			start = i + 1;
+		} else if (word.endsWith(';')) {
+			masked.push(...maskArgv(words.slice(start, i + 1)));
 			start = i + 1;
 		}
 	});

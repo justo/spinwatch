@@ -24,6 +24,9 @@ var (
 	hasLower     = regexp.MustCompile(`[a-z]`)
 	hasDigit     = regexp.MustCompile(`[0-9]`)
 	tokens       = regexp.MustCompile(`\S+|\s+`)
+	headerName   = regexp.MustCompile(`^["']?([A-Za-z][A-Za-z0-9_-]*):$`)
+	authScheme   = regexp.MustCompile(`(?i)^(bearer|basic)$`)
+	trailQuote   = regexp.MustCompile(`["']$`)
 )
 
 // Programs that take a secret in a short flag or positionally.
@@ -72,7 +75,7 @@ func maskValue(style, value string) string {
 		}
 		return value
 	}
-	return Mask
+	return Mask + trailQuote.FindString(value)
 }
 
 func maskKeys(token string) string {
@@ -90,28 +93,40 @@ func Argv(args []string) []string {
 	out := make([]string, len(args))
 	program := ""
 	pending := "" // the style for the next token, set by the flag before it
-	for i, arg := range args {
+	one := func(i int, arg string) string {
 		if i == 0 {
-			out[i] = arg
-			if m := namedValue.FindStringSubmatch(arg); m != nil && secretName(m[1]) {
-				out[i] = m[1] + m[2] + Mask
-			}
 			program = path.Base(arg)
-			continue
+			if m := headerName.FindStringSubmatch(arg); m != nil && secretName(m[1]) {
+				pending = "all"
+			}
+			return maskNamed(arg)
 		}
-		if separators[arg] || strings.HasSuffix(arg, ";") {
-			out[i], program, pending = arg, "", ""
-			continue
+		if separators[arg] {
+			program, pending = "", ""
+			return arg
+		}
+		if pending != "" && authScheme.MatchString(arg) {
+			return arg
 		}
 		if pending != "" && !strings.HasPrefix(arg, "-") {
-			out[i], pending = maskValue(pending, arg), ""
-			continue
+			style := pending
+			pending = ""
+			return maskValue(style, arg)
 		}
 		pending = ""
-		out[i] = maskArg(arg, program, &pending)
+		masked := maskArg(arg, program, &pending)
 		if _, known := programFlags[path.Base(arg)]; known && pending == "" {
 			program = path.Base(arg)
 		}
+		return masked
+	}
+	for i, arg := range args {
+		if len(arg) < 2 || !strings.HasSuffix(arg, ";") {
+			out[i] = one(i, arg)
+			continue
+		}
+		out[i] = one(i, arg[:len(arg)-1]) + ";"
+		program, pending = "", ""
 	}
 	return out
 }
@@ -138,13 +153,29 @@ func maskArg(arg, program string, pending *string) string {
 		}
 	}
 	if m := namedValue.FindStringSubmatch(arg); m != nil && secretName(m[1]) {
+		if authScheme.MatchString(m[3]) {
+			*pending = "all"
+		}
 		return m[1] + m[2] + Mask
 	}
-	if flagOnly.MatchString(arg) && secretName(arg) {
+	h := headerName.FindStringSubmatch(arg)
+	if (flagOnly.MatchString(arg) && secretName(arg)) || (h != nil && secretName(h[1])) || authScheme.MatchString(arg) {
 		*pending = "all"
 		return arg
 	}
-	return maskKeys(arg)
+	pairs := strings.Split(arg, ",")
+	for i, p := range pairs {
+		pairs[i] = maskNamed(p)
+	}
+	return maskKeys(strings.Join(pairs, ","))
+}
+
+// Mount-style option lists: user=u,password=x
+func maskNamed(pair string) string {
+	if m := namedValue.FindStringSubmatch(pair); m != nil && secretName(m[1]) {
+		return m[1] + m[2] + Mask
+	}
+	return pair
 }
 
 // Command masks a shell command string, keeping its spacing.
@@ -170,9 +201,12 @@ func maskSegments(words []string) []string {
 	out := make([]string, 0, len(words))
 	start := 0
 	for i, w := range words {
-		if separators[w] || strings.HasSuffix(w, ";") {
+		if separators[w] {
 			out = append(out, Argv(words[start:i])...)
 			out = append(out, w)
+			start = i + 1
+		} else if strings.HasSuffix(w, ";") {
+			out = append(out, Argv(words[start:i+1])...)
 			start = i + 1
 		}
 	}
