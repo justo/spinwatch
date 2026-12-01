@@ -39,12 +39,14 @@ export function useGroupWindow(group: string, activePreset: string | null, now: 
 		() => setView(group, follow ? { follow: false } : { start: now - span, end: now, follow: true }),
 		[group, now, span, follow, setView],
 	);
-	const onMove = useCallback(
+	// A pan keeps the span, so the preset still names it; only a zoom leaves it.
+	const onPan = useCallback((w: TimeWindow) => setView(group, { ...w, follow: false }), [group, setView]);
+	const onZoom = useCallback(
 		(w: TimeWindow) => setView(group, { ...w, preset: null, follow: false }),
 		[group, setView],
 	);
 
-	return { window, preset, follow, onPreset, onJumpNow, onToggleFollow, onPan: onMove, onZoom: onMove };
+	return { window, preset, follow, onPreset, onJumpNow, onToggleFollow, onPan, onZoom };
 }
 
 /** Whether the window's right edge is at live time, within one minute. */

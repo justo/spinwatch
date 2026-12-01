@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
+import { DashboardSettingsButton } from '../dashboard/DashboardSettingsDrawer';
 
 interface ScreenMeta {
 	title: string;
@@ -114,6 +115,7 @@ export function TopBar({
 			<div className="sw-topbar-actions">
 				{actions}
 				<span className="sw-clock numeric">{clock}</span>
+				{pathname === '/' && !diagnostics && <DashboardSettingsButton />}
 			</div>
 		</header>
 	);

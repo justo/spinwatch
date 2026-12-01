@@ -293,6 +293,13 @@ export const api = {
 	getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),
 	getProbeCompat: () => request<ProbeCompat>('/api/compat'),
 	getConfig: () => request<Record<string, string>>('/api/config'),
+	getPreference: (key: 'dashboard') => request<{ value: unknown }>(`/api/preferences/${key}`),
+	putPreference: (key: 'dashboard', value: object) =>
+		request<{ ok: boolean }>(`/api/preferences/${key}`, {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ value }),
+		}),
 	patchConfig: (patch: Record<string, string>) =>
 		request<{ ok: boolean }>('/api/config', {
 			method: 'PATCH',

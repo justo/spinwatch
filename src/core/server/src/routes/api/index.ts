@@ -26,6 +26,7 @@ import { inspectionRoutes } from './inspection';
 import { remedyRoutes } from './remedies';
 import { changesRoutes } from './changes';
 import { powerRoutes } from './power';
+import { preferencesRoutes } from './preferences';
 
 // Browser-facing REST + SSE. Composes the per-domain route modules onto one
 // router; mounted at /api by index.ts. Each module owns its endpoints and pulls
@@ -69,6 +70,7 @@ export function apiRoutes(
 	app.route('/', inspectionRoutes(db, pollIntervalSeconds));
 	app.route('/', remedyRoutes(db, pollIntervalSeconds, probe));
 	app.route('/', changesRoutes(db));
+	app.route('/', preferencesRoutes(db));
 
 	return app;
 }

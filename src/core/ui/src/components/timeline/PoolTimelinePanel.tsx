@@ -27,6 +27,7 @@ import type { ChangeMarker } from '@spinwatch/shared';
 import { ProcessHoverProvider } from './ProcessHoverContext';
 import { ZoomDropdown } from './ZoomDropdown';
 import { TrackTogglesMenu } from './TrackTogglesMenu';
+import { useTrackConfig } from './TrackConfigContext';
 import { createGroupController, useGroupController } from './TimelineGroupProvider';
 import { pickTrackByOffset, type TrackBox } from './lib/trackHit';
 import { useTimeScale } from './hooks/useTimeScale';
@@ -68,6 +69,8 @@ export interface PoolTimelinePanelProps {
 	now: number; // epoch ms
 	activePreset?: string | null;
 	defaultOpen?: boolean;
+	/** Off where the page has its own settings panel (the homepage, #605). */
+	trackMenu?: boolean;
 	/**
 	 * False for the "Unknown" bucket — drives we monitor but can't associate with a
 	 * pool. They are not one pool, so there is no pool-level anything to draw:
@@ -110,6 +113,7 @@ export function PoolTimelinePanel({
 	now,
 	activePreset = '24h',
 	defaultOpen = false,
+	trackMenu = true,
 	isPool = true,
 }: PoolTimelinePanelProps) {
 	// The pool's own severity, from its own state line. Threaded to the aggregate
@@ -128,7 +132,7 @@ export function PoolTimelinePanel({
 	const seriesMap = useStore(s => s.stateSeries);
 	const platterMap = useStore(s => s.platterIoByDrive);
 	const activity = useStore(s => s.activityByPool[pool]) ?? EMPTY_ACTIVITY;
-	const tracks = useStore(s => s.tracks);
+	const { tracks } = useTrackConfig();
 	const allMarkers = useStore(s => s.changeMarkers) ?? EMPTY_MARKERS;
 	const setView = useStore(s => s.setView);
 	const { window, preset, follow, onPreset, onJumpNow, onToggleFollow, onPan, onZoom } = useGroupWindow(
@@ -380,7 +384,7 @@ export function PoolTimelinePanel({
 				<div className="dtp-rangestrip__right">
 					<LiveFollowButton follow={follow} window={window} now={now} onToggle={onToggleFollow} />
 					<ZoomDropdown value={preset} onChange={onPreset} />
-					<TrackTogglesMenu />
+					{trackMenu && <TrackTogglesMenu />}
 				</div>
 			</div>
 

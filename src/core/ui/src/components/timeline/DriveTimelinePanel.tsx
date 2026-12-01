@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { UNKNOWN_STATE, vdevSeverity } from '@spinwatch/shared';
 import type { TimelinePowerState, VdevSeverity } from '@spinwatch/shared';
-import { useStore, selectSeries, selectTracks, type RootState } from '../../store';
+import { useStore, selectSeries, type RootState } from '../../store';
+import { useTrackConfig } from './TrackConfigContext';
 import { makeScale, overscanWindow, type TimeScale, type TimeWindow } from './lib/timeWindow';
 import { EMPTY_SERIES, stateAt, windowStats } from './lib/stateSeries';
 import { TIMELINE_TRACKS } from './tracks/registry';
@@ -154,9 +155,8 @@ export function DriveTimelinePanel({
 	// to the header and every track, so the panel speaks with one voice (#209).
 	const severity = vdevSeverity(vdevState);
 	const series = useStore(selectSeries(serial)) ?? EMPTY_SERIES;
-	const tracks = useStore(selectTracks);
+	const { tracks, setTrackConfig } = useTrackConfig();
 	const setView = useStore(s => s.setView);
-	const setTrackConfig = useStore(s => s.setTrackConfig);
 	const { window, preset, follow, onPreset, onJumpNow, onToggleFollow, onPan, onZoom } = useGroupWindow(
 		group,
 		activePreset,
