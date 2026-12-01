@@ -224,7 +224,7 @@ describe('the fleet strip', () => {
 		mockApi([disk({ id: 1 }), disk({ id: 2, label: 'tank-2', present: false })]);
 		renderAt();
 		await screen.findByRole('group', { name: 'All drives summary' });
-		expect(summary().getByText('2').closest('span')).toHaveTextContent('2 drives · 1 missing');
+		expect(screen.getByRole('group', { name: 'All drives summary' })).toHaveTextContent(/\/ 1\s*drives · 1 missing/);
 	});
 
 	test('tiles group by pool and show saved energy, or a dash when it cannot be priced', async () => {
@@ -245,8 +245,8 @@ describe('the fleet strip', () => {
 		await waitFor(() =>
 			expect(
 				summary()
-					.getByText(/saved by standby/)
-					.querySelector('b'),
+					.getByText(/Standby saved/)
+					.closest('.sw-statpill'),
 			).toHaveTextContent('—'),
 		);
 	});
@@ -304,15 +304,15 @@ describe('selecting a drive', () => {
 			.mockResolvedValueOnce(fleet([1]))
 			.mockReturnValue(month);
 		renderAt();
-		expect(await screen.findByRole('region', { name: 'System power' })).toHaveTextContent('last 24 h');
+		expect(await screen.findByRole('heading', { name: 'All drives · last 24 h' })).toBeInTheDocument();
 		await userEvent.click(screen.getByRole('radio', { name: 'Month' }));
-		expect(screen.queryByRole('region', { name: 'System power' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('region', { name: 'Drive power' })).not.toBeInTheDocument();
 		await waitFor(() =>
 			expect(power).toHaveBeenLastCalledWith(1, expect.objectContaining({ bin: 'day' }), expect.anything()),
 		);
 		expect(screen.getByRole('radio', { name: 'Month' })).toHaveAttribute('aria-checked', 'true');
 		finishMonth(fleet([1]));
-		expect(await screen.findByRole('region', { name: 'System power' })).toHaveTextContent('last 30 days');
+		expect(await screen.findByRole('heading', { name: 'All drives · last 30 days' })).toBeInTheDocument();
 	});
 
 	test('marks historical standby estimates without styling model-specific draw', async () => {

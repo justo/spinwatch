@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import type { DrivePower, FleetPower, FleetPowerDrive, InspectionDisk, SleepInspection } from '@spinwatch/shared';
@@ -25,6 +25,7 @@ import {
 	fmtEnergy,
 	isRange,
 	RANGES,
+	rangeLabel,
 	rangeQuery,
 	rangeShort,
 } from '../components/drives/range';
@@ -47,6 +48,35 @@ function sum(xs: (number | null)[]): { value: number; missing: number } {
 	);
 }
 
+function splitUnit(text: string): [string, string | undefined] {
+	const i = text.lastIndexOf(' ');
+	return i < 0 ? [text, undefined] : [text.slice(0, i), text.slice(i + 1)];
+}
+
+function Pill({
+	label,
+	value,
+	unit,
+	className,
+	title,
+}: {
+	label: string;
+	value: string;
+	unit?: ReactNode;
+	className?: string;
+	title?: string;
+}) {
+	return (
+		<div className="sw-statpill" title={title}>
+			<div className="eyebrow">{label}</div>
+			<div className="sw-statpill-val">
+				<span className={`sw-num${className ? ` ${className}` : ''}`}>{value}</span>
+				{unit && <span className="sw-unit">{unit}</span>}
+			</div>
+		</div>
+	);
+}
+
 function FleetSummary({ disks, fleet, range }: { disks: Disk[]; fleet: FleetPower | null; range: DriveRange }) {
 	// A missing drive draws nothing now and its totals are history; leave it out.
 	const absent = new Set(disks.filter(d => d.present === false).map(d => d.id));
@@ -54,47 +84,62 @@ function FleetSummary({ disks, fleet, range }: { disks: Disk[]; fleet: FleetPowe
 	const watts = sum(drives.map(d => d.now.watts));
 	const used = sum(drives.map(d => d.totals.used_wh));
 	const saved = sum(drives.map(d => d.totals.saved_wh));
-	const missing = disks.filter(d => d.present === false).length;
+	const missing = absent.size;
 	const spinning = disks.filter(
 		d => d.present !== false && (d.current_tier === 'spinning' || d.current_tier === 'low_power'),
 	).length;
 	const none = (x: { missing: number }) => !fleet || x.missing === drives.length;
 	const partial = (n: number) =>
 		n > 0 ? `${n} drive${n === 1 ? '' : 's'} without power figures are left out` : undefined;
+	const of = (x: { missing: number }) =>
+		x.missing && !none(x) ? ` · ${drives.length - x.missing} of ${drives.length} drives` : '';
+	const est = (typical: boolean) => (typical ? 'sw-dd__est-num' : undefined);
+	const [usedValue, usedUnit] = none(used) ? ['—'] : splitUnit(fmtEnergy(used.value));
+	const [savedValue, savedUnit] = none(saved) ? ['—'] : splitUnit(fmtEnergy(saved.value));
 	return (
-		<div className="sw-dd__summary" role="group" aria-label="All drives summary">
-			<span>
-				<b>{disks.length}</b> drives
-				{missing > 0 && (
+		<div className="sw-stat-row sw-dd__stats" role="group" aria-label="All drives summary">
+			<Pill
+				label="Spinning now"
+				value={`${spinning} / ${disks.length - missing}`}
+				unit={
 					<>
-						{' · '}
-						<b className="sw-dd__warm">{missing}</b> missing
+						drives
+						{missing > 0 && <span className="sw-dd__warm"> · {missing} missing</span>}
 					</>
-				)}
-			</span>
-			<span title={partial(watts.missing)}>
-				<b className={drives.some(d => d.now.typical) ? 'sw-dd__est-num' : undefined}>
-					{none(watts) ? '—' : `${watts.value.toFixed(1)} W`}
-				</b>{' '}
-				now{watts.missing && !none(watts) ? '*' : ''}
-			</span>
-			<span title={partial(used.missing)}>
-				<b className={drives.some(d => d.totals.typical?.used) ? 'sw-dd__est-num' : undefined}>
-					{none(used) ? '—' : fmtEnergy(used.value)}
-				</b>{' '}
-				used · {rangeShort(range)}
-				{used.missing && !none(used) ? '*' : ''}
-			</span>
-			<span title={partial(saved.missing)}>
-				<b className={`sw-dd__saved-text${drives.some(d => d.totals.typical?.saved) ? ' sw-dd__est-num' : ''}`}>
-					{none(saved) ? '—' : fmtEnergy(saved.value)}
-				</b>{' '}
-				saved by standby
-				{saved.missing && !none(saved) ? '*' : ''}
-			</span>
-			<span>
-				<b className="sw-dd__warm">{spinning}</b> spinning
-			</span>
+				}
+			/>
+			<Pill
+				label="Draw now"
+				value={none(watts) ? '—' : watts.value.toFixed(1)}
+				unit={none(watts) ? undefined : `W${of(watts)}`}
+				className={est(drives.some(d => d.now.typical))}
+				title={partial(watts.missing)}
+			/>
+			<Pill
+				label={`Used · ${rangeShort(range)}`}
+				value={usedValue}
+				unit={usedUnit && usedUnit + of(used)}
+				className={est(drives.some(d => d.totals.typical?.used))}
+				title={partial(used.missing)}
+			/>
+			<Pill
+				label={`Standby saved · ${rangeShort(range)}`}
+				value={savedValue}
+				unit={savedUnit && savedUnit + of(saved)}
+				className={`sw-num--ok${drives.some(d => d.totals.typical?.saved) ? ' sw-dd__est-num' : ''}`}
+				title={partial(saved.missing)}
+			/>
+		</div>
+	);
+}
+
+function PageHeading({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+	return (
+		<div className="sw-dd__heading">
+			<h2 id={id} className="eyebrow">
+				{title}
+			</h2>
+			<span className="sw-dd__heading-meta">{children}</span>
 		</div>
 	);
 }
@@ -311,40 +356,49 @@ export default function Drives() {
 
 	return (
 		<div className="sw-dd">
-			<FleetSummary disks={disks} fleet={fleet} range={range} />
 			{pinned ?? controls}
 
-			{fleet && <SystemPower disks={disks} fleet={fleet} range={range} />}
+			<section className="sw-dd__group" aria-labelledby="sw-dd-all">
+				<PageHeading id="sw-dd-all" title={`All drives · ${fleet ? rangeLabel(range, fleet.from) : rangeShort(range)}`}>
+					Power drawn by the hard drives SpinWatch monitors, not the whole NAS
+				</PageHeading>
+				<FleetSummary disks={disks} fleet={fleet} range={range} />
+				{fleet && <SystemPower disks={disks} fleet={fleet} />}
+			</section>
 
-			<FleetStrip disks={disks} power={fleetById} selected={currentId} onSelect={select} />
-
-			{current && (
-				<section className="sw-dd__detail" aria-label="Selected drive">
-					<DriveHead disk={current} now={shown?.now ?? null} nowSec={nowSec} />
-					{shown ? (
-						<DriveTimeline
-							power={shown}
-							range={range}
-							wakes={range === 'day' ? wakes : null}
-							activity={range === 'day' ? activity : null}
-							unsupported={current.current_tier === 'unsupported'}
-						/>
-					) : (
-						<div className="sw-dd__loading">Loading…</div>
-					)}
-					{shown && <PowerSection power={shown} range={range} />}
-					<IoAttribution key={`${current.id}:${range}`} diskId={current.id} range={range} nowSec={fetchSec} />
-					<div className="sw-dd__panels">
-						<InspectionPanel inspection={inspected} disk={current} />
-						<div className="sw-dd__panels-side">
-							<PowerConfigPanel inspection={inspected} />
-							<IdentityPanel disk={current} createdAt={createdAt} />
-							<AlertsPanel alerts={driveAlerts} inspection={inspected} />
-							<NotesPanel disk={current} />
+			<section className="sw-dd__group" aria-labelledby="sw-dd-each">
+				<PageHeading id="sw-dd-each" title="Per drive">
+					Select a drive for its timeline, power and settings
+				</PageHeading>
+				<FleetStrip disks={disks} power={fleetById} selected={currentId} onSelect={select} />
+				{current && (
+					<section className="sw-dd__detail" aria-label="Selected drive">
+						<DriveHead disk={current} now={shown?.now ?? null} nowSec={nowSec} />
+						{shown ? (
+							<DriveTimeline
+								power={shown}
+								range={range}
+								wakes={range === 'day' ? wakes : null}
+								activity={range === 'day' ? activity : null}
+								unsupported={current.current_tier === 'unsupported'}
+							/>
+						) : (
+							<div className="sw-dd__loading">Loading…</div>
+						)}
+						{shown && <PowerSection power={shown} range={range} />}
+						<IoAttribution key={`${current.id}:${range}`} diskId={current.id} range={range} nowSec={fetchSec} />
+						<div className="sw-dd__panels">
+							<InspectionPanel inspection={inspected} disk={current} />
+							<div className="sw-dd__panels-side">
+								<PowerConfigPanel inspection={inspected} />
+								<IdentityPanel disk={current} createdAt={createdAt} />
+								<AlertsPanel alerts={driveAlerts} inspection={inspected} />
+								<NotesPanel disk={current} />
+							</div>
 						</div>
-					</div>
-				</section>
-			)}
+					</section>
+				)}
+			</section>
 		</div>
 	);
 }

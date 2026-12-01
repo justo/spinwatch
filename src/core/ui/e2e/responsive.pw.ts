@@ -219,9 +219,7 @@ for (const vp of WIDTHS) {
 				});
 				expect(layout.overlap, 'Estimate switch overlaps the range controls').toBe(false);
 				expect(layout.overflow, 'Some range controls are clipped').toBeLessThanOrEqual(1);
-				const system = page.getByRole('button', { name: /System power/ });
-				if ((await system.getAttribute('aria-expanded')) === 'false') await system.click();
-				await expect(page.getByRole('region', { name: 'System power' }).getByRole('table')).toBeVisible();
+				await expect(page.getByRole('region', { name: 'Drive power' }).getByRole('table')).toBeVisible();
 			}
 			const o = await overflow(page);
 			crashes.push(...(await page.locator('.sw-render-error').allTextContents()));
