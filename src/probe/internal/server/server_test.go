@@ -441,7 +441,7 @@ func TestHandlePools_ReturnsHealthPerPool(t *testing.T) {
 	}
 }
 
-func TestHandlePools_HealthFnError_PoolOmitted(t *testing.T) {
+func TestHandlePools_HealthFnError_PoolListedAsUnreadable(t *testing.T) {
 	opts := defaultOpts()
 	opts.PoolNames = func() []string { return []string{"tank", "pool2"} }
 	opts.PoolStatus = func(pool string) (zfs.PoolStatus, error) {
@@ -455,8 +455,14 @@ func TestHandlePools_HealthFnError_PoolOmitted(t *testing.T) {
 	w := doGet(t, h, "/pools")
 	var pools []Pool
 	mustDecodeJSON(t, w, &pools)
-	if len(pools) != 1 || pools[0].Name != "pool2" {
-		t.Errorf("failing pool should be omitted: got %v, want [{pool2 ONLINE}]", pools)
+	if len(pools) != 2 {
+		t.Fatalf("got %d pools, want both: an omitted pool reads as one with nothing to report", len(pools))
+	}
+	if pools[0].Name != "tank" || !pools[0].Unreadable || pools[0].Health != "UNKNOWN" {
+		t.Errorf("failing pool = %+v, want tank listed unreadable", pools[0])
+	}
+	if pools[1].Name != "pool2" || pools[1].Unreadable || pools[1].Health != "ONLINE" {
+		t.Errorf("readable pool = %+v", pools[1])
 	}
 }
 

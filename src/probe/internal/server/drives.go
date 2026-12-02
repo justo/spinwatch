@@ -47,6 +47,10 @@ type Pool struct {
 	StatusText string     `json:"status_text,omitempty"`
 	ErrorsText string     `json:"errors_text,omitempty"`
 	Vdevs      []zfs.Vdev `json:"vdevs"`
+	// Unreadable marks a pool whose zpool status failed this request. It is
+	// listed rather than omitted, since an absent pool reads as one with nothing
+	// to report and would clear its health alert (#615).
+	Unreadable bool `json:"unreadable,omitempty"`
 }
 
 // epcMaxAge reads the caller's EPC freshness bound from `?epc_max_age=<seconds>`
@@ -257,19 +261,18 @@ func platformIdentity(device, kernelName string, identity map[string]platform.Di
 
 // handlePools reads health on demand — one `zpool status` per pool per request
 // — since the web service polls this each tick to alert on non-ONLINE pools. A
-// pool whose status cannot be read is omitted rather than failing the response.
+// pool whose status cannot be read is listed as unreadable rather than failing
+// the response.
 func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
 	poolList := []Pool{}
 	if s.poolNamesFn != nil && s.poolStatusFn != nil {
 		for _, name := range s.poolNamesFn() {
 			status, err := s.poolStatusFn(name)
 			if err != nil {
-				// Warn, not Debug: an omitted pool looks identical to a pool
-				// that no longer exists, which is what the web service's
-				// drive-vanished and pool-health alerts key on. Repeats
-				// collapse via logthrottle.
-				s.log.Warn("pool health read failed; pool omitted from /pools",
+				// Repeats collapse via logthrottle.
+				s.log.Warn("pool health read failed; pool listed as unreadable",
 					"pool", name, "err", err)
+				poolList = append(poolList, Pool{Name: name, Health: "UNKNOWN", Vdevs: []zfs.Vdev{}, Unreadable: true})
 				continue
 			}
 			poolList = append(poolList, Pool{

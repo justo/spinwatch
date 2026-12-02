@@ -101,9 +101,11 @@ paths:
       summary: List all discovered pools with current health
       description: |
         Returns every ZFS pool discovered at startup with its current health
-        state, read on demand from `zpool status`. Any pool whose status cannot
-        be read or parsed is silently omitted. The web service polls this each
-        tick to alert on non-ONLINE pools.
+        state, read on demand from `zpool status`. A pool whose status cannot be
+        read or parsed is listed with `unreadable: true` and health `UNKNOWN`,
+        never omitted: an absent pool reads as one with nothing to report. The
+        web service polls this each tick to alert on non-ONLINE pools, and keeps
+        an unreadable pool's last known state.
       responses:
         "200":
           description: Array of pools (may be empty)
@@ -1028,9 +1030,12 @@ components:
           example: tank
         health:
           type: string
-          enum: [ONLINE, DEGRADED, FAULTED, OFFLINE, UNAVAIL, REMOVED]
-          description: Pool health state as reported by `zpool status`.
+          enum: [ONLINE, DEGRADED, FAULTED, OFFLINE, UNAVAIL, REMOVED, UNKNOWN]
+          description: Pool health state as reported by `zpool status`; `UNKNOWN` when unreadable.
           example: ONLINE
+        unreadable:
+          type: boolean
+          description: Present and true when this request's `zpool status` for the pool failed.
 
     Event:
       type: object

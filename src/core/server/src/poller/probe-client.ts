@@ -107,6 +107,7 @@ export type PoolHealth = {
 	status_text?: string;
 	errors_text?: string;
 	vdevs?: Vdev[];
+	unreadable?: boolean; // zpool status failed this request; health is UNKNOWN (#615)
 };
 
 // One host-dependency check from the probe's startup preflight (#33).

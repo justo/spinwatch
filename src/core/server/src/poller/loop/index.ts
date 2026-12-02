@@ -37,6 +37,7 @@ import {
 	type WakeAttribution,
 } from '../../db';
 import { upsertConfig } from '../../db/queries/config';
+import { mergePoolSnapshot } from './poolSnapshot';
 import { stampProbeContact } from '../../db/queries/probeSensors';
 import { disabledPools } from '../../db/queries/poolMonitoring';
 import {
@@ -433,32 +434,23 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 	};
 
+	const configValue = (key: string): string | null =>
+		(db.prepare('SELECT value FROM config WHERE key = ?').get(key) as { value: string } | null)?.value ?? null;
+
 	// Best-effort: a probe predating GET /pools 404s here every tick.
 	const stampPoolState = async (cfg: Config) => {
 		try {
-			const pools = await probe.pools(ac.signal);
+			const listed = await probe.pools(ac.signal);
 			const at = unixSeconds(new Date());
+			const snap = mergePoolSnapshot(listed, configValue('pool_health'), configValue('pool_status'));
+			const pools = snap.readable;
 
 			// `pool_health` stays a flat name → state map: it is the #126 rule's
-			// tested contract and predates everything else here.
+			// tested contract and predates everything else here. `pool_status` is
+			// everything else GET /pools returned, one record per pool (#209).
 			upsertConfig(db, {
-				pool_health: JSON.stringify(Object.fromEntries(pools.map(p => [p.name, p.health]))),
-				// Everything else GET /pools returned, one record per pool (#209):
-				// the prose zpool writes to explain a state, and the leaf devices
-				// behind it.
-				pool_status: JSON.stringify(
-					Object.fromEntries(
-						pools.map(p => [
-							p.name,
-							{
-								health: p.health,
-								status_text: p.status_text ?? '',
-								errors_text: p.errors_text ?? '',
-								vdevs: p.vdevs ?? [],
-							},
-						]),
-					),
-				),
+				pool_health: JSON.stringify(snap.health),
+				pool_status: JSON.stringify(snap.status),
 			});
 
 			// ZFS maintenance as spans (#210). Sampled here rather than in the
@@ -467,7 +459,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			// default install should not have. One /zfs/activity call per pool per
 			// tick is cheap.
 			await recordMaintenanceForPools(
-				pools.map(p => p.name),
+				listed.map(p => p.name),
 				cfg.pollIntervalSeconds,
 			);
 			return { pools, at };
