@@ -240,6 +240,7 @@ func main() {
 
 	if err := srv.ListenAndServe(ctx, envOr("SOCKET_PATH", "/run/spinwatch/probe.sock")); err != nil {
 		log.Error("server error", "err", err)
+		logCloser.Close() // os.Exit skips the deferred close and its pending log rollup
 		os.Exit(1)
 	}
 

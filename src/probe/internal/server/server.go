@@ -23,8 +23,10 @@ package server
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -330,7 +332,8 @@ func (s *Server) Handler() http.Handler {
 }
 
 const (
-	shutdownGrace     = 3 * time.Second
+	// Under Docker's default 10s stop timeout, after which SIGKILL ends it anyway.
+	shutdownGrace     = 8 * time.Second
 	readHeaderTimeout = 10 * time.Second
 )
 
@@ -344,22 +347,44 @@ func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
 	}
 
 	socketServer := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: readHeaderTimeout}
-	if debugServer := s.newDebugServer(); debugServer != nil {
+	debugServer := s.newDebugServer()
+	if debugServer != nil {
 		go func() {
 			s.log.Info("debug server listening", "port", s.debugPort)
 			if err := debugServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 				s.log.Warn("debug server error", "err", err)
 			}
 		}()
-		go shutdownOnCancel(ctx, debugServer)
 	}
-	go shutdownOnCancel(ctx, socketServer)
 
 	s.log.Info("probe listening", "socket", socketPath)
-	if err := socketServer.Serve(listener); err != nil && err != http.ErrServerClosed {
+	if err := serveUntilDone(ctx, socketServer, listener, debugServer); err != nil {
 		return err
 	}
 	_ = os.Remove(socketPath)
+	return nil
+}
+
+// serveUntilDone returns only after Shutdown has drained in-flight requests or
+// shutdownGrace ran out. Serve returns the moment Shutdown starts, and a caller
+// that exits then kills a remedy apply after its entries were created but before
+// core learns their ids (#619).
+func serveUntilDone(ctx context.Context, primary *http.Server, listener net.Listener, others ...*http.Server) error {
+	var drained sync.WaitGroup
+	for _, srv := range append([]*http.Server{primary}, others...) {
+		if srv == nil {
+			continue
+		}
+		drained.Add(1)
+		go func() {
+			defer drained.Done()
+			shutdownOnCancel(ctx, srv)
+		}()
+	}
+	if err := primary.Serve(listener); err != nil && err != http.ErrServerClosed {
+		return err
+	}
+	drained.Wait()
 	return nil
 }
 
