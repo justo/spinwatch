@@ -79,7 +79,7 @@ func SmartctlInfo(device string) (out []byte, exitCode int, err error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeoutSmartctl)
 	defer cancel()
-	out, err = smartctlInfoCmd(ctx, device).Output()
+	out, err = boundedRun(ctx, smartctlInfoCmd(ctx, device).Output)
 	if err != nil {
 		// A timed-out command is not a drive state; reporting it as one would
 		// let a non-responsive drive read as healthy (#211).

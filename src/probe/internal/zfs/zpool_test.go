@@ -2,6 +2,8 @@ package zfs
 
 import (
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -60,5 +62,74 @@ func TestStatusReader_AFailedRefreshIsNotPaperedOver(t *testing.T) {
 	}
 	if _, err := reader.PoolStatus("tank"); err == nil {
 		t.Fatal("PoolStatus served the last good read after a failure")
+	}
+}
+
+func TestStatusReader_ConcurrentReadersShareOneInFlightRead(t *testing.T) {
+	reader := NewStatusReader()
+	release := make(chan struct{})
+	var calls atomic.Int32
+	reader.fetch = func(string) (string, error) {
+		calls.Add(1)
+		<-release
+		return tankOnline, nil
+	}
+
+	var wg sync.WaitGroup
+	for range 5 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := reader.PoolStatus("tank"); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	waitFor(t, func() bool { return calls.Load() == 1 })
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	if got := calls.Load(); got != 1 {
+		t.Errorf("zpool status ran %d times for 5 concurrent readers, want 1", got)
+	}
+}
+
+// A statechange kick must see the new state, so it never settles for a read
+// that was already running when it asked.
+func TestStatusReader_RefreshDoesNotJoinAnOlderRead(t *testing.T) {
+	reader := NewStatusReader()
+	first, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	reader.fetch = func(string) (string, error) {
+		if calls.Add(1) == 1 {
+			close(first)
+			<-release
+		}
+		return tankOnline, nil
+	}
+	go reader.PoolStatus("tank") //nolint:errcheck
+	<-first
+
+	done := make(chan struct{})
+	go func() {
+		reader.refresh("tank") //nolint:errcheck
+		close(done)
+	}()
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	<-done
+	if got := calls.Load(); got != 2 {
+		t.Errorf("zpool status ran %d times, want 2: the kick reused a read older than itself", got)
+	}
+}
+
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition not reached")
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

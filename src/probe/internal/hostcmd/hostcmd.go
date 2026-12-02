@@ -13,6 +13,7 @@ package hostcmd
 
 import (
 	"context"
+	"fmt"
 	"os/exec"
 	"time"
 )
@@ -27,10 +28,13 @@ func hostCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
 
 // Killing the process is not enough: Output and CombinedOutput wait for
 // stdout/stderr to close, and a grandchild holding those pipes open extends the
-// hang for its full original duration. Note the ceiling — a process in
-// uninterruptible sleep (D state, what a drive retrying a bad sector produces)
-// survives even SIGKILL, so this bounds our waiting, not the process.
+// hang for its full original duration. WaitDelay does not bound a process in
+// uninterruptible sleep (D state), which ignores SIGKILL; boundedRun does.
 const waitDelay = 2 * time.Second
+
+// abandonAfter is how long past the deadline boundedRun waits before giving up
+// on a process it cannot reap. A var so tests can shorten it.
+var abandonAfter = waitDelay + time.Second
 
 func withWaitLimit(cmd *exec.Cmd) *exec.Cmd {
 	cmd.WaitDelay = waitDelay
@@ -61,13 +65,39 @@ var (
 
 // runHost captures stdout only; use it where stdout is parsed.
 func runHost(ctx context.Context, name string, cmd *exec.Cmd) ([]byte, error) {
-	out, err := cmd.Output()
+	out, err := boundedRun(ctx, cmd.Output)
 	return out, classifyRunErr(ctx, name, err, nil)
 }
 
 // runHostCombined merges stderr into stdout; use it where the target binary
 // writes meaningful output to stderr.
 func runHostCombined(ctx context.Context, name string, cmd *exec.Cmd) ([]byte, error) {
-	out, err := cmd.CombinedOutput()
+	out, err := boundedRun(ctx, cmd.CombinedOutput)
 	return out, classifyRunErr(ctx, name, err, out)
+}
+
+// boundedRun returns by ctx's deadline plus abandonAfter even when run cannot:
+// Wait reaps the child before WaitDelay applies, so a child in D state blocks it
+// until the kernel lets go (#614). An abandoned run is reaped by its goroutine.
+func boundedRun(ctx context.Context, run func() ([]byte, error)) ([]byte, error) {
+	type result struct {
+		out []byte
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		out, err := run()
+		done <- result{out, err}
+	}()
+	select {
+	case r := <-done:
+		return r.out, r.err
+	case <-ctx.Done():
+	}
+	select {
+	case r := <-done:
+		return r.out, r.err
+	case <-time.After(abandonAfter):
+		return nil, fmt.Errorf("process not reaped %v after it was killed; abandoned: %w", abandonAfter, ctx.Err())
+	}
 }

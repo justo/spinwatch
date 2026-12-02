@@ -1,6 +1,7 @@
 package hostcmd
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -94,5 +95,37 @@ func TestTimeoutIsDistinctFromDeploymentFaults(t *testing.T) {
 	}
 	if errors.Is(err, ErrHostNamespace) {
 		t.Error("timeout misclassified as ErrHostNamespace")
+	}
+}
+
+// A child in D state ignores SIGKILL and Wait blocks until the kernel lets go,
+// so the timeout has to bound our wait without the process ever returning.
+func TestBoundedRun_GivesUpOnAProcessThatCannotBeReaped(t *testing.T) {
+	prev := abandonAfter
+	abandonAfter = 100 * time.Millisecond
+	t.Cleanup(func() { abandonAfter = prev })
+
+	stuck := make(chan struct{})
+	t.Cleanup(func() { close(stuck) })
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	_, err := boundedRun(ctx, func() ([]byte, error) { <-stuck; return nil, nil })
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("took %v: the wait was not bounded", elapsed)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want it to wrap the deadline", err)
+	}
+	if got := classifyRunErr(ctx, "zpool", err, nil); !errors.Is(got, ErrHostTimeout) {
+		t.Errorf("classified as %v, want ErrHostTimeout", got)
+	}
+}
+
+func TestBoundedRun_ReturnsTheRunsOwnAnswer(t *testing.T) {
+	out, err := boundedRun(context.Background(), func() ([]byte, error) { return []byte("ok"), nil })
+	if err != nil || string(out) != "ok" {
+		t.Errorf("boundedRun = %q, %v", out, err)
 	}
 }
