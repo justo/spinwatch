@@ -285,10 +285,10 @@ Served in diagnostic mode. The core poll loop stamps `probe_last_contact` from t
 Authenticated. Event-buffer counters as JSON.
 
 ```json
-{ "event_buffer_size": 1523, "event_buffer_capacity": 10000, "dropped_events": 0 }
+{ "event_buffer_size": 1523, "event_buffer_capacity": 10000, "dropped_events": 0, "queue_overflows": 0 }
 ```
 
-`dropped_events` is the lifetime count of events evicted by buffer overflow — it rises only when capture outpaces draining.
+`dropped_events` is the lifetime count of events evicted by buffer overflow — it rises only when capture outpaces draining. `queue_overflows` counts fanotify queue overflows: each lost an unknown number of events before they reached the buffer, so a wake window that spans one is incomplete. `/events/drain` carries the same counter as `overflows`.
 
 ### `GET /diagnostics`
 

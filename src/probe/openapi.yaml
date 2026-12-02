@@ -769,6 +769,7 @@ paths:
                 event_buffer_size: 42
                 event_buffer_capacity: 10000
                 dropped_events: 0
+                queue_overflows: 0
 
   /diagnostics:
     get:
@@ -1123,6 +1124,13 @@ components:
           type: integer
           format: int64
           description: Lifetime count of events evicted by buffer overflow.
+          example: 0
+        overflows:
+          type: integer
+          format: int64
+          description: |
+            Lifetime count of fanotify queue overflows. Each one lost an unknown
+            number of events before they reached the buffer.
           example: 0
 
     ZFSSnapshotBatch:
@@ -1506,6 +1514,14 @@ components:
           description: |
             Lifetime count of events evicted by buffer overflow. Rises only when
             capture outpaces draining; a correctness signal under continuous draining.
+          example: 0
+        queue_overflows:
+          type: integer
+          format: int64
+          description: |
+            Lifetime count of fanotify queue overflows. Each one lost an unknown
+            number of events before they reached the buffer, so even a wake query
+            over that window is incomplete.
           example: 0
 
     CompatCheck:

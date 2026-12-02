@@ -98,9 +98,10 @@ func (s *Server) handleEventsDrain(w http.ResponseWriter, r *http.Request) {
 		"events", len(drained), "dropped", s.buf.Dropped())
 
 	writeJSON(w, map[string]any{
-		"events":   drained,
-		"next_seq": nextSeq,
-		"dropped":  s.buf.Dropped(),
+		"events":    drained,
+		"next_seq":  nextSeq,
+		"dropped":   s.buf.Dropped(),
+		"overflows": s.buf.Overflows(),
 	})
 }
 

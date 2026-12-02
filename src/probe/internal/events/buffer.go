@@ -49,6 +49,7 @@ type Buffer struct {
 	nextSeq   uint64 // sequence to assign to the next added event (1-based)
 	drainedTo uint64 // highest seq a Drain has passed; 0 until the first one
 	dropped   uint64 // events overwritten before any consumer drained them
+	overflows uint64 // kernel queue overflows: events lost before reaching the ring
 }
 
 func NewBuffer(capacity int) *Buffer {
@@ -80,6 +81,22 @@ func (b *Buffer) Dropped() uint64 {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	return b.dropped
+}
+
+// NoteOverflow records that the capture queue overflowed. How many events were
+// lost is unknowable, so this counts overflows, not events.
+func (b *Buffer) NoteOverflow() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.overflows++
+}
+
+// Overflows counts capture-queue overflows since start. Unlike Dropped, a rise
+// means events never reached the ring, so even a Query window can be incomplete.
+func (b *Buffer) Overflows() uint64 {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.overflows
 }
 
 // Drain returns events with Seq > sinceSeq, oldest first, matching any of

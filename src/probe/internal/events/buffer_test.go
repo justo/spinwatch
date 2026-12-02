@@ -542,3 +542,15 @@ func TestBuffer_DrainFromAStaleCursorResumesFromNow(t *testing.T) {
 		t.Errorf("Dropped() = %d after a stale cursor, want 1 (seq 4 was never drained)", b.Dropped())
 	}
 }
+
+func TestBuffer_OverflowsCountedApartFromDrops(t *testing.T) {
+	b := events.NewBuffer(10)
+	b.NoteOverflow()
+	b.NoteOverflow()
+	if got := b.Overflows(); got != 2 {
+		t.Errorf("Overflows() = %d, want 2", got)
+	}
+	if got := b.Dropped(); got != 0 {
+		t.Errorf("Dropped() = %d, want 0: an overflow lost events before the ring", got)
+	}
+}

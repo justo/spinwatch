@@ -100,6 +100,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 	let table: SessionTable | null = null;
 	let cursor = 0;
 	let dropped = 0;
+	let overflows = 0;
 	const drainFailure = failureLatch(log, {
 		failing: 'continuous drain failed; will retry',
 		recovered: 'continuous drain answering again',
@@ -171,6 +172,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 				drainFailure.ok();
 				cursor = primed.next_seq;
 				dropped = primed.dropped;
+				overflows = primed.overflows ?? 0;
 			} catch (e) {
 				drainFailed(e);
 				schedule(cfg.sampleIntervalSeconds * 1_000);
@@ -203,6 +205,13 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 				since_last: result.dropped - dropped,
 			});
 			dropped = result.dropped;
+		}
+		if ((result.overflows ?? 0) > overflows) {
+			log.warn('probe capture queue overflowed; file activity was lost before it reached the buffer', {
+				overflows: result.overflows,
+				since_last: (result.overflows ?? 0) - overflows,
+			});
+			overflows = result.overflows ?? 0;
 		}
 
 		const nowUnix = Math.floor(Date.now() / 1_000);

@@ -306,3 +306,160 @@ func TestExcludePoolsUnmarks(t *testing.T) {
 		t.Errorf("events after exclusion = %d, want none: the mark was not removed", len(got))
 	}
 }
+
+func rawEvent(meta unix.FanotifyEventMetadata) []byte {
+	return (*[unsafe.Sizeof(meta)]byte)(unsafe.Pointer(&meta))[:]
+}
+
+func fdIsOpen(fd int) bool {
+	_, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
+	return err == nil
+}
+
+func TestProcessEventsCountsQueueOverflow(t *testing.T) {
+	r := newTestRunner()
+	overflow := rawEvent(unix.FanotifyEventMetadata{
+		Event_len: uint32(unsafe.Sizeof(unix.FanotifyEventMetadata{})),
+		Vers:      unix.FANOTIFY_METADATA_VERSION,
+		Mask:      unix.FAN_Q_OVERFLOW,
+		Fd:        -1,
+	})
+	if err := r.processEvents(overflow); err != nil {
+		t.Fatalf("processEvents: %v", err)
+	}
+	if got := r.buf.Overflows(); got != 1 {
+		t.Errorf("Overflows() = %d, want 1", got)
+	}
+	if got := r.buf.Count(); got != 0 {
+		t.Errorf("an overflow record added %d events", got)
+	}
+}
+
+func TestProcessEventsFailsOnAShortRecordAndClosesItsFd(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Open(file, unix.O_RDONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := newTestRunner()
+	short := rawEvent(unix.FanotifyEventMetadata{
+		Event_len: 4,
+		Vers:      unix.FANOTIFY_METADATA_VERSION,
+		Mask:      unix.FAN_ACCESS,
+		Fd:        int32(fd),
+		Pid:       int32(os.Getpid()),
+	})
+	if err := r.processEvents(short); err == nil {
+		t.Error("processEvents accepted a record shorter than its metadata")
+	}
+	if fdIsOpen(fd) {
+		unix.Close(fd)
+		t.Error("the short record's fd was left open")
+	}
+}
+
+func TestProcessEventsFailsOnAnUnknownMetadataVersion(t *testing.T) {
+	r := newTestRunner()
+	data := fakeEvent(t, filepath.Join(t.TempDir()), unix.FAN_ACCESS)
+	meta := (*unix.FanotifyEventMetadata)(unsafe.Pointer(&data[0]))
+	meta.Vers = unix.FANOTIFY_METADATA_VERSION + 1
+	defer unix.Close(int(meta.Fd))
+	if err := r.processEvents(data); err == nil {
+		t.Error("processEvents accepted an unknown metadata version")
+	}
+	if r.buf.Count() != 0 {
+		t.Error("an unparseable record reached the buffer")
+	}
+}
+
+// A walk that only lists directories reads no file, and still has to show up.
+func TestRunReportsDirectoryReads(t *testing.T) {
+	if err := Supported(); err != nil {
+		t.Skipf("fanotify unavailable: %v", err)
+	}
+	dataset := t.TempDir()
+	if err := unix.Mount("tmpfs", dataset, "tmpfs", 0, ""); err != nil {
+		t.Skipf("cannot mount tmpfs (need CAP_SYS_ADMIN): %v", err)
+	}
+	sub := filepath.Join(dataset, "media")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	buf := events.NewBuffer(100)
+	r := NewRunner(buf, map[string]string{dataset: "tank/dataset"}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	useTestMounts(r)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { r.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done; unix.Unmount(dataset, 0) })
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.ReadDir(sub); err != nil {
+			t.Fatalf("readdir: %v", err)
+		}
+		got, _ := buf.Drain(0, []string{dataset})
+		for _, e := range got {
+			if e.Path == sub && e.Op == "read" {
+				return
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	got, _ := buf.Drain(0, []string{dataset})
+	t.Fatalf("no read event for directory %s; got %+v", sub, got)
+}
+
+// A sensor restarted after an error must mark what was mounted while it was
+// down: the new baseline already holds that mount, so no change reports it.
+func TestRunRestartMarksMountsMadeWhileStopped(t *testing.T) {
+	if err := Supported(); err != nil {
+		t.Skipf("fanotify unavailable: %v", err)
+	}
+	base := t.TempDir()
+	dataset := t.TempDir()
+	rediscover := func() map[string]string {
+		table := map[string]string{base: "tank"}
+		info, err := os.ReadFile("/proc/self/mountinfo")
+		if err == nil && strings.Contains(string(info), dataset+" ") {
+			table[dataset] = "tank/dataset"
+		}
+		return table
+	}
+	buf := events.NewBuffer(100)
+	r := NewRunner(buf, map[string]string{base: "tank"}, rediscover, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	useTestMounts(r)
+	r.mountPollInterval = time.Hour
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { r.Run(ctx); close(done) }()
+	time.Sleep(300 * time.Millisecond)
+	cancel()
+	<-done
+
+	if err := unix.Mount("tmpfs", dataset, "tmpfs", 0, ""); err != nil {
+		t.Skipf("cannot mount tmpfs (need CAP_SYS_ADMIN): %v", err)
+	}
+	ctx, cancel = context.WithCancel(context.Background())
+	done = make(chan struct{})
+	go func() { r.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done; unix.Unmount(dataset, 0) })
+
+	waitForPath(t, r, dataset, true, "after a restart")
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := os.WriteFile(filepath.Join(dataset, "f"), []byte("x"), 0o600); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+		if got, _ := buf.Drain(0, []string{dataset}); len(got) > 0 {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("%s is listed but was never marked after the restart", dataset)
+}

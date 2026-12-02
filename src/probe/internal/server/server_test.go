@@ -117,6 +117,7 @@ func TestEventsDrain_ReturnsEventsAndCursor(t *testing.T) {
 	for range 3 {
 		opts.Buffer.Add(events.Event{Process: "p", Path: "/data/file", Op: "read", At: now})
 	}
+	opts.Buffer.NoteOverflow()
 	h := buildServer(opts).Handler()
 
 	w := doGet(t, h, "/events/drain")
@@ -124,9 +125,10 @@ func TestEventsDrain_ReturnsEventsAndCursor(t *testing.T) {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
 	var resp struct {
-		Events  []events.Event `json:"events"`
-		NextSeq uint64         `json:"next_seq"`
-		Dropped uint64         `json:"dropped"`
+		Events    []events.Event `json:"events"`
+		NextSeq   uint64         `json:"next_seq"`
+		Dropped   uint64         `json:"dropped"`
+		Overflows uint64         `json:"overflows"`
 	}
 	mustDecodeJSON(t, w, &resp)
 	if len(resp.Events) != 3 {
@@ -134,6 +136,9 @@ func TestEventsDrain_ReturnsEventsAndCursor(t *testing.T) {
 	}
 	if resp.NextSeq != 3 {
 		t.Errorf("next_seq = %d, want 3", resp.NextSeq)
+	}
+	if resp.Overflows != 1 {
+		t.Errorf("overflows = %d, want 1", resp.Overflows)
 	}
 }
 
@@ -1279,6 +1284,9 @@ func TestHandleMetrics_BufferStats(t *testing.T) {
 	}
 	if _, ok := body["dropped_events"]; !ok {
 		t.Error("dropped_events missing from /metrics")
+	}
+	if _, ok := body["queue_overflows"]; !ok {
+		t.Error("queue_overflows missing from /metrics")
 	}
 }
 

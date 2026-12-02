@@ -49,6 +49,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	// marks go on is still reported.
 	mountChanged := watchMountinfo(ctx, r.mountinfoPath, r.mountPollInterval, r.watchedFSType, r.log)
 	r.applyPaths(fd, r.WatchPaths())
+	// After a restart the table predates mounts made during the backoff, and
+	// the fresh baseline already contains them, so no change would report them.
+	r.Resync()
 
 	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
 	if err != nil {
@@ -98,12 +101,16 @@ func (r *Runner) Run(ctx context.Context) error {
 			}
 			return fmt.Errorf("fanotify read: %w", err)
 		}
-		r.processEvents(readBuf[:bytesRead])
+		if err := r.processEvents(readBuf[:bytesRead]); err != nil {
+			return err
+		}
 	}
 }
 
-// markEvents is the mask every watch path is marked with.
-const markEvents = unix.FAN_ACCESS | unix.FAN_MODIFY | unix.FAN_CLOSE_WRITE
+// markEvents is the mask every watch path is marked with. FAN_ONDIR makes a
+// readdir post FAN_ACCESS on the directory: a walk (find, a media scan) can
+// wake a pool without reading a single file (#613).
+const markEvents = unix.FAN_ACCESS | unix.FAN_MODIFY | unix.FAN_CLOSE_WRITE | unix.FAN_ONDIR
 
 // applyPaths marks each path on the fanotify fd, at Run start.
 func (r *Runner) applyPaths(fd int, paths []string) {
@@ -178,7 +185,9 @@ func (r *Runner) remarkPaths(fd int) {
 	r.log.Debug("fanotify watch paths", "paths", paths)
 }
 
-func (r *Runner) processEvents(data []byte) {
+// processEvents fails on a record it cannot parse: the rest of the batch, and
+// each later one, would be lost the same way, so the sensor has to fail visibly.
+func (r *Runner) processEvents(data []byte) error {
 	r.mu.RLock()
 	byDataset := r.byDataset
 	r.mu.RUnlock()
@@ -186,18 +195,23 @@ func (r *Runner) processEvents(data []byte) {
 	for offset := 0; offset+metaSize <= len(data); {
 		meta := (*unix.FanotifyEventMetadata)(unsafe.Pointer(&data[offset]))
 		if meta.Vers != unix.FANOTIFY_METADATA_VERSION {
-			r.log.Warn("unexpected fanotify metadata version", "vers", meta.Vers)
-			return
+			// The fd field cannot be trusted in a layout we do not know, so
+			// nothing in this batch is closed: a wrong close is worse than a leak.
+			return fmt.Errorf("fanotify metadata version %d, want %d", meta.Vers, unix.FANOTIFY_METADATA_VERSION)
 		}
 		eventLen := int(meta.Event_len)
 		if eventLen < metaSize {
-			return
+			if meta.Fd >= 0 {
+				unix.Close(int(meta.Fd))
+			}
+			return fmt.Errorf("fanotify event length %d is shorter than its metadata (%d)", eventLen, metaSize)
 		}
 		offset += eventLen
 
 		eventFD := int(meta.Fd)
 		if eventFD < 0 {
 			if meta.Mask&unix.FAN_Q_OVERFLOW != 0 {
+				r.buf.NoteOverflow()
 				r.log.Warn("fanotify queue overflowed; events were lost")
 			}
 			continue
@@ -226,6 +240,7 @@ func (r *Runner) processEvents(data []byte) {
 		}
 		r.buf.Add(r.attributedEvent(pid, path, op, now))
 	}
+	return nil
 }
 
 // hostPath places raw in the host's namespace (#454). The mount id comes from

@@ -305,14 +305,16 @@ export type ProbeMetrics = {
 	event_buffer_size: number;
 	event_buffer_capacity: number;
 	dropped_events: number; // events evicted before any drain read them
+	queue_overflows?: number; // kernel queue overflows: events lost before the buffer; absent before #613
 };
 
 // DrainResult is the envelope returned by /events/drain: the events newer than
-// the requested cursor, the next cursor to pass, and the lifetime drop count.
+// the requested cursor, the next cursor to pass, and the lifetime loss counts.
 export type DrainResult = {
 	events: ProbeEvent[];
 	next_seq: number;
 	dropped: number;
+	overflows?: number; // absent from a probe older than #613
 };
 
 // ZfsActivity is one observation of a ZFS maintenance task running on a pool.

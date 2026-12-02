@@ -120,6 +120,7 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		"event_buffer_size":     s.buf.Count(),
 		"event_buffer_capacity": s.buf.Capacity(),
 		"dropped_events":        s.buf.Dropped(),
+		"queue_overflows":       s.buf.Overflows(),
 	})
 }
 
