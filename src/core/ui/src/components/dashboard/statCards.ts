@@ -52,9 +52,10 @@ export function livePower(fleet: FleetPower, disks: Disk[]): PowerFigure {
 	const present = new Set(disks.filter(d => d.present !== false && d.current_tier !== 'unsupported').map(d => d.id));
 	const priced = fleet.drives.filter(d => present.has(d.disk_id) && d.now.watts !== null);
 	if (priced.length === 0) {
-		// Profiled drives with no current reading are a stopped or paused probe, not missing wattage.
-		const live = fleet.drives.some(d => present.has(d.disk_id));
-		return { value: '—', note: live ? 'no live reading' : 'no wattage data', estimated: false };
+		const waitingForReading = fleet.drives.some(
+			d => present.has(d.disk_id) && d.now.reading === null && !d.totals.caveats.includes('no_profile'),
+		);
+		return { value: '—', note: waitingForReading ? 'no live reading' : 'no wattage data', estimated: false };
 	}
 	const watts = priced.reduce((sum, d) => sum + (d.now.watts ?? 0), 0);
 	const lowerBound = priced.some(d => d.now.lower_bound);
