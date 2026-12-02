@@ -517,6 +517,27 @@ Leave it a day, then send its output with `events-$P.txt` and, once the drives
 are awake, `zpool history -il $P` for the same hours. Look for flushes with no
 command or event nearby to investigate as possible background work.
 
+## 22. `zpool status -t` during a trim — #620
+
+| | |
+|---|---|
+| Source | **The rig** — a trim can be started on demand |
+| Wakes drives | **No** on the rig. On the array a trim is disk I/O by definition |
+| Run as | root |
+
+The probe always runs `zpool status -LP -t`, and `parseScanState` matches an
+active trim by `trimmed, started at`, the wording in the OpenZFS source. Capture
+it running, suspended and finished:
+
+```sh
+zpool trim -r 1M pool2; sleep 5; zpool status -LP -t pool2
+zpool trim -s pool2; zpool status -LP -t pool2
+zpool trim pool2; zpool wait -t trim pool2; zpool status -LP -t pool2
+```
+
+Only leaves that support TRIM print the annotation, so the rig's virtual disks
+may need discard enabled.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

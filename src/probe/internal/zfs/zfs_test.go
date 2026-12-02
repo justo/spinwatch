@@ -41,6 +41,30 @@ func TestParseScanState(t *testing.T) {
 	  sda       ONLINE       0     0     0  (trimming)`,
 			want: []Kind{Trim},
 		},
+		// String literals, not fixtures: zpool status -t during a trim has not
+		// been captured (#620), so these are the source's wording.
+		{
+			name: "-t: active trim",
+			status: `	NAME        STATE     READ WRITE CKSUM
+	tank        ONLINE       0     0     0
+	  sda       ONLINE       0     0     0  (12% trimmed, started at Mon Jun  9 04:13:45 2026)`,
+			want: []Kind{Trim},
+		},
+		{
+			name:   "-t: suspended trim does not match",
+			status: `	  sda       ONLINE       0     0     0  (12% trimmed, suspended, started at Mon Jun  9 04:13:45 2026)`,
+			want:   nil,
+		},
+		{
+			name:   "-t: completed trim does not match",
+			status: `	  sda       ONLINE       0     0     0  (100% trimmed, completed at Mon Jun  9 04:13:45 2026)`,
+			want:   nil,
+		},
+		{
+			name:   "-t: untrimmed does not match",
+			status: `	  sda       ONLINE       0     0     0  (untrimmed)`,
+			want:   nil,
+		},
 		{
 			name: "healthy idle pool",
 			status: `  pool: tank

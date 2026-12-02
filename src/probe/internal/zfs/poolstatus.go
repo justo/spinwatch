@@ -311,7 +311,11 @@ func parseScanState(status string) []Kind {
 			add(Rebuild)
 		case strings.Contains(lower, "resilver in progress"), strings.Contains(lower, "resilvering"):
 			add(Resilver)
-		case strings.Contains(lower, "(trimming)"), strings.Contains(lower, "trim in progress"):
+		// The probe always passes -t, under which an active trim reads
+		// "(N% trimmed, started at …)"; "(trimming)" is the wording without it.
+		// UNVALIDATED(#620): the -t wording comes from the OpenZFS source, not a
+		// capture. If it differs, a running trim is never sampled, silently.
+		case strings.Contains(lower, "(trimming)"), strings.Contains(lower, "trimmed, started at"):
 			add(Trim)
 		case strings.Contains(lower, "(initializing)"), strings.Contains(lower, "initialize in progress"):
 			add(Initialize)
