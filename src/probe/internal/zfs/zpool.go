@@ -1,6 +1,7 @@
 package zfs
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -29,6 +30,9 @@ type StatusReader struct {
 	mu      sync.Mutex
 	latest  map[string]statusRead
 	flights map[string]*statusFlight
+	// A timed-out read whose child is still in the kernel keeps its pool here
+	// until reaped, so a hung pool never has two children (#614).
+	stuck map[string]<-chan struct{}
 }
 
 type statusRead struct {
@@ -54,6 +58,7 @@ func NewStatusReader() *StatusReader {
 		now:     time.Now,
 		latest:  map[string]statusRead{},
 		flights: map[string]*statusFlight{},
+		stuck:   map[string]<-chan struct{}{},
 	}
 }
 
@@ -68,6 +73,10 @@ func (r *StatusReader) refresh(pool string) (string, error) {
 func (r *StatusReader) read(pool string, notBefore time.Time) (string, error) {
 	for {
 		r.mu.Lock()
+		if _, ok := r.stuck[pool]; ok {
+			r.mu.Unlock()
+			return "", fmt.Errorf("%w: the last zpool status for %q has not exited", hostcmd.ErrHostTimeout, pool)
+		}
 		flight := r.flights[pool]
 		if flight == nil {
 			// Stamped at the start: a slow read describes the pool as it was then.
@@ -77,6 +86,9 @@ func (r *StatusReader) read(pool string, notBefore time.Time) (string, error) {
 			flight.out, flight.err = r.fetch(pool)
 			r.mu.Lock()
 			delete(r.flights, pool)
+			if abandoned, ok := errors.AsType[*hostcmd.AbandonedError](flight.err); ok {
+				r.holdUntilReaped(pool, abandoned.Reaped)
+			}
 			if flight.err != nil {
 				// A failed read must not leave the last good one standing in for it.
 				delete(r.latest, pool)
@@ -93,6 +105,17 @@ func (r *StatusReader) read(pool string, notBefore time.Time) (string, error) {
 			return flight.out, flight.err
 		}
 	}
+}
+
+// holdUntilReaped is called with r.mu held.
+func (r *StatusReader) holdUntilReaped(pool string, reaped <-chan struct{}) {
+	r.stuck[pool] = reaped
+	go func() {
+		<-reaped
+		r.mu.Lock()
+		delete(r.stuck, pool)
+		r.mu.Unlock()
+	}()
 }
 
 func (r *StatusReader) recent(pool string) (string, error) {

@@ -43,6 +43,16 @@ describe('recordMaintenance', () => {
 		expect(open(db)[0]).toMatchObject({ started_at: T, ended_at: T + 30 });
 	});
 
+	test('a pool whose status could not be read keeps its span open', () => {
+		const db = openMemoryDb();
+		recordMaintenance(db, 'pool2', new Map([['scrub', [T]]]));
+		expect(recordMaintenance(db, 'pool2', new Map(), { keepOpen: true })).toEqual({ opened: 0, closed: 0 });
+		expect(open(db)[0]).toMatchObject({ ended_at: null, last_seen_at: T });
+		recordMaintenance(db, 'pool2', new Map([['scrub', [T + 90]]]));
+		expect(open(db)).toHaveLength(1);
+		expect(open(db)[0]).toMatchObject({ started_at: T, ended_at: null, last_seen_at: T + 90 });
+	});
+
 	test('tracks concurrent kinds independently', () => {
 		const db = openMemoryDb();
 		recordMaintenance(

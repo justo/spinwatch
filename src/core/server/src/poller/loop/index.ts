@@ -10,7 +10,7 @@
 import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../../stream';
 import { ProbeHttpError } from '../probe-client';
-import type { ProbeClient, Drive, ProbeInfo } from '../probe-client';
+import type { ProbeClient, Drive, PoolHealth, ProbeInfo } from '../probe-client';
 import { StateTracker, type Transition } from '../state-machine';
 import { selectPrimary } from '../attribution';
 import { startSampler, readContinuousConfig, type SamplerHandle } from '../sampler';
@@ -458,10 +458,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			// (default off) — a six-hour scrub with no explanation is exactly what a
 			// default install should not have. One /zfs/activity call per pool per
 			// tick is cheap.
-			await recordMaintenanceForPools(
-				listed.map(p => p.name),
-				cfg.pollIntervalSeconds,
-			);
+			await recordMaintenanceForPools(listed, cfg.pollIntervalSeconds);
 			return { pools, at };
 		} catch (e) {
 			if (!ac.signal.aborted) poolsFetch.fail(e);
@@ -471,9 +468,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 	// Best-effort per pool: one unreadable pool must not cost the others their
 	// spans.
-	const recordMaintenanceForPools = async (poolNames: string[], windowSeconds: number) => {
+	const recordMaintenanceForPools = async (listed: PoolHealth[], windowSeconds: number) => {
 		const nowUnix = unixSeconds(new Date());
-		for (const pool of poolNames) {
+		for (const { name: pool, unreadable } of listed) {
 			try {
 				const activities = await probe.zfsActivity(nowUnix, Math.max(windowSeconds, 60), pool, ac.signal);
 				// Every sighting per kind, on the sample's own clock: the earliest opens a
@@ -486,7 +483,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					if (times) times.push(at);
 					else timesByKind.set(activity.kind, [at]);
 				}
-				recordMaintenance(db, pool, timesByKind);
+				recordMaintenance(db, pool, timesByKind, { keepOpen: unreadable === true });
 			} catch (e) {
 				if (!ac.signal.aborted) {
 					log.warn('maintenance sampling failed for pool', { pool, err: errString(e) });

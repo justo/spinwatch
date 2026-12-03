@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -259,28 +260,52 @@ func platformIdentity(device, kernelName string, identity map[string]platform.Di
 	return known, found
 }
 
-// handlePools reads health on demand — one `zpool status` per pool per request
-// — since the web service polls this each tick to alert on non-ONLINE pools. A
-// pool whose status cannot be read is listed as unreadable rather than failing
-// the response.
+// handlePools reads every pool at once and answers within poolsReadBudget,
+// under core's 5s request timeout: one hung `zpool status` (up to ~18s) must not
+// cost core every other pool's health. A pool not read by then, or whose read
+// failed, is listed as unreadable; a read still running fills the cache.
 func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
 	poolList := []Pool{}
 	if s.poolNamesFn != nil && s.poolStatusFn != nil {
-		for _, name := range s.poolNamesFn() {
-			status, err := s.poolStatusFn(name)
-			if err != nil {
+		type result struct {
+			status zfs.PoolStatus
+			err    error
+		}
+		names := s.poolNamesFn()
+		results := make([]chan result, len(names))
+		for i, name := range names {
+			results[i] = make(chan result, 1)
+			go func() {
+				status, err := s.poolStatusFn(name)
+				results[i] <- result{status, err}
+			}()
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), poolsReadBudget)
+		defer cancel()
+		for i, name := range names {
+			var res result
+			select {
+			case res = <-results[i]:
+			default:
+				select {
+				case res = <-results[i]:
+				case <-ctx.Done():
+					res.err = fmt.Errorf("not read within %v", poolsReadBudget)
+				}
+			}
+			if res.err != nil {
 				// Repeats collapse via logthrottle.
 				s.log.Warn("pool health read failed; pool listed as unreadable",
-					"pool", name, "err", err)
+					"pool", name, "err", res.err)
 				poolList = append(poolList, Pool{Name: name, Health: "UNKNOWN", Vdevs: []zfs.Vdev{}, Unreadable: true})
 				continue
 			}
 			poolList = append(poolList, Pool{
-				Name:       status.Name,
-				Health:     status.Health,
-				StatusText: status.StatusText,
-				ErrorsText: status.ErrorsText,
-				Vdevs:      status.Vdevs,
+				Name:       res.status.Name,
+				Health:     res.status.Health,
+				StatusText: res.status.StatusText,
+				ErrorsText: res.status.ErrorsText,
+				Vdevs:      res.status.Vdevs,
 			})
 		}
 	}
@@ -288,6 +313,9 @@ func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
 	s.log.Debug("pools query", "found", len(poolList))
 	writeJSON(w, poolList)
 }
+
+// A var so tests can shorten it.
+var poolsReadBudget = 4 * time.Second
 
 // handleSleep forces a drive into standby. Returns 204 on success, 400 for a
 // missing device parameter, 404 when the device is not one this probe manages,

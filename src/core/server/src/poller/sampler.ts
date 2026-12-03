@@ -206,13 +206,16 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 			});
 			dropped = result.dropped;
 		}
-		if ((result.overflows ?? 0) > overflows) {
+		const overflowCount = result.overflows ?? 0;
+		// A probe restart zeroes its counter; what it counts since then is all new.
+		const overflowBase = overflowCount < overflows ? 0 : overflows;
+		if (overflowCount > overflowBase) {
 			log.warn('probe capture queue overflowed; file activity was lost before it reached the buffer', {
-				overflows: result.overflows,
-				since_last: (result.overflows ?? 0) - overflows,
+				overflows: overflowCount,
+				since_last: overflowCount - overflowBase,
 			});
-			overflows = result.overflows ?? 0;
 		}
+		overflows = overflowCount;
 
 		const nowUnix = Math.floor(Date.now() / 1_000);
 		const disabled = disabledPools(db);

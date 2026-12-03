@@ -28,10 +28,13 @@ export type MaintenanceSpan = {
 // the request, so a kind can still be reported for up to a window after it
 // stopped — stamping "now" here would put that lag straight back into the span
 // end this module exists to keep honest.
+// `keepOpen` is for a pool whose `zpool status` could not be read: no sighting
+// there says nothing about whether a scrub stopped.
 export function recordMaintenance(
 	db: Database,
 	pool: string,
 	seen: Map<string, number[]>,
+	opts: { keepOpen?: boolean } = {},
 ): { opened: number; closed: number } {
 	let opened = 0;
 	let closed = 0;
@@ -74,7 +77,7 @@ export function recordMaintenance(
 		}
 
 		for (const row of open) {
-			if (seen.has(row.kind)) continue;
+			if (opts.keepOpen || seen.has(row.kind)) continue;
 			db.prepare('UPDATE maintenance_spans SET ended_at = ? WHERE id = ?').run(row.last_seen_at, row.id);
 			closed++;
 		}
