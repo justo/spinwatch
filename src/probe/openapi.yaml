@@ -1061,9 +1061,16 @@ components:
           example: /mnt/tank/shared/projects/file.dat
         op:
           type: string
-          enum: [read, write]
-          description: Whether the file was read or written.
+          enum: [read, write, list]
+          description: |
+            Whether the file was read or written, or a directory listed. A
+            process's first listing on a mount is reported at once; later ones
+            are batched into one event per 10s, which `dirs` counts.
           example: read
+        dirs:
+          type: integer
+          description: Directory listings a `list` event stands for; omitted otherwise.
+          example: 1200
         at:
           type: string
           format: date-time

@@ -177,7 +177,7 @@ Query the sliding event window around a wake time.
 ]
 ```
 
-`container_id` is omitted for non-container processes. Each event also carries best-effort enrichment fields captured at event time: `command_line`, `parent_pid`, `parent_process`, `user_id`, `cgroup_path`, `runtime`.
+`op` is `read`, `write` or `list`. A `list` event is a directory listing: a process's first on a mount is reported at once, later ones in one event per 10s whose `dirs` counts them, so a scan costs a handful of events and still names who started it. `container_id` is omitted for non-container processes. Each event also carries best-effort enrichment fields captured at event time: `command_line`, `parent_pid`, `parent_process`, `user_id`, `cgroup_path`, `runtime`.
 
 ### `GET /zfs/activity`
 

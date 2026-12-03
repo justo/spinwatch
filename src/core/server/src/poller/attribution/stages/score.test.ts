@@ -16,6 +16,7 @@ function group(over: Partial<AttributionGroup> = {}): AttributionGroup {
 		dataset: null,
 		readCount: 1,
 		writeCount: 0,
+		dirCount: 0,
 		firstUnix: WAKE_UNIX,
 		lastUnix: WAKE_UNIX,
 		enrichmentSource: null,

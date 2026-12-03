@@ -130,6 +130,7 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 		activeSeconds: s.active_seconds,
 		readCount: s.read_count,
 		writeCount: s.write_count,
+		dirCount: s.dir_count ?? 0,
 		open: s.open === 1,
 		wokeDisk: s.woke_disk === 1,
 		scheduled: toScheduledMatch(s.scheduled),
@@ -174,6 +175,7 @@ function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | TimelineC
 		activeSeconds: w.last_event_at - w.first_event_at,
 		readCount: w.read_count,
 		writeCount: w.write_count,
+		dirCount: w.dir_count ?? 0,
 		fromWake: true,
 	};
 }

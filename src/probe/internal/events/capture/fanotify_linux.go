@@ -4,6 +4,7 @@ package capture
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -92,6 +93,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			return fmt.Errorf("epoll_wait: %w", err)
 		}
 		if readable == 0 {
+			r.flushListings(time.Now())
 			continue
 		}
 		bytesRead, err := unix.Read(fd, readBuf)
@@ -104,12 +106,19 @@ func (r *Runner) Run(ctx context.Context) error {
 		if err := r.processEvents(readBuf[:bytesRead]); err != nil {
 			return err
 		}
+		r.flushListings(time.Now())
+	}
+}
+
+func (r *Runner) flushListings(now time.Time) {
+	for _, batch := range r.listings.due(now) {
+		r.buf.Add(batch)
 	}
 }
 
 // markEvents is the mask every watch path is marked with. FAN_ONDIR makes a
 // readdir post FAN_ACCESS on the directory: a walk (find, a media scan) can
-// wake a pool without reading a single file (#613).
+// wake a pool without reading a single file (#613). listings.go throttles them.
 const markEvents = unix.FAN_ACCESS | unix.FAN_MODIFY | unix.FAN_CLOSE_WRITE | unix.FAN_ONDIR
 
 // applyPaths marks each path on the fanotify fd, at Run start.
@@ -217,12 +226,15 @@ func (r *Runner) processEvents(data []byte) error {
 			continue
 		}
 
-		path, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", eventFD))
-		if err == nil {
-			path = r.hostPath(eventFD, int(meta.Pid), path, byDataset)
+		if isDir(eventFD) {
+			r.listDir(eventFD, int(meta.Pid), byDataset)
+			unix.Close(eventFD)
+			continue
 		}
+
+		path, err := r.eventPath(eventFD, int(meta.Pid), byDataset)
 		unix.Close(eventFD)
-		if err != nil || strings.HasPrefix(path, "/proc/") {
+		if err != nil {
 			continue
 		}
 
@@ -241,6 +253,46 @@ func (r *Runner) processEvents(data []byte) error {
 		r.buf.Add(r.attributedEvent(pid, path, op, now))
 	}
 	return nil
+}
+
+// The kernel does not set FAN_ONDIR in a non-FID group's event mask.
+func isDir(fd int) bool {
+	var st unix.Stat_t
+	return unix.Fstat(fd, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR
+}
+
+func (r *Runner) eventPath(eventFD, pid int, byDataset map[string][]hostMount) (string, error) {
+	raw, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", eventFD))
+	if err != nil {
+		return "", err
+	}
+	if strings.HasPrefix(raw, "/proc/") {
+		return "", errProcPath
+	}
+	return r.hostPath(eventFD, pid, raw, byDataset), nil
+}
+
+var errProcPath = errors.New("event on /proc")
+
+// listDir resolves a path only for the read a "list" event will name; the
+// rest of a scan costs an fstat and a statx each.
+func (r *Runner) listDir(eventFD, pid int, byDataset map[string][]hostMount) {
+	mnt, _ := mountOf(eventFD)
+	key := listingKey{pid: pid, mount: mnt.key}
+	var path string
+	if r.listings.needsPath(key) {
+		var err error
+		if path, err = r.eventPath(eventFD, pid, byDataset); err != nil {
+			return
+		}
+	}
+	now := time.Now()
+	first, ok := r.listings.add(key, path, now, func() events.Event {
+		return r.attributedEvent(pid, path, "list", now)
+	})
+	if ok {
+		r.buf.Add(first)
+	}
 }
 
 // hostPath places raw in the host's namespace (#454). The mount id comes from

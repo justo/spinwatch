@@ -19,8 +19,10 @@ type Event struct {
 	ContainerID   string    `json:"container_id,omitempty"`
 	ContainerName string    `json:"container_name,omitempty"`
 	Path          string    `json:"path"`
-	Op            string    `json:"op"` // "read" or "write"
+	Op            string    `json:"op"` // "read", "write" or "list"
 	At            time.Time `json:"at"`
+	// Dirs is how many directory reads a "list" event stands for.
+	Dirs int `json:"dirs,omitempty"`
 
 	// Enrichment signals (#53) — all optional, populated when readable.
 	CommandLine   string `json:"command_line,omitempty"`

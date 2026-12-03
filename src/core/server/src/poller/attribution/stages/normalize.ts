@@ -15,7 +15,8 @@ export function normalize(events: ProbeEvent[], ctx: PipelineContext): Normalize
 		path: e.path,
 		// Events from probes that predate op tagging count as writes — the only op
 		// they could observe.
-		op: e.op === 'read' ? 'read' : 'write',
+		op: e.op === 'read' || e.op === 'list' ? e.op : 'write',
+		dirs: e.op === 'list' ? (e.dirs ?? 1) : 0,
 		atUnix: Math.floor(new Date(e.at).getTime() / 1000),
 		dataset: resolveDataset(e.path, ctx.mountTable),
 		commandLine: e.command_line ?? '',

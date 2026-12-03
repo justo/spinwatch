@@ -90,6 +90,7 @@ export interface SessionSpan {
 	activeSeconds: number;
 	readCount: number;
 	writeCount: number;
+	dirCount: number;
 	wokeDisk: boolean;
 	pool: string;
 	/** Null when a cluster spans datasets — there is no one answer to give. */
@@ -112,6 +113,7 @@ export function sessionFromDatum(datum: unknown): SessionSpan | null {
 		activeSeconds: sessions.reduce((n, s) => n + s.activeSeconds, 0),
 		readCount: sessions.reduce((n, s) => n + s.readCount, 0),
 		writeCount: sessions.reduce((n, s) => n + s.writeCount, 0),
+		dirCount: sessions.reduce((n, s) => n + (s.dirCount ?? 0), 0),
 		wokeDisk: sessions.some(s => !!s.wokeDisk),
 		pool: sessions[0].pool,
 		dataset: datasets.size === 1 ? sessions[0].dataset : null,

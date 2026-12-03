@@ -20,7 +20,8 @@ export function group(events: EnrichedEvent[], _ctx: PipelineContext): Attributi
 
 		const existing = groups.get(key);
 		if (existing) {
-			if (e.op === 'read') existing.readCount++;
+			if (e.op === 'list') existing.dirCount += e.dirs;
+			else if (e.op === 'read') existing.readCount++;
 			else existing.writeCount++;
 			if (e.atUnix < existing.firstUnix) existing.firstUnix = e.atUnix;
 			if (e.atUnix > existing.lastUnix) existing.lastUnix = e.atUnix;
@@ -33,7 +34,8 @@ export function group(events: EnrichedEvent[], _ctx: PipelineContext): Attributi
 				pid: e.pid,
 				dataset: e.dataset,
 				readCount: e.op === 'read' ? 1 : 0,
-				writeCount: e.op === 'read' ? 0 : 1,
+				writeCount: e.op === 'write' ? 1 : 0,
+				dirCount: e.dirs,
 				firstUnix: e.atUnix,
 				lastUnix: e.atUnix,
 				enrichmentSource: e.enrichmentSource,

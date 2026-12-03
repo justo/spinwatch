@@ -93,6 +93,7 @@ export type WakeOnlyRow = {
 	last_event_at: number;
 	read_count: number;
 	write_count: number;
+	dir_count: number;
 	confidence: string;
 	detail: string | null;
 	known_cause: string | null;
@@ -109,7 +110,7 @@ export function queryWakeOnlyAttributions(
 ): WakeOnlyRow[] {
 	let q = `SELECT a.id, a.source, a.process_name, a.raw_process_name, a.identity_id,
                     a.container_id, a.container_name, a.pool, a.dataset,
-                    a.first_event_at, a.last_event_at, a.read_count, a.write_count,
+                    a.first_event_at, a.last_event_at, a.read_count, a.write_count, a.dir_count,
                     a.confidence, a.detail,
                     i.known_cause, i.container_image, i.compose_project, i.compose_service
              FROM wake_attributions a

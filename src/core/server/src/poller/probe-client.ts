@@ -48,7 +48,9 @@ export type ProbeEvent = {
 	container_id?: string;
 	container_name?: string;
 	path: string;
-	op?: 'read' | 'write'; // absent on probes that predate op tagging
+	op?: 'read' | 'write' | 'list'; // absent on probes that predate op tagging
+	// How many directory listings a 'list' event stands for.
+	dirs?: number;
 	at: string; // RFC3339 timestamp from Go time.Time
 	// Enrichment signals (#53) — all optional/best-effort, absent on older probes.
 	command_line?: string;

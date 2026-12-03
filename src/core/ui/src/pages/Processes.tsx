@@ -22,6 +22,7 @@ type SortKey =
 	| 'sessions'
 	| 'reads'
 	| 'writes'
+	| 'dirs'
 	| 'pools'
 	| 'first_seen'
 	| 'last_seen';
@@ -41,6 +42,7 @@ const COLUMNS: Column[] = [
 	{ key: 'sessions', label: 'Events', num: true, value: r => r.sessions },
 	{ key: 'reads', label: 'Reads', num: true, value: r => r.reads },
 	{ key: 'writes', label: 'Writes', num: true, value: r => r.writes },
+	{ key: 'dirs', label: 'Dirs', num: true, value: r => r.dirs ?? 0 },
 	{ key: 'pools', label: 'Pools', value: r => (r.pools.length ? r.pools.join(', ') : null) },
 	{ key: 'first_seen', label: 'First seen', num: true, value: r => r.first_seen },
 	{ key: 'last_seen', label: 'Last seen', num: true, value: r => r.last_seen },
@@ -204,6 +206,9 @@ export default function Processes() {
 											</td>
 											<td data-label="Writes" className="sw-table__num sw-mono">
 												{r.writes.toLocaleString()}
+											</td>
+											<td data-label="Dirs" className="sw-table__num sw-mono">
+												{(r.dirs ?? 0).toLocaleString()}
 											</td>
 											<td data-label="Pools" className={r.pools.length ? 'sw-mono' : 'sw-fg-3'}>
 												{r.pools.length ? r.pools.join(', ') : '—'}

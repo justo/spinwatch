@@ -39,6 +39,7 @@ export type IdentityActivity = {
 	wakes: number;
 	reads: number;
 	writes: number;
+	dirs: number;
 	// Distinct pools this identity has touched, for the panel's header line.
 	pools: string[];
 	firstActivityAt: number | null;
@@ -114,6 +115,7 @@ function activityOf(db: Database, scope: Scope): IdentityActivity {
 			`SELECT COUNT(*) AS sessions,
               COALESCE(SUM(read_count), 0)  AS reads,
               COALESCE(SUM(write_count), 0) AS writes,
+              COALESCE(SUM(dir_count), 0)   AS dirs,
               MIN(started_at) AS first_at,
               MAX(ended_at)   AS last_at
          FROM io_sessions WHERE ${scope.where}`,
@@ -150,6 +152,7 @@ function activityOf(db: Database, scope: Scope): IdentityActivity {
 		wakes: Number(w.wakes ?? 0),
 		reads: Number(s.reads ?? 0),
 		writes: Number(s.writes ?? 0),
+		dirs: Number(s.dirs ?? 0),
 		pools,
 		firstActivityAt: bounds(s.first_at ?? null, w.first_at ?? null, Math.min),
 		lastActivityAt: bounds(s.last_at ?? null, w.last_at ?? null, Math.max),
@@ -188,6 +191,7 @@ export type IdentityEvent = {
 	activeSeconds: number;
 	readCount: number;
 	writeCount: number;
+	dirCount: number;
 	wokeDisk: boolean;
 	identityId: number;
 };
@@ -197,7 +201,7 @@ function eventsOf(db: Database, scope: Scope, limit: number): IdentityEvent[] {
 	const rows = db
 		.prepare(
 			`SELECT s.id, s.identity_id, s.pool, s.dataset, s.started_at, s.ended_at, s.open,
-              s.active_seconds, s.read_count, s.write_count, ${WOKE_DISK_SQL}
+              s.active_seconds, s.read_count, s.write_count, s.dir_count, ${WOKE_DISK_SQL}
          FROM io_sessions s
         WHERE s.${scope.where}
         ORDER BY s.started_at DESC
@@ -215,6 +219,7 @@ function eventsOf(db: Database, scope: Scope, limit: number): IdentityEvent[] {
 		activeSeconds: Number(r.active_seconds ?? 0),
 		readCount: Number(r.read_count ?? 0),
 		writeCount: Number(r.write_count ?? 0),
+		dirCount: Number(r.dir_count ?? 0),
 		wokeDisk: r.woke_disk === 1,
 	}));
 }
@@ -244,6 +249,7 @@ export type IdentityListRow = {
 	sessions: number;
 	reads: number;
 	writes: number;
+	dirs: number;
 	pools: string[];
 };
 
@@ -259,10 +265,12 @@ export function listIdentities(db: Database, name?: string): IdentityListRow[] {
               i.known_cause, i.container_name,
               i.compose_project, i.compose_service, i.first_seen, i.last_seen,
               COALESCE(w.wakes, 0) AS wakes, COALESCE(s.sessions, 0) AS sessions,
-              COALESCE(s.reads, 0) AS reads, COALESCE(s.writes, 0) AS writes
+              COALESCE(s.reads, 0) AS reads, COALESCE(s.writes, 0) AS writes,
+              COALESCE(s.dirs, 0) AS dirs
          FROM attribution_identities i
          LEFT JOIN (SELECT identity_id, COUNT(*) AS sessions,
-                           SUM(read_count) AS reads, SUM(write_count) AS writes
+                           SUM(read_count) AS reads, SUM(write_count) AS writes,
+                           SUM(dir_count) AS dirs
                       FROM io_sessions WHERE ${historyFilter} GROUP BY identity_id) s
                 ON s.identity_id = i.id
          LEFT JOIN (SELECT identity_id, COUNT(DISTINCT wake_event_id) AS wakes
@@ -306,6 +314,7 @@ export type ProcessGroupRow = {
 	sessions: number;
 	reads: number;
 	writes: number;
+	dirs: number;
 	pools: string[];
 };
 
@@ -341,6 +350,7 @@ export function listProcessGroups(db: Database): ProcessGroupRow[] {
 				sessions: 0,
 				reads: 0,
 				writes: 0,
+				dirs: 0,
 				pools: [],
 			};
 			groups.set(name, g);
@@ -349,6 +359,7 @@ export function listProcessGroups(db: Database): ProcessGroupRow[] {
 		g.sessions += r.sessions;
 		g.reads += r.reads;
 		g.writes += r.writes;
+		g.dirs += r.dirs;
 		g.first_seen = Math.min(g.first_seen, r.first_seen);
 		g.last_seen = Math.max(g.last_seen, r.last_seen);
 		addUnique(g.raw_processes, r.raw_process);

@@ -77,6 +77,7 @@ function Events({ events, hour12 }: { events: IdentityEvent[]; hour12: boolean }
 					<th>Active</th>
 					<th>Reads</th>
 					<th>Writes</th>
+					<th>Dirs listed</th>
 					<th>Pool</th>
 					<th>Dataset</th>
 				</tr>
@@ -103,6 +104,9 @@ function Events({ events, hour12 }: { events: IdentityEvent[]; hour12: boolean }
 						</td>
 						<td className="sw-mono" data-label="Writes">
 							{i.writeCount.toLocaleString()}
+						</td>
+						<td className="sw-mono" data-label="Dirs listed">
+							{(i.dirCount ?? 0).toLocaleString()}
 						</td>
 						<td className="sw-mono" data-label="Pool">
 							<PoolTag pool={i.pool} />

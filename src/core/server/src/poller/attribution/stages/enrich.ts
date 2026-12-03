@@ -44,7 +44,8 @@ export function enrich(events: NormalizedEvent[], ctx: PipelineContext): Enriche
 			runtime: e.runtime,
 			userId: e.userId,
 			path: e.path,
-			op: e.op,
+			// A listing is a read to every signature.
+			op: e.op === 'write' ? 'write' : 'read',
 		});
 
 		if (match) {

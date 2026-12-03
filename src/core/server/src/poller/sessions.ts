@@ -64,6 +64,7 @@ export class SessionTable {
 				existing.ended_at = Math.max(existing.ended_at, g.lastUnix);
 				existing.read_count += g.readCount;
 				existing.write_count += g.writeCount;
+				existing.dir_count += g.dirCount;
 				existing.sample_count += 1;
 				existing.active_seconds += this.activeContribution(g);
 				dirty.push(existing);
@@ -126,6 +127,7 @@ export class SessionTable {
 			ended_at: g.lastUnix,
 			read_count: g.readCount,
 			write_count: g.writeCount,
+			dir_count: g.dirCount,
 			sample_count: 1,
 			active_seconds: this.activeContribution(g),
 			open: true,

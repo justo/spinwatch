@@ -168,6 +168,15 @@ function RelationNote({ relation }: { relation: WakeAttribution['relation'] }) {
 	);
 }
 
+function fileEvents(a: WakeAttribution) {
+	const parts = [
+		a.read_count > 0 && `${a.read_count}r`,
+		a.write_count > 0 && `${a.write_count}w`,
+		(a.dir_count ?? 0) > 0 && `${a.dir_count} dirs`,
+	].filter(Boolean);
+	return parts.length ? parts.join(' · ') : '—';
+}
+
 function AttrRow({ a, smbWake }: { a: WakeAttribution; smbWake: WakeEvent | null }) {
 	const conf = a.confidence ?? 'unknown';
 	return (
@@ -213,10 +222,7 @@ function AttrRow({ a, smbWake }: { a: WakeAttribution; smbWake: WakeEvent | null
 				{a.pool ?? '—'}
 			</td>
 			<td style={{ fontSize: 12 }} data-label="File events">
-				{a.read_count > 0 && <span>{a.read_count}r</span>}
-				{a.read_count > 0 && a.write_count > 0 && ' · '}
-				{a.write_count > 0 && <span>{a.write_count}w</span>}
-				{a.read_count === 0 && a.write_count === 0 && '—'}
+				{fileEvents(a)}
 			</td>
 			<td style={{ fontSize: 12 }} data-label="Confidence">
 				<span style={{ color: CONF_COLOR[conf] }}>{conf}</span>

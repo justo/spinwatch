@@ -191,6 +191,7 @@ describe('persistence wiring', () => {
 			ended_at: 200,
 			read_count: 5,
 			write_count: 0,
+			dir_count: 0,
 			sample_count: 1,
 			active_seconds: 100,
 			open: false,

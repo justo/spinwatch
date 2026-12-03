@@ -251,6 +251,7 @@ describe('io_sessions helpers (#84)', () => {
 			dataset: 'tank/shared',
 			read_count: 1,
 			write_count: 0,
+			dir_count: 0,
 			sample_count: 1,
 			active_seconds: 1,
 			open: true,
@@ -278,6 +279,7 @@ describe('io_sessions helpers (#84)', () => {
 		flushIoSessions(db, [s]);
 		s.ended_at = 1060;
 		s.read_count = 5;
+		s.dir_count = 300;
 		s.open = false;
 		flushIoSessions(db, [s]);
 		const count = (db.prepare('SELECT COUNT(*) AS n FROM io_sessions').get() as { n: number }).n;
@@ -285,10 +287,12 @@ describe('io_sessions helpers (#84)', () => {
 		const row = db.prepare('SELECT * FROM io_sessions WHERE id=?').get(s.id) as {
 			ended_at: number;
 			read_count: number;
+			dir_count: number;
 			open: number;
 		};
 		expect(row.ended_at).toBe(1060);
 		expect(row.read_count).toBe(5);
+		expect(row.dir_count).toBe(300);
 		expect(row.open).toBe(0);
 	});
 

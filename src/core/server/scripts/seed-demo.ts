@@ -814,6 +814,7 @@ const ses = (
 		ended_at: ended_at ?? now,
 		read_count: 12,
 		write_count: 4,
+		dir_count: 0,
 		sample_count: 6,
 		active_seconds: Math.round(((ended_at ?? now) - started_at) * 0.4),
 		open: ended_at === null,
@@ -845,6 +846,13 @@ flushIoSessions(db, [
 		composeService: 'pgvecto',
 	}),
 	ses('restic', 'backup', 'backup', 'backup/snapshots', BACKUP_FIRED + 20, BACKUP_FIRED + 5400),
+	// A nightly index walk: listings only, no file read (#613).
+	{
+		...ses('updatedb.plocate', '', 'tank', 'tank/shared', now - 3 * H, now - 3 * H + 1500),
+		read_count: 0,
+		write_count: 0,
+		dir_count: 18_400,
+	},
 	// A scheduled cloud sync that spun the pool up: violet bar, orange rim.
 	ses('rclone', '', 'tank', 'tank/shared', CLOUDSYNC_FIRED + 20, CLOUDSYNC_FIRED + 2400, RCLONE_IDENTITY),
 	ses('rclone', '', 'tank', 'tank/shared', CLOUDSYNC_BY_HAND + 3, CLOUDSYNC_BY_HAND + 900),

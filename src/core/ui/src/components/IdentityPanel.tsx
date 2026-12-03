@@ -48,6 +48,12 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 					<b>{session.writeCount.toLocaleString()}</b>
 					<span>write events</span>
 				</div>
+				{session.dirCount > 0 && (
+					<div>
+						<b>{session.dirCount.toLocaleString()}</b>
+						<span>dirs listed</span>
+					</div>
+				)}
 			</div>
 			{session.count > 1 && (
 				<div className="sw-detail-field-note">

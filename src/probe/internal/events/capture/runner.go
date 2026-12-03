@@ -59,8 +59,9 @@ type Runner struct {
 
 	resync chan struct{}
 
-	// hostPaths is only touched by processEvents on the Run goroutine.
+	// hostPaths and listings are only touched on the Run goroutine.
 	hostPaths *hostPaths
+	listings  *listings
 
 	// Coalescing state — only touched by processEvents on the Run goroutine,
 	// so no locking is needed.
@@ -91,6 +92,7 @@ func NewRunner(buf *events.Buffer, mountTable map[string]string, rediscover func
 		mountinfoPath:     defaultMountinfoPath,
 		resync:            make(chan struct{}, 1),
 		hostPaths:         newHostPaths(),
+		listings:          newListings(listingWindow),
 	}
 	r.setMountTable(mountTable)
 	return r

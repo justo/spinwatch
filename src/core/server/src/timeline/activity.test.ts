@@ -43,6 +43,7 @@ function session(p: Partial<IoSession> & { started_at: number; ended_at: number 
 		dataset: 'tank/shared',
 		read_count: 1,
 		write_count: 0,
+		dir_count: 0,
 		sample_count: 1,
 		active_seconds: 1,
 		open: false,

@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -376,7 +378,7 @@ func TestProcessEventsFailsOnAnUnknownMetadataVersion(t *testing.T) {
 }
 
 // A walk that only lists directories reads no file, and still has to show up.
-func TestRunReportsDirectoryReads(t *testing.T) {
+func TestRunReportsAScanAsFewListEvents(t *testing.T) {
 	if err := Supported(); err != nil {
 		t.Skipf("fanotify unavailable: %v", err)
 	}
@@ -385,33 +387,54 @@ func TestRunReportsDirectoryReads(t *testing.T) {
 		t.Skipf("cannot mount tmpfs (need CAP_SYS_ADMIN): %v", err)
 	}
 	sub := filepath.Join(dataset, "media")
-	if err := os.Mkdir(sub, 0o700); err != nil {
-		t.Fatal(err)
+	const scanned = 50
+	for i := range scanned {
+		if err := os.MkdirAll(filepath.Join(sub, strconv.Itoa(i)), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	buf := events.NewBuffer(100)
+	buf := events.NewBuffer(1000)
 	r := NewRunner(buf, map[string]string{dataset: "tank/dataset"}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	useTestMounts(r)
+	r.listings = newListings(300 * time.Millisecond)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { r.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done; unix.Unmount(dataset, 0) })
 
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	waitForList := func(poke func(), match func(events.Event) bool) []events.Event {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			poke()
+			got, _ := buf.Drain(0, []string{dataset})
+			if slices.ContainsFunc(got, match) {
+				return got
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		got, _ := buf.Drain(0, []string{dataset})
+		t.Fatalf("no matching list event; got %+v", got)
+		return nil
+	}
+	// The mark goes on asynchronously, so list until the first read shows.
+	listSub := func() {
 		if _, err := os.ReadDir(sub); err != nil {
 			t.Fatalf("readdir: %v", err)
 		}
-		got, _ := buf.Drain(0, []string{dataset})
-		for _, e := range got {
-			if e.Path == sub && e.Op == "read" {
-				return
-			}
-		}
-		time.Sleep(50 * time.Millisecond)
 	}
-	got, _ := buf.Drain(0, []string{dataset})
-	t.Fatalf("no read event for directory %s; got %+v", sub, got)
+	waitForList(listSub, func(e events.Event) bool { return e.Op == "list" && e.Path == sub && e.Dirs == 1 })
+	for i := range scanned {
+		if _, err := os.ReadDir(filepath.Join(sub, strconv.Itoa(i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := waitForList(func() {}, func(e events.Event) bool { return e.Op == "list" && e.Dirs >= scanned })
+	lists := slices.DeleteFunc(got, func(e events.Event) bool { return e.Op != "list" })
+	if len(lists) > 6 {
+		t.Errorf("a %d-directory scan made %d list events, want a handful", scanned, len(lists))
+	}
 }
 
 // A sensor restarted after an error must mark what was mounted while it was

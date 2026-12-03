@@ -40,7 +40,9 @@ export type NormalizedEvent = {
 	containerId: string;
 	containerName: string;
 	path: string;
-	op: 'read' | 'write';
+	op: 'read' | 'write' | 'list';
+	// Directory listings this event stands for; 0 unless op is 'list'.
+	dirs: number;
 	atUnix: number;
 	dataset: string | null;
 	// Enrichment signals from the probe (#53); '' / null when unavailable.
@@ -87,6 +89,7 @@ export type AttributionGroup = {
 	dataset: string | null;
 	readCount: number;
 	writeCount: number;
+	dirCount: number;
 	firstUnix: number;
 	lastUnix: number;
 	enrichmentSource: string | null;

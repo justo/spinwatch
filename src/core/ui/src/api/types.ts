@@ -120,6 +120,8 @@ export type WakeAttribution = {
 	source: AttributionSource;
 	read_count: number;
 	write_count: number;
+	/** Directory listings (#613); absent from a server that predates them. */
+	dir_count?: number;
 	first_event_at: number;
 	last_event_at: number;
 	confidence: 'high' | 'medium' | 'low' | 'unknown';
@@ -166,6 +168,8 @@ export type ActivitySession = {
 	ended_at: number;
 	read_count: number;
 	write_count: number;
+	/** Directory listings (#613); absent from a server that predates them. */
+	dir_count?: number;
 	sample_count: number;
 	active_seconds: number;
 	open: number; // 1 while live, 0 once finalized
@@ -204,6 +208,8 @@ export type WakeActivityDTO = {
 	last_event_at: number;
 	read_count: number;
 	write_count: number;
+	/** Directory listings (#613); absent from a server that predates them. */
+	dir_count?: number;
 	confidence: string;
 	detail: string | null;
 	known_cause: string | null;
@@ -509,6 +515,7 @@ export type IdentityListItem = {
 	sessions: number;
 	reads: number;
 	writes: number;
+	dirs?: number;
 	pools: string[];
 	program: { id: string; label: string } | null;
 };
@@ -527,6 +534,7 @@ export type ProcessGroupItem = {
 	sessions: number;
 	reads: number;
 	writes: number;
+	dirs?: number;
 	pools: string[];
 	programs: { id: string; label: string }[];
 };
@@ -550,6 +558,7 @@ export type IdentityActivity = {
 	wakes: number;
 	reads: number;
 	writes: number;
+	dirs?: number;
 	pools: string[];
 	firstActivityAt: number | null;
 	lastActivityAt: number | null;
@@ -566,6 +575,7 @@ export type IdentityEvent = {
 	activeSeconds: number;
 	readCount: number;
 	writeCount: number;
+	dirCount?: number;
 	wokeDisk: boolean;
 	identityId: number;
 };

@@ -81,6 +81,7 @@ function span(p: Partial<SessionSpan> = {}): SessionSpan {
 		activeSeconds: 240,
 		readCount: 18,
 		writeCount: 2,
+		dirCount: 0,
 		wokeDisk: false,
 		pool: 'tank',
 		dataset: 'tank/apps',
@@ -143,6 +144,17 @@ describe('IdentityPanel', () => {
 		await waitFor(() => expect(screen.getByTestId('event-stats')).toBeInTheDocument());
 		expect(screen.getByText('18')).toBeInTheDocument();
 		expect(screen.getByTestId('detail-scope')).toHaveTextContent('EVENT');
+	});
+
+	// A scan and a single ls both open a bar; only the count tells them apart (#613).
+	test('shows directory listings only for an event that listed any', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		openBar(span({ readCount: 0, writeCount: 0, dirCount: 4200 }));
+		await waitFor(() => expect(screen.getByTestId('event-stats')).toHaveTextContent('4,200dirs listed'));
+
+		openBar(span());
+		await waitFor(() => expect(screen.getByTestId('event-stats')).not.toHaveTextContent('dirs listed'));
 	});
 
 	test('labels a cluster’s activity as cumulative rather than elapsed active time', async () => {

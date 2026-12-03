@@ -13,6 +13,7 @@ function pg(p: Partial<PoolGroup> & { firstUnix: number; lastUnix: number }): Po
 		pool: 'tank',
 		readCount: 1,
 		writeCount: 0,
+		dirCount: 0,
 		enrichmentSource: null,
 		knownCause: null,
 		identity: {
@@ -61,6 +62,14 @@ describe('SessionTable', () => {
 			}
 		}
 		expect(opened).toBe(960);
+	});
+
+	// One ls and a long scan both open a session; the count and span tell them apart (#613).
+	test('a scan accumulates dir_count across its ticks', () => {
+		const t = new SessionTable(GAP, SAMPLE);
+		t.ingest([pg({ firstUnix: 1000, lastUnix: 1000, readCount: 0, dirCount: 1 })], 1000);
+		const dirty = t.ingest([pg({ firstUnix: 1010, lastUnix: 1010, readCount: 0, dirCount: 900 })], 1010);
+		expect(dirty.map(s => [s.dir_count, s.read_count, s.started_at, s.ended_at])).toEqual([[901, 0, 1000, 1010]]);
 	});
 
 	test('opens a new session on first activity', () => {

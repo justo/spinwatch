@@ -104,7 +104,7 @@ export function listAttributions(db: Database, eventId: string | number): unknow
 	return db
 		.prepare(`
     SELECT wa.id, wa.process_name, wa.pid, wa.container_id, wa.container_name,
-           wa.pool, wa.source, wa.read_count, wa.write_count,
+           wa.pool, wa.source, wa.read_count, wa.write_count, wa.dir_count,
            wa.first_event_at, wa.last_event_at, wa.confidence,
            wa.raw_process_name, wa.enrichment_source, wa.dataset, wa.detail,
            wa.score, wa.is_primary, wa.relation, wa.identity_id,

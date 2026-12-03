@@ -290,6 +290,12 @@ export function LifetimeActivity({
 					<b>{activity.writes.toLocaleString()}</b>
 					<span>write events</span>
 				</div>
+				{(activity.dirs ?? 0) > 0 && (
+					<div>
+						<b>{(activity.dirs ?? 0).toLocaleString()}</b>
+						<span>dirs listed</span>
+					</div>
+				)}
 			</div>
 			{/* Said out loud because a figure that silently meant "the last 24h"
 			    would invite the wrong conclusion: these are unbounded by any

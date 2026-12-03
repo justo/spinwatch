@@ -46,6 +46,8 @@ export interface TimelineProcessEvent {
 	activeSeconds: number;
 	readCount: number;
 	writeCount: number;
+	/** Directory listings (#613); absent reads as none. */
+	dirCount?: number;
 	open: boolean;
 	/**
 	 * This session is what spun the pool up: the wake's primary attribution shares

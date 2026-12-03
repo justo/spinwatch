@@ -320,3 +320,18 @@ describe('migration 12: recompute tiers (#396)', () => {
 		]);
 	});
 });
+
+describe('migration 28: directory listing counts (#613)', () => {
+	const addDirCount = migrations.find(m => m.id === 28)!;
+
+	test('a fresh database has dir_count on both tables', () => {
+		const db = openMemoryDb();
+		expect(hasColumn(db, 'wake_attributions', 'dir_count')).toBe(true);
+		expect(hasColumn(db, 'io_sessions', 'dir_count')).toBe(true);
+	});
+
+	test('a second run is a no-op', () => {
+		const db = openMemoryDb();
+		expect(() => addDirCount.up(db)).not.toThrow();
+	});
+});

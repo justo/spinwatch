@@ -63,6 +63,7 @@ export function score(groups: AttributionGroup[], ctx: PipelineContext): WakeAtt
 		source: 'file' as const,
 		read_count: g.readCount,
 		write_count: g.writeCount,
+		dir_count: g.dirCount,
 		first_event_at: g.firstUnix,
 		last_event_at: g.lastUnix,
 		confidence: attributionConfidence(g.lastUnix, wakeUnix, ctx.windowSeconds, high),

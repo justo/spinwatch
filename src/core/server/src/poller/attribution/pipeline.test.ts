@@ -69,6 +69,7 @@ describe('buildAttributions (golden)', () => {
 				source: 'file',
 				read_count: 1,
 				write_count: 1,
+				dir_count: 0,
 				first_event_at: WAKE_UNIX - 5,
 				last_event_at: WAKE_UNIX - 1,
 				confidence: 'high', // last event 1s before wake
@@ -89,6 +90,7 @@ describe('buildAttributions (golden)', () => {
 				source: 'file',
 				read_count: 1,
 				write_count: 0,
+				dir_count: 0,
 				first_event_at: WAKE_UNIX - 20,
 				last_event_at: WAKE_UNIX - 20,
 				confidence: 'medium', // last event 20s before wake, within 30s window
@@ -99,6 +101,21 @@ describe('buildAttributions (golden)', () => {
 			},
 		]);
 		expect(attrs[0]!.score!).toBeGreaterThan(attrs[1]!.score!); // smbd nearer the wake + wrote
+	});
+
+	// A scan's listings count apart from file reads, so one ls and a library walk differ (#613).
+	test('directory listings tally into dir_count, not reads or writes', () => {
+		const attrs = buildAttributions(
+			[
+				ev({ process: 'find', pid: 300, op: 'list', dirs: 1, at: new Date((WAKE_UNIX - 2) * 1000).toISOString() }),
+				ev({ process: 'find', pid: 300, op: 'list', dirs: 4200, at: new Date((WAKE_UNIX - 1) * 1000).toISOString() }),
+			],
+			WAKE,
+			30,
+			'tank',
+		);
+		expect(attrs).toHaveLength(1);
+		expect(attrs[0]).toMatchObject({ process_name: 'find', read_count: 0, write_count: 0, dir_count: 4201 });
 	});
 
 	test('post-wake event caps at low confidence', () => {

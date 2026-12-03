@@ -18,6 +18,7 @@ function session(p: Partial<IoSession> = {}): IoSession {
 		ended_at: T0 + 1800,
 		read_count: 0,
 		write_count: 0,
+		dir_count: 0,
 		sample_count: 1,
 		active_seconds: 0,
 		open: true,

@@ -525,6 +525,18 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 28,
+		name: 'directory listing counts (#613)',
+		up(db) {
+			for (const table of ['wake_attributions', 'io_sessions']) {
+				const columns = (db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(c => c.name);
+				if (!columns.includes('dir_count')) {
+					db.exec(`ALTER TABLE ${table} ADD COLUMN dir_count INTEGER NOT NULL DEFAULT 0`);
+				}
+			}
+		},
+	},
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations

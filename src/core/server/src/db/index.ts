@@ -25,6 +25,8 @@ export type WakeAttribution = {
 	source?: 'file' | 'zfs' | 'txg' | 'journal'; // which sensor produced it; defaults to 'file'
 	read_count: number;
 	write_count: number;
+	// Directory listings; absent on causes that see no files.
+	dir_count?: number;
 	first_event_at: number;
 	last_event_at: number;
 	confidence: 'high' | 'medium' | 'low' | 'unknown';
@@ -338,10 +340,10 @@ export function insertWake(
 			const stmt = db.prepare(`
         INSERT INTO wake_attributions
           (wake_event_id, process_name, pid, container_id, container_name, pool, source,
-           read_count, write_count, first_event_at, last_event_at, confidence,
+           read_count, write_count, dir_count, first_event_at, last_event_at, confidence,
            raw_process_name, enrichment_source, dataset, detail, score, is_primary,
            relation, identity_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
 			for (const a of payload.attributions) {
 				// File-derived attributions carry captured process facts; zfs/txg/journal
@@ -357,6 +359,7 @@ export function insertWake(
 					a.source ?? 'file',
 					a.read_count,
 					a.write_count,
+					a.dir_count ?? 0,
 					a.first_event_at,
 					a.last_event_at,
 					a.confidence,
@@ -456,6 +459,7 @@ export type IoSession = {
 	ended_at: number;
 	read_count: number;
 	write_count: number;
+	dir_count: number;
 	sample_count: number;
 	active_seconds: number;
 	open: boolean;
@@ -496,13 +500,13 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
 		const insert = db.prepare(`
       INSERT INTO io_sessions
         (process_name, container_id, container_name, pool, dataset,
-         started_at, ended_at, read_count, write_count, sample_count, active_seconds, open,
+         started_at, ended_at, read_count, write_count, dir_count, sample_count, active_seconds, open,
          identity_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 		const update = db.prepare(`
       UPDATE io_sessions SET
-        ended_at = ?, read_count = ?, write_count = ?,
+        ended_at = ?, read_count = ?, write_count = ?, dir_count = ?,
         sample_count = ?, active_seconds = ?, open = ?
       WHERE id = ?
     `);
@@ -520,6 +524,7 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
 					s.ended_at,
 					s.read_count,
 					s.write_count,
+					s.dir_count,
 					s.sample_count,
 					s.active_seconds,
 					s.open ? 1 : 0,
@@ -529,7 +534,16 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
 				addSession(db, { ...s, identity_id: identityId });
 			} else {
 				const before = storedSession(db, id);
-				update.run(s.ended_at, s.read_count, s.write_count, s.sample_count, s.active_seconds, s.open ? 1 : 0, id);
+				update.run(
+					s.ended_at,
+					s.read_count,
+					s.write_count,
+					s.dir_count,
+					s.sample_count,
+					s.active_seconds,
+					s.open ? 1 : 0,
+					id,
+				);
 				if (before) addGrowth(db, before, { ...before, ...pick(s) });
 			}
 		}
