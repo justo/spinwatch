@@ -85,9 +85,11 @@ func boundedRun(ctx context.Context, run func() ([]byte, error)) ([]byte, error)
 		err error
 	}
 	done := make(chan result, 1)
+	reaped := make(chan struct{})
 	go func() {
 		out, err := run()
 		done <- result{out, err}
+		close(reaped)
 	}()
 	select {
 	case r := <-done:
@@ -98,6 +100,21 @@ func boundedRun(ctx context.Context, run func() ([]byte, error)) ([]byte, error)
 	case r := <-done:
 		return r.out, r.err
 	case <-time.After(abandonAfter):
-		return nil, fmt.Errorf("process not reaped %v after it was killed; abandoned: %w", abandonAfter, ctx.Err())
+		return nil, &AbandonedError{Reaped: reaped, after: abandonAfter, err: ctx.Err()}
 	}
 }
+
+// AbandonedError is a run boundedRun stopped waiting for. The child may still
+// hold the kernel resource it hung on; Reaped closes once it is gone, so a
+// caller can hold off starting another against the same target.
+type AbandonedError struct {
+	Reaped <-chan struct{}
+	after  time.Duration
+	err    error
+}
+
+func (e *AbandonedError) Error() string {
+	return fmt.Sprintf("process not reaped %v after it was killed; abandoned: %v", e.after, e.err)
+}
+
+func (e *AbandonedError) Unwrap() error { return e.err }

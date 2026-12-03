@@ -2,10 +2,13 @@ package zfs
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/justo/spinwatch/src/probe/internal/hostcmd"
 )
 
 const tankOnline = "  pool: tank\n state: ONLINE\nconfig:\n\n\tNAME        STATE     READ WRITE CKSUM\n\ttank        ONLINE       0     0     0\n"
@@ -129,6 +132,40 @@ func waitFor(t *testing.T, cond func() bool) {
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatal("condition not reached")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestStatusReader_AnAbandonedReadHoldsThePoolUntilReaped(t *testing.T) {
+	reader := NewStatusReader()
+	reaped := make(chan struct{})
+	var calls atomic.Int32
+	reader.fetch = func(string) (string, error) {
+		if calls.Add(1) == 1 {
+			return "", fmt.Errorf("%w: %w", hostcmd.ErrHostTimeout, &hostcmd.AbandonedError{Reaped: reaped})
+		}
+		return tankOnline, nil
+	}
+
+	if _, err := reader.refresh("tank"); !errors.Is(err, hostcmd.ErrHostTimeout) {
+		t.Fatalf("first read err = %v, want ErrHostTimeout", err)
+	}
+	if _, err := reader.PoolStatus("tank"); !errors.Is(err, hostcmd.ErrHostTimeout) {
+		t.Fatalf("read while stuck err = %v, want ErrHostTimeout", err)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("zpool status started %d times while the first was unreaped, want 1", n)
+	}
+
+	close(reaped)
+	deadline := time.Now().Add(time.Second)
+	for {
+		if _, err := reader.PoolStatus("tank"); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("pool still held after the child was reaped")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}

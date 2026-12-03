@@ -176,4 +176,39 @@ describe('sampler capture-queue overflow', () => {
 			db.close();
 		}
 	}, 12_000);
+
+	test('a probe restart resets the baseline instead of hiding new overflows', async () => {
+		const db = openMemoryDb();
+		db.prepare("UPDATE config SET value='1' WHERE key='continuous_sample_interval_seconds'").run();
+		const records: { level: string; msg: string; since_last?: number }[] = [];
+		const log = new CoreLogger('debug', [{ write: line => records.push(JSON.parse(line)) }]);
+		const answers = [9, 0, 1];
+		let calls = 0;
+		const server = Bun.serve({
+			port: 0,
+			fetch() {
+				const overflows = answers[Math.min(calls++, answers.length - 1)] ?? 0;
+				return Response.json({ events: [], next_seq: 1, dropped: 0, overflows });
+			},
+		});
+		const sampler = startSampler({
+			db,
+			probe: new ProbeClient({ tcpUrl: `http://localhost:${server.port}` }),
+			signal: new AbortController().signal,
+			watchPaths: () => ['/mnt/tank'],
+			mountTable: () => MOUNT_TABLE,
+			log,
+		});
+		const overflowWarns = () => records.filter(r => r.level === 'WARN' && r.msg.includes('capture queue overflowed'));
+		try {
+			const deadline = Date.now() + 9_000;
+			while (calls < 4 && Date.now() < deadline) await Bun.sleep(10);
+			expect(overflowWarns()).toHaveLength(1);
+			expect(overflowWarns()[0]?.since_last).toBe(1);
+		} finally {
+			sampler.stop();
+			server.stop(true);
+			db.close();
+		}
+	}, 12_000);
 });

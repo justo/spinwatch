@@ -431,6 +431,41 @@ func TestHandlePools_HealthFnError_PoolListedAsUnreadable(t *testing.T) {
 	}
 }
 
+func TestHandlePools_HungPoolDoesNotHoldBackTheOthers(t *testing.T) {
+	prev := poolsReadBudget
+	poolsReadBudget = 50 * time.Millisecond
+	t.Cleanup(func() { poolsReadBudget = prev })
+
+	hung := make(chan struct{})
+	t.Cleanup(func() { close(hung) })
+	opts := defaultOpts()
+	opts.PoolNames = func() []string { return []string{"tank", "pool2"} }
+	opts.PoolStatus = func(pool string) (zfs.PoolStatus, error) {
+		if pool == "tank" {
+			<-hung
+		}
+		return zfs.PoolStatus{Name: pool, Health: "DEGRADED"}, nil
+	}
+	h := buildServer(opts).Handler()
+
+	start := time.Now()
+	w := doGet(t, h, "/pools")
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("took %v: the hung read held the response", elapsed)
+	}
+	var pools []Pool
+	mustDecodeJSON(t, w, &pools)
+	if len(pools) != 2 {
+		t.Fatalf("got %d pools, want 2", len(pools))
+	}
+	if !pools[0].Unreadable {
+		t.Errorf("hung pool = %+v, want unreadable", pools[0])
+	}
+	if pools[1].Unreadable || pools[1].Health != "DEGRADED" {
+		t.Errorf("readable pool = %+v, want its DEGRADED health", pools[1])
+	}
+}
+
 func TestHandlePools_NoPools_ReturnsEmptyArray(t *testing.T) {
 	opts := defaultOpts()
 	opts.PoolNames = func() []string { return nil }

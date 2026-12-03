@@ -106,7 +106,6 @@ func TestBoundedRun_GivesUpOnAProcessThatCannotBeReaped(t *testing.T) {
 	t.Cleanup(func() { abandonAfter = prev })
 
 	stuck := make(chan struct{})
-	t.Cleanup(func() { close(stuck) })
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 
@@ -118,8 +117,24 @@ func TestBoundedRun_GivesUpOnAProcessThatCannotBeReaped(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v, want it to wrap the deadline", err)
 	}
-	if got := classifyRunErr(ctx, "zpool", err, nil); !errors.Is(got, ErrHostTimeout) {
+	got := classifyRunErr(ctx, "zpool", err, nil)
+	if !errors.Is(got, ErrHostTimeout) {
 		t.Errorf("classified as %v, want ErrHostTimeout", got)
+	}
+	abandoned, ok := errors.AsType[*AbandonedError](got)
+	if !ok {
+		t.Fatalf("classified as %v, want it to carry the AbandonedError", got)
+	}
+	select {
+	case <-abandoned.Reaped:
+		t.Fatal("Reaped closed while the child is still stuck")
+	default:
+	}
+	stuck <- struct{}{}
+	select {
+	case <-abandoned.Reaped:
+	case <-time.After(time.Second):
+		t.Fatal("Reaped never closed after the child returned")
 	}
 }
 

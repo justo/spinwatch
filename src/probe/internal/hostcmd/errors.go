@@ -80,6 +80,9 @@ func classifyHostErr(name string, err error, stderr []byte) error {
 // target binary failing on its own.
 func classifyRunErr(ctx context.Context, name string, err error, stderr []byte) error {
 	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		if abandoned, ok := errors.AsType[*AbandonedError](err); ok {
+			return fmt.Errorf("%w: %q timed out: %w", ErrHostTimeout, name, abandoned)
+		}
 		return fmt.Errorf("%w: %q timed out", ErrHostTimeout, name)
 	}
 	return classifyHostErr(name, err, stderr)
