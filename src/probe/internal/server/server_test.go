@@ -169,59 +169,24 @@ func TestEventsDrain_InvalidSinceSeq(t *testing.T) {
 	}
 }
 
-func TestEventsDrain_PathAllowlistEnforced(t *testing.T) {
+// A dataset unmounted or a pool switched off between core's /info read and its
+// query still has buffered events from while it was watched; they attribute.
+func TestEventsDrain_RecentlyUnwatchedPathStillDrains(t *testing.T) {
 	opts := defaultOpts()
 	opts.WatchPaths = func() []string { return []string{"/data"} }
+	opts.Buffer.Add(events.Event{Process: "p", Path: "/gone/file", Op: "read", At: time.Now()})
 	h := buildServer(opts).Handler()
 
-	w := doGet(t, h, "/events/drain?paths=/etc")
-	if w.Code != http.StatusForbidden {
-		t.Errorf("status = %d, want 403", w.Code)
+	w := doGet(t, h, "/events/drain?paths=/gone")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
 	}
-}
-
-// --- isAllowedPath ---
-
-func TestIsAllowedPath(t *testing.T) {
-	watchPaths := []string{"/mnt/data", "/tank/shared"}
-
-	tests := []struct {
-		path string
-		want bool
-	}{
-		// Exact matches.
-		{"/mnt/data", true},
-		{"/tank/shared", true},
-		// Sub-paths (prefix + "/").
-		{"/mnt/data/file.txt", true},
-		{"/mnt/data/sub/dir/file", true},
-		{"/tank/shared/projects", true},
-		// No match.
-		{"/other/path", false},
-		{"/mnt", false},
-		// Prefix without slash — should NOT match "/mnt/data" as "/mntdata/...".
-		{"/mntdata/file", false},
-		// Sibling path.
-		{"/mnt/data2/file", false},
-		// Empty path.
-		{"", false},
-		// Path that is a parent of a watch path.
-		{"/tank", false},
+	var resp struct {
+		Events []events.Event `json:"events"`
 	}
-
-	for _, tc := range tests {
-		t.Run(tc.path, func(t *testing.T) {
-			got := isAllowedPath(tc.path, watchPaths)
-			if got != tc.want {
-				t.Errorf("isAllowedPath(%q, ...) = %v, want %v", tc.path, got, tc.want)
-			}
-		})
-	}
-}
-
-func TestIsAllowedPath_EmptyWatchPaths(t *testing.T) {
-	if isAllowedPath("/anything", []string{}) {
-		t.Error("empty watchPaths: expected false")
+	mustDecodeJSON(t, w, &resp)
+	if len(resp.Events) != 1 {
+		t.Errorf("events = %d, want 1", len(resp.Events))
 	}
 }
 
@@ -679,81 +644,6 @@ func TestHandleEventsQuery_WindowSeconds300_NotClamped(t *testing.T) {
 	mustDecodeJSON(t, w, &evts)
 	if len(evts) != 1 {
 		t.Errorf("window_seconds=300 (max): expected 1 event at -295s, got %d", len(evts))
-	}
-}
-
-func TestHandleEventsQuery_PathNotInWatchList_Returns403(t *testing.T) {
-	opts := defaultOpts()
-	opts.WatchPaths = func() []string { return []string{"/data"} }
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, eventsQueryURL(1000000, 30, "/other/path"))
-	if w.Code != http.StatusForbidden {
-		t.Errorf("path not in watch list: status = %d, want 403", w.Code)
-	}
-}
-
-func TestHandleEventsQuery_PathExactlyInWatchList_Returns200(t *testing.T) {
-	opts := defaultOpts()
-	opts.WatchPaths = func() []string { return []string{"/data"} }
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, eventsQueryURL(1000000, 30, "/data"))
-	if w.Code != http.StatusOK {
-		t.Errorf("exact watch path: status = %d, want 200", w.Code)
-	}
-}
-
-func TestHandleEventsQuery_PathUnderWatchList_Returns200(t *testing.T) {
-	opts := defaultOpts()
-	opts.WatchPaths = func() []string { return []string{"/data"} }
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, eventsQueryURL(1000000, 30, "/data/subdir"))
-	if w.Code != http.StatusOK {
-		t.Errorf("sub-path of watch path: status = %d, want 200", w.Code)
-	}
-}
-
-func TestHandleEventsQuery_EmptyWatchPaths_AllPathsAllowed(t *testing.T) {
-	opts := defaultOpts()
-	opts.WatchPaths = func() []string { return nil }
-	h := buildServer(opts).Handler()
-
-	// Any path is allowed when watchPaths is empty.
-	w := doGet(t, h, eventsQueryURL(1000000, 30, "/arbitrary/path"))
-	if w.Code != http.StatusOK {
-		t.Errorf("empty watchPaths: status = %d, want 200", w.Code)
-	}
-}
-
-func TestHandleEventsQuery_MultiplePathsAllValid_Returns200(t *testing.T) {
-	opts := defaultOpts()
-	opts.WatchPaths = func() []string { return []string{"/data", "/tank"} }
-	h := buildServer(opts).Handler()
-
-	q := url.Values{}
-	q.Set("woken_at", "1000000")
-	q.Add("paths", "/data/files")
-	q.Add("paths", "/tank/shared")
-	w := doGet(t, h, "/events/query?"+q.Encode())
-	if w.Code != http.StatusOK {
-		t.Errorf("multiple valid paths: status = %d, want 200", w.Code)
-	}
-}
-
-func TestHandleEventsQuery_OneInvalidPath_Returns403(t *testing.T) {
-	opts := defaultOpts()
-	opts.WatchPaths = func() []string { return []string{"/data"} }
-	h := buildServer(opts).Handler()
-
-	q := url.Values{}
-	q.Set("woken_at", "1000000")
-	q.Add("paths", "/data/files")  // valid
-	q.Add("paths", "/other/stuff") // invalid
-	w := doGet(t, h, "/events/query?"+q.Encode())
-	if w.Code != http.StatusForbidden {
-		t.Errorf("one invalid path: status = %d, want 403", w.Code)
 	}
 }
 

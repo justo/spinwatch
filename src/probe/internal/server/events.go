@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/events"
@@ -56,9 +55,6 @@ func (s *Server) handleEventsQuery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	paths := query["paths"]
-	if !s.pathsAreWatched(w, paths) {
-		return
-	}
 
 	wokenAt := time.Unix(wokenAtUnix, 0)
 	matched := s.buf.Query(wokenAt, time.Duration(windowSeconds)*time.Second, paths)
@@ -89,9 +85,6 @@ func (s *Server) handleEventsDrain(w http.ResponseWriter, r *http.Request) {
 	}
 
 	paths := query["paths"]
-	if !s.pathsAreWatched(w, paths) {
-		return
-	}
 
 	drained, nextSeq := s.buf.Drain(sinceSeq, paths)
 	s.log.Debug("events drain", "since_seq", sinceSeq, "next_seq", nextSeq,
@@ -103,31 +96,6 @@ func (s *Server) handleEventsDrain(w http.ResponseWriter, r *http.Request) {
 		"dropped":   s.buf.Dropped(),
 		"overflows": s.buf.Overflows(),
 	})
-}
-
-// pathsAreWatched writes a 403 and returns false if any requested path falls
-// outside the watch list. An empty watch list permits everything.
-func (s *Server) pathsAreWatched(w http.ResponseWriter, paths []string) bool {
-	watchPaths := s.watchPathsFn()
-	if len(watchPaths) == 0 {
-		return true
-	}
-	for _, path := range paths {
-		if !isAllowedPath(path, watchPaths) {
-			http.Error(w, "path not in watch list", http.StatusForbidden)
-			return false
-		}
-	}
-	return true
-}
-
-func isAllowedPath(path string, watchPaths []string) bool {
-	for _, watchPath := range watchPaths {
-		if path == watchPath || strings.HasPrefix(path, watchPath+"/") {
-			return true
-		}
-	}
-	return false
 }
 
 // logAttributions rolls matched events up by attribution identity rather than

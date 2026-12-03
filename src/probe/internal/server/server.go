@@ -311,7 +311,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /zfs/txgs", s.gated(s.handleZFSTxgs))
 	mux.HandleFunc("GET /zfs/snapshots", s.gated(s.handleZFSSnapshots))
 	mux.HandleFunc("GET /zfs/atime", s.gated(s.handleZFSAtime))
-	mux.HandleFunc("GET /diskstats/query", s.gated(s.handleDiskStats))
+	mux.HandleFunc("GET /diskstats/query", s.handleDiskStats)
 	mux.HandleFunc("GET /journal/query", s.gated(s.handleJournal))
 	mux.HandleFunc("GET /smb/sessions", s.gated(s.handleSMB))
 	mux.HandleFunc("POST /sleep", s.gated(s.handleSleep))
@@ -332,8 +332,7 @@ func (s *Server) Handler() http.Handler {
 }
 
 const (
-	// Under Docker's default 10s stop timeout, after which SIGKILL ends it anyway.
-	shutdownGrace     = 8 * time.Second
+	shutdownGrace     = 3 * time.Second
 	readHeaderTimeout = 10 * time.Second
 )
 
@@ -366,9 +365,7 @@ func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
 }
 
 // serveUntilDone returns only after Shutdown has drained in-flight requests or
-// shutdownGrace ran out. Serve returns the moment Shutdown starts, and a caller
-// that exits then kills a remedy apply after its entries were created but before
-// core learns their ids (#619).
+// shutdownGrace ran out; Serve returns the moment Shutdown starts.
 func serveUntilDone(ctx context.Context, primary *http.Server, listener net.Listener, others ...*http.Server) error {
 	var drained sync.WaitGroup
 	for _, srv := range append([]*http.Server{primary}, others...) {

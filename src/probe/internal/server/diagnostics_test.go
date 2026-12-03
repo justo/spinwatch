@@ -112,6 +112,12 @@ func TestDiagnosticMode_DiagnosticEndpointsStayUp(t *testing.T) {
 		t.Errorf("/diagnostics status = %d, want 200", w.Code)
 	}
 
+	// The diskstats sensor runs outside the preflight gate by design.
+	w = doGet(t, h, "/diskstats/query?woken_at=1000000")
+	if w.Code != http.StatusOK {
+		t.Errorf("/diskstats/query status = %d, want 200", w.Code)
+	}
+
 	req := httptest.NewRequest(http.MethodPost, "/loglevel?level=debug", nil)
 	lw := httptest.NewRecorder()
 	h.ServeHTTP(lw, req)

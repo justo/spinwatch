@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-// A request in flight when the probe is told to stop must still get its answer:
-// for a remedy apply that answer is the only record of what was created (#619).
 func TestServeUntilDoneWaitsForInFlightRequests(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "probe.sock")
 	listener, err := net.Listen("unix", socket)

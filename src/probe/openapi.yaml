@@ -211,13 +211,6 @@ paths:
                   value: "invalid woken_at"
                 invalid_window:
                   value: "invalid window_seconds"
-        "403":
-          description: One or more requested paths are outside the watch list
-          content:
-            text/plain:
-              schema:
-                type: string
-              example: "path not in watch list"
         "503":
           description: |
             The probe is in diagnostic mode (a failed host check, or no pool
@@ -284,13 +277,6 @@ paths:
               schema:
                 type: string
               example: "invalid since_seq"
-        "403":
-          description: One or more requested paths are outside the watch list
-          content:
-            text/plain:
-              schema:
-                type: string
-              example: "path not in watch list"
         "503":
           description: |
             The probe is in diagnostic mode (a failed host check, or no pool

@@ -512,7 +512,7 @@ export class ProbeClient {
 	// eventsDrain reads buffered events with seq greater than sinceSeq, for
 	// wake-independent continuous attribution. The caller persists next_seq and
 	// passes it on the following call so events are read exactly once. `paths`
-	// constrains results to the watch list (same guard as /events/query).
+	// filters results by prefix.
 	async eventsDrain(sinceSeq: number, paths: string[], signal?: AbortSignal): Promise<DrainResult> {
 		const params = new URLSearchParams();
 		params.set('since_seq', String(sinceSeq));
