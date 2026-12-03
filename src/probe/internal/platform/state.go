@@ -130,10 +130,15 @@ func (s *Supervisor) beginAttempt() {
 	}
 }
 
-func (s *Supervisor) adopt(conn Conn, mech Mechanism, caps map[string]Capability, facts sessionFacts) {
+// cfg is what conn was opened with. If SetCredential replaced it meanwhile, the
+// facts describe the old key; drop them, and the pending kick reconnects.
+func (s *Supervisor) adopt(cfg Config, conn Conn, mech Mechanism, caps map[string]Capability, facts sessionFacts) {
 	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if cfg != s.cfg {
+		caps, facts = nil, sessionFacts{}
+	}
 	s.conn = conn
 	s.gen++
 	s.state = StateConnected
@@ -161,9 +166,8 @@ func (s *Supervisor) dropConn() {
 	if s.state == StateConnected {
 		s.state = StateUnreachable
 	}
-	// A kick from a call failing on this connection is stale once it is gone,
-	// and would tear down the next one. Run rereads the config, so a
-	// SetCredential kick lost here is applied anyway.
+	// A kick from a call on this connection is stale now (#616 B1). Run rereads
+	// the config, so a SetCredential kick drained here still applies.
 	s.drainWake()
 	s.mu.Unlock()
 	if conn != nil {

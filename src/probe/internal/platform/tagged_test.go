@@ -168,7 +168,7 @@ func TestTaggedEntries_ARefusedReadIsAbsentNotEmpty(t *testing.T) {
 func TestTaggedEntries_AMethodTheServerLacksIsNotAsked(t *testing.T) {
 	s := supervisorOn(t, nil)
 	var calls []taggedCall
-	s.adopt(taggedConn(nil, nil, &calls), MechPlain, map[string]Capability{
+	s.adopt(s.config(), taggedConn(nil, nil, &calls), MechPlain, map[string]Capability{
 		"initshutdownscript.query": CapUnavailable,
 		"cronjob.query":            CapAvailable,
 	}, sessionFacts{})

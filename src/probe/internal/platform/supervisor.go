@@ -119,7 +119,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 			continue
 		}
 
-		s.adopt(conn, mech, caps, s.inspect(ctx, conn, cfg))
+		s.adopt(cfg, conn, mech, caps, s.inspect(ctx, conn, cfg))
 		s.log.Info("platform: connected", "config", cfg, "mechanism", mech)
 		s.activateSubscriptions(ctx)
 		s.monitor(ctx)
@@ -155,7 +155,8 @@ func (s *Supervisor) monitor(ctx context.Context) {
 				s.recordDrop(err)
 				return
 			}
-			s.reseed(ctx)
+			// Off this goroutine: a seed may take callTimeout, and wake must stay read.
+			go s.reseed(ctx)
 		}
 	}
 }

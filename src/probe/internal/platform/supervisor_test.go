@@ -754,8 +754,8 @@ func TestFailedSeedIsRetriedOnTheSameConnection(t *testing.T) {
 func TestActivateRefusesAReplacedConnection(t *testing.T) {
 	s := newTestSupervisor(t, configuredTestConfig(), nil)
 	old, cur := &fakeConn{}, &fakeConn{}
-	s.adopt(old, MechPlain, nil, sessionFacts{})
-	s.adopt(cur, MechPlain, nil, sessionFacts{})
+	s.adopt(s.config(), old, MechPlain, nil, sessionFacts{})
+	s.adopt(s.config(), cur, MechPlain, nil, sessionFacts{})
 	sub := &subscription{name: "core.get_jobs"}
 	if err := s.activate(context.Background(), old, sub); err != nil {
 		t.Fatal(err)
