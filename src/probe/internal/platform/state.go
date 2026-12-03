@@ -147,9 +147,11 @@ func (s *Supervisor) adopt(conn Conn, mech Mechanism, caps map[string]Capability
 	if facts.priv != nil {
 		s.priv = facts.priv
 	}
-	// Assigned unconditionally: unlike caps and priv, nil here is an answer —
-	// a key with no expiry row must clear a warning left by the previous one.
-	s.key = facts.key
+	// Unlike caps and priv, nil here can be an answer: a key with no expiry row
+	// must clear a warning left by the previous one. A failed read is not one.
+	if facts.keyKnown {
+		s.key = facts.key
+	}
 }
 
 func (s *Supervisor) dropConn() {
@@ -159,6 +161,10 @@ func (s *Supervisor) dropConn() {
 	if s.state == StateConnected {
 		s.state = StateUnreachable
 	}
+	// A kick from a call failing on this connection is stale once it is gone,
+	// and would tear down the next one. Run rereads the config, so a
+	// SetCredential kick lost here is applied anyway.
+	s.drainWake()
 	s.mu.Unlock()
 	if conn != nil {
 		conn.Close()
@@ -206,16 +212,26 @@ func (s *Supervisor) recordDrop(err error) {
 	s.log.Info("platform: connection lost, reconnecting", "err", err)
 }
 
-// observe records what a call outcome proves, and hands a dead connection back
-// to Run rather than waiting for the next ping to find it.
-func (s *Supervisor) observe(method string, err error) {
+// observe records what a call outcome on conn proves, and hands a dead
+// connection back to Run rather than waiting for the next ping to find it.
+func (s *Supervisor) observe(method string, conn Conn, err error) {
 	if unsupportedMethod(err) {
 		s.setCapability(method, CapUnavailable)
 		return
 	}
-	if transportFailure(err) {
-		s.recordDrop(err)
+	if !transportFailure(err) {
+		return
+	}
+	// Checked and kicked under one lock, so dropConn's drain cannot interleave.
+	s.mu.Lock()
+	current := conn == s.conn
+	if current {
+		s.lastErr = scrub(err.Error(), s.cfg.Key)
 		s.kick()
+	}
+	s.mu.Unlock()
+	if current {
+		s.log.Info("platform: connection lost, reconnecting", "err", err)
 	}
 }
 
@@ -231,6 +247,13 @@ func (s *Supervisor) setCapability(method string, c Capability) {
 func (s *Supervisor) kick() {
 	select {
 	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Supervisor) drainWake() {
+	select {
+	case <-s.wake:
 	default:
 	}
 }

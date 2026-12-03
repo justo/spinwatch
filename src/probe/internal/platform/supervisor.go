@@ -155,6 +155,7 @@ func (s *Supervisor) monitor(ctx context.Context) {
 				s.recordDrop(err)
 				return
 			}
+			s.reseed(ctx)
 		}
 	}
 }
@@ -179,7 +180,7 @@ func (s *Supervisor) Call(ctx context.Context, method string, out any, params ..
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		s.observe(method, err)
+		s.observe(method, conn, err)
 		return classify(method, err)
 	}
 	s.setCapability(method, CapAvailable)

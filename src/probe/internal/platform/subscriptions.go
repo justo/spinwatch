@@ -16,6 +16,10 @@ type subscription struct {
 	// concurrent Subscribe and reconnect cannot both activate it and double
 	// every callback.
 	gen uint64
+	// seeded is the generation the seed last succeeded on; seeding guards
+	// against Subscribe and the retry in monitor running it at once.
+	seeded  uint64
+	seeding bool
 }
 
 // Subscribe re-establishes on every reconnect. seed runs before each subscribe
@@ -51,31 +55,71 @@ func (s *Supervisor) activateSubscriptions(ctx context.Context) {
 	}
 }
 
+// reseed retries seeds that failed on the current connection. Without it a
+// job spanning the gap is served as running for the connection's life (#616).
+func (s *Supervisor) reseed(ctx context.Context) {
+	s.mu.Lock()
+	subs := slices.Clone(s.subs)
+	s.mu.Unlock()
+	for _, sub := range subs {
+		if err := s.runSeed(ctx, sub); err != nil && ctx.Err() == nil {
+			s.log.Debug("platform: seed retry failed", "collection", sub.name, "err", err)
+		}
+	}
+}
+
 // activate subscribes before seeding. An event arriving between the two is a
 // duplicate the consumer drops by id; one arriving between a seed and a later
 // subscribe is lost outright, which is the gap seed exists to close.
 func (s *Supervisor) activate(ctx context.Context, conn Conn, sub *subscription) error {
-	if !s.claim(sub) {
+	if !s.claim(sub, conn) {
 		return nil
 	}
 	if _, err := conn.Subscribe(sub.name, sub.cb, nil); err != nil {
 		s.release(sub)
 		return classify("subscribe "+sub.name, err)
 	}
-	if sub.seed != nil {
-		if err := sub.seed(ctx); err != nil {
-			return fmt.Errorf("seed %s: %w", sub.name, err)
-		}
+	if err := s.runSeed(ctx, sub); err != nil {
+		return fmt.Errorf("subscribed, seed failed (retrying): %w", err)
 	}
 	return nil
 }
 
-// claim reserves sub for the current connection, so Subscribe and a reconnect
-// racing each other activate it exactly once.
-func (s *Supervisor) claim(sub *subscription) bool {
+// runSeed seeds sub once per generation it is active on.
+func (s *Supervisor) runSeed(ctx context.Context, sub *subscription) error {
+	if sub.seed == nil {
+		return nil
+	}
+	s.mu.Lock()
+	gen := s.gen
+	if s.conn == nil || sub.gen != gen || sub.seeded == gen || sub.seeding {
+		s.mu.Unlock()
+		return nil
+	}
+	sub.seeding = true
+	s.mu.Unlock()
+
+	err := sub.seed(ctx)
+
+	s.mu.Lock()
+	sub.seeding = false
+	if err == nil {
+		sub.seeded = gen
+	}
+	s.mu.Unlock()
+	if err != nil {
+		return fmt.Errorf("seed %s: %w", sub.name, err)
+	}
+	return nil
+}
+
+// claim reserves sub for conn if it is still the current connection, so
+// Subscribe and a reconnect racing each other activate it exactly once, and
+// never on a connection that has already been replaced.
+func (s *Supervisor) claim(sub *subscription, conn Conn) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.conn == nil || sub.gen == s.gen {
+	if s.conn == nil || conn != s.conn || sub.gen == s.gen {
 		return false
 	}
 	sub.gen = s.gen

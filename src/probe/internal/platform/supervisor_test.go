@@ -646,3 +646,127 @@ func (f *fakeConn) closedNow() bool {
 	defer f.mu.Unlock()
 	return f.closed
 }
+
+// #616 B1: a call failing on a connection Run has already dropped must not kick
+// the next, healthy one.
+func TestStaleCallFailureDoesNotDropTheNextConnection(t *testing.T) {
+	var mu sync.Mutex
+	var dials int
+	started := make(chan struct{})
+	callDone := make(chan struct{})
+	aborted := &truenas.ClientError{Reason: "WebSocket connection closed", Errno: errnoECONNABORTED}
+
+	var first *fakeConn
+	first = &fakeConn{
+		call: func(ctx context.Context, method string, params ...any) (json.RawMessage, error) {
+			if method != "disk.query" {
+				return json.RawMessage(`null`), nil
+			}
+			close(started)
+			for !first.closedNow() {
+				time.Sleep(time.Millisecond)
+			}
+			return nil, aborted
+		},
+		ping: func(context.Context) (string, error) {
+			<-started
+			return "", aborted
+		},
+	}
+	s := newTestSupervisor(t, configuredTestConfig(), func(context.Context, string, *truenas.Options) (Conn, error) {
+		mu.Lock()
+		dials++
+		n := dials
+		mu.Unlock()
+		if n == 1 {
+			return first, nil
+		}
+		<-callDone
+		return &fakeConn{}, nil
+	})
+	runSupervisor(t, s)
+	waitFor(t, "the first connection", func() bool { return s.current() == first })
+
+	go func() {
+		defer close(callDone)
+		_ = s.Call(context.Background(), "disk.query", nil)
+	}()
+	waitFor(t, "the second connection", func() bool {
+		c := s.current()
+		return c != nil && c != first
+	})
+	time.Sleep(20 * s.pingInterval)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if dials != 2 {
+		t.Errorf("dialled %d times; the stale failure tore down the healthy connection", dials)
+	}
+}
+
+// #616 B3: a seed that fails after a successful subscribe is retried on the
+// same connection, without subscribing twice.
+func TestFailedSeedIsRetriedOnTheSameConnection(t *testing.T) {
+	var mu sync.Mutex
+	var dials, seeds int
+	conn := &fakeConn{}
+	s := newTestSupervisor(t, configuredTestConfig(), func(context.Context, string, *truenas.Options) (Conn, error) {
+		mu.Lock()
+		dials++
+		mu.Unlock()
+		return conn, nil
+	})
+	if err := s.Subscribe(context.Background(), "core.get_jobs", func(context.Context) error {
+		mu.Lock()
+		defer mu.Unlock()
+		seeds++
+		if seeds == 1 {
+			return errors.New("timeout")
+		}
+		return nil
+	}, nil); err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	runSupervisor(t, s)
+
+	waitFor(t, "the seed to be retried", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return seeds >= 2
+	})
+	time.Sleep(10 * s.pingInterval)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if dials != 1 {
+		t.Errorf("dialled %d times; the retry belongs on the existing connection", dials)
+	}
+	if seeds != 2 {
+		t.Errorf("seed ran %d times; once it succeeds it must stop", seeds)
+	}
+	if got := conn.subscribed(); len(got) != 1 {
+		t.Errorf("subscribed %v; a seed retry must not subscribe again", got)
+	}
+}
+
+// #616 B4: a subscribe that loses a race with a reconnect must not land on the
+// replaced connection and mark itself done for the new one.
+func TestActivateRefusesAReplacedConnection(t *testing.T) {
+	s := newTestSupervisor(t, configuredTestConfig(), nil)
+	old, cur := &fakeConn{}, &fakeConn{}
+	s.adopt(old, MechPlain, nil, sessionFacts{})
+	s.adopt(cur, MechPlain, nil, sessionFacts{})
+	sub := &subscription{name: "core.get_jobs"}
+	if err := s.activate(context.Background(), old, sub); err != nil {
+		t.Fatal(err)
+	}
+	if len(old.subscribed()) != 0 {
+		t.Error("subscribed on the replaced connection")
+	}
+	if err := s.activate(context.Background(), cur, sub); err != nil {
+		t.Fatal(err)
+	}
+	if len(cur.subscribed()) != 1 {
+		t.Error("the current connection was never subscribed")
+	}
+}
