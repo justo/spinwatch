@@ -250,6 +250,30 @@ test('dense tables stack into labelled cards on a phone', async ({ page }) => {
 	expect(await cell.evaluate(el => getComputedStyle(el.parentElement!).display)).toBe('block');
 });
 
+test('a dashboard card can be dragged down across several rows', async ({ page }) => {
+	await page.setViewportSize({ width: 1440, height: 1024 });
+	await stubData(page);
+	await page.route(/\/api\/preferences\/dashboard$/, r =>
+		r.fulfill({ json: r.request().method() === 'GET' ? { value: null } : { ok: true } }),
+	);
+	await page.goto('/', { waitUntil: 'domcontentloaded' });
+	await page.getByRole('button', { name: 'Dashboard settings' }).click();
+
+	const list = page.getByRole('list', { name: 'Stat cards' });
+	const rows = list.getByRole('listitem');
+	const handle = list.getByRole('button', { name: 'Reorder Live power', exact: true });
+	await handle.hover();
+	const start = (await handle.boundingBox())!;
+	const target = (await rows.nth(4).boundingBox())!;
+	await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(target.x + target.width / 2, target.y + target.height * 0.9, { steps: 24 });
+	await page.mouse.up();
+
+	await expect(rows.nth(4)).toHaveAttribute('data-testid', 'stat-card-live-power');
+	await expect(list.locator('.is-dragging')).toHaveCount(0);
+});
+
 test('the nav drawer stays out of the tab order until it is opened', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 780 });
 	await stubData(page);

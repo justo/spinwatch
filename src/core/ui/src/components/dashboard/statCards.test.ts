@@ -44,7 +44,16 @@ describe('livePower', () => {
 	});
 
 	test('profiled drives with no reading say so rather than blaming wattage data', () => {
-		expect(livePower(fleet([drive(1, null)]), [disk(1)]).note).toBe('no live reading');
+		const noReading = { reading: null, since: null };
+		expect(livePower(fleet([drive(1, null, {}, noReading)]), [disk(1)]).note).toBe('no live reading');
+		expect(livePower(fleet([drive(1, null, { caveats: ['no_profile'] }, noReading)]), [disk(1)]).note).toBe(
+			'no wattage data',
+		);
+	});
+
+	test('an available but unpriced reading reports missing wattage data', () => {
+		expect(livePower(fleet([drive(1, null, { caveats: ['no_profile'] })]), [disk(1)]).note).toBe('no wattage data');
+		expect(livePower(fleet([drive(1, null, { caveats: ['unpriced_state'] })]), [disk(1)]).note).toBe('no wattage data');
 		expect(livePower(fleet([]), [disk(1)]).note).toBe('no wattage data');
 	});
 });
