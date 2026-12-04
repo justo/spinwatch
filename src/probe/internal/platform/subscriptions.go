@@ -13,10 +13,12 @@ type subscription struct {
 	name string
 	seed func(context.Context) error
 	cb   truenas.EventCallback
-	// gen is the connection generation this was last activated on, so a
-	// concurrent Subscribe and reconnect cannot both activate it and double
-	// every callback.
-	gen uint64
+	// gen is the connection generation this was claimed for, so a concurrent
+	// Subscribe and reconnect cannot both activate it and double every callback.
+	// A claim is not yet a subscription: live is the generation the subscribe
+	// actually succeeded on, and only that one may be seeded.
+	gen  uint64
+	live uint64
 	// seeded is the generation the seed last succeeded on; seeding is the one
 	// it is running for, so Subscribe and reseed never run it twice at once.
 	seeded  uint64
@@ -78,13 +80,15 @@ func (s *Supervisor) reseed(ctx context.Context) {
 // duplicate the consumer drops by id; one arriving between a seed and a later
 // subscribe is lost outright, which is the gap seed exists to close.
 func (s *Supervisor) activate(ctx context.Context, conn Conn, sub *subscription) error {
-	if !s.claim(sub, conn) {
+	gen, ok := s.claim(sub, conn)
+	if !ok {
 		return nil
 	}
 	if _, err := conn.Subscribe(sub.name, sub.cb, nil); err != nil {
-		s.release(sub)
+		s.release(sub, gen)
 		return classify("subscribe "+sub.name, err)
 	}
+	s.markLive(sub, gen)
 	return s.runSeed(ctx, sub)
 }
 
@@ -97,7 +101,7 @@ func (s *Supervisor) runSeed(ctx context.Context, sub *subscription) error {
 	}
 	s.mu.Lock()
 	gen := s.gen
-	if s.conn == nil || sub.gen != gen || sub.seeded == gen || sub.seeding == gen {
+	if s.conn == nil || sub.live != gen || sub.seeded == gen || sub.seeding == gen {
 		s.mu.Unlock()
 		return nil
 	}
@@ -121,20 +125,35 @@ func (s *Supervisor) runSeed(ctx context.Context, sub *subscription) error {
 }
 
 // claim reserves sub for conn while it is still current, so a Subscribe racing
-// a reconnect activates exactly once, and never on a replaced connection.
-func (s *Supervisor) claim(sub *subscription, conn Conn) bool {
+// a reconnect activates exactly once, and never on a replaced connection. It
+// returns the generation claimed, which release and markLive must be given.
+func (s *Supervisor) claim(sub *subscription, conn Conn) (uint64, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.conn == nil || conn != s.conn || sub.gen == s.gen {
-		return false
+		return 0, false
 	}
 	sub.gen = s.gen
-	return true
+	return sub.gen, true
 }
 
 // release undoes a claim whose subscribe failed, so the next connect retries it.
-func (s *Supervisor) release(sub *subscription) {
+// It only clears the claim gen still holds: a failure from a replaced generation
+// arriving late must not clear the claim the current one took.
+func (s *Supervisor) release(sub *subscription, gen uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sub.gen = 0
+	if sub.gen == gen {
+		sub.gen = 0
+	}
+}
+
+// markLive records that the subscribe for gen succeeded, unless a newer claim
+// has replaced it, in which case that claim's own activation reports instead.
+func (s *Supervisor) markLive(sub *subscription, gen uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sub.gen == gen {
+		sub.live = gen
+	}
 }

@@ -770,3 +770,72 @@ func TestActivateRefusesAReplacedConnection(t *testing.T) {
 		t.Error("the current connection was never subscribed")
 	}
 }
+
+// A seed must not run while its subscribe is still in flight: claim marks the
+// generation before Subscribe returns, and a ping-driven reseed landing in that
+// window would snapshot a collection nothing is subscribed to yet.
+func TestReseedWaitsForTheSubscribeToSucceed(t *testing.T) {
+	release := make(chan struct{})
+	var mu sync.Mutex
+	var seeds int
+	conn := &fakeConn{subscribe: func(string) error { <-release; return nil }}
+	s := newTestSupervisor(t, configuredTestConfig(), nil)
+	s.adopt(s.config(), conn, MechPlain, nil, sessionFacts{})
+	seed := func(context.Context) error {
+		mu.Lock()
+		defer mu.Unlock()
+		seeds++
+		return nil
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- s.Subscribe(context.Background(), "core.get_jobs", seed, nil) }()
+	waitFor(t, "the subscribe to be in flight", func() bool { return len(conn.subscribed()) == 1 })
+
+	s.reseed(context.Background())
+	mu.Lock()
+	early := seeds
+	mu.Unlock()
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	if early != 0 {
+		t.Errorf("seed ran %d times before its subscribe succeeded", early)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if seeds != 1 {
+		t.Errorf("seed ran %d times after activation, want 1", seeds)
+	}
+}
+
+// A subscribe from a dead generation that fails late must not clear the claim
+// the current generation holds, or the next activation subscribes twice.
+func TestStaleFailedSubscribeKeepsTheNextGenerationsClaim(t *testing.T) {
+	fail := make(chan struct{})
+	old := &fakeConn{subscribe: func(string) error { <-fail; return errors.New("connection closed") }}
+	cur := &fakeConn{}
+	s := newTestSupervisor(t, configuredTestConfig(), nil)
+	s.adopt(s.config(), old, MechPlain, nil, sessionFacts{})
+	sub := &subscription{name: "core.get_jobs"}
+
+	done := make(chan error, 1)
+	go func() { done <- s.activate(context.Background(), old, sub) }()
+	waitFor(t, "the old subscribe to be in flight", func() bool { return len(old.subscribed()) == 1 })
+
+	s.adopt(s.config(), cur, MechPlain, nil, sessionFacts{})
+	if err := s.activate(context.Background(), cur, sub); err != nil {
+		t.Fatal(err)
+	}
+	close(fail)
+	<-done
+
+	if err := s.activate(context.Background(), cur, sub); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(cur.subscribed()); n != 1 {
+		t.Errorf("current generation subscribed %d times, want 1; a stale failure cleared its claim", n)
+	}
+}
