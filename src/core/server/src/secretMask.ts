@@ -136,21 +136,23 @@ export function maskArgv(args: readonly string[]): string[] {
 	});
 }
 
-// A shell command string, its spacing kept.
-// A quoted run keeps its spaces as a placeholder, so `-p 'a b c'` masks as one argument.
-// A `"Header: value"` run stays split: the header rules read its words.
-const QUOTED_RUN = /"[^"]*"|'[^']*'/g;
+const QUOTED_RUN = /"(?:[^"\\\r\n]|\\.)*"|'[^'\r\n]*'/g;
 const QUOTED_SPACE = '\u0001';
-const HEADER_RUN = /^["']?[A-Za-z][A-Za-z0-9_-]*:\s/;
+const QUOTED_TAB = '\u0002';
+const HEADER_RUN = /^([A-Za-z][A-Za-z0-9_-]*):\s/;
 
-export function maskCommand(command: string): string {
-	const joined = command.replace(QUOTED_RUN, run =>
-		HEADER_RUN.test(run.slice(1)) ? run : run.replaceAll(' ', QUOTED_SPACE),
-	);
-	return maskSpaced(joined).replaceAll(QUOTED_SPACE, ' ');
+// Keep quoted arguments together for exports. Header rules still read separate words.
+export function maskCommandWithQuotedArgs(command: string): string {
+	const joined = command.replace(QUOTED_RUN, run => {
+		const header = HEADER_RUN.exec(run.slice(1));
+		if (header && secretName(header[1]!)) return run;
+		return run.replaceAll(' ', QUOTED_SPACE).replaceAll('\t', QUOTED_TAB);
+	});
+	return maskCommand(joined).replaceAll(QUOTED_SPACE, ' ').replaceAll(QUOTED_TAB, '\t');
 }
 
-function maskSpaced(command: string): string {
+// A shell command string, its spacing kept.
+export function maskCommand(command: string): string {
 	const parts = command.match(/\S+|\s+/g) ?? [];
 	const at = parts.flatMap((part, i) => (part.trim() ? [i] : []));
 	const words = at.map(i => parts[i]!);

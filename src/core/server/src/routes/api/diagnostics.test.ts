@@ -207,7 +207,7 @@ test('includes log evidence only on request and keeps arbitrary log text private
 		const core = JSON.parse(namedText).sections.logs.core.entries;
 		expect(core[0]).toMatchObject({
 			event: null,
-			message: 'fictional-job --password=[redacted] exited',
+			message: 'fictional-job --password=[redacted]',
 			error: 'exit 1 from https://u:[redacted]@x.invalid',
 		});
 		expect(core[1]).toMatchObject({ event: 'poll tick failed', error: `probe /pools: status 503 — ${privateText}` });

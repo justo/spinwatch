@@ -7,7 +7,7 @@ import { ALIAS_LABEL, type DiagnosticAlias } from './aliases';
 import { DRIVE_ENUMS } from './drives';
 import { LOG_ENUMS } from './logs';
 import { PROCESS_ENUMS } from './processes';
-import { maskCommandLine } from '../secretMask';
+import { maskText } from './maskText';
 
 // Every key the collectors write. A data value used as a key (a process name, a model) is refused
 // because it is not here, whatever its spelling.
@@ -17,7 +17,6 @@ const FIELD_KEYS = new Set([
 	'spinwatch_commit',
 	'identifiers',
 	'sections',
-	'legend',
 	'drives',
 	'activity',
 	'processes',
@@ -113,7 +112,6 @@ const FIELD_KEYS = new Set([
 	'level',
 	'event',
 	'message_ref',
-	'message',
 	'device',
 	'devices',
 	'sensor',
@@ -123,7 +121,6 @@ const FIELD_KEYS = new Set([
 	'http_status',
 	'error_kind',
 	'metrics',
-	'error',
 	'events',
 	'events_found',
 	'dropped',
@@ -219,7 +216,7 @@ const IDENTITY_FIELDS = [
 function compact(row: Record<string, unknown>) {
 	return Object.fromEntries(
 		Object.entries(row).flatMap(([k, v]) =>
-			v === null || v === '' ? [] : [[k, k === 'command_line' && typeof v === 'string' ? maskCommandLine(v) : v]],
+			v === null || v === '' ? [] : [[k, k === 'command_line' && typeof v === 'string' ? maskText(v) : v]],
 		),
 	);
 }
