@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
+import { Database } from 'bun:sqlite';
 import { insertWake, openMemoryDb, registerDisk } from './index';
 import { _resetIdentityCache, type IdentityFields, identityHash, upsertIdentity } from './identities';
 import { maskStoredSecrets } from './maskStoredSecrets';
+import { migrations, runMigrations } from './migrations';
 import { readRegistry, reconcileScheduledTasks } from './queries/scheduledTasks';
 
 const fields = (commandLine: string): IdentityFields => ({
@@ -22,8 +24,13 @@ const fields = (commandLine: string): IdentityFields => ({
 	kbFingerprint: '',
 });
 
-test('merges identities that differed only by a secret, keeping their history', () => {
-	const db = openMemoryDb();
+test('migration 28 merges identities that differed only by a secret, keeping their history', () => {
+	const db = new Database(':memory:');
+	db.exec('PRAGMA foreign_keys = ON');
+	runMigrations(
+		db,
+		migrations.filter(migration => migration.id < 28),
+	);
 	const first = upsertIdentity(db, fields('fictional-sync --password=one /mnt/a'), 100);
 	const second = upsertIdentity(db, fields('fictional-sync --password=two /mnt/a'), 300);
 	const plain = upsertIdentity(db, fields('fictional-sync /mnt/a'), 200);
@@ -51,6 +58,7 @@ test('merges identities that differed only by a secret, keeping their history', 
 		`INSERT INTO io_sessions (process_name, pool, identity_id, started_at, ended_at) VALUES ('fictional-sync', 'pool2', ?, 0, 10)`,
 		[first],
 	);
+	db.run('INSERT INTO attribution_audit (identity_id, at, kb_fingerprint) VALUES (?, 300, ?)', [second, 'example']);
 	const rollup = db.prepare(
 		`INSERT INTO io_rollup_hourly (pool, hour_start, proc_key, identity_id, process_name, active_seconds, sessions, last_at)
 		 VALUES ('pool2', 3600, ?, ?, 'fictional-sync', ?, 1, ?)`,
@@ -58,7 +66,10 @@ test('merges identities that differed only by a secret, keeping their history', 
 	rollup.run(`i:${first}`, first, 5, 10);
 	rollup.run(`i:${second}`, second, 7, 20);
 
-	maskStoredSecrets(db);
+	runMigrations(db);
+	expect(db.prepare('SELECT name FROM schema_migrations WHERE id = 28').get()).toEqual({
+		name: 'mask credentials in stored command lines (#608)',
+	});
 
 	const rows = db
 		.prepare('SELECT id, command_line, first_seen, last_seen FROM attribution_identities ORDER BY id')
@@ -69,6 +80,9 @@ test('merges identities that differed only by a secret, keeping their history', 
 	]);
 	expect(db.prepare('SELECT identity_id FROM wake_attributions').get()).toEqual({ identity_id: first });
 	expect(db.prepare('SELECT identity_id FROM io_sessions').get()).toEqual({ identity_id: first });
+	expect(db.prepare('SELECT identity_id, at, kb_fingerprint FROM attribution_audit').all()).toEqual([
+		{ identity_id: first, at: 300, kb_fingerprint: 'example' },
+	]);
 	expect(db.prepare('SELECT proc_key, active_seconds, sessions, last_at FROM io_rollup_hourly').all()).toEqual([
 		{ proc_key: `i:${first}`, active_seconds: 12, sessions: 2, last_at: 20 },
 	]);
