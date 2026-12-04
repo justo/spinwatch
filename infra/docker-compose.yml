@@ -72,9 +72,10 @@ services:
       TLS_KEY_FILE: ${SPINWATCH_CERT_NAME:+/certs/${SPINWATCH_CERT_NAME:-}.key}
     depends_on:
       - probe
-    # Use the image's health check with the app's existing interval and retry count.
     healthcheck:
+      test: ["CMD", "bun", "server/src/healthcheck.ts"]
       interval: 10s
+      timeout: 5s
       retries: 5
     restart: unless-stopped
 

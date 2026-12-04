@@ -130,6 +130,11 @@ branch and check the Dockerfiles still work, which publishes nothing.
 Releases run one at a time (a `concurrency` group that queues rather than
 cancels — cancelling mid-release could advance `main` with no images behind it).
 
+The [Build dev images workflow](../.github/workflows/dev-image.yml) publishes
+to separate packages for branch testing. Set `SPINWATCH_PACKAGE_SUFFIX=-dev`
+and `SPINWATCH_TAG=dev` to use the latest dispatch, or set `SPINWATCH_TAG` to the
+published `sha-<short>` tag to pin a build. The dev packages have no `latest` tag.
+
 ## Where the version lives
 
 [`VERSION`](../VERSION) at the repo root is the source of truth. It changes only

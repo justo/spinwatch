@@ -84,6 +84,9 @@ Install SpinWatch as a **Custom App** using Docker Compose.
 SpinWatch is intended for deployment on a trusted network.
 [Security guidance](SECURITY.md#running-spinwatch-safely) · [Deployment settings](.env.example)
 
+For a TrueNAS Custom App, enter deployment settings directly in the YAML.
+The values in `.env.example` are examples to copy into the relevant fields.
+
 ### Updates and version pinning
 
 Both images default to `latest`, which tracks stable releases. To pull newer images,
