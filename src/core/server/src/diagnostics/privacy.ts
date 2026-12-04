@@ -9,17 +9,157 @@ import { LOG_ENUMS } from './logs';
 import { PROCESS_ENUMS } from './processes';
 import { maskCommandLine } from '../secretMask';
 
-const ENUMS = new Set<string>([
-	...DRIVE_ENUMS,
-	...ACTIVITY_ENUMS,
-	...PROCESS_ENUMS,
-	...LOG_ENUMS,
-	...DIAGNOSTIC_IDENTIFIERS,
+// Every key the collectors write. A data value used as a key (a process name, a model) is refused
+// because it is not here, whatever its spelling.
+const FIELD_KEYS = new Set([
+	'schema_version',
+	'spinwatch_version',
+	'spinwatch_commit',
+	'identifiers',
+	'sections',
+	'legend',
+	'drives',
+	'activity',
+	'processes',
+	'logs',
+	'disks',
+	'topology_status',
+	'pools',
+	'truncated',
+	'id',
+	'pool',
+	'active',
+	'model_present',
+	'catalog_spec',
+	'last_seen_age_minutes',
+	'tier',
+	'state_age_minutes',
+	'vdev_state',
+	'read_errors',
+	'write_errors',
+	'checksum_errors',
+	'health',
+	'leaves',
+	'disk',
+	'group',
+	'group_kind',
+	'role',
+	'rotational',
+	'state',
+	'window_days',
+	'collection',
+	'file_attribution_enabled',
+	'continuous_attribution_enabled',
+	'poll_interval_seconds',
+	'wake_window_seconds',
+	'watch_path_count',
+	'probe_compatible',
+	'consecutive_query_failures',
+	'wakes_truncated',
+	'wakes',
+	'age_minutes',
+	'disks_truncated',
+	'sampled',
+	'counter_reset',
+	'reads',
+	'writes',
+	'sectors_read',
+	'sectors_written',
+	'io_ticks',
+	'sample_start_offset_seconds',
+	'sample_end_offset_seconds',
+	'attributions_truncated',
+	'attributions',
+	'source',
+	'catalog_cause',
+	'process',
+	'dataset',
+	'confidence',
+	'score',
+	'primary',
+	'relation',
+	'first_event_offset_seconds',
+	'last_event_offset_seconds',
+	'io_sessions_truncated',
+	'io_sessions',
+	'last_sample_age_minutes',
+	'duration_seconds',
+	'active_seconds',
+	'samples',
+	'open',
+	'total',
+	'items',
+	'recognition',
+	'program_id',
+	'captured',
+	'command_line',
+	'parent_process',
+	'container_id',
+	'container_name',
+	'runtime',
+	'user_id',
+	'sample_path',
+	'container_image',
+	'compose_project',
+	'compose_service',
+	'cgroup_path',
+	'window_hours',
+	'file_logging_configured',
+	'core',
+	'probe',
+	'files_found',
+	'entries',
+	'age_seconds',
+	'level',
+	'event',
+	'message_ref',
+	'message',
+	'device',
+	'devices',
+	'sensor',
+	'from_state',
+	'to_state',
+	'probe_endpoint',
+	'http_status',
+	'error_kind',
+	'metrics',
+	'error',
+	'events',
+	'events_found',
+	'dropped',
+	'distinct',
+	'found',
+	'retry_in_ms',
+	'window_seconds',
+	'file',
+	'zfs',
+	'txg',
+	'journal',
 ]);
-const KEY = /^[a-z_]+$/;
+const LABEL_KEYS = new Set(['id', 'pool', 'disk', 'group', 'device', 'devices', 'dataset', 'process', 'message_ref']);
+const VALUE_KEYS: Record<string, ReadonlySet<string>> = {
+	health: new Set(DRIVE_ENUMS),
+	vdev_state: new Set(DRIVE_ENUMS),
+	state: new Set(DRIVE_ENUMS),
+	tier: new Set(DRIVE_ENUMS),
+	role: new Set(DRIVE_ENUMS),
+	group_kind: new Set(DRIVE_ENUMS),
+	topology_status: new Set(DRIVE_ENUMS),
+	confidence: new Set(ACTIVITY_ENUMS),
+	source: new Set(ACTIVITY_ENUMS),
+	relation: new Set(ACTIVITY_ENUMS),
+	recognition: new Set(PROCESS_ENUMS),
+	event: new Set(LOG_ENUMS),
+	probe_endpoint: new Set(LOG_ENUMS),
+	sensor: new Set(LOG_ENUMS),
+	from_state: new Set(LOG_ENUMS),
+	to_state: new Set(LOG_ENUMS),
+	error_kind: new Set(LOG_ENUMS),
+	level: new Set(LOG_ENUMS),
+	identifiers: new Set(DIAGNOSTIC_IDENTIFIERS),
+};
 
 function allowedString(key: string, value: string): boolean {
-	if (ALIAS_LABEL.test(value) || ENUMS.has(value)) return true;
 	switch (key) {
 		case 'catalog_spec':
 			return isCatalogSpecName(value);
@@ -31,7 +171,8 @@ function allowedString(key: string, value: string): boolean {
 		case 'spinwatch_commit':
 			return true;
 		default:
-			return false;
+			if (LABEL_KEYS.has(key) && ALIAS_LABEL.test(value)) return true;
+			return VALUE_KEYS[key]?.has(value) ?? false;
 	}
 }
 
@@ -48,7 +189,7 @@ export function findUnlabelledValue(value: unknown, path = '$', key = ''): strin
 	}
 	if (value && typeof value === 'object') {
 		for (const [k, item] of Object.entries(value)) {
-			if (!KEY.test(k)) return `${path}.<key>`;
+			if (!FIELD_KEYS.has(k)) return `${path}.<key>`;
 			const found = findUnlabelledValue(item, `${path}.${k}`, k);
 			if (found) return found;
 		}
