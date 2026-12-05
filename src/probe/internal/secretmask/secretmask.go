@@ -16,7 +16,7 @@ var (
 	nameWords    = regexp.MustCompile(`[-_.]+`)
 	secretInName = regexp.MustCompile(`password|passwd|passphrase|secret|token|apikey|accesskey|privatekey|credential|cookie|authorization`)
 	secretWord   = map[string]bool{"pass": true, "pwd": true, "pw": true, "auth": true}
-	namedValue   = regexp.MustCompile(`^(-{0,2}[A-Za-z_][A-Za-z0-9_.-]*)([=:])(.+)$`)
+	namedValue   = regexp.MustCompile(`(?s)^(-{0,2}[A-Za-z_][A-Za-z0-9_.-]*)([=:])(.+)$`)
 	flagOnly     = regexp.MustCompile(`^--?[A-Za-z][A-Za-z0-9_.-]*$`)
 	urlUserinfo  = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://[^\s/@:]*):[^\s/@]+@`)
 	keyShaped    = regexp.MustCompile(`[A-Za-z0-9_+]{32,}`)
@@ -25,6 +25,7 @@ var (
 	hasDigit     = regexp.MustCompile(`[0-9]`)
 	tokens       = regexp.MustCompile(`\S+|\s+`)
 	headerName   = regexp.MustCompile(`^["']?([A-Za-z][A-Za-z0-9_-]*):$`)
+	headerPrefix = regexp.MustCompile(`(?i)^[ \t\n]+(?:(?:bearer|basic)[ \t\n]+)?`)
 	authScheme   = regexp.MustCompile(`(?i)^(bearer|basic)$`)
 	trailQuote   = regexp.MustCompile(`["']$`)
 )
@@ -132,9 +133,6 @@ func Argv(args []string) []string {
 }
 
 func maskArg(arg, program string, pending *string) string {
-	if strings.ContainsAny(arg, " \t\n") {
-		return Command(arg)
-	}
 	arg = urlUserinfo.ReplaceAllString(arg, "${1}:"+Mask+"@")
 	if flags := programFlags[program]; flags != nil {
 		if style, ok := flags[arg]; ok {
@@ -156,7 +154,11 @@ func maskArg(arg, program string, pending *string) string {
 		if authScheme.MatchString(m[3]) {
 			*pending = "all"
 		}
-		return m[1] + m[2] + Mask
+		prefix := ""
+		if m[2] == ":" {
+			prefix = headerPrefix.FindString(m[3])
+		}
+		return m[1] + m[2] + prefix + Mask
 	}
 	h := headerName.FindStringSubmatch(arg)
 	if (flagOnly.MatchString(arg) && secretName(arg)) || (h != nil && secretName(h[1])) || authScheme.MatchString(arg) {
@@ -167,7 +169,11 @@ func maskArg(arg, program string, pending *string) string {
 	for i, p := range pairs {
 		pairs[i] = maskNamed(p)
 	}
-	return maskKeys(strings.Join(pairs, ","))
+	masked := strings.Join(pairs, ",")
+	if masked == arg && strings.ContainsAny(arg, " \t\n") {
+		return Command(arg)
+	}
+	return maskKeys(masked)
 }
 
 // Mount-style option lists: user=u,password=x

@@ -33,7 +33,17 @@
 		{ "in": ["mount.cifs", "//host/share", "/mnt/x", "-o", "username=u,password=hunter2,rw"], "out": ["mount.cifs", "//host/share", "/mnt/x", "-o", "username=u,password=[redacted],rw"] },
 		{ "in": ["curl", "-H", "Authorization: Bearer abcd1234", "https://example.invalid/"], "out": ["curl", "-H", "Authorization: Bearer [redacted]", "https://example.invalid/"] },
 		{ "in": ["curl", "-H", "X-Api-Key: abcd1234", "https://example.invalid/"], "out": ["curl", "-H", "X-Api-Key: [redacted]", "https://example.invalid/"] },
-		{ "in": ["wget", "--header=Authorization: Basic dXNlcjpwYXNz", "https://example.invalid/"], "out": ["wget", "--header=Authorization: Basic [redacted]", "https://example.invalid/"] }
+		{ "in": ["wget", "--header=Authorization: Basic dXNlcjpwYXNz", "https://example.invalid/"], "out": ["wget", "--header=Authorization: Basic [redacted]", "https://example.invalid/"] },
+		{ "in": ["mysql", "-phunter 2", "mydb"], "out": ["mysql", "-p[redacted]", "mydb"] },
+		{ "in": ["curl", "-uuser:hunter 2", "https://example.invalid/"], "out": ["curl", "-uuser:[redacted]", "https://example.invalid/"] },
+		{ "in": ["curl", "--user=user:hunter 2", "https://example.invalid/"], "out": ["curl", "--user=user:[redacted]", "https://example.invalid/"] },
+		{ "in": ["app", "--password=hunter 2", "--verbose"], "out": ["app", "--password=[redacted]", "--verbose"] },
+		{ "in": ["app", "--password= fictional value", "--verbose"], "out": ["app", "--password=[redacted]", "--verbose"] },
+		{ "in": ["curl", "-H", "X-Api-Key: fictional value"], "out": ["curl", "-H", "X-Api-Key: [redacted]"] },
+		{ "in": ["app", "DB_PASSWORD=hunter 2 x"], "out": ["app", "DB_PASSWORD=[redacted]"] },
+		{ "in": ["app", "--password=hunter\n2"], "out": ["app", "--password=[redacted]"] },
+		{ "in": ["mount.cifs", "//host/share", "/mnt/x", "-o", "username=u,password=hunter 2,rw"], "out": ["mount.cifs", "//host/share", "/mnt/x", "-o", "username=u,password=[redacted],rw"] },
+		{ "in": ["app", "--name=my value"], "out": ["app", "--name=my value"] }
 	],
 	"command": [
 		{ "in": "midclt call disk.smart_test LONG", "out": "midclt call disk.smart_test LONG" },
