@@ -1,5 +1,6 @@
 import type {
 	ChangeComparison,
+	DiagnosticReportRequest,
 	DriveIo,
 	DrivePower,
 	FleetPower,
@@ -181,6 +182,12 @@ export type PoolStatus = {
 };
 
 export const api = {
+	createDiagnosticReport: (body: DiagnosticReportRequest) =>
+		requestWithReason<Record<string, unknown>>('/api/diagnostics/report', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body),
+		}),
 	getDisks: () => request<Disk[]>('/api/disks'),
 	getDisk: (id: number) => request<Disk>(`/api/disks/${id}`),
 	getFleetPower: (params: Record<string, string>, signal?: AbortSignal) =>

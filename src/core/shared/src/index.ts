@@ -16,3 +16,4 @@ export * from './remedyTag';
 export * from './managedSpindown';
 export * from './drivePower';
 export * from './probeSensors';
+export * from './diagnostics';

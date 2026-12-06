@@ -34,6 +34,12 @@ const compiled = HDDDB.map(spec => ({
 // no model-specific entry matches.
 const GENERIC_ENTRY = compiled.at(-1)!;
 
+const SPEC_NAMES = new Set(HDDDB.map(spec => spec.name));
+
+export function isCatalogSpecName(name: string): boolean {
+	return SPEC_NAMES.has(name);
+}
+
 export function matchSpec(model: string | null | undefined): DriveSpec {
 	if (!model) return GENERIC_ENTRY.spec;
 	return compiled.find(e => e.re.test(model))?.spec ?? GENERIC_ENTRY.spec;
