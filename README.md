@@ -72,25 +72,12 @@ volumes, and more than one NAS per install. SSDs and NVMe drives are ignored.
 
 ## Install
 
-Install SpinWatch as a **Custom App** using Docker Compose.
-
-1. Open **Apps** in TrueNAS and choose an Apps pool if prompted.
-2. **If the container packages are private**, sign in under **Apps → Configuration →
-   Sign-in to a Docker registry**. Add `https://ghcr.io` as **Other Registry**.
-   Use a GitHub account with access to both the `core` and `probe` packages, and
-   enter a classic personal access token with `read:packages` as the password.
-   Public packages can be pulled anonymously.
-   [TrueNAS registry setup](https://apps.truenas.com/getting-started/initial-setup/#signing-in-to-a-docker-registry)
-   · [GitHub Container Registry authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry)
-3. Go to **Discover Apps → ⋮ → Install via YAML**. Name the app `spinwatch` and copy the
-   entire Compose file into **Custom Config**. If port `7070` is already in use, change
-   the `published:` port under `core` and use that port in the next step. Click **Save**.
-   [`infra/docker-compose.yml`](infra/docker-compose.yml)
-4. When the app is **Running**, open `http://<nas-host>:7070` from the local network
-   and create the SpinWatch administrator account.
-5. Connect to TrueNAS in the setup wizard using the monitoring API key. After drive
-   and pool discovery completes, select the pools to monitor in **Settings**.
-   [First-run setup](docs/AUTH.md#first-run)
+1. In TrueNAS, go to **Apps → Discover Apps → ⋮ → Install via YAML**. Name the
+   app `spinwatch`, paste [`infra/docker-compose.yml`](infra/docker-compose.yml)
+   into **Custom Config**, and click **Save**.
+2. Open `http://<nas-host>:7070`, create the SpinWatch administrator account,
+   and connect to TrueNAS with a monitoring API key. [First-run setup](docs/AUTH.md#first-run)
+3. Select the pools to monitor in **Settings**.
 
 ### Updates and version pinning
 
