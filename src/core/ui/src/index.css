@@ -639,6 +639,16 @@ a:focus-visible {
 	font-size: 10px;
 	margin-top: 2px;
 }
+.sw-version-link {
+	display: block;
+	width: fit-content;
+	text-decoration: none;
+}
+@media (hover: hover) {
+	.sw-version-link:hover {
+		color: var(--accent);
+	}
+}
 .sw-probe-link {
 	display: flex;
 	align-items: center;
@@ -796,6 +806,23 @@ a:focus-visible {
 	align-items: baseline;
 	gap: 4px;
 	margin-top: 4px;
+}
+.sw-statpill-note {
+	margin-top: 4px;
+	font-size: var(--t-xs);
+	color: var(--fg-3);
+}
+.sw-statpill.is-estimated .sw-num {
+	font-style: italic;
+}
+/* Homepage cards (#605): any number of them, each capped in width. Below four
+   caps wide the row splits evenly into --stat-cols; above it, more fit. */
+.sw-stat-row.sw-stat-row--fluid {
+	--stat-cols: 4;
+	grid-template-columns: repeat(
+			auto-fill,
+			minmax(0, min(280px, calc((100% - (var(--stat-cols) - 1) * 12px) / var(--stat-cols))))
+		);
 }
 .sw-num {
 	font-family: var(--font-mono);
@@ -1991,7 +2018,7 @@ a:focus-visible {
 }
 .prb-log-entry {
 	display: grid;
-	grid-template-columns: 104px 40px 46px 1fr;
+	grid-template-columns: 160px 40px 46px 1fr;
 	gap: 0 10px;
 	padding: 1px 12px;
 	cursor: pointer;
@@ -3115,6 +3142,9 @@ a:focus-visible {
 	.sw-stat-row--3 {
 		grid-template-columns: repeat(2, 1fr);
 	}
+	.sw-stat-row.sw-stat-row--fluid {
+		--stat-cols: 2;
+	}
 }
 
 @media (max-width: 768px) {
@@ -3382,6 +3412,9 @@ a:focus-visible {
 	.sw-stat-row,
 	.sw-stat-row--3 {
 		grid-template-columns: repeat(2, 1fr);
+	}
+	.sw-stat-row.sw-stat-row--fluid {
+		--stat-cols: 2;
 	}
 	.sw-statpill {
 		padding: 8px 10px;
@@ -3652,6 +3685,9 @@ a:focus-visible {
 	max-width: 64ch;
 	margin: 0 0 12px;
 }
+.sw-probe-sensors {
+	overflow-wrap: anywhere;
+}
 .sw-poolaccess__head {
 	display: flex;
 	flex-wrap: wrap;
@@ -3769,6 +3805,130 @@ a:focus-visible {
    scrim only appears where the sheet covers the screen (phone, below). */
 .sw-drawer-scrim {
 	display: none;
+}
+
+/* Dashboard settings (#605) sit above the detail sheet if both are ever up. */
+.sw-drawer--settings {
+	z-index: 71;
+}
+.sw-dset-unsaved {
+	color: var(--warn);
+}
+.sw-gear-btn {
+	display: inline-grid;
+	place-items: center;
+	width: 26px;
+	height: 26px;
+	padding: 0;
+	color: var(--fg-3);
+	background: transparent;
+	border: var(--border-1);
+	border-radius: var(--r-sm);
+	cursor: pointer;
+	transition: color var(--dur-fast) var(--ease-out);
+}
+.sw-gear-btn.is-on {
+	color: var(--accent);
+	border-color: var(--accent);
+}
+@media (hover: hover) {
+	.sw-gear-btn:hover {
+		color: var(--fg-0);
+	}
+}
+.sw-dset-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--sp-3);
+	min-height: 28px;
+}
+.sw-dset-text {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+	flex: 1;
+}
+.sw-dset-label {
+	font-size: var(--t-md);
+	color: var(--fg-0);
+}
+.sw-dset-help {
+	font-size: var(--t-sm);
+	color: var(--fg-3);
+}
+.sw-dset-seg {
+	display: inline-flex;
+	flex: none;
+	border: var(--border-1);
+	border-radius: var(--r-sm);
+	overflow: hidden;
+}
+.sw-dset-seg-btn {
+	padding: 3px 8px;
+	font-family: var(--font-mono);
+	font-size: var(--t-sm);
+	color: var(--fg-3);
+	background: transparent;
+	border: 0;
+	cursor: pointer;
+}
+.sw-dset-seg-btn + .sw-dset-seg-btn {
+	border-left: var(--border-1);
+}
+.sw-dset-seg-btn.is-on {
+	color: var(--accent);
+	background: color-mix(in oklab, var(--accent) 14%, transparent);
+}
+.sw-dset-cards {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.sw-dset-card {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 8px 10px 8px 4px;
+	background: var(--ink-2);
+	border: var(--border-1);
+	border-radius: var(--r-sm);
+}
+.sw-dset-card.is-off .sw-dset-label {
+	color: var(--fg-3);
+}
+.sw-dset-card.is-dragging {
+	border-color: var(--accent);
+	box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
+}
+.sw-dset-handle {
+	flex: none;
+	align-self: stretch;
+	display: grid;
+	place-items: center;
+	padding: 0 6px;
+	font-size: 12px;
+	letter-spacing: -3px;
+	color: var(--fg-4);
+	background: transparent;
+	border: 0;
+	border-radius: var(--r-sm);
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+}
+@media (hover: hover) {
+	.sw-dset-handle:hover {
+		color: var(--fg-1);
+	}
+}
+.sw-dset-card.is-dragging .sw-dset-handle {
+	cursor: grabbing;
+	color: var(--accent);
 }
 
 .sw-drawer-head {
@@ -4016,10 +4176,7 @@ a:focus-visible {
 
 /* A command line is the field that proves an identity, and it is the one field
    that genuinely runs to hundreds of characters. It wraps rather than scrolling
-   sideways, and stays selectable — copying it into a terminal is the point. */
-.sw-detail-cmdline-wrap {
-	position: relative;
-}
+   sideways, and stays selectable so it can be copied into a terminal. */
 .sw-detail-cmdline {
 	display: block;
 	padding: 8px 9px;
@@ -4034,26 +4191,6 @@ a:focus-visible {
 	overflow-wrap: anywhere;
 	user-select: text;
 }
-.sw-detail-copy {
-	position: absolute;
-	top: 5px;
-	right: 5px;
-	padding: 1px 6px;
-	font-family: var(--font-mono);
-	font-size: var(--t-xs);
-	color: var(--fg-3);
-	background: var(--ink-2);
-	border: 1px solid var(--ink-4);
-	border-radius: var(--r-sm);
-	cursor: pointer;
-}
-@media (hover: hover) {
-	.sw-detail-copy:hover {
-		color: var(--accent);
-		border-color: var(--accent-dim);
-	}
-}
-
 /* ── Activity ── */
 .sw-detail-stats {
 	display: grid;
@@ -4089,9 +4226,7 @@ a:focus-visible {
 	font-variant-numeric: tabular-nums;
 }
 
-/* The move between the run and the identity's whole history. Styled as a link
-   rather than a button: it navigates within the panel, it does not act. */
-.sw-detail-switch,
+/* Styled as a link rather than a button: it navigates within the panel, it does not act. */
 .sw-detail-back {
 	align-self: flex-start;
 	padding: 0;
@@ -4104,13 +4239,9 @@ a:focus-visible {
 	text-align: left;
 }
 @media (hover: hover) {
-	.sw-detail-switch:hover,
 	.sw-detail-back:hover {
 		text-decoration: underline;
 	}
-}
-.sw-detail-switch span {
-	color: var(--fg-3);
 }
 .sw-detail-back {
 	margin-bottom: -4px;
@@ -4195,36 +4326,6 @@ a:focus-visible {
 	font-size: var(--t-xs);
 	color: var(--fg-4);
 	overflow-wrap: anywhere;
-}
-
-/* Dataset attachments (#235). */
-.sw-detail-attachments {
-	list-style: none;
-	margin: 0;
-	padding: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
-}
-.sw-detail-attachment {
-	border-left: 2px solid var(--accent);
-	padding-left: 8px;
-}
-.sw-detail-attachment-head {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: 6px;
-}
-.sw-detail-attachment-meta {
-	font-size: var(--t-xs);
-	color: var(--fg-4);
-	overflow-wrap: anywhere;
-}
-/* Kept for history, so it must not read as current configuration. */
-.sw-detail-attachment--retired {
-	border-left-color: var(--ink-4);
-	opacity: 0.7;
 }
 
 /* Phone: a bottom sheet, not a side panel. This is the viewport where the panel
@@ -4625,16 +4726,22 @@ a:focus-visible {
 	font: 500 9px / 14px var(--font-mono);
 	text-decoration: none;
 }
+/* Later lines stack above earlier ones; the hovered or focused one goes above all. */
+.sw-cmk-line {
+	z-index: 3;
+}
+.sw-cmk-line:hover,
+.sw-cmk-line:focus-within {
+	z-index: 4;
+}
 .sw-cmk-flag:focus-visible {
 	background: var(--info-2);
 	max-width: none;
-	z-index: 4;
 }
 @media (hover: hover) {
 	.sw-cmk-flag:hover {
 		background: var(--info-2);
 		max-width: none;
-		z-index: 4;
 	}
 }
 
@@ -5245,4 +5352,66 @@ a:focus-visible {
 	font-size: 11px;
 	line-height: 1.45;
 	color: var(--fg-1);
+}
+
+.sw-diagnostics-jump {
+	align-self: flex-start;
+}
+.sw-diagnostics {
+	scroll-margin-block-start: 80px;
+	display: grid;
+	gap: 12px;
+	font-size: 12px;
+	color: var(--fg-2);
+}
+.sw-diagnostics p {
+	margin: 0;
+	line-height: 1.5;
+}
+.sw-diagnostics-sections {
+	border: 0;
+	padding: 0;
+	margin: 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+}
+.sw-diagnostics-sections legend {
+	padding: 0;
+}
+.sw-diagnostics-sections .sw-set-help {
+	flex-basis: 100%;
+}
+.sw-diagnostics-sections label {
+	display: flex;
+	align-items: flex-start;
+	gap: 6px;
+	flex-basis: 100%;
+}
+.sw-diagnostics-description {
+	display: block;
+}
+.sw-diagnostics-preview {
+	box-sizing: border-box;
+	width: 100%;
+	max-width: 100%;
+	padding: 12px;
+	border: 1px solid var(--ink-3);
+	border-radius: 4px;
+	background: var(--ink-2);
+	color: var(--fg-1);
+	font: 11px / 1.5 var(--font-mono);
+}
+.sw-diagnostics-preview {
+	margin: 0;
+	max-height: 300px;
+	overflow: auto;
+	white-space: pre;
+}
+.sw-diagnostics-handoff {
+	border-top: 1px dashed var(--ink-3);
+	padding-top: 12px;
+}
+.sw-diagnostics-handoff a {
+	color: var(--accent);
 }

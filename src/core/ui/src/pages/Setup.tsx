@@ -136,18 +136,18 @@ export function ConnectPlatform({ onDone }: { onDone: () => void }) {
 							<li>
 								Name it and leave <strong>Username</strong> as your own.
 							</li>
-							<li>Copy the key — TrueNAS shows the secret once — and paste it below.</li>
+							<li>Copy the key and paste it below. TrueNAS shows the secret only once.</li>
 						</ol>
 					) : (
 						<>
 							<ol role="tabpanel" aria-label="Read-only key">
 								<li>
-									<strong>Credentials → Users → Add</strong> — name it <code>spinwatch</code>, tick{' '}
+									<strong>Credentials → Users → Add</strong>. Name it <code>spinwatch</code>, tick{' '}
 									<strong>TrueNAS Access</strong> and set the role to <strong>Readonly Admin</strong>. Untick{' '}
 									<strong>SMB Access</strong> and tick <strong>Disable Password</strong>.
 								</li>
 								<li>
-									Profile menu → <strong>My API Keys</strong> → <strong>Add</strong> — choose that user under{' '}
+									Profile menu → <strong>My API Keys</strong> → <strong>Add</strong>, and choose that user under{' '}
 									<strong>Username</strong>. Paste the key below with that username.
 								</li>
 							</ol>

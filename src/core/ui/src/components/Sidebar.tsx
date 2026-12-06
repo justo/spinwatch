@@ -202,11 +202,15 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 
 			<div className="sw-sidebar-foot">
 				{sysInfo?.hostname && <div className="sw-host-line">{sysInfo.hostname}</div>}
-				{sysInfo?.os_version && <div className="sw-host-line sw-host-line--dim">{sysInfo.os_version}</div>}
 				{sysInfo && (
-					<div className="sw-host-line sw-host-line--dim">
+					<a
+						className="sw-host-line sw-host-line--dim sw-version-link"
+						href="https://github.com/justo/spinwatch"
+						target="_blank"
+						rel="noreferrer"
+					>
 						spinwatch {sysInfo.app_version} ({sysInfo.app_commit})
-					</div>
+					</a>
 				)}
 				<div className="sw-status-row">
 					<NavLink to="/logs" className="sw-probe-link" onClick={onNavigate}>

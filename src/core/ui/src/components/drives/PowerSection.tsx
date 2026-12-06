@@ -170,7 +170,7 @@ export function PowerSection({ power, range }: { power: DrivePower; range: Drive
 					value={tail ? fmtEnergy(tail.wh) : '—'}
 					note={
 						tail
-							? `${fmtDur(tail.seconds * 1000)} awake with no IO before ${tail.periods} standby period${tail.periods === 1 ? '' : 's'} — the standby timer's cost`
+							? `${fmtDur(tail.seconds * 1000)} awake with no IO before ${tail.periods} standby period${tail.periods === 1 ? '' : 's'}: the standby timer's cost`
 							: 'needs minute-level busy data before a standby period'
 					}
 				/>

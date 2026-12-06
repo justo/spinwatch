@@ -19,7 +19,7 @@ const STATES: Record<string, { tone: 'ok' | 'warn' | 'alert' | 'info' | 'neutral
 	unreachable: {
 		tone: 'warn',
 		label: 'Unreachable',
-		help: 'The key is accepted but the host is not answering. middlewared restarts on every system update — the probe reconnects on its own.',
+		help: 'The key is accepted but the host is not answering. middlewared restarts on every system update, and the probe reconnects on its own.',
 	},
 	unauthenticated: {
 		tone: 'alert',
@@ -138,7 +138,7 @@ export function PlatformCard({
 			// right now picks it up on its own.
 			const text = result.delivered
 				? 'Key saved and installed on the probe.'
-				: `Key saved. The probe has not taken it yet${result.probe_error ? ` — ${result.probe_error}` : ''}.`;
+				: `Key saved. The probe has not taken it yet${result.probe_error ? ` (${result.probe_error})` : ''}.`;
 			setNotice({
 				tone: 'ok',
 				text: paused ? `${text} The write key is paused.` : text,
@@ -176,7 +176,7 @@ export function PlatformCard({
 					? { tone: 'ok', text: 'Key forgotten, and the probe told to stop using it.' }
 					: {
 							tone: 'warn',
-							text: `Key forgotten here, but the probe was not told${result.probe_error ? ` — ${result.probe_error}` : ''}. It keeps using the old key until it restarts.`,
+							text: `Key forgotten here, but the probe was not told${result.probe_error ? ` (${result.probe_error})` : ''}. It keeps using the old key until it restarts.`,
 						},
 			);
 			load();
@@ -400,7 +400,7 @@ function PrivilegeAdvisory({ privilege, revision }: { privilege: PlatformPrivile
 				{privilege.full_admin ? (
 					<>
 						This key can <strong>write to your NAS</strong>. SpinWatch never will, but an exported database contains the
-						key — with a read-only one, that file is worth read access instead of full admin. Replace it with a{' '}
+						key. With a read-only key, that file is worth read access instead of full admin. Replace it with a{' '}
 						<code>READONLY_ADMIN</code> key when convenient.
 					</>
 				) : (

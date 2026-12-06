@@ -37,6 +37,7 @@ import {
 	type WakeAttribution,
 } from '../../db';
 import { upsertConfig } from '../../db/queries/config';
+import { stampProbeContact } from '../../db/queries/probeSensors';
 import { disabledPools } from '../../db/queries/poolMonitoring';
 import {
 	ATTACHMENTS_PENDING,
@@ -296,14 +297,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		pruneTimer = setInterval(prune, PRUNE_INTERVAL_MS);
 	};
 
-	const stampProbeContact = () => {
-		try {
-			upsertConfig(db, { probe_last_contact: String(unixSeconds(new Date())) });
-		} catch (e) {
-			log.warn('failed to stamp probe contact', { err: errString(e) });
-		}
-	};
-
 	// Placement facts (#130) — which monitored pools host the Docker data-root,
 	// the system dataset or app configs. Stamped like pool_health so the rule
 	// reads a config snapshot rather than reaching for the probe itself. An
@@ -515,7 +508,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const abandonPool = (poolKey: string, drive: Drive) => {
 		abandonedPools.add(poolKey);
 		tracker.forget(drive.device);
-		log.error('drive identity changed under a live device path — pool monitoring stopped until restart', {
+		log.error('drive identity changed under a live device path; pool monitoring stopped until restart', {
 			device: drive.device,
 			pool: drive.pool ?? null,
 			serial: drive.serial || null,
@@ -660,7 +653,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 		infoFetch.ok();
 
-		stampProbeContact();
+		try {
+			stampProbeContact(db, unixSeconds(new Date()), info.sensor_failures);
+		} catch (e) {
+			log.warn('failed to stamp probe contact', { err: errString(e) });
+		}
 		stampPowerPoll(info);
 		stampPlacement(info);
 		stampPoolAccess(info);

@@ -17,6 +17,19 @@ attribution test reads it, so core is tested on what the probe actually sends.
 It spans no drive wake (the rig's drives never park), so it settles the record
 format and this shape, not whether `daemonRe` covers what wakes a real array.
 
+## ZFS event daemon
+
+`zed.json` contains two records from the 25.10.7 rig on 2026-11-27. The ZED
+handler logged a pool import through `logger` with the `zed` syslog tag, and
+the daemon logged its own startup. Only the fields the probe reads are kept.
+The records confirm how to identify ZED notifications. Wake attribution still
+needs a capture spanning a physical drive wake.
+
+`zed-27.json` holds three ZED handler records from the 27.0.0-RC.1 rig on
+2026-11-27, copied field for field. On 27 most of them arrive without
+`_SYSTEMD_UNIT`, and one without `_COMM`, as the short-lived `logger` exits
+before journald reads its cgroup.
+
 ## `@<epoch>` bounds (#278)
 
 Run on both rigs on 2026-11-07, 25.10.7 (systemd 254) and 27.0.0-RC.1 (systemd 257),

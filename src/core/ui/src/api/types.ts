@@ -1,4 +1,4 @@
-import type { CauseSource, DriveProfile, PoolAccess } from '@spinwatch/shared';
+import type { CauseSource, DriveProfile, PoolAccess, ProbeSensorFailure } from '@spinwatch/shared';
 
 // Wire types for the browser API. Mirrors what src/core/server/src/routes/api
 // serves; the request layer that fetches them is in ./index.ts.
@@ -225,6 +225,7 @@ export type DaemonStatus = {
 	fatrace_paths: string[] | null | undefined;
 	// undefined = the probe has not reported which datasets it was given
 	pool_access: PoolAccess[] | undefined;
+	sensor_failures?: ProbeSensorFailure[];
 };
 
 // One host-dependency check from the probe's startup preflight (#33).
@@ -539,7 +540,6 @@ export type ProcessGroupMember = IdentityListItem & {
 export type ProcessGroupDetail = {
 	name: string;
 	activity: IdentityActivity;
-	attachments: DatasetAttachment[];
 	programs: KbGuidance[];
 	stale_causes: string[];
 	members: ProcessGroupMember[];
@@ -601,20 +601,6 @@ export type CauseDetail = {
 	guidance?: KbGuidance | null;
 };
 
-// A TrueNAS service or task configured against a dataset (#235). `retired_at`
-// is set once the platform stopped reporting it; the row is kept so a wake from
-// before a rename still resolves to what was configured then.
-export type DatasetAttachment = {
-	dataset: string;
-	path: string;
-	type: string;
-	service: string;
-	names: string[];
-	first_seen_at: number;
-	last_seen_at: number;
-	retired_at: number | null;
-};
-
 export type IdentityDetail = {
 	identity: Identity;
 	// Resolved from the knowledge base at request time, never stored. Null both
@@ -626,8 +612,6 @@ export type IdentityDetail = {
 	group_size?: number;
 	audit: IdentityAuditEntry[];
 	activity: IdentityActivity;
-	// Absent from a server predating #235, so the panel must not assume an array.
-	attachments?: DatasetAttachment[];
 };
 
 export type SystemInfo = {

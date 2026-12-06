@@ -5402,4 +5402,4 @@ overlays:
 generic:
   name: Generic / Unknown Drive
   power_mgmt: unknown
-  notes: Fallback entry — no model-specific data. Tier mapping follows the base ATA-spec defaults.
+  notes: Fallback entry with no model-specific data. Tier mapping follows the base ATA-spec defaults.

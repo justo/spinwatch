@@ -179,14 +179,14 @@ export function inspectBackupFile(path: string): InspectResult {
 		if (migrationId > known) {
 			return {
 				ok: false,
-				reason: `backup is from a newer SpinWatch (schema ${migrationId}, this build supports ${known}) — upgrade before restoring`,
+				reason: `backup is from a newer SpinWatch (schema ${migrationId}, this build supports ${known}). Upgrade before restoring`,
 			};
 		}
 		const unknown = unknownMigrationIds(recorded);
 		if (unknown.length > 0) {
 			return {
 				ok: false,
-				reason: `backup records migration ${unknown.join(', ')}, which this build does not have — restore it on the build that wrote it`,
+				reason: `backup records migration ${unknown.join(', ')}, which this build does not have. Restore it on the build that wrote it`,
 			};
 		}
 

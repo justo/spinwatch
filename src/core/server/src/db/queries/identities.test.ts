@@ -5,13 +5,11 @@ import {
 	getIdentityDetail,
 	getIdentityAudit,
 	getIdentityActivity,
-	getIdentityDatasets,
 	getProcessGroupDetail,
 	getProcessGroupEvents,
 	listIdentities,
 	listProcessGroups,
 } from './identities';
-import { reconcileDatasetAttachments } from './datasetAttachments';
 
 const NOW = 1_770_000_000;
 
@@ -293,76 +291,6 @@ describe('getIdentityAudit', () => {
 });
 
 // #235 — joined through the dataset, not the identity.
-describe('identity attachments', () => {
-	function withSessionOn(dataset: string): { db: ReturnType<typeof openMemoryDb>; id: number } {
-		const db = openMemoryDb();
-		const id = upsertIdentity(db, fields(), NOW);
-		attachSession(db, id, { dataset });
-		return { db, id };
-	}
-
-	test('reports what is configured on a dataset the identity touched', () => {
-		const { db, id } = withSessionOn('tank/shared');
-		reconcileDatasetAttachments(
-			db,
-			{
-				snapshots: [
-					{
-						dataset: 'tank/shared',
-						path: '/mnt/tank/shared',
-						attachments: [{ type: 'SMB Share', service: 'cifs', names: ['Shared'] }],
-					},
-				],
-				swept: ['tank/shared'],
-			},
-			NOW,
-		);
-
-		const { attachments } = getIdentityDetail(db, id)!;
-		expect(attachments).toHaveLength(1);
-		expect(attachments[0]!.names).toEqual(['Shared']);
-		expect(attachments[0]!.type).toBe('SMB Share');
-	});
-
-	test('says nothing about a dataset the identity has never touched', () => {
-		const { db, id } = withSessionOn('tank/other');
-		reconcileDatasetAttachments(
-			db,
-			{
-				snapshots: [
-					{ dataset: 'tank/shared', path: '/mnt/tank/shared', attachments: [{ type: 'SMB Share', names: ['Shared'] }] },
-				],
-				swept: ['tank/shared'],
-			},
-			NOW,
-		);
-		expect(getIdentityDetail(db, id)!.attachments).toEqual([]);
-	});
-
-	test('an identity with no resolved dataset asks about nothing', () => {
-		const db = openMemoryDb();
-		const id = upsertIdentity(db, fields(), NOW);
-		attachSession(db, id, { dataset: null });
-		expect(getIdentityDatasets(db, id)).toEqual([]);
-		expect(getIdentityDetail(db, id)!.attachments).toEqual([]);
-	});
-
-	test('a retired attachment is still returned, after the current ones', () => {
-		const { db, id } = withSessionOn('tank/shared');
-		const snapshot = (names: string[]) => ({
-			snapshots: [{ dataset: 'tank/shared', path: '/mnt/tank/shared', attachments: [{ type: 'SMB Share', names }] }],
-			swept: ['tank/shared'],
-		});
-		reconcileDatasetAttachments(db, snapshot(['Shared']), NOW);
-		reconcileDatasetAttachments(db, snapshot(['Projects']), NOW + 600);
-
-		const { attachments } = getIdentityDetail(db, id)!;
-		expect(attachments.map(a => a.names[0])).toEqual(['Projects', 'Shared']);
-		expect(attachments[0]!.retired_at).toBeNull();
-		expect(attachments[1]!.retired_at).toBe(NOW + 600);
-	});
-});
-
 describe('listIdentities', () => {
 	test('lists every identity with the totals its detail page shows, most wakes first', () => {
 		const db = openMemoryDb();

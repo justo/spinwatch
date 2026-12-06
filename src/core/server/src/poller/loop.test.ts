@@ -734,6 +734,31 @@ describe('poller pool access', () => {
 	});
 });
 
+test('poller replaces sensor failures on each report and removes them when omitted', async () => {
+	const db = openMemoryDb();
+	const failure = { name: 'fanotify', failures: 2, last_error: 'example read failed', last_error_at: 1_700_000_000 };
+	const refresh = async (sensor_failures?: Awaited<ReturnType<ProbeClient['info']>>['sensor_failures']) => {
+		const probe = fakeProbe();
+		const info = await probe.info();
+		probe.info = async () => ({ ...info, sensor_failures });
+		const handle = startPoller({ db, stream: new EventStream(), probe, log: silent });
+		try {
+			await handle.started;
+			return getDaemonStatus(db).sensor_failures;
+		} finally {
+			await handle.stop();
+		}
+	};
+
+	const stopped = [{ ...failure, running: false }];
+	const recovered = [{ ...failure, running: true }];
+	expect(await refresh(stopped)).toEqual(stopped);
+	expect(await refresh(recovered)).toEqual(recovered);
+	expect(await refresh([])).toEqual([]);
+	expect(await refresh()).toBeUndefined();
+	db.close();
+});
+
 // Dataset attachments (#235) come from their own route and are reconciled into
 // time-bounded rows rather than stamped into config.
 describe('poller dataset attachments', () => {
@@ -886,7 +911,7 @@ describe('poller dataset attachments', () => {
 			db,
 			probeWithAttachments(async () => {
 				throw new ProbeHttpError(
-					'probe /platform/attachments: status 503 — attachments sweep pending',
+					'probe /platform/attachments: status 503: attachments sweep pending',
 					503,
 					'attachments sweep pending',
 				);
@@ -1561,7 +1586,7 @@ describe('poll loop logging (#34, #400)', () => {
 	}
 
 	const notReady = (route: string, body: string) => async () => {
-		throw new ProbeHttpError(`probe ${route}: status 503 — ${body}`, 503, body);
+		throw new ProbeHttpError(`probe ${route}: status 503: ${body}`, 503, body);
 	};
 
 	function fakeProbe(over: Record<string, unknown>, calls: string[] = []): ProbeClient {

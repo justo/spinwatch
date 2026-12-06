@@ -53,14 +53,14 @@ func fanotifyCheck(deps Deps) Check {
 	switch {
 	case errors.Is(err, syscall.EPERM), errors.Is(err, syscall.EACCES):
 		check.Found = "denied"
-		check.Detail = "the kernel refused fanotify_init (permission denied) — the probe needs " +
+		check.Detail = "the kernel refused fanotify_init (permission denied). The probe needs " +
 			"CAP_SYS_ADMIN. Without it no drive-wake events are captured at all"
 	case errors.Is(err, syscall.ENOSYS):
 		check.Found = "unsupported"
-		check.Detail = "this kernel does not implement fanotify — the probe cannot capture drive-wake events"
+		check.Detail = "this kernel does not implement fanotify, so the probe cannot capture drive-wake events"
 	default:
 		check.Found = "error"
-		check.Detail = fmt.Sprintf("fanotify_init failed (%v) — the probe cannot capture drive-wake events", err)
+		check.Detail = fmt.Sprintf("fanotify_init failed (%v), so the probe cannot capture drive-wake events", err)
 	}
 	return check
 }
@@ -121,12 +121,12 @@ func invoke(get func() ([]byte, error)) ([]byte, error) {
 func unreachableDetail(name, needs string, err error) string {
 	switch {
 	case errors.Is(err, hostcmd.ErrHostNamespace):
-		return fmt.Sprintf("cannot reach the host to run %s — the probe needs pid: host, "+
+		return fmt.Sprintf("cannot reach the host to run %s. The probe needs pid: host, "+
 			"CAP_SYS_ADMIN, CAP_SYS_PTRACE and apparmor:unconfined. Every host command is failing, not just this one", name)
 	case errors.Is(err, hostcmd.ErrHostBinaryNotFound):
-		return fmt.Sprintf("the host does not provide %s — %s. Install it on the host "+
+		return fmt.Sprintf("the host does not provide %s (%s). Install it on the host "+
 			"(the probe image deliberately does not bundle it)", name, needs)
 	default:
-		return fmt.Sprintf("%s could not be run (%v) — %s", name, err, needs)
+		return fmt.Sprintf("%s could not be run (%v): %s", name, err, needs)
 	}
 }

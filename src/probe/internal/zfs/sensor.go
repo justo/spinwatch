@@ -55,7 +55,7 @@ func (s *Sensor) sample() {
 			// Warn, not Debug: this sensor going quiet is indistinguishable
 			// from "no scrub running". Identical repeats collapse via
 			// logthrottle rather than flooding the sample loop.
-			s.log.Warn("zpool status failed — scrub/resilver/trim detection unavailable for this pool",
+			s.log.Warn("zpool status failed; scrub/resilver/trim detection unavailable for this pool",
 				"pool", pool, "err", err)
 			continue
 		}

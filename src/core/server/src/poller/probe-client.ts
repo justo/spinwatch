@@ -7,7 +7,7 @@
 // All endpoints are best-effort: callers should tolerate transient failures
 // and not crash the loop on a single error.
 
-import type { ManagedPlan, PoolAccess, RemedyActionResult, Transport } from '@spinwatch/shared';
+import type { ManagedPlan, PoolAccess, ProbeSensorFailure, RemedyActionResult, Transport } from '@spinwatch/shared';
 
 export type Drive = {
 	device: string;
@@ -296,6 +296,7 @@ export type ProbeInfo = {
 	log_level_boot: string;
 	// Whether the SATA temperature driver is loaded (#427); absent when unreadable.
 	drivetemp_loaded?: boolean;
+	sensor_failures?: ProbeSensorFailure[];
 };
 
 // Event-buffer counters from GET /metrics (#88). Nothing in the poll loop reads
@@ -337,8 +338,7 @@ export type ZfsSnapshotBatch = {
 	end: string; // RFC3339
 };
 
-// TxgSample is one committed ZFS transaction group that flushed dirty (pending-
-// write) data — evidence that a write flush, not an external poll, woke a drive.
+// One committed txg that wrote to disk; ndirty is 0 for a sync task (#542).
 export type TxgSample = {
 	pool: string;
 	txg: number;
@@ -530,7 +530,7 @@ export class ProbeClient {
 		return this.getList<ZfsActivity>('/zfs/activity', params, signal);
 	}
 
-	// zfsTxgs asks the probe for committed ZFS txg syncs that flushed dirty data
+	// zfsTxgs asks the probe for committed ZFS txg syncs that wrote to disk
 	// in the wake window for a pool. Pool-scoped, like zfsActivity.
 	async zfsTxgs(
 		wokenAtUnix: number,
@@ -723,7 +723,7 @@ export class ProbeClient {
 			if (!resp.ok) {
 				const body = await resp.text().catch(() => '');
 				throw new ProbeHttpError(
-					`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`,
+					`probe ${path}: status ${resp.status}${body ? `: ${body.trim()}` : ''}`,
 					resp.status,
 					body.trim(),
 				);

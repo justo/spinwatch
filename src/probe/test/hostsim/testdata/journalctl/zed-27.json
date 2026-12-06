@@ -1,0 +1,3 @@
+{"__REALTIME_TIMESTAMP":"1795808537775890","_SYSTEMD_UNIT":"zfs-zed.service","_COMM":"logger","_PID":"2858","SYSLOG_IDENTIFIER":"zed","MESSAGE":"eid=2 class=config_sync pool='boot-pool'"}
+{"__REALTIME_TIMESTAMP":"1795808538185943","_COMM":"logger","_PID":"2988","SYSLOG_IDENTIFIER":"zed","MESSAGE":"eid=8 class=pool_import pool='pool1'"}
+{"__REALTIME_TIMESTAMP":"1795808538645770","_PID":"3755","SYSLOG_IDENTIFIER":"zed","MESSAGE":"eid=15 class=config_sync pool='pool2'"}

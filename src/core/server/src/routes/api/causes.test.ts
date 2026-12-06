@@ -117,7 +117,7 @@ describe('GET /causes/:source/:name', () => {
 		);
 
 		const zed = (await (await get(a, '/causes/journal/zed')).json()) as { guidance: Guidance | null };
-		expect(zed.guidance).toBeNull();
+		expect(zed.guidance?.id).toBe('zed');
 	});
 
 	test('guidance is served by cause key without a recorded event', async () => {
@@ -129,7 +129,12 @@ describe('GET /causes/:source/:name', () => {
 		expect(scrub.guidance?.expected).toBe(true);
 		expect(scrub.guidance?.sources.length).toBeGreaterThan(0);
 
-		const none = (await (await get(a, '/knowledge/guidance/journal/zed')).json()) as { guidance: Guidance | null };
+		const zed = (await (await get(a, '/knowledge/guidance/journal/zed')).json()) as { guidance: Guidance | null };
+		expect(zed.guidance?.id).toBe('zed');
+
+		const none = (await (await get(a, '/knowledge/guidance/journal/unrecognised-daemon')).json()) as {
+			guidance: Guidance | null;
+		};
 		expect(none.guidance).toBeNull();
 	});
 

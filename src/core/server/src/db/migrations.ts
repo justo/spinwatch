@@ -4,6 +4,7 @@ import { resolve } from 'path';
 import { matchSpec, resolveTier } from '@spinwatch/hdddb';
 import { recordMarker, standbyMarkerLabel } from './queries/changeMarkers';
 import { backfillRollup } from '../ioRollup/rollup';
+import { maskStoredSecrets } from './maskStoredSecrets';
 
 // Ordered, idempotent migrations applied on boot, each id recorded in
 // `schema_migrations` so it never runs twice.
@@ -508,6 +509,28 @@ export const migrations: Migration[] = [
         ) WITHOUT ROWID;
       `);
 			backfillRollup(db);
+		},
+	},
+	{
+		id: 27,
+		name: 'UI preferences (#605)',
+		up(db) {
+			// Its own table, not `config`: that is served wholesale and validates every key
+			// as an operator setting, and these are JSON blobs the UI owns.
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS ui_preferences (
+          key        TEXT PRIMARY KEY,
+          value      TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        ) WITHOUT ROWID;
+      `);
+		},
+	},
+	{
+		id: 28,
+		name: 'mask credentials in stored command lines (#608)',
+		up(db) {
+			maskStoredSecrets(db);
 		},
 	},
 ];

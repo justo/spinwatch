@@ -25,6 +25,7 @@ release an older commit. Then:
 | `build` | Builds both images and [boots them](#boot-check), **pushing nothing** | `main` and `develop` untouched, nothing published |
 | `promote` | Fast-forwards `main` to that SHA — and, with a bump, `develop` too, in one atomic push | Neither moved; re-run |
 | `publish` | Pushes `sha-<short>` plus `edge`, or `X.Y.Z` (and `latest` unless a pre-release) | `main` moved but images did not — re-run |
+| `dev-tag` | Only with `move_dev_tag` ticked: copies the released images to `dev` (and `sha-<short>`) on the `-dev` packages | Release is out; re-run, or dispatch dev images |
 | `tag` | Versioned only: pushes `vX.Y.Z` and drafts the release | Images are out; tag by hand or re-run |
 | `cleanup` | Deletes `release/vX.Y.Z`, however the run ended | Delete it by hand, or the next run refuses |
 
@@ -130,11 +131,6 @@ branch and check the Dockerfiles still work, which publishes nothing.
 Releases run one at a time (a `concurrency` group that queues rather than
 cancels — cancelling mid-release could advance `main` with no images behind it).
 
-The [Build dev images workflow](../.github/workflows/dev-image.yml) publishes
-to separate packages for branch testing. Set `SPINWATCH_PACKAGE_SUFFIX=-dev`
-and `SPINWATCH_TAG=dev` to use the latest dispatch, or set `SPINWATCH_TAG` to the
-published `sha-<short>` tag to pin a build. The dev packages have no `latest` tag.
-
 ## Where the version lives
 
 [`VERSION`](../VERSION) at the repo root is the source of truth. It changes only
@@ -201,12 +197,14 @@ question does not arise.
 Set `SPINWATCH_TAG` to the `sha-<short>` (or `X.Y.Z`) tag of a known-good build
 and redeploy. This pins both images; unset it to return to tracking `latest`.
 
-The same pair runs a branch build on a test host: dispatch **Actions → Build
-dev images** with the branch, then set `SPINWATCH_PACKAGE_SUFFIX=-dev` and
+The same pair runs a branch build on a test host: dispatch
+[**Deploy dev images**](../.github/workflows/dev-image.yml) with the branch,
+then set `SPINWATCH_PACKAGE_SUFFIX=-dev` and
 `SPINWATCH_TAG=dev`. `dev` moves to every dispatch, whichever branch it built, so
 a redeploy picks up the latest one; set a `sha-<short>` from the run summary
 instead to pin. `-dev` packages never carry `latest`, `edge` or a version, so the tag is
-required there.
+required there. To put a release on that host, tick `move_dev_tag` on the Release
+run: `dev` then points at the exact released image.
 
 **Caveat: the database only moves forward.** Migrations are forward-only, so an
 older image meets whatever schema the newer one left behind, and roll back past a

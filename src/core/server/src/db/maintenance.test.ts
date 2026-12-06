@@ -177,7 +177,7 @@ describe('inspectBackupFile', () => {
 		expect(result.ok).toBe(false);
 		if (!result.ok) {
 			expect(result.reason).toContain('newer SpinWatch');
-			expect(result.reason).toContain('upgrade before restoring');
+			expect(result.reason).toContain('Upgrade before restoring');
 		}
 	});
 

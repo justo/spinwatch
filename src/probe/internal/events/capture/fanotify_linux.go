@@ -108,7 +108,7 @@ const markEvents = unix.FAN_ACCESS | unix.FAN_MODIFY | unix.FAN_CLOSE_WRITE
 // applyPaths marks each path on the fanotify fd, at Run start.
 func (r *Runner) applyPaths(fd int, paths []string) {
 	if len(paths) == 0 {
-		r.log.Info("fanotify: no watch paths yet — marks are added as pools are discovered")
+		r.log.Info("fanotify: no watch paths yet; marks are added as pools are discovered")
 		return
 	}
 	marked := 0

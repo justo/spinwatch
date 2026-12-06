@@ -19,7 +19,7 @@ export const restic: Program = {
 	expected: true,
 	advice:
 		'A cloud backup is reading files from the pool. On TrueNAS this is a Cloud Backup ' +
-		'Task — Data Protection → Cloud Backup Tasks holds its schedule. Unlike a Cloud ' +
+		'Task; Data Protection → Cloud Backup Tasks holds its schedule. Unlike a Cloud ' +
 		'Sync, restic also runs cache and repository maintenance, so a wake that does not ' +
 		'match the backup schedule may be a prune or check rather than a backup. Drives ' +
 		'must spin up either way; the schedule is the lever, not restic itself.',

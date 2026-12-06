@@ -77,7 +77,7 @@ export function ApiKeysCard() {
 			{fresh && (
 				<div className="sw-key-reveal">
 					<div className="sw-key-reveal__label">
-						New token for <strong>{fresh.name}</strong> — copy it now, it won't be shown again.
+						New token for <strong>{fresh.name}</strong>. Copy it now; it won't be shown again.
 					</div>
 					<div className="sw-key-reveal__row">
 						<input className="sw-input sw-key-token" readOnly value={fresh.token} onFocus={e => e.target.select()} />

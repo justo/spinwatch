@@ -93,7 +93,7 @@ func failureVerdict(cfg Config, err error) Verdict {
 	msg := scrub(err.Error(), cfg.Key)
 	switch {
 	case errors.Is(err, ErrAuth):
-		return Verdict{Code: VerdictAuthFailed, Message: "the API key was rejected — it may have been revoked or expired"}
+		return Verdict{Code: VerdictAuthFailed, Message: "the API key was rejected. It may have been revoked or expired"}
 	case errors.Is(err, ErrNotConfigured):
 		return Verdict{Code: VerdictInvalid, Message: msg}
 	default:
@@ -108,7 +108,7 @@ func missingRoleMessage(priv Privilege) string {
 	} else {
 		who = "user " + who
 	}
-	return fmt.Sprintf("authenticated, but %s lacks %s — add the READONLY_ADMIN role to its privilege",
+	return fmt.Sprintf("authenticated, but %s lacks %s. Add the READONLY_ADMIN role to its privilege",
 		who, joinRoles(priv.MissingRequired))
 }
 

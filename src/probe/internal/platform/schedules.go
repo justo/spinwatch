@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/justo/spinwatch/src/probe/internal/secretmask"
 )
 
 // Task kinds, as served on GET /platform/schedules and matched on by core.
@@ -304,7 +306,7 @@ func decodeCronJobs(raw json.RawMessage) ([]ScheduledTask, error) {
 		}
 		out = append(out, ScheduledTask{
 			Kind: TaskCron, ID: e.ID, Name: strings.TrimSpace(e.Description),
-			Datasets: []string{}, Paths: []string{}, Command: e.Command, Schedule: *e.Schedule,
+			Datasets: []string{}, Paths: []string{}, Command: secretmask.Command(e.Command), Schedule: *e.Schedule,
 		})
 	}
 	return out, nil

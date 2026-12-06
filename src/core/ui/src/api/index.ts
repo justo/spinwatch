@@ -1,5 +1,6 @@
 import type {
 	ChangeComparison,
+	DiagnosticReportRequest,
 	DriveIo,
 	DrivePower,
 	FleetPower,
@@ -74,7 +75,7 @@ async function requestWithReason<T>(path: string, init?: RequestInit): Promise<T
 	const res = await fetch(path, init);
 	if (res.status === 401) {
 		window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
-		throw new Error('Your session expired — sign in again.');
+		throw new Error('Your session expired. Sign in again.');
 	}
 	if (!res.ok) throw await reasonFromResponse(res, path);
 	return res.json();
@@ -90,7 +91,7 @@ async function remedyAction(path: string, op: string, body: unknown): Promise<Re
 	});
 	if (res.status === 401) {
 		window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
-		throw new Error('Your session expired — sign in again.');
+		throw new Error('Your session expired. Sign in again.');
 	}
 	const json = (await res.json().catch(() => null)) as RemedyActionResult | { error?: string } | null;
 	if (json && 'code' in json) return json;
@@ -128,7 +129,7 @@ async function maintenanceRequest(operation: string, path: string, init: Request
 	});
 	if (res.status === 401) {
 		window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
-		throw new Error('Your session expired — sign in again.');
+		throw new Error('Your session expired. Sign in again.');
 	}
 	if (!res.ok) throw await reasonFromResponse(res, path);
 	return res;
@@ -181,6 +182,12 @@ export type PoolStatus = {
 };
 
 export const api = {
+	createDiagnosticReport: (body: DiagnosticReportRequest) =>
+		requestWithReason<Record<string, unknown>>('/api/diagnostics/report', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body),
+		}),
 	getDisks: () => request<Disk[]>('/api/disks'),
 	getDisk: (id: number) => request<Disk>(`/api/disks/${id}`),
 	getFleetPower: (params: Record<string, string>, signal?: AbortSignal) =>
@@ -293,6 +300,13 @@ export const api = {
 	getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),
 	getProbeCompat: () => request<ProbeCompat>('/api/compat'),
 	getConfig: () => request<Record<string, string>>('/api/config'),
+	getPreference: (key: 'dashboard') => request<{ value: unknown }>(`/api/preferences/${key}`),
+	putPreference: (key: 'dashboard', value: object) =>
+		request<{ ok: boolean }>(`/api/preferences/${key}`, {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ value }),
+		}),
 	patchConfig: (patch: Record<string, string>) =>
 		request<{ ok: boolean }>('/api/config', {
 			method: 'PATCH',

@@ -32,7 +32,7 @@ describe('poolHealthRule', () => {
 		expect(drafts[0]!.key).toBe('tank');
 		expect(drafts[0]!.severity).toBe('critical');
 		expect(drafts[0]!.title).toBe('Pool tank is DEGRADED');
-		expect(drafts[0]!.detail).toContain('replace the failed device');
+		expect(drafts[0]!.detail).toContain('Replace the failed device');
 	});
 
 	test('unknown states still raise, with generic advice', () => {
@@ -81,7 +81,7 @@ describe('poolHealthRule', () => {
 		expect(drafts[0]!.detail).toContain('FAULTED');
 		expect(drafts[0]!.detail).toContain('too many errors');
 		// The remediation advice must survive alongside the new detail.
-		expect(drafts[0]!.detail).toContain('replace the failed device');
+		expect(drafts[0]!.detail).toContain('Replace the failed device');
 	});
 
 	test('keeps error counters out of the context, so a worsening pool does not re-raise', () => {
@@ -175,7 +175,7 @@ describe('poolHealthRule', () => {
 			expect(drafts).toHaveLength(1);
 			expect(drafts[0]!.severity).toBe('critical');
 			expect(drafts[0]!.detail).toContain('resilver has been running on this pool since');
-			expect(drafts[0]!.detail).not.toContain('replace the failed device');
+			expect(drafts[0]!.detail).not.toContain('Replace the failed device');
 			expect(drafts[0]!.context).toMatchObject({ resilver_started_at: NOW - 1500 });
 		});
 
@@ -218,7 +218,7 @@ describe('poolHealthRule', () => {
 		// A scrub is not a replacement; the remedy still stands.
 		test('a running scrub does not soften the advice', () => {
 			const drafts = poolHealthRule.evaluate(ctx({ pool_health: '{"tank":"DEGRADED"}' }, resilveringDb('scrub')));
-			expect(drafts[0]!.detail).toContain('replace the failed device');
+			expect(drafts[0]!.detail).toContain('Replace the failed device');
 		});
 
 		test('a closed resilver span does not soften the advice', () => {
@@ -227,7 +227,7 @@ describe('poolHealthRule', () => {
 				'INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, last_seen_at) VALUES (?, ?, ?, ?, ?)',
 			).run('tank', 'resilver', NOW - 9000, NOW - 600, NOW - 600);
 			expect(poolHealthRule.evaluate(ctx({ pool_health: '{"tank":"DEGRADED"}' }, db))[0]!.detail).toContain(
-				'replace the failed device',
+				'Replace the failed device',
 			);
 		});
 
@@ -235,7 +235,7 @@ describe('poolHealthRule', () => {
 			const drafts = poolHealthRule.evaluate(
 				ctx({ pool_health: '{"tank":"DEGRADED"}' }, resilveringDb('resilver', 'pool2')),
 			);
-			expect(drafts[0]!.detail).toContain('replace the failed device');
+			expect(drafts[0]!.detail).toContain('Replace the failed device');
 		});
 
 		// FAULTED/UNAVAIL advice is diagnosis, not a remedy to contradict.

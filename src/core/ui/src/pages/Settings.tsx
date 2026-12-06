@@ -8,6 +8,7 @@ import { ApiKeysCard } from '../components/ApiKeysCard';
 import { AccountCard } from '../components/AccountCard';
 import { PlatformCard } from '../components/PlatformCard';
 import { DatabaseCard } from '../components/DatabaseCard';
+import { DiagnosticsCard } from '../components/DiagnosticsCard';
 import { PoolsCard } from '../components/PoolsCard';
 import { LogLevelCard } from '../components/LogLevelCard';
 import { StoredWriteKey } from '../components/remedies/StoredWriteKey';
@@ -109,11 +110,14 @@ export default function Settings() {
 
 	if (!draft && loadError) {
 		return (
-			<div className="sw-sysempty" role="alert">
-				Could not load settings: {loadError}{' '}
-				<button type="button" className="sw-btn sw-btn--ghost" onClick={() => setLoadAttempt(n => n + 1)}>
-					↻ retry
-				</button>
+			<div className="sw-settings">
+				<div className="sw-sysempty" role="alert">
+					Could not load settings: {loadError}{' '}
+					<button type="button" className="sw-btn sw-btn--ghost" onClick={() => setLoadAttempt(n => n + 1)}>
+						↻ retry
+					</button>
+				</div>
+				<DiagnosticsCard />
 			</div>
 		);
 	}
@@ -121,6 +125,9 @@ export default function Settings() {
 
 	return (
 		<div className="sw-settings">
+			<a className="sw-btn sw-btn--ghost sw-diagnostics-jump" href="#diagnostics">
+				Report a problem
+			</a>
 			<Card title="Display">
 				<div className="sw-set-row">
 					<div>
@@ -387,6 +394,7 @@ export default function Settings() {
 			<AccountCard />
 			<ApiKeysCard />
 			<DatabaseCard />
+			<DiagnosticsCard />
 		</div>
 	);
 }

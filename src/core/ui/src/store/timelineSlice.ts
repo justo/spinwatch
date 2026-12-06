@@ -43,7 +43,7 @@ const defaultTrackConfig: TrackConfig = {
 	nowMarkerStyle: 'line',
 };
 
-function loadTracksFromStorage(): TrackConfig {
+export function loadTracksFromStorage(): TrackConfig {
 	try {
 		const raw = localStorage.getItem('spinwatch:tracks');
 		if (raw) return { ...defaultTrackConfig, ...JSON.parse(raw), showSparkline: false };

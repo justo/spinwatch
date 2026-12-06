@@ -5,12 +5,12 @@ import type { TxgSample } from '../../probe-client';
 const WAKE = new Date('2026-06-09T12:00:00Z');
 const WAKE_UNIX = Math.floor(WAKE.getTime() / 1000);
 
-function sample(txg: number, offsetSec: number, ndirty = 131072): TxgSample {
+function sample(txg: number, offsetSec: number, ndirty = 131072, nwritten = ndirty * 2): TxgSample {
 	return {
 		pool: 'tank',
 		txg,
 		ndirty,
-		nwritten: ndirty * 2,
+		nwritten,
 		at: new Date((WAKE_UNIX + offsetSec) * 1000).toISOString(),
 	};
 }
@@ -49,5 +49,17 @@ describe('buildTxgAttributions', () => {
 	test('detail omits the sync count for a single txg', () => {
 		const attrs = buildTxgAttributions([sample(300, -5, 1024)], WAKE, 'tank');
 		expect(attrs[0]?.detail).toBe('txg 300 · 2.0 KiB flushed');
+	});
+
+	test('a txg with no dirty data is a metadata sync, apart from the data flushes', () => {
+		const attrs = buildTxgAttributions(
+			[sample(400, -9), sample(401, -6, 0, 696320), sample(402, -3, 0, 647168)],
+			WAKE,
+			'tank',
+		);
+		expect(attrs.map(a => [a.process_name, a.detail])).toEqual([
+			['ZFS txg sync', 'txg 400 · 256 KiB flushed'],
+			['ZFS metadata sync', 'txg 402 · 1.3 MiB flushed (2 syncs)'],
+		]);
 	});
 });

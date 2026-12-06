@@ -36,7 +36,7 @@ export const attributionFailingRule: AlertRule = {
 				key: source,
 				severity: 'warn',
 				title: `Wake attribution degraded: ${SOURCE_LABEL[source]}`,
-				detail: `The last ${n} ${SOURCE_LABEL[source]} queries to the probe failed — recent wakes may show as unexplained.`,
+				detail: `The last ${n} ${SOURCE_LABEL[source]} queries to the probe failed. Recent wakes may show as unexplained.`,
 				context: { source, consecutive_failures: n },
 			});
 		}

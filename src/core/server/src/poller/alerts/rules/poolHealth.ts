@@ -28,10 +28,10 @@ function vdevNote(note?: string): string {
 // Per-state advice appended to the alert detail. Unknown states fall back to
 // the generic line — zpool's vocabulary is stable but not worth failing over.
 const STATE_ADVICE: Record<string, string> = {
-	DEGRADED: 'One or more vdevs have failed but the pool is still serving data — replace the failed device.',
+	DEGRADED: 'One or more vdevs have failed but the pool is still serving data. Replace the failed device.',
 	FAULTED: 'The pool cannot serve data. Check `zpool status` on the host immediately.',
 	OFFLINE: 'The pool (or a top-level vdev) has been taken offline.',
-	UNAVAIL: 'The pool cannot be opened — devices are missing or inaccessible.',
+	UNAVAIL: 'The pool cannot be opened: devices are missing or inaccessible.',
 	REMOVED: 'A device was physically removed while the pool was running.',
 };
 
@@ -56,7 +56,7 @@ function openReplacement(ctx: AlertContext, pool: string): OpenMaintenance | nul
 function replacementAdvice(open: OpenMaintenance): string {
 	const started = new Date(open.started_at * 1000).toISOString().replace('T', ' ').slice(0, 16);
 	return (
-		`A ${open.kind} has been running on this pool since ${started} UTC — the replacement is already in progress. ` +
+		`A ${open.kind} has been running on this pool since ${started} UTC, so the replacement is already in progress. ` +
 		'Follow it on the pool timeline; this alert clears on its own once the pool is ONLINE again.'
 	);
 }

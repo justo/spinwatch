@@ -138,7 +138,7 @@ function headline(f: Finding): string {
 const MECHANISM_OFF =
 	'Reading a file also records when it was read, so even a read served from cache writes to the pool and will wake it.';
 const MECHANISM_RELATIME =
-	"relatime is on, so each file's access time is written at most once a day — but a scan that opens every file still writes once per file per day, and can wake the pool.";
+	"relatime is on, so each file's access time is written at most once a day. But a scan that opens every file still writes once per file per day, and can wake the pool.";
 
 function finding(f: Finding, explain: boolean): string {
 	const members = [...(f.rootFact ? [f.rootFact] : []), ...f.defaults, ...f.inheriting];

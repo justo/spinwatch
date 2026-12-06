@@ -5,7 +5,6 @@ import ProcessDetail, { ProcessGroupDetail } from './ProcessDetail';
 import { api } from '../api';
 import type {
 	CauseDetail,
-	DatasetAttachment,
 	Identity,
 	IdentityDetail,
 	IdentityEvent,
@@ -277,32 +276,6 @@ describe('ProcessDetail', () => {
 		await waitFor(() => expect(screen.getByText(/Could not load this process/)).toBeInTheDocument());
 	});
 
-	test('carries what this machine has configured against the dataset (#235)', async () => {
-		const attachment: DatasetAttachment = {
-			dataset: 'tank/shared',
-			path: '/mnt/tank/shared',
-			type: 'SMB Share',
-			service: 'cifs',
-			names: ['Shared'],
-			first_seen_at: 1_770_000_000,
-			last_seen_at: 1_770_003_600,
-			retired_at: null,
-		};
-		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ attachments: [attachment] }));
-		show();
-
-		await waitFor(() => expect(screen.getByText('Shared')).toBeInTheDocument());
-		expect(screen.getByText('SMB Share')).toBeInTheDocument();
-	});
-
-	test('says nothing where nothing is configured, rather than an empty card', async () => {
-		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ attachments: [] }));
-		show();
-
-		await waitFor(() => expect(screen.getByText('TrueNAS middleware')).toBeInTheDocument());
-		expect(screen.queryByText(/CONFIGURED ON THIS SYSTEM/i)).not.toBeInTheDocument();
-	});
-
 	test('a maintenance cause renders the other template, explained rather than described', async () => {
 		const spy = vi.spyOn(api, 'getCause').mockResolvedValue(cause());
 		show('/processes/zfs:ZFS%20scrub');
@@ -415,7 +388,6 @@ function group(p: Partial<GroupDetail> = {}): GroupDetail {
 	return {
 		name: 'smbd',
 		activity: detail().activity,
-		attachments: [],
 		programs: [],
 		stale_causes: [],
 		members: [member({ id: 1 }), member({ id: 2, raw_process: 'smbd[192.0.2.2]', command_line: 'client [192.0.2.2]' })],

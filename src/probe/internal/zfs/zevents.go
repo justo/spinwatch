@@ -219,7 +219,7 @@ func (s *ZeventSensor) Run(ctx context.Context) error {
 		if time.Since(started) >= followHealthyRun {
 			backoff = followBackoffMin
 		}
-		s.log.Warn("zpool events follower exited — restarting; scan start/finish times fall back to zpool status sampling meanwhile",
+		s.log.Warn("zpool events follower exited, restarting. Scan start/finish times fall back to zpool status sampling meanwhile",
 			"err", err, "retry_in", backoff)
 		select {
 		case <-ctx.Done():
@@ -259,6 +259,6 @@ func (s *ZeventSensor) droppedEvents(lost int) {
 		s.log.Debug("zpool events reported drops the follower did not miss: rate-limited ereports or a cursor already past its event")
 		return
 	}
-	s.log.Warn("zpool events follower fell behind the kernel ring — events lost",
+	s.log.Warn("zpool events follower fell behind the kernel ring; events lost",
 		"lost", lost, "hint", "zfs_zevent_len_max bounds the ring; -1 means the count is unknown (#227)")
 }

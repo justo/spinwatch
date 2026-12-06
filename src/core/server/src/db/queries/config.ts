@@ -4,9 +4,8 @@ import type { Database } from 'bun:sqlite';
 // remedy path (#430) gates on the TrueNAS release, so a client must not set it.
 export const PROBE_OWNED_CONFIG_KEYS = new Set(['truenas_version', 'remedy_host_id', 'remedy_host_revision']);
 
-// Never on GET /api/config: the NAS identity the write key is bound to is not a
-// secret, but a caller that can read it can stand up a host that claims it (#489).
-export const UNSERVED_CONFIG_KEYS = new Set(['remedy_host_id', 'remedy_host_revision']);
+// Hide the bound NAS identity (#489). The System status endpoint serves sensor errors.
+export const UNSERVED_CONFIG_KEYS = new Set(['remedy_host_id', 'remedy_host_revision', 'probe_sensor_failures']);
 
 export function servedConfig(config: Record<string, string>): Record<string, string> {
 	return Object.fromEntries(Object.entries(config).filter(([key]) => !UNSERVED_CONFIG_KEYS.has(key)));

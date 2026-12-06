@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
+import { useTimeFormat } from '../../hooks/useTimeFormat';
+import { DashboardSettingsButton } from '../dashboard/DashboardSettingsDrawer';
 
 interface ScreenMeta {
 	title: string;
@@ -39,20 +41,20 @@ function detailScreen(pathname: string): ScreenMeta | undefined {
 
 const FALLBACK: ScreenMeta = { title: 'SpinWatch', subtitle: 'Disk sleep monitor' };
 
-function formatClock(d: Date): string {
+function formatClock(d: Date, hour12: boolean): string {
 	const p = (n: number) => String(n).padStart(2, '0');
-	const time = `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}Z`;
-	const date = `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`;
+	const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12 });
+	const date = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 	return `${time} · ${date}`;
 }
 
-function useUtcClock(): string {
+function useLocalClock(hour12: boolean): string {
 	const [now, setNow] = useState(() => new Date());
 	useEffect(() => {
 		const id = setInterval(() => setNow(new Date()), 1000);
 		return () => clearInterval(id);
 	}, []);
-	return formatClock(now);
+	return formatClock(now, hour12);
 }
 
 // Shown in place of the dashboard's own heading when the probe failed its host
@@ -74,7 +76,8 @@ export function TopBar({
 	const { pathname } = useLocation();
 	const screen =
 		diagnostics && pathname === '/' ? DIAGNOSTICS_SCREEN : (SCREENS[pathname] ?? detailScreen(pathname) ?? FALLBACK);
-	const clock = useUtcClock();
+	const { hour12 } = useTimeFormat();
+	const clock = useLocalClock(hour12);
 	const crumb = ['SpinWatch', screen.group, screen.title].filter(Boolean).join(' / ').toUpperCase();
 
 	return (
@@ -112,6 +115,7 @@ export function TopBar({
 			<div className="sw-topbar-actions">
 				{actions}
 				<span className="sw-clock numeric">{clock}</span>
+				{pathname === '/' && !diagnostics && <DashboardSettingsButton />}
 			</div>
 		</header>
 	);

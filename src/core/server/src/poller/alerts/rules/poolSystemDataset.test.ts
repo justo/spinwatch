@@ -41,7 +41,7 @@ describe('poolSystemDatasetRule', () => {
 		expect(drafts).toHaveLength(1);
 		expect(drafts[0]!.key).toBe('pool2');
 		expect(drafts[0]!.severity).toBe('critical');
-		expect(drafts[0]!.title).toBe('pool2 cannot sleep — it hosts the TrueNAS system dataset');
+		expect(drafts[0]!.title).toBe('pool2 cannot sleep because it hosts the TrueNAS system dataset');
 		expect(drafts[0]!.detail).toContain('pool2/.system (/var/db/system) is written to constantly');
 		expect(drafts[0]!.detail).toContain('System → Advanced → Storage');
 		expect(drafts[0]!.context).toMatchObject({ pool: 'pool2', confirmed: true, pool_set: true });

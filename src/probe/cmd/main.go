@@ -37,7 +37,7 @@ func main() {
 	log.Info("probe starting")
 
 	if os.Getenv("DEVICES") != "" {
-		log.Warn("DEVICES is no longer supported and is ignored — every rotational pool member is monitored (#387)")
+		log.Warn("DEVICES is no longer supported and is ignored; every rotational pool member is monitored (#387)")
 	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -250,7 +250,7 @@ func logPreflight(report preflight.Report, log *slog.Logger) {
 	if report.OK {
 		log.Info("preflight passed", "checks", len(report.Checks))
 	} else {
-		log.Error("preflight failed — starting in diagnostic mode; functional endpoints will "+
+		log.Error("preflight failed, starting in diagnostic mode. Functional endpoints will "+
 			"return 503 until these are fixed", "failed", report.Failures())
 	}
 	for _, check := range report.Checks {

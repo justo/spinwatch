@@ -28,7 +28,7 @@ export function LiveFollowButton({ follow, window, now, onToggle }: LiveFollowBu
 			data-on={follow ? '' : undefined}
 			aria-pressed={follow}
 			onClick={onToggle}
-			title={follow ? 'Following live time — click to stop' : 'Jump to now and follow live time'}
+			title={follow ? 'Following live time. Click to stop' : 'Jump to now and follow live time'}
 		>
 			{glyph === 'pulse' || glyph === 'dot' ? (
 				<span aria-hidden className="dtp-live__dot" data-pulse={glyph === 'pulse' ? '' : undefined} />

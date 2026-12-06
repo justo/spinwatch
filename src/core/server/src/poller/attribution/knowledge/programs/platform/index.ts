@@ -3,16 +3,18 @@
 // are upstream tools middlewared merely invokes. Cite the fork, not upstream —
 // github.com/truenas/rclone and friends carry the same `TS-<release>` tags — but
 // what middlewared *does* with them lives in truenas/middleware.
-//
-// A daemon that only wakes drives below the filesystem reaches the KB through the
-// journal (#180); it gets an entry once a capture spanning a real wake shows it (#278).
 
-// netdata, libvirtd and systemd-machined touch no pool mount on 27.0.0-RC.1; netdata
-// writes only to the system dataset, which placement (#225) reports, not the KB.
+// No entry for host daemons that reach neither a watched pool nor daemonRe, checked
+// on the 25.10.7 and 27.0.0-RC.1 rigs: chronyd, netdata, nginx, NUT, SNMP, SSSD, docker.
 
 import type { Program } from '../../types';
+import { cron } from './cron';
+import { qemu } from './qemu-system';
 import { rclone } from './rclone';
 import { restic } from './restic';
 import { rsync } from './rsync';
+import { zed } from './zed';
+import { zfs } from './zfs';
+import { zpool } from './zpool';
 
-export const platformPrograms: Program[] = [rclone, restic, rsync];
+export const platformPrograms: Program[] = [rclone, restic, rsync, cron, qemu, zed, zfs, zpool];

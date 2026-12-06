@@ -24,6 +24,7 @@ import { poolMemberNotSleepingRule } from './poolMemberNotSleeping';
 import { poolStoppedSleepingRule } from './poolStoppedSleeping';
 import { poolSystemDatasetRule } from './poolSystemDataset';
 import { probeIncompatibleRule } from './probeIncompatible';
+import { probeSensorStoppedRule } from './probeSensorStopped';
 import { probeUnreachableRule } from './probeUnreachable';
 import { remedyLapsedRule } from './remedyLapsed';
 import { standbyDisabledRule } from './standbyDisabled';
@@ -31,6 +32,7 @@ import { standbyDisabledRule } from './standbyDisabled';
 export const rules: AlertRule[] = [
 	probeUnreachableRule,
 	probeIncompatibleRule,
+	probeSensorStoppedRule,
 	attributionNoPathsRule,
 	attributionFailingRule,
 	driveVanishedRule,

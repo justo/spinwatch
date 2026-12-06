@@ -49,7 +49,7 @@ function DiskSection({ disk }: { disk: InspectionDisk }) {
 					{disk.model && <span className="sw-insp__model">{disk.model}</span>}
 					<span className="sw-insp__tier">{TIER.unsupported}</span>
 				</summary>
-				<div className="sw-insp__summary">Power state not supported — excluded from sleep checks.</div>
+				<div className="sw-insp__summary">Power state not supported, so this drive is excluded from sleep checks.</div>
 			</details>
 		);
 	}

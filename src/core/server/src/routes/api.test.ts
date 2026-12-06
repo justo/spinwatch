@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { insertState, insertWake, openMemoryDb, raiseAlert, registerDisk } from '../db/index';
+import { stampProbeContact } from '../db/queries/probeSensors';
 import { ProbeClient } from '../poller/probe-client';
 import { EventStream } from '../stream';
 import { apiRoutes } from './api';
@@ -357,6 +358,19 @@ describe('GET /api/stats', () => {
 });
 
 describe('GET /api/daemon', () => {
+	test('serves sensor failures while the probe report is current', async () => {
+		const { app, db } = makeApp();
+		const now = Math.floor(Date.now() / 1000);
+		const failures = [
+			{ name: 'fanotify', failures: 2, last_error: 'example read failed', last_error_at: now, running: false },
+		];
+		stampProbeContact(db, now, failures);
+		expect(await (await get(app, '/api/daemon')).json()).toHaveProperty('sensor_failures', failures);
+		expect(await (await get(app, '/api/config')).json()).not.toHaveProperty('probe_sensor_failures');
+		stampProbeContact(db, now - 3600, failures);
+		expect(await (await get(app, '/api/daemon')).json()).not.toHaveProperty('sensor_failures');
+	});
+
 	test('returns online when daemon recently pinged daemon_status', async () => {
 		const { app, db } = makeApp();
 		const now = Math.floor(Date.now() / 1000);
@@ -590,6 +604,39 @@ describe('POST /api/control/sleep/:diskId', () => {
 		expect(resp.status).toBe(500);
 		const body = (await resp.json()) as { error: string };
 		expect(body.error).toBe('hdparm: failed to flush cache');
+	});
+
+	test('passes a probe refusal through with its status and full body', async () => {
+		const { app, db } = makeApp('/tmp/probe.sock');
+		seed(db);
+		const diskId = (
+			db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as {
+				disk_id: number;
+			}
+		).disk_id;
+
+		globalThis.fetch = (async () =>
+			new Response('not an ATA drive\nstandby is unsupported', { status: 409 })) as unknown as typeof fetch;
+
+		const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }));
+		expect(resp.status).toBe(409);
+		const body = (await resp.json()) as { error: string };
+		expect(body.error).toBe('not an ATA drive\nstandby is unsupported');
+	});
+
+	test('a probe auth failure is a server error, not a browser 401', async () => {
+		const { app, db } = makeApp('/tmp/probe.sock');
+		seed(db);
+		const diskId = (
+			db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as {
+				disk_id: number;
+			}
+		).disk_id;
+
+		globalThis.fetch = (async () => new Response('bad api key', { status: 401 })) as unknown as typeof fetch;
+
+		const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }));
+		expect(resp.status).toBe(500);
 	});
 
 	test('returns 502 when probe is unreachable', async () => {

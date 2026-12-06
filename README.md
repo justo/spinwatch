@@ -136,24 +136,29 @@ Monitoring uses a read-only TrueNAS API key. Managed application of the TrueNAS
 
 ## Planned
 
-- **Sleep advice** per pool: why it isn't sleeping and what to change, ordered by
-  how much sleep each cause costs. [#220](https://github.com/justo/spinwatch/issues/220)
 - **TrueNAS catalog app**, so SpinWatch installs like any other app.
   [#44](https://github.com/justo/spinwatch/issues/44)
 - **External delivery of new alerts.** [#38](https://github.com/justo/spinwatch/issues/38)
 - **Drive temperature monitoring** for systems using the TrueNAS 25.10 spin-down fix,
   pending hardware tests to confirm it preserves standby behavior.
   [#431](https://github.com/justo/spinwatch/issues/431)
-- **Drive commands on the timeline** to show activity that file access and disk I/O
-  tracking can miss. [#529](https://github.com/justo/spinwatch/issues/529)
-- **Sleep self-test** to prove a drive can reach standby at all.
-  [#412](https://github.com/justo/spinwatch/issues/412)
-- **Date-range export of wake history** for spreadsheet analysis.
-  [#39](https://github.com/justo/spinwatch/issues/39)
-- **Redacted diagnostics** to help troubleshoot bug reports.
-  [#154](https://github.com/justo/spinwatch/issues/154)
 
-Report bugs and submit drive data through the [issue tracker](https://github.com/justo/spinwatch/issues).
+## Report a problem
+
+Open **Settings → Diagnostics**, choose what to include, preview the report and
+download it. Attach the file to an
+[issue](https://github.com/justo/spinwatch/issues/new).
+
+By default the report replaces pool, dataset, disk and process names with
+labels and includes catalog matches, not raw text: no serials, paths, drive
+models, command lines or log messages. SpinWatch refuses to produce a labelled
+report if anything other than a label or a known value would be in it. Turn on
+**Real names** to add what each label stands for (names, serials, models and
+paths) along with command lines and log text. Masking there is best effort:
+SpinWatch hides obvious passwords, tokens and keys, but others can get through,
+so check the preview before sharing.
+
+Submit drive data through the [issue tracker](https://github.com/justo/spinwatch/issues).
 
 ## Development
 

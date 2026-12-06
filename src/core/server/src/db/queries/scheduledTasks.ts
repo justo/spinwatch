@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type { CronSchedule } from '../../schedules/cron';
+import { maskCommand } from '../../secretMask';
 
 // TrueNAS' scheduled-task registry (#236), time-bounded like dataset_attachments
 // so a wake keeps the name its task had at the time. See the row in
@@ -78,7 +79,7 @@ export function readRegistry(raw: unknown): TaskRegistry | null {
 				taskId: t.id,
 				name: str(t.name).trim(),
 				datasets,
-				command: str(t.command),
+				command: maskCommand(str(t.command)),
 				thresholdDays: typeof t.threshold_days === 'number' ? t.threshold_days : null,
 				schedule,
 			},
@@ -89,7 +90,10 @@ export function readRegistry(raw: unknown): TaskRegistry | null {
 
 // Everything a match is read from, so a rename or a schedule edit closes the old
 // row rather than rewriting what past wakes were matched against.
-function fingerprint(task: RegistryTask, timezone: string): string {
+export function taskFingerprint(
+	task: Pick<RegistryTask, 'name' | 'datasets' | 'command' | 'thresholdDays' | 'schedule'>,
+	timezone: string,
+): string {
 	return JSON.stringify([task.name, task.datasets, task.command, task.thresholdDays, task.schedule, timezone]);
 }
 
@@ -110,7 +114,7 @@ export function reconcileScheduledTasks(db: Database, registry: TaskRegistry, no
 	db.transaction(() => {
 		for (const task of registry.tasks) {
 			if (!covered.has(task.kind)) continue;
-			const fp = fingerprint(task, registry.timezone);
+			const fp = taskFingerprint(task, registry.timezone);
 			seen.add([task.kind, task.taskId, fp].join('\x1f'));
 			if (touch.run(nowUnix, task.kind, task.taskId, fp).changes > 0) continue;
 			insert.run(

@@ -46,7 +46,7 @@ export const poolSystemDatasetRule: AlertRule = {
 					key: fact.pool,
 					severity: confirmed ? ('critical' as const) : ('warn' as const),
 					title: confirmed
-						? `${fact.pool} cannot sleep — it hosts the TrueNAS system dataset`
+						? `${fact.pool} cannot sleep because it hosts the TrueNAS system dataset`
 						: `${fact.pool} may host the TrueNAS system dataset`,
 					detail: [
 						confirmed

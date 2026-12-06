@@ -28,7 +28,7 @@ const mountSettle = 500 * time.Millisecond
 func watchMountinfo(ctx context.Context, mountinfoPath string, interval time.Duration, fsType string, log *slog.Logger) <-chan struct{} {
 	mountinfo, err := os.Open(mountinfoPath)
 	if err != nil {
-		log.Warn("mount watch unavailable — watch paths will only be discovered at startup", "err", err)
+		log.Warn("mount watch unavailable; watch paths will only be discovered at startup", "err", err)
 		return nil
 	}
 

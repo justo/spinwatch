@@ -162,7 +162,7 @@ describe('DatabaseCard — failure reporting', () => {
 		// The server's refusals are actionable, so they must reach the operator
 		// verbatim rather than as a status code.
 		vi.spyOn(api, 'importDatabase').mockRejectedValue(
-			new Error('backup is from a newer SpinWatch (schema 30, this build supports 21) — upgrade before restoring'),
+			new Error('backup is from a newer SpinWatch (schema 30, this build supports 21). Upgrade before restoring'),
 		);
 		await renderCard();
 		await userEvent.click(screen.getByRole('button', { name: 'Import' }));

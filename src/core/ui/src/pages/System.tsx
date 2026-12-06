@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { PoolMonitoringState } from '@spinwatch/shared';
+import type { PoolMonitoringState, ProbeSensorFailure } from '@spinwatch/shared';
 import { api } from '../api';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
@@ -7,6 +7,7 @@ import { CompatCheckList, useProbeCompat } from '../components/ProbeDiagnostics'
 import { PoolAccessList, poolAccessSummary } from '../components/PoolAccessList';
 import { useSystemInfo } from '../hooks/useSystemInfo';
 import { useDaemonStatus } from '../hooks/useDaemonStatus';
+import { fmtDatetime, useTimeFormat } from '../hooks/useTimeFormat';
 
 // Relative time from a unix-seconds timestamp, e.g. "14m ago".
 function ago(seconds: number | null): string {
@@ -24,6 +25,32 @@ function Field({ label, value }: { label: string; value: string }) {
 		<div className="sw-sysfield">
 			<span className="sw-sysfield__label">{label}</span>
 			<span className="sw-sysfield__value">{value}</span>
+		</div>
+	);
+}
+
+function SensorReport({ failures }: { failures: ProbeSensorFailure[] | undefined }) {
+	const { hour12 } = useTimeFormat();
+	if (!failures?.length) {
+		return (
+			<div className="sw-sysempty">{failures ? 'No sensor failures reported.' : 'Sensor status unavailable.'}</div>
+		);
+	}
+	return (
+		<div className="sw-compat__group sw-probe-sensors">
+			{failures.map(sensor => (
+				<div key={sensor.name} className={`sw-compat__row sw-compat__row--${sensor.running ? 'ok' : 'warn'}`}>
+					<div className="sw-compat__vals">
+						<span className="sw-compat__name">{sensor.name}</span>
+						<Badge tone={sensor.running ? 'ok' : 'warn'}>{sensor.running ? 'Recovered' : 'Stopped'}</Badge>
+					</div>
+					<div className="sw-compat__vals">
+						{sensor.failures} {sensor.failures === 1 ? 'failure' : 'failures'} · Last failure{' '}
+						{fmtDatetime(sensor.last_error_at, hour12)}
+					</div>
+					{sensor.last_error && <div className="sw-compat__detail">{sensor.last_error}</div>}
+				</div>
+			))}
 		</div>
 	);
 }
@@ -102,6 +129,10 @@ export default function System() {
 								: `${daemon.fatrace_paths.length} watched`
 					}
 				/>
+			</Card>
+
+			<Card title="Probe sensors">
+				<SensorReport failures={daemon?.sensor_failures} />
 			</Card>
 
 			<Card title="Pool access" meta={poolSummary && <Badge tone={poolSummary.tone}>{poolSummary.label}</Badge>}>

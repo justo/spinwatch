@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import type { DatasetAttachment, IdentityDetail, KbGuidance } from '../../api';
+import type { ReactNode } from 'react';
+import type { IdentityDetail, KbGuidance } from '../../api';
 import { fmtDatetime } from '../../hooks/useTimeFormat';
 import { fmtDur } from '../timeline/lib/format';
 import { containerIdentityLabel, systemdUnitLabel } from '@spinwatch/shared';
@@ -43,49 +43,13 @@ export function UnitField({ cgroupPath }: { cgroupPath: string }): ReactNode {
 	return <span title={cgroupPath}>{unit}</span>;
 }
 
-// The command line is the field that proves *why* an identity is called what it
-// is, so it is the one thing here that is worth copying out to a terminal.
 export function CommandLine({ value }: { value: string }) {
-	const [copied, setCopied] = useState(false);
-
-	useEffect(() => {
-		if (!copied) return;
-		const t = setTimeout(() => setCopied(false), 1500);
-		return () => clearTimeout(t);
-	}, [copied]);
-
 	if (!value) {
 		return (
-			<div className="sw-detail-cmdline sw-detail-empty">
-				not captured — this identity predates command-line capture
-			</div>
+			<div className="sw-detail-cmdline sw-detail-empty">not captured: this identity predates command-line capture</div>
 		);
 	}
-
-	// Clipboard access is unavailable over plain HTTP on a non-localhost origin,
-	// which is exactly how a NAS app tends to be reached. Hide the control there
-	// rather than offer a button that silently fails; the text is selectable.
-	const canCopy = typeof navigator !== 'undefined' && !!navigator.clipboard;
-
-	return (
-		<div className="sw-detail-cmdline-wrap">
-			<code className="sw-detail-cmdline">{value}</code>
-			{canCopy && (
-				<button
-					type="button"
-					className="sw-detail-copy"
-					onClick={() => {
-						navigator.clipboard.writeText(value).then(
-							() => setCopied(true),
-							() => {},
-						);
-					}}
-				>
-					{copied ? 'copied' : 'copy'}
-				</button>
-			)}
-		</div>
-	);
+	return <code className="sw-detail-cmdline">{value}</code>;
 }
 
 // Shared by every event table (a process's own runs, a cause's) so the same
@@ -142,75 +106,57 @@ export function Section({ title, children }: { title: string | null; children: R
 	);
 }
 
-// Above RECOGNITION deliberately (#235): the KB answers "what is rclone", true
-// of every NAS; this answers "what is it on yours". Absent for most identities,
-// which is ordinary rather than a gap — hence no empty state.
-export function Attachments({
-	detail,
-	hour12,
-	heading = 'CONFIGURED ON THIS SYSTEM',
+export function inContainer(i: IdentityDetail['identity']): boolean {
+	return Boolean(i.container_id || i.container_name || i.runtime);
+}
+
+export function ContainerFields({
+	identity: i,
+	showId = true,
 }: {
-	detail: Pick<IdentityDetail, 'attachments'>;
-	hour12: boolean;
-	heading?: string | null;
+	identity: IdentityDetail['identity'];
+	showId?: boolean;
 }) {
-	const attachments = detail.attachments ?? [];
-	if (attachments.length === 0) return null;
-
-	// Led by something the operator has since deleted, the panel would read as
-	// stale rather than as history. Current first.
-	const current = attachments.filter(a => a.retired_at === null);
-	const retired = attachments.filter(a => a.retired_at !== null);
-
 	return (
-		<Section title={heading}>
-			<ul className="sw-detail-attachments">
-				{current.map(a => (
-					<AttachmentRow key={attachmentKey(a)} attachment={a} />
-				))}
-				{/* last_seen_at, not retired_at: a mass retire stamps every row with the moment
-				    core gave up, not the moment each share actually went away. */}
-				{retired.map(a => (
-					<AttachmentRow key={attachmentKey(a)} attachment={a} retiredLabel={fmtDatetime(a.last_seen_at, hour12)} />
-				))}
-			</ul>
-			<div className="sw-detail-field-note">from TrueNAS configuration, not inferred from activity</div>
-		</Section>
+		<>
+			{/* The app and the role within it (#172), the readable form of a container
+			    name like ix-immich-pgvecto-1; the raw name below matches `docker ps`. */}
+			<Field label="app" mono>
+				{orDash(containerIdentityLabel({ composeProject: i.compose_project, composeService: i.compose_service }))}
+			</Field>
+			<Field label="container" mono>
+				{orDash(i.container_name)}
+			</Field>
+			<Field label="image" mono>
+				{orDash(i.container_image)}
+			</Field>
+			{showId && (
+				<Field label="container id" mono>
+					{i.container_id ? <span title={i.container_id}>{i.container_id.slice(0, 12)}</span> : EMPTY}
+				</Field>
+			)}
+			<Field label="runtime" mono>
+				{orDash(i.runtime)}
+			</Field>
+		</>
 	);
 }
 
-// `retired_at` is part of the key because an attachment that comes back opens a
-// fresh row beside the retired one — same dataset, type, service and names.
-function attachmentKey(a: DatasetAttachment): string {
-	return [a.dataset, a.type, a.service, a.names.join(','), a.retired_at ?? ''].join('\x1f');
-}
-
-function AttachmentRow({ attachment, retiredLabel }: { attachment: DatasetAttachment; retiredLabel?: string }) {
-	const { type, names, dataset, path, service } = attachment;
-	return (
-		<li className={'sw-detail-attachment' + (retiredLabel ? ' sw-detail-attachment--retired' : '')}>
-			<div className="sw-detail-attachment-head">
-				<span className="sw-detail-label">{names.join(', ')}</span>
-				<span className="sw-detail-chip" title={service || undefined}>
-					{type}
-				</span>
-			</div>
-			{/* The mountpoint on hover: how someone confirms it is the share they meant. */}
-			<div className="sw-detail-attachment-meta sw-mono" title={path || undefined}>
-				{dataset}
-			</div>
-			{retiredLabel && <div className="sw-detail-attachment-meta">no longer configured — last seen {retiredLabel}</div>}
-		</li>
-	);
-}
-
-// What we decided this is, and what to do about it. Absent for an unrecognised
-// identity — which is not an error state but the case where the facts below
-// matter most, so it says so plainly and points down rather than apologising.
-export function Recognition({ detail, heading = 'RECOGNITION' }: { detail: IdentityDetail; heading?: string | null }) {
+// What we decided this is, and what to do about it. An unrecognised identity reads
+// "Not recognised" on the process page; the panel passes hideUnrecognised and drops it.
+export function Recognition({
+	detail,
+	heading = 'RECOGNITION',
+	hideUnrecognised = false,
+}: {
+	detail: IdentityDetail;
+	heading?: string | null;
+	hideUnrecognised?: boolean;
+}) {
 	const { program, stale_cause } = detail;
 
 	if (!program) {
+		if (hideUnrecognised && !stale_cause) return null;
 		return (
 			<Section title={heading}>
 				<p className="sw-detail-prose sw-detail-unknown">
@@ -396,30 +342,10 @@ export function Facts({
 				<Field label="uid" mono>
 					{i.user_id === null ? EMPTY : i.user_id}
 				</Field>
-				{/* The app and the role within it (#172), which is the readable form
-				    of a container name like ix-immich-pgvecto-1. The raw name is
-				    still shown below it — that is what matches `docker ps`. */}
-				<Field label="app" mono>
-					{orDash(containerIdentityLabel({ composeProject: i.compose_project, composeService: i.compose_service }))}
+				<ContainerFields identity={i} />
+				<Field label="path" mono>
+					<span className="sw-detail-path">{orDash(i.sample_path)}</span>
 				</Field>
-				<Field label="container" mono>
-					{orDash(i.container_name)}
-				</Field>
-				<Field label="image" mono>
-					{orDash(i.container_image)}
-				</Field>
-				<Field label="container id" mono>
-					{/* Truncated to the 12 chars every other surface shows, with the
-					    full value on hover. */}
-					{i.container_id ? <span title={i.container_id}>{i.container_id.slice(0, 12)}</span> : EMPTY}
-				</Field>
-				<Field label="runtime" mono>
-					{orDash(i.runtime)}
-				</Field>
-				<div className="sw-detail-field sw-detail-field--stack">
-					<span className="sw-detail-field-label">sample path</span>
-					<span className="sw-detail-field-value sw-mono sw-detail-path">{orDash(i.sample_path)}</span>
-				</div>
 				<Field label="pools" mono>
 					{detail.activity.pools.length > 0 ? detail.activity.pools.join(', ') : EMPTY}
 				</Field>

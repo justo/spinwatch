@@ -8,7 +8,7 @@ import (
 )
 
 // Captured-style txgs kstat: a metadata line, the column header, then rows in
-// several states. Only committed (C) rows with ndirty > 0 are causes.
+// several states. Only committed (C) rows with nwritten > 0 are causes.
 const sampleKstat = `39 0 0x01 -1 0 0 0
 txg      birth                state ndirty       nread        nwritten     reads    writes
 3680300  6638833765080345     C     0            0            0            0        0
@@ -59,7 +59,7 @@ func TestStore_QueryWindowAndPool(t *testing.T) {
 	}
 }
 
-func TestSensor_RecordsOnlyDirtyCommittedTxgsOnce(t *testing.T) {
+func TestSensor_RecordsOnlyCommittedTxgsThatWroteOnce(t *testing.T) {
 	store := NewStore(10)
 	s := NewSensor(store, func() []string { return []string{"tank"} },
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -77,11 +77,11 @@ txg      birth                state ndirty       nread        nwritten     reads
 		t.Fatalf("first sample: got %d, want 0 (historic txgs are not stamped now)", len(got))
 	}
 
-	// Later reads record the two dirty committed txgs (3680301, 3680302).
+	// Later reads record the two committed txgs that wrote (3680301, 3680302).
 	ring = sampleKstat
 	s.sample()
 	if got := window(); len(got) != 2 {
-		t.Fatalf("second sample: got %d, want 2 dirty committed txgs", len(got))
+		t.Fatalf("second sample: got %d, want 2 committed txgs that wrote", len(got))
 	}
 
 	// Re-sampling the same ring records nothing new (deduped by txg number).
