@@ -367,7 +367,7 @@ Base path `/api/`. Exposed on host port (default 7070).
 | GET | `/api/disks` | Active disks with current state + stats |
 | GET | `/api/disks/:id` | Single disk |
 | GET | `/api/timeline/states` | Power state history as tiles (`disks`, `from`, `to`, `tile`; #462) |
-| GET | `/api/events` | Wake events, most recent first, primary attribution inlined |
+| GET | `/api/events` | Wake events, newest first (`woken_at DESC, id DESC`, so wakes in one second keep a stable order), primary attribution inlined. The body is a bare JSON array. Filters: `disk_id`, `pool` (exact match), `from`, `to`; `limit` 1–500, default 50. Pages by keyset: send `before` as the previous response's `X-Next-Cursor` header (`<woken_at>:<id>`); the header is absent on the last page. Any malformed `before` is 400: empty, not `digits:digits`, or a number past 2^53 (#630) |
 | GET | `/api/events/:id` | Single wake event |
 | GET | `/api/events/:id/attributions` | All attributions for a wake |
 | GET | `/api/events/:id/smb` | SMB clients Samba held when the wake was detected — point-in-time enrichment, `sampled: false` when no sample was taken (#239) |

@@ -64,18 +64,41 @@ function mapEvent(r: Record<string, unknown>) {
 	};
 }
 
-// Wake events, newest-first, optionally filtered to a disk and/or time window.
-// `limit` is clamped to 1–500; junk reads as the default 50.
-export function listWakeEvents(
-	db: Database,
-	opts: { disk_id?: string; from?: string; to?: string; limit?: string },
-): unknown[] {
+export type WakeEventFilter = {
+	disk_id?: string;
+	pool?: string;
+	from?: string;
+	to?: string;
+	limit?: string;
+	before?: string;
+};
+
+// `<woken_at>:<id>` of a page's last row. The id breaks ties between wakes in
+// the same second, which a bare timestamp would skip or repeat across pages.
+export function parseEventCursor(raw: string): { wokenAt: number; id: number } | null {
+	const m = /^(\d+):(\d+)$/.exec(raw);
+	if (!m) return null;
+	const wokenAt = Number(m[1]);
+	const id = Number(m[2]);
+	// Past 2^53 the digits no longer survive the number, so the cursor would mean something else.
+	return Number.isSafeInteger(wokenAt) && Number.isSafeInteger(id) ? { wokenAt, id } : null;
+}
+
+// Wake events, newest-first, optionally filtered to a disk, pool and/or time
+// window. `limit` is clamped to 1–500; junk reads as the default 50. `next` is
+// the cursor for the following page, null once this one reached the end.
+// Throws RangeError on a `before` that is not a cursor.
+export function listWakeEventsPage(db: Database, opts: WakeEventFilter): { events: unknown[]; next: string | null } {
 	let q = WAKE_SELECT + ' WHERE 1=1';
-	const params: string[] = [];
+	const params: (string | number)[] = [];
 	// Filter to wakes this disk was a member of (it may be one of several).
 	if (opts.disk_id) {
 		q += ' AND we.id IN (SELECT wake_event_id FROM wake_event_disks WHERE disk_id=?)';
 		params.push(opts.disk_id);
+	}
+	if (opts.pool) {
+		q += ' AND we.pool=?';
+		params.push(opts.pool);
 	}
 	if (opts.from) {
 		q += ' AND we.woken_at>=?';
@@ -85,11 +108,26 @@ export function listWakeEvents(
 		q += ' AND we.woken_at<=?';
 		params.push(opts.to);
 	}
+	if (opts.before !== undefined) {
+		const cursor = parseEventCursor(opts.before);
+		if (!cursor) throw new RangeError('before must be a cursor from a previous page');
+		q += ' AND (we.woken_at, we.id) < (?, ?)';
+		params.push(cursor.wokenAt, cursor.id);
+	}
 	// SQLite reads a negative LIMIT as none.
 	const asked = parseInt(opts.limit ?? '50', 10);
 	const limit = Number.isFinite(asked) ? Math.max(1, Math.min(asked, 500)) : 50;
-	q += ` ORDER BY we.woken_at DESC LIMIT ${limit}`;
-	return (db.prepare(q).all(...params) as Record<string, unknown>[]).map(mapEvent);
+	// One row past the page says whether another follows, without a count query.
+	q += ` ORDER BY we.woken_at DESC, we.id DESC LIMIT ${limit + 1}`;
+	const rows = (db.prepare(q).all(...params) as Record<string, unknown>[]).map(mapEvent);
+	const more = rows.length > limit;
+	const events = more ? rows.slice(0, limit) : rows;
+	const last = events[events.length - 1] as { woken_at: number; id: number } | undefined;
+	return { events, next: more && last ? `${last.woken_at}:${last.id}` : null };
+}
+
+export function listWakeEvents(db: Database, opts: WakeEventFilter): unknown[] {
+	return listWakeEventsPage(db, opts).events;
 }
 
 // A single wake event by id, or null.

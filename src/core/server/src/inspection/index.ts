@@ -320,6 +320,7 @@ function poolData(ctx: Ctx, pool: string): PoolData {
         JOIN wake_attributions wa ON wa.wake_event_id = we.id AND wa.is_primary = 1
         LEFT JOIN attribution_identities ai ON ai.id = wa.identity_id
        WHERE we.pool = ? AND we.woken_at >= ?
+       ORDER BY we.woken_at, we.id
     `)
 		.all(pool, from) as PrimaryRow[];
 	const { n } = ctx.db
