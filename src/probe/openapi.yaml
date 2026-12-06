@@ -4,10 +4,11 @@ info:
   version: 1.0.0
   description: |
     API served by spinwatch-probe over a Unix socket
-    (`/run/spinwatch/probe.sock`). Mostly read-only, plus a few control
-    endpoints (`POST /sleep`, `POST /loglevel`). When `DEBUG_PORT` and `API_KEY`
-    are both set, all routes are also available over TCP on that port, behind
-    that key, for local development and testing.
+    (`/run/spinwatch/probe.sock`). Unix socket access is controlled by file
+    permissions (0600). When `DEBUG_PORT` and `API_KEY` are both set, all routes
+    are also available on the TCP debug port. Send the probe's API key with
+    either authentication scheme below. GET /health is exempt.
+    The probe leaves the TCP port closed if `DEBUG_PORT` is set without `API_KEY` (#480).
 
 servers:
   - url: http://localhost:{port}
@@ -15,6 +16,10 @@ servers:
     variables:
       port:
         default: "8080"
+
+security:
+  - bearerAuth: []
+  - apiKeyAuth: []
 
 paths:
   /drives:
@@ -25,7 +30,9 @@ paths:
         Returns every drive in the watch list with its current power state and
         identity. Drives are queried concurrently. An ATA drive is sent one
         command per request, CHECK POWER MODE; its identity comes from a cache
-        (#407). A drive is omitted only when its device path is invalid.
+        (#407), because the IDENTIFY DEVICE that `smartctl --info` sends restarts
+        some drives' idle timers so they never reach standby. A drive is
+        omitted only when its device path is invalid.
       parameters:
         - name: epc_max_age
           in: query
@@ -81,6 +88,8 @@ paths:
                   serial: SERIAL123
                   state: UNSUPPORTED
                   transport: scsi
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "503":
           description: |
             The probe is in diagnostic mode (a failed host check, or no pool
@@ -118,6 +127,8 @@ paths:
                   health: ONLINE
                 - name: pool2
                   health: DEGRADED
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "503":
           description: |
             The probe is in diagnostic mode (a failed host check, or no pool
@@ -209,6 +220,8 @@ paths:
                   value: "invalid woken_at"
                 invalid_window:
                   value: "invalid window_seconds"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           description: One or more requested paths are outside the watch list
           content:
@@ -282,6 +295,8 @@ paths:
               schema:
                 type: string
               example: "invalid since_seq"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           description: One or more requested paths are outside the watch list
           content:
@@ -357,6 +372,8 @@ paths:
               schema:
                 type: string
               example: "invalid woken_at"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "503":
           description: |
             The probe is in diagnostic mode (a failed host check, or no pool
@@ -421,6 +438,8 @@ paths:
               schema:
                 type: string
               example: "invalid woken_at"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "503":
           description: Diagnostic mode or discovery pending, as for /zfs/activity.
           content:
@@ -448,8 +467,8 @@ paths:
         Devices are kernel names (`sdd`), whole disks only — partitions, loop
         devices and zvols are excluded. Counters that went backwards (a reboot,
         a reused device name) report `reset: true` with a zero delta rather than
-        a wrapped figure. Unlike the other sensor routes this one keeps answering
-        in diagnostic mode: it reads procfs and calls no host binary.
+        a wrapped figure. The probe returns HTTP 503 in diagnostic mode or
+        while pool discovery is pending.
       parameters:
         - name: woken_at
           in: query
@@ -468,6 +487,13 @@ paths:
             default: 30
             minimum: 1
             maximum: 300
+        - name: purpose
+          in: query
+          description: >
+            Core sends `timeline` for its periodic recorder. The probe logs
+            those queries at Debug and all other queries at Info.
+          schema: { type: string }
+          example: timeline
       responses:
         "200":
           description: |
@@ -508,6 +534,11 @@ paths:
               schema:
                 type: string
               example: "invalid woken_at"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ProbeUnavailable"
+
   /zfs/txgs:
     get:
       operationId: queryZFSTxgs
@@ -566,6 +597,8 @@ paths:
               schema:
                 type: string
               example: "invalid woken_at"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "503":
           description: |
             The probe is in diagnostic mode (a failed host check, or no pool
@@ -612,11 +645,7 @@ paths:
                   machine: 192.0.2.11
                   addresses: ["ipv4:192.0.2.11:49702"]
         "401":
-          description: Missing or invalid API key
-          content:
-            text/plain:
-              schema:
-                type: string
+          $ref: "#/components/responses/Unauthorized"
         "503":
           description: |
             The sample failed, and the body's `error` says why. Never means "nobody
@@ -680,6 +709,8 @@ paths:
               schema:
                 type: string
               example: "invalid woken_at"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "503":
           description: |
             The probe is in diagnostic mode (a failed host check, or no pool
@@ -698,6 +729,7 @@ paths:
     get:
       operationId: getHealth
       summary: Liveness check
+      security: []
       description: |
         A bare 200 with an empty body. Liveness and nothing else — it answers
         even in diagnostic mode, because the container *is* up and a failing
@@ -749,6 +781,8 @@ paths:
                 compat:
                   ok: true
                   warn: false
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
   /metrics:
     get:
@@ -769,11 +803,13 @@ paths:
                 event_buffer_size: 42
                 event_buffer_capacity: 10000
                 dropped_events: 0
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
   /diagnostics:
     get:
       operationId: getDiagnostics
-      summary: Full startup host-compatibility report
+      summary: Host-compatibility report and TrueNAS connection status
       description: |
         Every host dependency the probe verified at startup, with what it
         needs, what it found, and how to fix it.
@@ -782,8 +818,8 @@ paths:
         richer disclosure than the verdict on /info, which is why the two stay
         separate. /info carries only the compat booleans.
 
-        The report is a startup snapshot — it does not change until the probe
-        restarts.
+        The report can change while the probe runs. It includes the status of
+        the platform transport if the probe has one.
       responses:
         "200":
           description: Preflight report
@@ -810,6 +846,8 @@ paths:
                     detail: >-
                       the host does not provide journalctl (host-daemon wake
                       attribution reads the journal). Install it on the host
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
   /loglevel:
     post:
@@ -838,6 +876,8 @@ paths:
               schema:
                 type: string
               example: "invalid level: must be debug, info, warn, or error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "503":
           description: Server was built without a runtime-adjustable level.
           content:
@@ -846,8 +886,694 @@ paths:
                 type: string
               example: "runtime log level not configurable"
 
+  /sleep:
+    post:
+      operationId: postSleep
+      summary: Send a managed ATA drive to standby
+      parameters:
+        - name: device
+          in: query
+          required: true
+          description: Block device path of a managed rotational pool member.
+          schema: { type: string, minLength: 1 }
+      responses:
+        "204":
+          description: Standby command succeeded. Empty body.
+        "400":
+          description: Missing device parameter.
+          content:
+            text/plain:
+              schema: { type: string }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The device is outside the probe's managed set.
+          content:
+            text/plain:
+              schema: { type: string }
+        "409":
+          description: The device uses a transport other than ATA.
+          content:
+            text/plain:
+              schema: { type: string }
+        "500":
+          description: The standby command failed.
+          content:
+            text/plain:
+              schema: { type: string }
+        "503":
+          $ref: "#/components/responses/ProbeUnavailable"
+
+  /zfs/atime:
+    get:
+      operationId: getZFSAtime
+      summary: Read atime and relatime for monitored datasets
+      description: The probe caches the mounted datasets' property values and sources for ten minutes.
+      responses:
+        "200":
+          description: Property values and sources for mounted datasets.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [datasets]
+                properties:
+                  datasets:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DatasetAtime"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The probe has no atime collector.
+          content:
+            text/plain:
+              schema: { type: string }
+        "503":
+          $ref: "#/components/responses/PlatformDataUnavailable"
+          description: Atime has yet to be read, or probe preflight or discovery is incomplete.
+
+  /platform/attachments:
+    get:
+      operationId: getPlatformAttachments
+      summary: List TrueNAS services and tasks attached to monitored datasets
+      description: Only the datasets in `swept` were successfully queried in this sweep.
+      responses:
+        "200":
+          description: The latest successful sweep, including any partial results.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttachmentSweep"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The probe has no attachment collector.
+          content:
+            text/plain:
+              schema: { type: string }
+        "503":
+          $ref: "#/components/responses/PlatformDataUnavailable"
+          description: >
+            No sweep has succeeded. The plain-text response distinguishes a
+            pending first sweep from a failed sweep. The JSON response reports
+            failed preflight or pending discovery.
+
+  /platform/schedules:
+    get:
+      operationId: getPlatformSchedules
+      summary: List enabled, scheduled TrueNAS tasks
+      responses:
+        "200":
+          description: Tasks, the TrueNAS timezone, and the kinds the probe could read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskRegistry"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The probe has no scheduled-task collector.
+          content:
+            text/plain:
+              schema: { type: string }
+        "503":
+          $ref: "#/components/responses/PlatformDataUnavailable"
+          description: Schedules have yet to be read, or probe preflight or discovery is incomplete.
+
+  /platform/jobs:
+    get:
+      operationId: getPlatformJobs
+      summary: List TrueNAS jobs that can touch a monitored pool
+      parameters:
+        - name: since
+          in: query
+          description: >
+            Include jobs still running or started or finished at or after this
+            Unix timestamp in seconds. Defaults to one hour before the request.
+          schema: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: Jobs visible to the platform credential, earliest start first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobs]
+                properties:
+                  jobs:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PlatformJob"
+        "400":
+          description: Invalid since timestamp.
+          content:
+            text/plain:
+              schema: { type: string }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The probe has no job collector.
+          content:
+            text/plain:
+              schema: { type: string }
+        "503":
+          $ref: "#/components/responses/PlatformDataUnavailable"
+          description: No jobs have been read from TrueNAS, or probe preflight or discovery is incomplete.
+
+  /platform/tagged:
+    get:
+      operationId: getPlatformTagged
+      summary: List TrueNAS init scripts and cron jobs matching a SpinWatch tag
+      parameters:
+        - name: prefix
+          in: query
+          required: true
+          description: Tag prefix starting with `SpinWatch:`, containing only printable characters and at most 64 bytes.
+          schema: { type: string, pattern: "^SpinWatch:", maxLength: 64 }
+      responses:
+        "200":
+          description: Matching entries. A null list means that kind could not be read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaggedEntries"
+        "400":
+          description: Invalid tag prefix.
+          content:
+            text/plain:
+              schema: { type: string }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The probe has no tagged-entry reader.
+          content:
+            text/plain:
+              schema: { type: string }
+        "503":
+          $ref: "#/components/responses/PlatformDataUnavailable"
+          description: Tagged entries could not be read, or probe preflight or discovery is incomplete.
+
+  /platform/credential:
+    put:
+      operationId: putPlatformCredential
+      summary: Install the TrueNAS platform credential
+      description: >
+        Available in diagnostic mode. An empty JSON object clears the
+        credential. A successful update schedules a reconnect. The probe
+        uses a READONLY_ADMIN-scoped TrueNAS key for platform monitoring.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformCredential"
+      responses:
+        "204":
+          description: Credential accepted or cleared. Empty body.
+        "400":
+          $ref: "#/components/responses/JSONError"
+          description: Invalid JSON body or invalid credential configuration.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/JSONError"
+          description: The probe has no platform transport.
+
+  /platform/credential/validate:
+    post:
+      operationId: validatePlatformCredential
+      summary: Check a candidate TrueNAS platform credential
+      description: Available in diagnostic mode. The candidate is checked on a separate connection.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlatformCredential"
+      responses:
+        "200":
+          description: Validation verdict, including authentication or role failures.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformCredentialVerdict"
+        "400":
+          $ref: "#/components/responses/JSONError"
+          description: Invalid JSON body.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/JSONError"
+          description: The probe has no platform transport.
+
+  /remedies/action:
+    post:
+      operationId: postRemedyAction
+      summary: Apply or undo a managed remedy on TrueNAS
+      description: Available in diagnostic mode. The supplied write credential is used for this request only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RemedyAction"
+      responses:
+        "200":
+          description: Action result, including any entry IDs still managed after a partial action or failure.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemedyResult"
+        "400":
+          $ref: "#/components/responses/JSONError"
+          description: Invalid JSON body.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/JSONError"
+          description: The probe has no remedy runner.
+        "409":
+          description: A remedy action or credential check is already running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemedyResult"
+
+  /remedies/credential/validate:
+    post:
+      operationId: validateRemedyCredential
+      summary: Check that a TrueNAS credential can manage remedies
+      description: Available in diagnostic mode. Checks for the SYSTEM_CRON_WRITE role without changing TrueNAS.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RemedyCredential"
+      responses:
+        "200":
+          description: Validation result, including credential failures or a busy runner.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemedyResult"
+        "400":
+          $ref: "#/components/responses/JSONError"
+          description: Invalid JSON body.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/JSONError"
+          description: The probe has no remedy runner.
+
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: The configured probe API key in the Authorization header using the Bearer scheme.
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: The configured probe API key.
+  responses:
+    Unauthorized:
+      description: Missing or invalid probe API key on the TCP debug listener.
+      content:
+        text/plain:
+          schema: { type: string }
+    ProbeUnavailable:
+      description: Probe preflight failed or pool discovery is pending.
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/UnmetDependencies"
+              - $ref: "#/components/schemas/DiscoveryPending"
+    PlatformDataUnavailable:
+      description: The requested data is unavailable or the probe is waiting for preflight or discovery.
+      content:
+        text/plain:
+          schema: { type: string }
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/UnmetDependencies"
+              - $ref: "#/components/schemas/DiscoveryPending"
+    JSONError:
+      description: A request could not be processed.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: { type: string }
   schemas:
+    DatasetAtime:
+      type: object
+      required: [dataset, atime, atime_source, relatime, relatime_source]
+      properties:
+        dataset: { type: string }
+        atime: { type: string, enum: ["on", "off"] }
+        atime_source:
+          $ref: "#/components/schemas/ZFSPropertySource"
+        atime_inherited_from: { type: string }
+        relatime: { type: string, enum: ["on", "off"] }
+        relatime_source:
+          $ref: "#/components/schemas/ZFSPropertySource"
+        relatime_inherited_from: { type: string }
+
+    ZFSPropertySource:
+      type: string
+      enum: [local, default, temporary, received, inherited, none]
+
+    AttachmentSweep:
+      type: object
+      required: [datasets, swept, swept_at]
+      properties:
+        datasets:
+          type: array
+          items:
+            type: object
+            required: [dataset, path, attachments]
+            properties:
+              dataset: { type: string }
+              path: { type: string }
+              attachments:
+                type: array
+                items:
+                  type: object
+                  required: [type, names]
+                  properties:
+                    type: { type: string }
+                    service: { type: string }
+                    names:
+                      type: array
+                      items: { type: string }
+        swept:
+          description: Datasets successfully queried, including those with no attachments.
+          type: array
+          items: { type: string }
+        swept_at:
+          description: Unix timestamp of the cached sweep in seconds.
+          type: integer
+          format: int64
+
+    TaskRegistry:
+      type: object
+      required: [timezone, covered, tasks]
+      properties:
+        timezone: { type: string }
+        covered:
+          description: Task kinds successfully queried, including kinds with zero results.
+          type: array
+          items:
+            $ref: "#/components/schemas/PlatformTaskKind"
+        tasks:
+          type: array
+          items:
+            type: object
+            required: [kind, id, name, datasets, paths, schedule]
+            properties:
+              kind:
+                $ref: "#/components/schemas/PlatformTaskKind"
+              id: { type: integer }
+              name: { type: string }
+              datasets:
+                type: array
+                items: { type: string }
+              paths:
+                type: array
+                items: { type: string }
+              command: { type: string }
+              threshold_days: { type: integer }
+              schedule:
+                $ref: "#/components/schemas/CronSchedule"
+
+    PlatformTaskKind:
+      type: string
+      enum: [scrub, snapshot, cloudsync, cloud_backup, rsync, replication, cron]
+
+    CronSchedule:
+      type: object
+      required: [minute, hour, dom, month, dow]
+      properties:
+        minute: { type: string }
+        hour: { type: string }
+        dom: { type: string }
+        month: { type: string }
+        dow: { type: string }
+        begin: { type: string }
+        end: { type: string }
+
+    PlatformJob:
+      type: object
+      required: [id, method, kind, state, started_at, initiator]
+      properties:
+        id: { type: integer }
+        method: { type: string }
+        kind:
+          $ref: "#/components/schemas/PlatformTaskKind"
+        pool: { type: string }
+        task_id: { type: integer }
+        description: { type: string }
+        state: { type: string }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        initiator:
+          description: Credential type recorded by TrueNAS, or null when none is available.
+          type: [object, "null"]
+          required: [type]
+          properties:
+            type: { type: string }
+
+    TaggedEntries:
+      type: object
+      required: [init_scripts, cron_jobs]
+      properties:
+        version: { type: string }
+        init_scripts:
+          type: [array, "null"]
+          items:
+            type: object
+            required: [id, type, command, script, when, enabled, timeout, comment]
+            properties:
+              id: { type: integer }
+              type: { type: string }
+              command: { type: string }
+              script: { type: string }
+              when: { type: string }
+              enabled: { type: boolean }
+              timeout: { type: integer }
+              comment: { type: string }
+        cron_jobs:
+          type: [array, "null"]
+          items:
+            type: object
+            required: [id, command, description, user, enabled, stdout_hidden, stderr_hidden, schedule]
+            properties:
+              id: { type: integer }
+              command: { type: string }
+              description: { type: string }
+              user: { type: string }
+              enabled: { type: boolean }
+              stdout_hidden: { type: boolean }
+              stderr_hidden: { type: boolean }
+              schedule:
+                $ref: "#/components/schemas/CronSchedule"
+
+    PlatformCredential:
+      type: object
+      description: Supply host, username, and API key together to configure a credential.
+      properties:
+        host:
+          description: TrueNAS hostname or middleware URL.
+          type: string
+        username: { type: string }
+        api_key: { type: string, writeOnly: true }
+        tls_skip_verify: { type: boolean, default: true }
+        auth_mechanism: { type: string, enum: [auto, plain, scram], default: auto }
+
+    PlatformCredentialVerdict:
+      type: object
+      required: [ok, code, message]
+      properties:
+        host_id: { type: string }
+        version: { type: string }
+        ok: { type: boolean }
+        code:
+          type: string
+          enum: [ok, invalid, unreachable, auth_failed, missing_role]
+        message: { type: string }
+        privilege:
+          $ref: "#/components/schemas/PlatformPrivilege"
+        key:
+          $ref: "#/components/schemas/PlatformKeyStatus"
+
+    PlatformPrivilege:
+      type: object
+      required: [roles, full_admin]
+      properties:
+        roles:
+          type: [array, "null"]
+          items: { type: string }
+        full_admin: { type: boolean }
+        account: { type: string }
+        account_attributes:
+          type: array
+          items: { type: string }
+        missing_required_roles:
+          type: array
+          items: { type: string }
+        missing_optional_roles:
+          type: array
+          items: { type: string }
+
+    PlatformKeyStatus:
+      type: object
+      properties:
+        expires_at: { type: string, format: date-time }
+        revoked: { type: boolean }
+
+    PlatformConnection:
+      type: object
+      required: [state, key_configured]
+      properties:
+        state:
+          type: string
+          enum: [disabled, connecting, connected, unreachable, unauthenticated]
+        key_configured: { type: boolean }
+        auth_mechanism: { type: string, enum: [plain, scram] }
+        privilege:
+          $ref: "#/components/schemas/PlatformPrivilege"
+        key:
+          $ref: "#/components/schemas/PlatformKeyStatus"
+
+    RemedyCredential:
+      type: object
+      additionalProperties: false
+      required: [host, username, api_key]
+      properties:
+        host: { type: string }
+        username: { type: string }
+        api_key: { type: string, writeOnly: true }
+        tls_skip_verify: { type: boolean, default: false }
+        auth_mechanism: { type: string, enum: [auto, plain, scram], default: auto }
+
+    RemedyAction:
+      type: object
+      additionalProperties: false
+      required: [action, plan, plan_fingerprint, credential]
+      properties:
+        action: { type: string, enum: [apply, undo] }
+        plan:
+          $ref: "#/components/schemas/RemedyPlan"
+        plan_fingerprint:
+          description: SHA-256 of the confirmed canonical plan JSON, prefixed with `sha256:`.
+          type: string
+          pattern: "^sha256:[a-f0-9]{64}$"
+        credential:
+          $ref: "#/components/schemas/RemedyCredential"
+        recorded:
+          description: Entry IDs recorded after apply. Undo only considers these IDs.
+          type: object
+          additionalProperties: false
+          properties:
+            init_ids:
+              type: array
+              items: { type: integer }
+            cron_ids:
+              type: array
+              items: { type: integer }
+
+    RemedyPlan:
+      type: object
+      description: The confirmed plan, containing one to eight tagged entries in total.
+      additionalProperties: false
+      required: [remedy]
+      properties:
+        remedy: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,63}$" }
+        init_scripts:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [command, when, comment]
+            properties:
+              command: { type: string, minLength: 1, maxLength: 1024 }
+              when: { type: string, enum: [PREINIT, POSTINIT, SHUTDOWN] }
+              timeout: { type: integer, minimum: 0, maximum: 600 }
+              comment: { type: string, maxLength: 255 }
+        cron_jobs:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [command, description, user, schedule]
+            properties:
+              command: { type: string, minLength: 1, maxLength: 1024 }
+              description: { type: string }
+              user: { type: string, const: root }
+              schedule:
+                $ref: "#/components/schemas/CronSchedule"
+        run_after_apply:
+          description: Zero-based indexes into cron_jobs to run once after applying the plan.
+          type: array
+          items: { type: integer, minimum: 0 }
+
+    RemedyResult:
+      type: object
+      required: [ok, code, message, init_ids, cron_ids, created, kept, deleted, refused, runs]
+      properties:
+        ok: { type: boolean }
+        code:
+          type: string
+          enum: [ok, invalid, fingerprint_mismatch, busy, unreachable, auth_failed, missing_role, drift, partial, run_failed, undo_incomplete, failed]
+        message: { type: string }
+        init_ids:
+          type: array
+          items: { type: integer }
+        cron_ids:
+          type: array
+          items: { type: integer }
+        created:
+          type: array
+          items:
+            $ref: "#/components/schemas/RemedyEntryRef"
+        kept:
+          type: array
+          items:
+            $ref: "#/components/schemas/RemedyEntryRef"
+        deleted:
+          type: array
+          items:
+            $ref: "#/components/schemas/RemedyEntryRef"
+        refused:
+          type: array
+          items:
+            $ref: "#/components/schemas/RemedyEntryRef"
+        runs:
+          type: array
+          items:
+            type: object
+            required: [cron_id, job_id, state]
+            properties:
+              cron_id: { type: integer }
+              job_id: { type: integer }
+              state: { type: string }
+              error: { type: string }
+
+    RemedyEntryRef:
+      type: object
+      required: [kind, id]
+      properties:
+        kind: { type: string, enum: [init_script, cron_job] }
+        id: { type: integer }
+        reason: { type: string }
+
     Drive:
       type: object
       required:
@@ -963,6 +1689,7 @@ components:
             restarts. Omitted whenever the timers are unknown and reads have not
             given up: no successful read yet, or a table shape this probe
             refused rather than guess at.
+            See [what EPC timers can tell you](../../docs/CONTEXT.md#reading-a-timer-back-tells-you-very-little).
           required:
             - status
           properties:
@@ -1369,6 +2096,51 @@ components:
           description: The drives this probe manages — every rotational pool member.
           example:
             - /dev/sda
+        placement:
+          description: >
+            Continuously written data on monitored pools. When the platform
+            cannot report placement, the probe looks for the Docker data root
+            at `/mnt/.ix-apps/docker`, the system dataset at `/var/db/system`, and
+            the apps dataset at `/mnt/.ix-apps` in the host mount table.
+            Older probes may omit this field.
+          type: array
+          items:
+            type: object
+            required: [kind, pool, dataset]
+            properties:
+              kind:
+                description: Known kinds include docker_root, system_dataset, and app_data.
+                type: string
+              pool: { type: string }
+              dataset: { type: string }
+              path: { type: string }
+              source: { type: string, enum: [mount_table, platform] }
+              pool_set:
+                description: For platform-sourced system_dataset findings, whether the pool was explicitly set.
+                type: boolean
+        power_poll:
+          description: The drive power command used per poll.
+          type: string
+          example: check_power_mode
+        log_level:
+          description: Running log level.
+          type: string
+        log_level_boot:
+          description: Log level at startup, before runtime changes.
+          type: string
+        drivetemp_loaded:
+          description: Whether the drive temperature kernel module is loaded. Omitted when unknown.
+          type: boolean
+        platform:
+          allOf:
+            - $ref: "#/components/schemas/PlatformConnection"
+            - type: object
+              required: [capabilities]
+              properties:
+                capabilities:
+                  description: TrueNAS middleware methods the probe has observed to work.
+                  type: array
+                  items: { type: string }
         pool_access:
           type: array
           description: |
@@ -1547,7 +2319,7 @@ components:
 
     Diagnostics:
       type: object
-      description: The full startup preflight report.
+      description: The full preflight report and platform transport status.
       required:
         - ok
         - checks
@@ -1560,6 +2332,24 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/CompatCheck"
+        platform:
+          allOf:
+            - $ref: "#/components/schemas/PlatformConnection"
+            - type: object
+              required: [tls_skip_verify, reconnect_attempts]
+              properties:
+                uri: { type: string }
+                username: { type: string }
+                tls_skip_verify: { type: boolean }
+                last_error: { type: string }
+                last_connected: { type: string, format: date-time }
+                reconnect_attempts: { type: integer }
+                capabilities:
+                  description: Observed availability by TrueNAS middleware method.
+                  type: object
+                  additionalProperties:
+                    type: string
+                    enum: [available, unavailable, unknown]
 
     DiscoveryPending:
       type: object
@@ -1574,6 +2364,7 @@ components:
       properties:
         error:
           type: string
+          const: discovery pending
           example: discovery pending
         detail:
           type: string
@@ -1593,6 +2384,7 @@ components:
       properties:
         error:
           type: string
+          const: unmet dependencies
           example: unmet dependencies
         detail:
           type: string
