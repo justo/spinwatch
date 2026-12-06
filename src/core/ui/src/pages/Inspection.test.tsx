@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import type { InspectionCheck, SleepInspection } from '@spinwatch/shared';
 import Inspection from './Inspection';
@@ -248,7 +248,15 @@ describe('Sleep inspection anchors (#418)', () => {
 				<Inspection />
 			</MemoryRouter>,
 		);
-		await screen.findByText(/boom/);
+		await screen.findByText('Could not load sleep inspection.');
 		expect(scroll).not.toHaveBeenCalled();
 	});
+});
+
+test('retries a failed inspection read', async () => {
+	vi.spyOn(api, 'getInspection').mockRejectedValueOnce(new Error('offline')).mockResolvedValue(inspection());
+	render(<Inspection />, { wrapper: MemoryRouter });
+	expect(await screen.findByRole('alert')).toHaveTextContent('Could not load sleep inspection');
+	fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+	expect(await screen.findByText('Pool · tank')).toBeInTheDocument();
 });

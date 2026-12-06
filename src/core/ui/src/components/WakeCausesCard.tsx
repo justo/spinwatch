@@ -6,6 +6,7 @@ import { Card } from './ui/Card';
 import { causePath, processGroupPath, processPath } from './identity/route';
 import { useStore, selectView } from '../store';
 import { fmtDur } from './timeline/lib/format';
+import { RequestError } from './ui/RequestError';
 
 // Tooltip text for the badge shown beside non-file wake causes.
 const SOURCE_TITLE: Record<AttributionSource, string> = {
@@ -51,6 +52,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 
 	const [data, setData] = useState<Loaded | null>(null);
 	const [failed, setFailed] = useState(false);
+	const [attempt, setAttempt] = useState(0);
 
 	useEffect(() => {
 		const ctrl = new AbortController();
@@ -58,6 +60,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 			api
 				.getWakeCauses({ from: Math.floor(from / 1000), to: Math.ceil(to / 1000) }, ctrl.signal)
 				.then(rows => {
+					if (ctrl.signal.aborted) return;
 					setData({ rows, label });
 					setFailed(false);
 				})
@@ -69,15 +72,15 @@ export function WakeCausesCard({ group }: { group: string }) {
 			clearTimeout(timer);
 			ctrl.abort();
 		};
-	}, [from, to, label]);
+	}, [from, to, label, attempt]);
 
 	// A refetch can drop the hovered row without the pointer ever leaving it.
 	useEffect(() => {
 		const hovered = useStore.getState().causeHighlight[group];
 		if (!hovered) return;
-		const rows = failed ? [] : (data?.rows ?? []);
+		const rows = data?.rows ?? [];
 		if (!rows.some(r => r.process === hovered.process && r.source === hovered.source)) setCauseHighlight(group, null);
-	}, [data, failed, group, setCauseHighlight]);
+	}, [data, group, setCauseHighlight]);
 
 	useEffect(() => () => setCauseHighlight(group, null), [group, setCauseHighlight]);
 
@@ -87,11 +90,12 @@ export function WakeCausesCard({ group }: { group: string }) {
 
 	return (
 		<Card title="WAKE CAUSES" meta={data?.label ?? label} flush>
-			{failed ? (
-				<div className="loading" style={{ padding: 24, color: 'var(--color-muted)' }}>
+			{failed && (
+				<RequestError retry={() => setAttempt(n => n + 1)} stale={rows !== null}>
 					Could not load wake causes.
-				</div>
-			) : rows === null ? (
+				</RequestError>
+			)}
+			{failed && rows === null ? null : rows === null ? (
 				<div className="loading" style={{ padding: 24 }}>
 					Loading…
 				</div>

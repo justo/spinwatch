@@ -63,6 +63,22 @@ beforeEach(() => {
 });
 
 describe('loadTimelineWindow', () => {
+	test('retains live history after a failed refresh and retries immediately on request', async () => {
+		const store = makeStore();
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		tickClockTo(20_000);
+		getStateTiles.mockRejectedValueOnce(new Error('offline'));
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		expect(store.getState()).toMatchObject({ timelineError: true, timelineStale: true });
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 1000, Infinity)).toBe('active');
+
+		store.getState().retryTimeline();
+		getStateTiles.mockImplementation(async q => tilesFor(q, 'standby'));
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		expect(store.getState().timelineError).toBe(false);
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 1000, Infinity)).toBe('standby');
+	});
+
 	test('commits every drive in a single store update', async () => {
 		const store = makeStore();
 		let commits = 0;

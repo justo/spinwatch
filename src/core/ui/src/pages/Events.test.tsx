@@ -300,8 +300,21 @@ describe('Events load failure (#528)', () => {
 		show();
 		expect(await screen.findByRole('alert')).toHaveTextContent('GET /api/events: 502');
 		expect(screen.queryByText('No wake events recorded yet.')).toBeNull();
-		await userEvent.click(screen.getByRole('button', { name: /retry/ }));
+		await userEvent.click(screen.getByRole('button', { name: /retry/i }));
 		expect(await screen.findByText('middlewared')).toBeInTheDocument();
+	});
+
+	test('a failed attribution read says so, keeps the row and retries', async () => {
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event({ waker_process: 'smbd', identity_id: null })]));
+		const attrs = vi.spyOn(api, 'getEventAttributions').mockRejectedValueOnce(new Error('offline'));
+		attrs.mockResolvedValue([attribution()]);
+		show();
+		await userEvent.click(await screen.findByText('smbd'));
+		expect(await screen.findByText('Could not load event attributions.')).toHaveAttribute('role', 'alert');
+		expect(screen.getByText('smbd')).toBeInTheDocument();
+		await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+		await waitFor(() => expect(screen.queryByText('Could not load event attributions.')).toBeNull());
+		expect(attrs).toHaveBeenCalledTimes(2);
 	});
 });
 

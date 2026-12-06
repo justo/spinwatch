@@ -127,7 +127,24 @@ describe('Settings: a failed load (#528)', () => {
 			</TimeFormatProvider>,
 		);
 		expect(await screen.findByRole('alert')).toHaveTextContent('GET /api/config: 502');
-		fireEvent.click(screen.getByRole('button', { name: /retry/ }));
+		fireEvent.click(screen.getByRole('button', { name: /retry/i }));
 		expect(await screen.findByRole('switch', { name: 'Show System Patches' })).toBeInTheDocument();
+	});
+});
+
+describe('Settings: a failed save', () => {
+	test('reports the failure and keeps the edits', async () => {
+		vi.spyOn(api, 'getConfig').mockResolvedValue({});
+		vi.spyOn(api, 'patchConfig').mockRejectedValue(new Error('offline'));
+		render(
+			<TimeFormatProvider>
+				<Settings />
+			</TimeFormatProvider>,
+		);
+		const toggle = await screen.findByRole('switch', { name: 'Show System Patches' });
+		await userEvent.click(toggle);
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+		expect(await screen.findByText('Save failed')).toHaveAttribute('role', 'alert');
+		expect(screen.getByRole('switch', { name: 'Show System Patches' })).toHaveAttribute('aria-checked', 'false');
 	});
 });

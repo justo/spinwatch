@@ -1,7 +1,7 @@
 import { describe, test, expect, vi } from 'vitest';
 import { create } from 'zustand';
 import { createAlertsSlice, type AlertsSlice } from './alertsSlice';
-import type { Alert } from '../api';
+import { api, type Alert } from '../api';
 
 vi.mock('../api', () => ({ api: { getAlerts: vi.fn() } }));
 
@@ -43,5 +43,31 @@ describe('alertsSlice', () => {
 		s.getState().upsertAlert(alert({ id: 1 }));
 		s.getState().upsertAlert(alert({ id: 1, cleared_at: 2000 }));
 		expect(s.getState().alerts[1]).toBeUndefined();
+	});
+
+	test('a failed load flags an error, keeps the alerts, and never rejects', async () => {
+		const s = makeStore();
+		vi.mocked(api.getAlerts).mockResolvedValueOnce({ alerts: [alert({ id: 1 })], counts: { total: 1, unacked: 1 } });
+		await s.getState().loadAlerts();
+		expect(s.getState().alertsLoaded).toBe(true);
+
+		vi.mocked(api.getAlerts).mockRejectedValueOnce(new Error('500'));
+		await expect(s.getState().loadAlerts()).resolves.toBeUndefined();
+		expect(s.getState().alertsError).toBe(true);
+		expect(s.getState().alertsPending).toBe(false);
+		expect(s.getState().alerts[1]).toBeDefined();
+
+		vi.mocked(api.getAlerts).mockResolvedValueOnce({ alerts: [], counts: { total: 0, unacked: 0 } });
+		await s.getState().loadAlerts();
+		expect(s.getState().alertsError).toBe(false);
+		expect(s.getState().alerts).toEqual({});
+	});
+
+	test('a first load that fails is an error, not "no alerts"', async () => {
+		const s = makeStore();
+		vi.mocked(api.getAlerts).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+		await s.getState().loadAlerts();
+		expect(s.getState().alertsError).toBe(true);
+		expect(s.getState().alertsLoaded).toBe(false);
 	});
 });

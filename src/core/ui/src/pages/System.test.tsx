@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import System from './System';
 import { api } from '../api';
 
@@ -204,4 +204,13 @@ describe('System page', () => {
 		expect(screen.getByText(/Not reported yet/)).toBeTruthy();
 		expect(screen.queryByText('Incompatible')).toBeNull();
 	});
+});
+
+test('shows a failed host read and retries it', async () => {
+	stubApi({ ok: true, checks: [] });
+	vi.mocked(api.getSystemInfo).mockRejectedValueOnce(new Error('offline'));
+	render(<System />);
+	expect(await screen.findByRole('alert')).toHaveTextContent('Could not load host information');
+	fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+	expect(await screen.findByText('nas-01')).toBeInTheDocument();
 });

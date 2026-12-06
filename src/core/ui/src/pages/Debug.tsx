@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Card } from '../components/ui/Card';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
+import { RequestError } from '../components/ui/RequestError';
+import { useRequest } from '../hooks/useRequest';
+import { api } from '../api';
 
 type Row = Record<string, unknown>;
-type DebugData = Record<string, Row[]>;
 
 const TS_COLS = new Set([
 	'recorded_at',
@@ -125,49 +127,43 @@ const TABLE_ORDER = [
 	'config',
 ];
 
+async function readDebug() {
+	const rows = await api.getDebug();
+	return { rows, at: new Date() };
+}
+
 export default function Debug() {
-	const [data, setData] = useState<DebugData | null>(null);
-	const [loading, setLoading] = useState(true);
-	const [ts, setTs] = useState<Date | null>(null);
+	const { data, error, pending, retry } = useRequest(readDebug);
 	const { hour12 } = useTimeFormat();
-
-	const refresh = () => {
-		setLoading(true);
-		fetch('/api/debug')
-			.then(r => r.json())
-			.then((d: DebugData) => {
-				setData(d);
-				setTs(new Date());
-				setLoading(false);
-			})
-			.catch(() => setLoading(false));
-	};
-
-	useEffect(refresh, []);
 
 	return (
 		<div>
 			<div className="page-header">
 				<span className="page-title">Debug</span>
 				<div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-					{ts && (
+					{data && (
 						<span className="header-meta">
-							as of {ts.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12 })}
+							as of {data.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12 })}
 						</span>
 					)}
-					<button type="button" className="sw-btn sw-btn--secondary" onClick={refresh} disabled={loading}>
-						{loading ? 'Loading…' : 'Refresh'}
+					<button type="button" className="sw-btn sw-btn--secondary" onClick={retry} disabled={pending}>
+						{pending ? 'Loading…' : 'Refresh'}
 					</button>
 				</div>
 			</div>
 
 			<div className="page-content">
-				{!data ? (
+				{error && (
+					<RequestError retry={retry} pending={pending} stale={!!data}>
+						Could not load debug data.
+					</RequestError>
+				)}
+				{!data && error ? null : !data ? (
 					<div className="loading">Loading…</div>
 				) : (
 					<Card title="Raw tables" meta={`${TABLE_ORDER.length} tables`}>
 						{TABLE_ORDER.map(name => (
-							<DbTable key={name} name={name} rows={data[name] ?? []} />
+							<DbTable key={name} name={name} rows={data.rows[name] ?? []} />
 						))}
 					</Card>
 				)}

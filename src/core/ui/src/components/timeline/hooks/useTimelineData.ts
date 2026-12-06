@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Disk } from '../../../api';
 import { useNow } from '../../../hooks/useNow';
 import { useStore, selectView } from '../../../store';
@@ -30,8 +30,17 @@ const LOAD_DEBOUNCE_MS = 150;
 //
 // Loading lives here rather than in the panel so the panels stay pure reads of
 // the store: previews and tests seed fixtures without a refetch overwriting them.
-export function useTimelineData(drives: Disk[], group: string, activePreset = '24h'): number {
+export function useTimelineData(drives: Disk[], group: string, activePreset = '24h') {
 	const tick = useNow(TICK_MS);
+	const [attempt, setAttempt] = useState(0);
+	const retry = useCallback(() => {
+		useStore.getState().retryTimeline();
+		setAttempt(n => n + 1);
+	}, []);
+	const error = useStore(s => s.timelineError);
+	const stale = useStore(s => s.timelineStale);
+	const pending = useStore(s => s.timelinePending);
+	const annotationsStale = useStore(s => s.platterRefreshFailed || s.markerRefreshFailed);
 	const load = useStore(s => s.loadTimelineWindow);
 	const advanceFollow = useStore(s => s.advanceFollow);
 	const dataAsOf = useStore(s => s.dataAsOf);
@@ -57,14 +66,21 @@ export function useTimelineData(drives: Disk[], group: string, activePreset = '2
 	useEffect(() => {
 		const timer = setTimeout(() => load(refs, { start, end }, { start: visStart, end: visEnd }), LOAD_DEBOUNCE_MS);
 		return () => clearTimeout(timer);
-	}, [refs, start, end, visStart, visEnd, tick, load]);
+	}, [refs, start, end, visStart, visEnd, tick, load, attempt]);
 
 	// Keyed off `dataAsOf`, not a timer, so each step lands with the bars it belongs to.
 	useEffect(() => {
 		if (follow) advanceFollow(group, dataAsOf);
 	}, [follow, group, dataAsOf, advanceFollow]);
 
-	return dataAsOf;
+	return {
+		now: dataAsOf,
+		error: refs.length > 0 && error,
+		annotationsStale: refs.length > 0 && annotationsStale,
+		stale,
+		pending,
+		retry,
+	};
 }
 
 // The loader's view of each drive, stable across renders while the drives are.

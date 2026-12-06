@@ -14,6 +14,7 @@ import { LogLevelCard } from '../components/LogLevelCard';
 import { StoredWriteKey } from '../components/remedies/StoredWriteKey';
 import { SYSTEM_CHANGES_KEY, systemChangesEnabled } from '@spinwatch/shared';
 import { setSystemChangesEnabled } from '../hooks/useSystemChangesEnabled';
+import { ActionError, RequestError } from '../components/ui/RequestError';
 
 type Draft = {
 	poll_interval_seconds: number;
@@ -111,12 +112,7 @@ export default function Settings() {
 	if (!draft && loadError) {
 		return (
 			<div className="sw-settings">
-				<div className="sw-sysempty" role="alert">
-					Could not load settings: {loadError}{' '}
-					<button type="button" className="sw-btn sw-btn--ghost" onClick={() => setLoadAttempt(n => n + 1)}>
-						↻ retry
-					</button>
-				</div>
+				<RequestError retry={() => setLoadAttempt(n => n + 1)}>Could not load settings: {loadError}</RequestError>
 				<DiagnosticsCard />
 			</div>
 		);
@@ -385,7 +381,7 @@ export default function Settings() {
 					Cancel
 				</Button>
 				{status === 'saved' && <span className="sw-set-status sw-set-status--ok">Saved</span>}
-				{status === 'error' && <span className="sw-set-status sw-set-status--alert">Save failed</span>}
+				{status === 'error' && <ActionError>Save failed</ActionError>}
 			</div>
 
 			<PoolsCard />

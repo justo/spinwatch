@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
+import { ActionError } from '../ui/RequestError';
 
 // Spinning a drive down is a real, physical action on live hardware, so the
 // control asks before it fires. The confirm is inline rather than a dialog: it
@@ -60,12 +61,8 @@ export function SleepDriveButton({ diskIds, size = 'md' }: SleepDriveButtonProps
 	const confirm = async (e: React.MouseEvent) => {
 		stop(e);
 		setPhase('pending');
-		try {
-			await Promise.all(diskIds.map(id => api.sleepDrive(id)));
-			settle('done');
-		} catch {
-			settle('failed');
-		}
+		const results = await Promise.allSettled(diskIds.map(id => api.sleepDrive(id)));
+		settle(results.some(result => result.status === 'rejected' || !result.value.ok) ? 'failed' : 'done');
 	};
 
 	if (phase === 'idle') {
@@ -128,14 +125,20 @@ export function SleepDriveButton({ diskIds, size = 'md' }: SleepDriveButtonProps
 
 	// pending / done / failed — a status word in the same slot, so the row's
 	// right edge doesn't reflow between states.
-	const text = phase === 'pending' ? 'Sleeping…' : phase === 'done' ? 'Sleeping' : 'Failed';
+	if (phase === 'failed')
+		return (
+			<ActionError className="" style={{ fontSize: fs, whiteSpace: 'nowrap', color: 'var(--error)' }}>
+				Sleep failed
+			</ActionError>
+		);
+	const text = phase === 'pending' ? 'Sleeping…' : 'Sleeping';
 	return (
 		<span
 			role="status"
 			style={{
 				fontSize: fs,
 				whiteSpace: 'nowrap',
-				color: phase === 'failed' ? 'var(--error)' : 'var(--fg-3)',
+				color: 'var(--fg-3)',
 			}}
 		>
 			{text}

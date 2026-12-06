@@ -3,6 +3,7 @@ import { DIAGNOSTIC_LOG_HOURS, type DiagnosticSection } from '@spinwatch/shared'
 import { api } from '../api';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
+import { ActionError } from './ui/RequestError';
 
 const sections: { value: DiagnosticSection; label: string; description: string }[] = [
 	{ value: 'drives', label: 'Drives', description: 'Drive and pool layout' },
@@ -113,11 +114,7 @@ export function DiagnosticsCard() {
 						Download report
 					</Button>
 				</div>
-				{error && (
-					<div className="sw-set-status sw-set-status--alert" role="alert">
-						Could not prepare report: {error}
-					</div>
-				)}
+				{error && <ActionError>Could not prepare report: {error}</ActionError>}
 				{preview !== null && (
 					<pre className="sw-diagnostics-preview" tabIndex={0} aria-label="Diagnostic report preview">
 						{preview}

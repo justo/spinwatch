@@ -1,9 +1,9 @@
-import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { vi, beforeEach, describe, test, expect } from 'vitest';
 import { AlertList } from './AlertList';
 import { useStore } from '../store';
-import type { Alert } from '../api';
+import { api, type Alert } from '../api';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 // AlertList reads active alerts via a selector that returns a freshly-sorted
 // array; it must be consumed with useShallow or zustand re-renders forever.
@@ -51,7 +51,7 @@ test('renders active alerts loaded from the API', async () => {
 test('shows the empty state when there are no active alerts', async () => {
 	getAlerts.mockResolvedValue({ alerts: [], counts: { total: 0, unacked: 0 } });
 	render(<AlertList />);
-	expect(screen.getByText('No active alerts')).toBeInTheDocument();
+	expect(await screen.findByText('No active alerts')).toBeInTheDocument();
 });
 
 test('leaves inline alerts to their drive row', async () => {
@@ -133,4 +133,67 @@ describe('timer_reset alert links', () => {
 		await screen.findByText('Possible idle timer resets on tank-1');
 		expect(screen.queryByRole('link')).toBeNull();
 	});
+});
+
+test('a failed acknowledgement keeps the alert and its action', async () => {
+	getAlerts.mockResolvedValue({
+		alerts: [mk({ id: 1, title: 'Pool monitoring stopped' })],
+		counts: { total: 1, unacked: 1 },
+	});
+	vi.mocked(api.ackAlert).mockRejectedValueOnce(new Error('offline'));
+	render(<AlertList />);
+	fireEvent.click(await screen.findByRole('button', { name: 'Acknowledge' }));
+	expect(await screen.findByRole('alert')).toHaveTextContent('Could not acknowledge alert');
+	expect(screen.getByText('Pool monitoring stopped')).toBeInTheDocument();
+	expect(screen.getByRole('button', { name: 'Acknowledge' })).toBeEnabled();
+});
+
+test('a failed first load offers retry instead of "No active alerts"', async () => {
+	useStore.setState({ alertsLoaded: false, alertsError: false });
+	getAlerts
+		.mockRejectedValueOnce(new Error('offline'))
+		.mockResolvedValue({ alerts: [mk({ id: 3, title: 'Back again' })], counts: { total: 1, unacked: 1 } });
+	render(<AlertList />);
+	expect(await screen.findByRole('alert')).toHaveTextContent('Could not load alerts');
+	expect(screen.queryByText('No active alerts')).toBeNull();
+	fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+	expect(await screen.findByText('Back again')).toBeInTheDocument();
+	expect(screen.queryByText('Could not load alerts.')).toBeNull();
+});
+
+test('a failed refresh keeps the alerts on screen and says they are stale', async () => {
+	getAlerts.mockResolvedValueOnce({ alerts: [mk({ id: 4, title: 'Still here' })], counts: { total: 1, unacked: 1 } });
+	render(<AlertList />);
+	expect(await screen.findByText('Still here')).toBeInTheDocument();
+	getAlerts.mockRejectedValueOnce(new Error('offline'));
+	await useStore.getState().loadAlerts();
+	expect(await screen.findByText(/Showing last loaded data/)).toBeInTheDocument();
+	expect(screen.getByText('Still here')).toBeInTheDocument();
+});
+
+test('an acknowledgement the server refuses is a failure, and a later success clears it', async () => {
+	getAlerts.mockResolvedValue({ alerts: [mk({ id: 5, title: 'Refused' })], counts: { total: 1, unacked: 1 } });
+	vi.mocked(api.ackAlert).mockReset().mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: true });
+	render(<AlertList />);
+	fireEvent.click(await screen.findByRole('button', { name: 'Acknowledge' }));
+	expect(await screen.findByRole('alert')).toHaveTextContent('Could not acknowledge alert');
+	fireEvent.click(screen.getByRole('button', { name: 'Acknowledge' }));
+	await waitFor(() => expect(screen.queryByText('Could not acknowledge alert.')).toBeNull());
+	expect(api.ackAlert).toHaveBeenCalledTimes(2);
+});
+
+test('a double click while acknowledging sends one request', async () => {
+	getAlerts.mockResolvedValue({ alerts: [mk({ id: 6, title: 'Once' })], counts: { total: 1, unacked: 1 } });
+	let release!: (v: { ok: boolean }) => void;
+	vi.mocked(api.ackAlert)
+		.mockReset()
+		.mockReturnValueOnce(new Promise(r => (release = r)));
+	render(<AlertList />);
+	const button = await screen.findByRole('button', { name: 'Acknowledge' });
+	fireEvent.click(button);
+	fireEvent.click(button);
+	expect(button).toBeDisabled();
+	expect(api.ackAlert).toHaveBeenCalledTimes(1);
+	release({ ok: true });
+	await waitFor(() => expect(button).toBeEnabled());
 });

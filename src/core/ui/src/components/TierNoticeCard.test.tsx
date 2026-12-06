@@ -70,3 +70,15 @@ describe('TierNoticeCard', () => {
 		expect(container).toBeEmptyDOMElement();
 	});
 });
+
+test('a failed dismissal keeps the drive database notice visible and allows retry', async () => {
+	vi.spyOn(api, 'getTierNotice').mockResolvedValue(notice);
+	vi.spyOn(api, 'dismissTierNotice').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ ok: true });
+	const { container } = render(<TierNoticeCard />);
+	const button = await screen.findByRole('button', { name: 'Dismiss' });
+	await userEvent.click(button);
+	expect(await screen.findByRole('alert')).toHaveTextContent('Could not dismiss the drive database notice');
+	expect(screen.getByText(/2 drives had power states reclassified/)).toBeInTheDocument();
+	await userEvent.click(button);
+	await waitFor(() => expect(container).toBeEmptyDOMElement());
+});

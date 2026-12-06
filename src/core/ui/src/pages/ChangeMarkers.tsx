@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useShallow } from 'zustand/shallow';
 import type { ChangeMarker } from '@spinwatch/shared';
@@ -10,27 +10,21 @@ import { Modal } from '../components/ui/Modal';
 import { ChangeComparisonPanel } from '../components/changes/ChangeComparisonPanel';
 import { ChangeMarkerForm } from '../components/changes/ChangeMarkerForm';
 import { kindLabel, scopeLabel, sourceLabel } from '../components/changes/format';
+import { ActionError, RequestError } from '../components/ui/RequestError';
+import { useRequest } from '../hooks/useRequest';
 
 // Change markers (#428): what changed, when, and the before/after around each one.
+const readMarkers = () => api.getChangeMarkers();
+
 export default function ChangeMarkers() {
 	const { id } = useParams();
 	const navigate = useNavigate();
 	const { hour12 } = useTimeFormat();
 	const drives = useStore(useShallow(selectDrives));
-	const [markers, setMarkers] = useState<ChangeMarker[] | null>(null);
-	const [error, setError] = useState<string | null>(null);
+	const { data, error, retry, pending } = useRequest(readMarkers);
+	const markers = data && [...data].reverse();
 	const selectedId = id ? Number(id) : null;
-
-	const load = useCallback(() => {
-		api
-			.getChangeMarkers()
-			.then(ms => {
-				setMarkers([...ms].reverse());
-				setError(null);
-			})
-			.catch((e: Error) => setError(e.message));
-	}, []);
-	useEffect(load, [load]);
+	const [deleteError, setDeleteError] = useState(false);
 
 	const driveName = (diskId: number) => {
 		const d = drives.find(x => x.id === diskId);
@@ -40,12 +34,13 @@ export default function ChangeMarkers() {
 	const [deleting, setDeleting] = useState<ChangeMarker | null>(null);
 	async function remove(m: ChangeMarker) {
 		setDeleting(null);
+		setDeleteError(false);
 		try {
 			await api.deleteChangeMarker(m.id);
 			if (selectedId === m.id) navigate('/markers');
-			load();
-		} catch (e) {
-			setError((e as Error).message);
+			retry();
+		} catch {
+			setDeleteError(true);
 		}
 	}
 
@@ -61,7 +56,7 @@ export default function ChangeMarkers() {
 					<ChangeMarkerForm
 						drives={drives}
 						onCreated={m => {
-							load();
+							retry();
 							navigate(`/markers/${m.id}`);
 						}}
 					/>
@@ -74,7 +69,12 @@ export default function ChangeMarkers() {
 					{markers && <span className="sw-card__meta">{markers.length}</span>}
 				</header>
 				<div className="sw-card__body sw-card__body--flush">
-					{error && <div className="sw-sysempty">Could not load: {error}</div>}
+					{deleteError && <ActionError>Could not delete the change marker.</ActionError>}
+					{error && (
+						<RequestError retry={retry} pending={pending} stale={!!markers}>
+							Could not load change markers.
+						</RequestError>
+					)}
 					{!markers && !error && <div className="sw-sysempty">Loading…</div>}
 					{markers?.length === 0 && (
 						<div className="sw-sysempty">

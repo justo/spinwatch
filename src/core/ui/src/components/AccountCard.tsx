@@ -3,6 +3,7 @@ import { auth } from '../api';
 import { useAuth } from '../hooks/useAuth';
 import { Card } from './ui/Card';
 import { Button } from './ui/Button';
+import { ActionError } from './ui/RequestError';
 
 export function AccountCard() {
 	const { status } = useAuth();
@@ -67,7 +68,7 @@ export function AccountCard() {
 					{busy ? 'Changing…' : 'Change password'}
 				</Button>
 				{mismatch && <span className="sw-set-status sw-set-status--alert">The new passwords do not match</span>}
-				{error && <span className="sw-set-status sw-set-status--alert">{error}</span>}
+				{error && <ActionError>{error}</ActionError>}
 				{done && <span className="sw-set-status">Password changed. Other sessions were signed out.</span>}
 			</div>
 		</Card>

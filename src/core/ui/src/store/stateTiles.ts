@@ -113,6 +113,25 @@ export class TileCache {
 		return new Promise(resolve => this.waiters.push(resolve));
 	}
 
+	retryFailures(): void {
+		this.failedUntil.clear();
+	}
+
+	status(disks: number[], view: TimeWindow): { failed: boolean; held: boolean } {
+		let failed = false;
+		let held = false;
+		const last = Math.min(this.tileFrom(view.end - 1), this.tileFrom(this.opts.now()));
+		for (let from = this.tileFrom(view.start); from <= last; from += this.tile) {
+			const tile = this.tiles.get(from);
+			for (const disk of disks) {
+				failed ||= this.failedUntil.has(key(disk, from));
+				held ||= tile?.disks.has(disk) ?? false;
+				if (failed && held) return { failed, held };
+			}
+		}
+		return { failed, held };
+	}
+
 	isSettled(from: number): boolean {
 		return from + this.tile <= this.settledTo;
 	}

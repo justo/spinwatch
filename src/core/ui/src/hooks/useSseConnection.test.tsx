@@ -99,4 +99,43 @@ describe('useSseConnection (#528)', () => {
 			useStore.setState({ loadDrives: original, drives });
 		}
 	});
+
+	test('an interruption after a good connection raises the stale notice, and reconnecting clears it', () => {
+		const { loadDrives, loadAlerts } = useStore.getState();
+		const reloadDrives = vi.fn(() => Promise.resolve());
+		const reloadAlerts = vi.fn(() => Promise.resolve());
+		useStore.setState({ loadDrives: reloadDrives, loadAlerts: reloadAlerts, connectionError: null });
+		try {
+			renderHook(() => useSseConnection());
+			const es = FakeEventSource.made[0]!;
+			es.fire('error', FakeEventSource.CONNECTING);
+			expect(useStore.getState().connectionError).toBeNull();
+			es.fire('open', FakeEventSource.OPEN);
+			es.fire('error', FakeEventSource.CONNECTING);
+			expect(useStore.getState().connectionError).not.toBeNull();
+			es.fire('open', FakeEventSource.OPEN);
+			expect(useStore.getState().connectionError).toBeNull();
+			expect(reloadDrives).toHaveBeenCalledTimes(1);
+			expect(reloadAlerts).toHaveBeenCalledTimes(1);
+		} finally {
+			useStore.setState({ loadDrives, loadAlerts, connectionError: null });
+		}
+	});
+
+	test('a stream the browser gave up on clears its notice once the retry connects', async () => {
+		vi.spyOn(auth, 'status').mockResolvedValue({ setup_required: false, authenticated: true, user: 'admin' });
+		const { loadDrives, loadAlerts } = useStore.getState();
+		useStore.setState({ loadDrives: vi.fn(() => Promise.resolve()), loadAlerts: vi.fn(() => Promise.resolve()) });
+		try {
+			renderHook(() => useSseConnection());
+			FakeEventSource.made[0]!.fire('open', FakeEventSource.OPEN);
+			FakeEventSource.made[0]!.fire('error', FakeEventSource.CLOSED);
+			expect(useStore.getState().connectionError).not.toBeNull();
+			await vi.advanceTimersByTimeAsync(2_000);
+			FakeEventSource.made[1]!.fire('open', FakeEventSource.OPEN);
+			expect(useStore.getState().connectionError).toBeNull();
+		} finally {
+			useStore.setState({ loadDrives, loadAlerts, connectionError: null });
+		}
+	});
 });
