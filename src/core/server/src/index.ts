@@ -21,7 +21,6 @@ import { runKbBackfillOnBoot } from './poller/attribution/knowledge/backfill';
 import { rederiveTiersIfStale } from './db/tierRederive';
 import { configureLogging, log } from './log';
 import { serveCore, tlsFilesFromEnv } from './tls';
-import { healthHandler } from './health';
 import { afterDatabaseReplaced, applyStoredCoreLevel } from './logLevels';
 
 configureLogging();
@@ -92,10 +91,7 @@ auth.verifyApiKey = token => verifyApiKey(db, token);
 const app = new Hono();
 app.onError(apiErrorHandler);
 app.use('*', securityHeaders());
-app.get(
-	'/health',
-	healthHandler(() => poller),
-);
+app.get('/health', c => c.text('ok'));
 // Ahead of the auth and setup routes, which take writes too.
 app.use('/api/*', originGuard());
 app.use('/api/*', apiBodyLimit());

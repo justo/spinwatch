@@ -1,24 +1,10 @@
-# NAS-facing compose file. Pulls published images from GHCR — paste this into
-# TrueNAS as a Custom App, then redeploy from the Apps UI to pick up a new build.
-#
-# `pull_policy: always` is what makes a UI redeploy actually fetch new code
-# rather than reuse the cached `latest` layer. Set SPINWATCH_TAG to an immutable
-# `sha-<short>` tag to pin or roll back; it defaults to `latest`, which moves on
-# every stable release (Actions → Release). `edge` follows every release.
-#
-# SPINWATCH_PACKAGE_SUFFIX=-dev points both services at the disposable packages
-# Actions → Build dev images publishes. Set SPINWATCH_TAG with it — `dev` to
-# track the last dispatch, or a `sha-<short>`; `-dev` has no `latest`.
-#
-# For local image builds (task infra:deploy) this is overlaid by
-# docker-compose.build.yml, which points the services back at local tags.
+# TrueNAS Custom App. See README.md for installation and docs/RELEASING.md for image tags.
 
 services:
   probe:
     image: ghcr.io/justo/spinwatch/probe${SPINWATCH_PACKAGE_SUFFIX:-}:${SPINWATCH_TAG:-latest}
     pull_policy: always
-    # Measured on the rig for 25.10 and 27 (#148). SYS_PTRACE and an unconfined
-    # AppArmor label are both needed to open /proc/1/ns/mnt for nsenter.
+    # SYS_PTRACE and unconfined AppArmor let nsenter open the host mount namespace (#148).
     cap_add:
       - SYS_ADMIN
       - SYS_RAWIO
@@ -27,11 +13,9 @@ services:
       - apparmor:unconfined
       - no-new-privileges:true
     pid: host
-    # Without this /proc/<pid>/cgroup is namespace-relative and unit-anchored
-    # attribution silently stops matching (#176).
+    # Process attribution needs host-relative cgroup paths (#176).
     cgroup: host
-    # Character devices: /dev/zfs for every zfs/zpool call, /dev/sg<N> for
-    # openSeaChest (#238). Without this rule the probe starts in diagnostic mode.
+    # The probe needs block devices and character devices such as /dev/zfs and /dev/sg<N>.
     device_cgroup_rules:
       - 'b *:* rwm'
       - 'c *:* rw'
@@ -40,30 +24,14 @@ services:
       - /dev:/dev
       - spinwatch-sockets:/run/spinwatch
       - spinwatch-logs:/var/log/spinwatch
-    # No port: core reaches the probe over the Unix socket. For a TCP debug port, add
-    # ports "127.0.0.1:7072:7072" and both DEBUG_PORT: "7072" and API_KEY (#480).
     environment:
-      SOCKET_PATH: /run/spinwatch/probe.sock
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_DIR: /var/log/spinwatch
-      # TrueNAS platform API (#230/#242). Normally installed from SpinWatch's
-      # setup page rather than here; with none set the transport reports
-      # "disabled" and everything else keeps working. PLATFORM_API_USER is the
-      # TrueNAS user the key belongs to, scoped to READONLY_ADMIN.
-      #
-      # All three are left empty rather than defaulting the host: a partly
-      # filled credential is reported as a misconfiguration naming the missing
-      # field, so defaulting one of them would put every unconfigured install
-      # in that state instead of the clean pre-setup one. Set it to
-      # host.docker.internal, which extra_hosts below pins.
+      # Leave all three fields blank for browser setup, or set all three together.
       PLATFORM_HOST: ${PLATFORM_HOST:-}
       PLATFORM_API_USER: ${PLATFORM_API_USER:-}
       PLATFORM_API_KEY: ${PLATFORM_API_KEY:-}
-      # TrueNAS ships a self-signed certificate.
       PLATFORM_TLS_SKIP_VERIFY: ${PLATFORM_TLS_SKIP_VERIFY:-true}
-    # host-gateway is how the container reaches middlewared on the NAS itself.
-    # It is a first-class catalog library call (add_extra_host) and the path
-    # #44 depends on: catalog apps cannot mount middlewared's Unix socket.
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
@@ -75,46 +43,31 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    # SPINWATCH_HOST_IP binds the port to one NAS address, e.g. an alias that
-    # leaves 443 free of the TrueNAS UI. See docs/HTTPS.md.
     ports:
       - target: 3000
         published: "${SPINWATCH_PORT:-7070}"
         host_ip: ${SPINWATCH_HOST_IP:-0.0.0.0}
     volumes:
       - spinwatch-db:/data
-      # A directory, not the two files: a file bind pins the inode, so a
-      # renewal written by rename would never reach the container.
+      # Mount the directory so certificate renewals that replace files reach core.
       - ${SPINWATCH_CERT_DIR:-spinwatch-certs}:/certs:ro
       - spinwatch-sockets:/run/spinwatch
       - spinwatch-logs:/var/log/spinwatch
       - /etc/hostname:/host/etc/hostname:ro
       - /etc/os-release:/host/etc/os-release:ro
     environment:
-      DB_PATH: /data/spinwatch.db
       PROBE_SOCKET: /run/spinwatch/probe.sock
-      PORT: 3000
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_DIR: /var/log/spinwatch
-      # Access control (#31, #243). Auth is always on: unset, the app opens on a
-      # setup page. These two are first-boot seeds that create the account for a
-      # deploy that never sees a browser; AUTH_RESET=1 deletes it (and the
-      # TrueNAS key) on the next boot, for a forgotten password.
       AUTH_USERNAME: ${AUTH_USERNAME:-}
       AUTH_PASSWORD: ${AUTH_PASSWORD:-}
+      # AUTH_RESET=1 clears the admin account and stored TrueNAS keys on every boot.
       AUTH_RESET: ${AUTH_RESET:-}
-      # Optional: pin the cookie-signing secret (one is otherwise generated and
-      # persisted in the DB, so logins already survive restarts/redeploys),
-      # session lifetime in days (default 30), a static bearer token for
-      # scripts/API clients (read-only unless API_TOKEN_ACCESS=write), and the
-      # HTTPS cookie flag.
       AUTH_SECRET: ${AUTH_SECRET:-}
       AUTH_SESSION_TTL_DAYS: ${AUTH_SESSION_TTL_DAYS:-}
       API_TOKEN: ${API_TOKEN:-}
       API_TOKEN_ACCESS: ${API_TOKEN_ACCESS:-}
-      # Unset follows TLS_CERT_FILE; set true when HTTPS ends at your own proxy.
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-}
-      # HTTPS (#520): the identifier of a certificate in SPINWATCH_CERT_DIR.
       TLS_CERT_FILE: ${SPINWATCH_CERT_NAME:+/certs/${SPINWATCH_CERT_NAME:-}.crt}
       TLS_KEY_FILE: ${SPINWATCH_CERT_NAME:+/certs/${SPINWATCH_CERT_NAME:-}.key}
     depends_on:
@@ -128,7 +81,7 @@ services:
 
 volumes:
   spinwatch-db:
-  # Empty stand-in for SPINWATCH_CERT_DIR, so the mount needs no host path.
+  # Empty certificate volume for HTTP installs.
   spinwatch-certs:
   spinwatch-sockets:
     driver: local

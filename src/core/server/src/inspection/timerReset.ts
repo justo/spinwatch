@@ -72,8 +72,7 @@ export type TimerResetObservation = {
 	unresolved: Unresolved | null;
 };
 
-// Every gate, for every member, from one ordered scan of `platter_io`. A future
-// alert rule filters `outcome === 'raises'` rather than re-deriving it (#418).
+// Every member's evidence comes from one ordered scan of `platter_io`.
 export function observeTimerReset(
 	db: Database,
 	members: TimerResetMember[],

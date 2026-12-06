@@ -181,8 +181,6 @@ export function monitoredMembers(db: Database): Map<string, Member[]> {
 	return byPool;
 }
 
-// The timer-reset observe step exactly as the page runs it, shared with the
-// remedies' evidence (#426) so an offer and the row it cites cannot disagree.
 export function observeMembersTimerReset(
 	db: Database,
 	members: Member[],
@@ -322,6 +320,7 @@ function poolData(ctx: Ctx, pool: string): PoolData {
         JOIN wake_attributions wa ON wa.wake_event_id = we.id AND wa.is_primary = 1
         LEFT JOIN attribution_identities ai ON ai.id = wa.identity_id
        WHERE we.pool = ? AND we.woken_at >= ?
+       ORDER BY we.woken_at, we.id
     `)
 		.all(pool, from) as PrimaryRow[];
 	const { n } = ctx.db
@@ -661,7 +660,13 @@ function poolKnowledge(data: PoolData): InspectionCheck {
 }
 
 function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[], data: DiskData): InspectionCheck[] {
-	const timerReset = timerResetCheck(ctx.timerReset.get(m.diskId)!, ctx.now);
+	const timerReset = withAlerts(
+		timerResetCheck(ctx.timerReset.get(m.diskId)!, ctx.now),
+		ctx,
+		['timer_reset'],
+		pool,
+		m.diskId,
+	);
 	if (timerReset.verdict === 'flag' && ctx.config.system_changes_enabled !== 'false')
 		timerReset.remedy = {
 			text: 'TrueNAS temperature and SMART polling can reset the timer. A fix may help:',

@@ -533,6 +533,17 @@ export const migrations: Migration[] = [
 			maskStoredSecrets(db);
 		},
 	},
+	{
+		id: 29,
+		name: 'Wake event paging indexes (#630)',
+		up(db) {
+			// idx_wake_events_woken becomes a redundant prefix of the first; dropping it is a separate decision.
+			db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_wake_events_woken_id ON wake_events(woken_at DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_wake_events_pool_woken_id ON wake_events(pool, woken_at DESC, id DESC);
+      `);
+		},
+	},
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations

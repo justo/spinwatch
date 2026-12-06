@@ -13,6 +13,7 @@ export type RunAlertsOptions = {
 	rules?: AlertRule[]; // override for tests; defaults to the registry
 	now?: number; // unix seconds; defaults to wall clock
 	log?: Logger;
+	pollIntervalSeconds?: number;
 	clearDwellSeconds?: number; // override for tests; defaults to max(3 × poll interval, 90)
 };
 
@@ -27,15 +28,19 @@ const MIN_CLEAR_DWELL_SECONDS = 90;
 // runAlertRules evaluates every rule once and reconciles the DB to match:
 //   • raise/update each rule's drafts (keyed `${rule.id}:${localKey}`)
 //   • clear the rule's previously-active alerts no longer declared this pass
-// Reconcile is scoped per rule via the `rule` column, so rules are independent
-// and a rule returning [] (e.g. disabled) clears its own alerts. Imperatively
-// raised alerts (rule ids not in the registry) are never touched here.
+// Reconciliation is scoped to each rule's own alerts. Imperatively raised alerts
+// (rule ids outside the registry) are never touched here.
 //
 // Each 'alert' SSE event carries the full current Alert row. Returns raise/clear
 // counts for logging.
 export function runAlertRules(db: Database, opts: RunAlertsOptions = {}): { raised: number; cleared: number } {
 	const rules = opts.rules ?? defaultRules;
-	const ctx: AlertContext = { db, config: getConfig(db), now: opts.now ?? Math.floor(Date.now() / 1000) };
+	const ctx: AlertContext = {
+		db,
+		config: getConfig(db),
+		now: opts.now ?? Math.floor(Date.now() / 1000),
+		pollIntervalSeconds: opts.pollIntervalSeconds,
+	};
 
 	let raised = 0;
 	let cleared = 0;
@@ -53,8 +58,12 @@ export function runAlertRules(db: Database, opts: RunAlertsOptions = {}): { rais
 			continue;
 		}
 
+		const superseding = rule.supersededBy?.flatMap(id => activeAlertsForRule(db, id)) ?? [];
+		const superseded = (diskId: number | null | undefined, pool: string | null | undefined) =>
+			diskId != null && superseding.some(a => a.disk_id === diskId || (a.disk_id === null && pool && a.pool === pool));
 		const desired = new Set<string>();
 		for (const d of drafts) {
+			if (superseded(d.diskId, d.pool)) continue;
 			const key = `${rule.id}:${d.key}`;
 			desired.add(key);
 			const res = raiseAlert(
@@ -81,13 +90,12 @@ export function runAlertRules(db: Database, opts: RunAlertsOptions = {}): { rais
 			}
 		}
 
-		// Clear this rule's active alerts that it no longer declares — but only
-		// once undeclared past the dwell window (#125).
+		// A superseding alert takes over immediately. Ordinary clears wait for the dwell window (#125).
 		const dwell =
 			opts.clearDwellSeconds ?? Math.max(CLEAR_DWELL_INTERVALS * pollInterval(ctx.config), MIN_CLEAR_DWELL_SECONDS);
-		for (const { key, last_declared_at } of activeAlertsForRule(db, rule.id)) {
+		for (const { key, last_declared_at, disk_id, pool } of activeAlertsForRule(db, rule.id)) {
 			if (desired.has(key)) continue;
-			if (ctx.now - last_declared_at < dwell) continue;
+			if (ctx.now - last_declared_at < dwell && !superseded(disk_id, pool)) continue;
 			if (clearAlert(db, key)) {
 				cleared++;
 				if (opts.stream) {

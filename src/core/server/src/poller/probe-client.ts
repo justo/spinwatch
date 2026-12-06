@@ -404,8 +404,6 @@ export class ProbeHttpError extends Error {
 	}
 }
 
-export const DEFAULT_REQUEST_TIMEOUT_MS = 5_000;
-
 export class ProbeClient {
 	private readonly socket?: string;
 	private readonly tcpUrl?: string;
@@ -416,11 +414,7 @@ export class ProbeClient {
 		this.socket = opts.socket;
 		this.tcpUrl = opts.tcpUrl;
 		this.apiKey = opts.apiKey;
-		this.timeoutMs = opts.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
-	}
-
-	requestTimeoutMs(): number {
-		return this.timeoutMs;
+		this.timeoutMs = opts.timeoutMs ?? 5_000;
 	}
 
 	describe(): string {

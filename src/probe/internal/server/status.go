@@ -16,8 +16,8 @@ import (
 )
 
 // handleHealth answers in diagnostic mode by design: the container *is* up and
-// answering, and a failing liveness check would mark the one process that can
-// explain the fault unhealthy. This is the only unauthenticated
+// answering, and a failing liveness check would make an orchestrator kill the
+// one process that can explain the fault. This is the only unauthenticated
 // route, so what it discloses is exactly "the process is up" (#88).
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)

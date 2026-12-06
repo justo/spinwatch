@@ -193,8 +193,8 @@ func TestSetPreflight_ReplacesVerdictWhileServing(t *testing.T) {
 	}
 }
 
-// Liveness must not flip: /health reading unhealthy would flag the
-// one process able to explain the fault.
+// Liveness must not flip. An orchestrator reading /health would restart the
+// container, killing the one process able to explain the fault.
 func TestHealth_StaysUpInDiagnosticMode(t *testing.T) {
 	s := buildServer(defaultOpts())
 	s.SetPreflight(failingReport())

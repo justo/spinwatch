@@ -35,12 +35,7 @@ const PROBE_READY_MAX_BACKOFF_MS = 30_000;
 // spin forever against a probe that is up with a precise explanation to give —
 // the loop would never start, so compat state would never be recorded and the
 // UI could never show why.
-export async function waitForProbe(
-	probe: ProbeClient,
-	signal: AbortSignal,
-	log: Logger,
-	onRetry?: (retryInMs: number) => void,
-): Promise<void> {
+export async function waitForProbe(probe: ProbeClient, signal: AbortSignal, log: Logger): Promise<void> {
 	let backoff = PROBE_READY_MIN_BACKOFF_MS;
 	while (!signal.aborted) {
 		try {
@@ -50,7 +45,6 @@ export async function waitForProbe(
 		} catch (e) {
 			if (signal.aborted) return;
 			log.warn('waiting for probe', { err: errString(e), retry_in_ms: backoff });
-			onRetry?.(backoff);
 			await sleep(backoff, signal);
 			backoff = Math.min(backoff * 2, PROBE_READY_MAX_BACKOFF_MS);
 		}
@@ -84,26 +78,4 @@ export function wakeStreamPayload(
 			.filter(a => a.relation === 'tie')
 			.map(a => ({ process_name: a.process_name, source: a.source ?? 'file', identity_id: null })),
 	};
-}
-
-// Calls the observer when a probe request starts and when it settles. Only calls made
-// while `active()` holds count, so the sampler and other schedules cannot mask a stuck tick.
-export function trackProbeRequests<T extends object>(probe: T, active: () => boolean, onStep: () => void): T {
-	return new Proxy(probe, {
-		get(target, prop) {
-			const value = Reflect.get(target, prop, target);
-			if (typeof value !== 'function') return value;
-			return (...args: unknown[]) => {
-				const tracked = active();
-				if (tracked) onStep();
-				const result = value.apply(target, args);
-				if (tracked && result && typeof result.then === 'function') {
-					return result.finally(() => {
-						if (active()) onStep();
-					});
-				}
-				return result;
-			};
-		},
-	});
 }

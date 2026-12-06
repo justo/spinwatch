@@ -35,6 +35,9 @@ REMOTE_DIR="${SPINWATCH_REMOTE_DIR:?'set SPINWATCH_REMOTE_DIR in .env.local'}"
 export SPINWATCH_COMMIT="$(git rev-parse --short=7 HEAD 2>/dev/null || echo dev)"
 export SPINWATCH_VERSION="${SPINWATCH_VERSION:-$(cat VERSION)+${SPINWATCH_COMMIT}}"
 
+echo "==> Checking the Probe API spec..."
+(cd src/probe && go test ./internal/server -run '^TestOpenAPI' -count=1)
+
 if $PROD; then
   echo "==> Building production images..."
   docker compose -f infra/docker-compose.yml -f infra/docker-compose.build.yml build
