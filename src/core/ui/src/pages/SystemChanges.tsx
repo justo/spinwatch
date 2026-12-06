@@ -3,11 +3,13 @@ import { Link } from 'react-router';
 import type { SystemChanges as SystemChangesData } from '@spinwatch/shared';
 import { api } from '../api';
 import { RemedyCard } from '../components/RemedyCard';
+import { useScrollToHash } from '../hooks/useScrollToHash';
 
 // Patches (#425): guided and managed fixes, each with the evidence SpinWatch has seen.
 export default function SystemChanges() {
 	const [data, setData] = useState<SystemChangesData | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	useScrollToHash(data?.enabled === true);
 
 	const load = useCallback(() => {
 		api
