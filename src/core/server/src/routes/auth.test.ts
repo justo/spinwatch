@@ -160,10 +160,14 @@ describe('auth enabled', () => {
 
 	test('a password longer than setup allows is refused without hashing it (#491)', async () => {
 		const app = await makeApp(CREDS);
-		const started = performance.now();
-		const res = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'x'.repeat(5000) }));
-		expect(res.status).toBe(401);
-		expect(performance.now() - started).toBeLessThan(50);
+		const verify = spyOn(Bun.password, 'verify');
+		try {
+			const res = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'x'.repeat(5000) }));
+			expect(res.status).toBe(401);
+			expect(verify).not.toHaveBeenCalled();
+		} finally {
+			verify.mockRestore();
+		}
 	});
 
 	test('login sets a cookie that unlocks protected routes', async () => {

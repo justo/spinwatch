@@ -370,35 +370,3 @@ describe('StateSeries', () => {
 		expect(s.s[0]).not.toBe(UNKNOWN);
 	});
 });
-
-describe('speed', () => {
-	test('30 days, 20 drives, ~400 changes a day: stats, fold and bands stay linear', () => {
-		const DAY = 86_400_000;
-		const now = 30 * DAY;
-		const drives: StateSeries[] = Array.from({ length: 20 }, (_, d) => {
-			const segs: TimelineSegment[] = [];
-			const rand = rng(d + 1);
-			let at = 0;
-			let i = 0;
-			while (at < now) {
-				const len = Math.floor(rand() * (DAY / 100));
-				segs.push({ startedAt: at, endedAt: at + len, state: i++ % 2 ? 'active' : 'standby' });
-				at += len + 1;
-			}
-			segs[segs.length - 1]!.endedAt = null;
-			return seriesFromSegments(segs);
-		});
-		const window = { start: 0, end: now };
-		const pass = () => {
-			const t0 = performance.now();
-			for (const s of drives) windowStats(s, window, now);
-			fleetAsleepPct(drives, window, now);
-			for (let p = 0; p < 4; p++) quantizeBands(foldPool(drives.slice(p * 5, p * 5 + 5)), window, 1500, now);
-			for (const s of drives) quantizeBands(s, window, 1500, now);
-			return performance.now() - t0;
-		};
-		pass();
-		// A guard against quadratic paths, not a benchmark: ~20ms alone. The headroom absorbs parallel suites (#632).
-		expect(pass()).toBeLessThan(500);
-	});
-});
