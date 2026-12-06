@@ -128,17 +128,36 @@ func TestSummaryCarriesTheKeyStatus(t *testing.T) {
 	}
 }
 
-// A replaced key must not inherit the old one's expiry.
-func TestAdoptClearsAStaleKeyStatus(t *testing.T) {
+func TestAdoptKeyStatusClearsOnlyOnAnAnswer(t *testing.T) {
 	at := time.Now().Add(time.Hour)
 	s := newTestSupervisor(t, configuredTestConfig(), nil)
-	s.adopt(&fakeConn{}, MechPlain, nil, sessionFacts{key: &KeyStatus{ExpiresAt: &at}})
+	s.adopt(s.config(), &fakeConn{}, MechPlain, nil, sessionFacts{key: &KeyStatus{ExpiresAt: &at}, keyKnown: true})
 	if s.Status().Key == nil {
 		t.Fatal("adopt did not record the key status")
 	}
-	s.adopt(&fakeConn{}, MechPlain, nil, sessionFacts{})
+	// #616 B2: a timeout at reconnect would otherwise hide the expiry for weeks.
+	s.adopt(s.config(), &fakeConn{}, MechPlain, nil, sessionFacts{})
+	if s.Status().Key == nil {
+		t.Fatal("a failed api_key.query erased a known expiry")
+	}
+	s.adopt(s.config(), &fakeConn{}, MechPlain, nil, sessionFacts{keyKnown: true})
 	if s.Status().Key != nil {
-		t.Error("a connection that could not read the expiry must clear the previous one")
+		t.Error("a key with no expiry row must clear the previous warning")
+	}
+}
+
+func TestReplacedKeyDoesNotInheritTheOldExpiry(t *testing.T) {
+	at := time.Now().Add(time.Hour)
+	s := newTestSupervisor(t, configuredTestConfig(), nil)
+	s.adopt(s.config(), &fakeConn{}, MechPlain, nil, sessionFacts{key: &KeyStatus{ExpiresAt: &at}, keyKnown: true})
+	cfg := configuredTestConfig()
+	cfg.Key = Secret("2-ghijkl")
+	if err := s.SetCredential(cfg); err != nil {
+		t.Fatal(err)
+	}
+	s.adopt(s.config(), &fakeConn{}, MechPlain, nil, sessionFacts{})
+	if s.Status().Key != nil {
+		t.Error("the new key inherited the old key's expiry")
 	}
 }
 
@@ -154,5 +173,22 @@ func TestAPIKeyQuery_Captured(t *testing.T) {
 		if got := rows[1].ExpiresAt.At.UnixMilli(); got != 1796616058000 {
 			t.Errorf("%s: expires_at = %d, want the captured $date", release, got)
 		}
+	}
+}
+
+// A connect that finished under the old key after SetCredential must not
+// record the old key's expiry against the new one.
+func TestAdoptDropsFactsReadUnderAReplacedKey(t *testing.T) {
+	at := time.Now().Add(time.Hour)
+	old := configuredTestConfig()
+	s := newTestSupervisor(t, old, nil)
+	cfg := old
+	cfg.Key = Secret("2-ghijkl")
+	if err := s.SetCredential(cfg); err != nil {
+		t.Fatal(err)
+	}
+	s.adopt(old, &fakeConn{}, MechPlain, nil, sessionFacts{key: &KeyStatus{ExpiresAt: &at}, keyKnown: true})
+	if s.Status().Key != nil {
+		t.Error("the old key's expiry was recorded against the new key")
 	}
 }
