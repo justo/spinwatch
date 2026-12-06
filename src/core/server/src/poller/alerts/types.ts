@@ -8,6 +8,7 @@ export type AlertContext = {
 	db: Database;
 	config: Record<string, string>; // snapshot of the config table for this pass
 	now: number; // unix seconds
+	pollIntervalSeconds?: number;
 };
 
 // What a rule wants active right now. `key` is unique *within the rule*; the
@@ -41,5 +42,7 @@ export type RuleDraft = {
 // test — no engine, route, or schema changes. Mirrors the enricher registry.
 export type AlertRule = {
 	id: string; // stable id; namespaces this rule's alert keys and owns them for reconcile
+	// Active alerts from these rules take precedence for the same drive. Register them first.
+	supersededBy?: readonly string[];
 	evaluate: (ctx: AlertContext) => RuleDraft[];
 };

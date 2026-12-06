@@ -48,11 +48,12 @@ export function Facts({ facts }: { facts: InspectionFact[] }) {
 	);
 }
 
-export function CheckRow({ check }: { check: InspectionCheck }) {
+export function CheckRow({ check, id }: { check: InspectionCheck; id?: string }) {
 	const v = VERDICT[check.verdict];
 	const status = STATUS[check.status];
 	return (
 		<li
+			id={id}
 			className={`sw-insp__row sw-insp__row--${check.verdict}${check.status !== 'shipped' ? ' is-unbuilt' : ''}`}
 			data-check={check.id}
 		>
