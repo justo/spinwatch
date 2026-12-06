@@ -16,18 +16,15 @@ nothing on the NAS unless you ask it to.
 - **A timeline per pool and drive.** Active, idle and standby, each wake, the processes
   doing I/O, scrubs and scheduled tasks, all on one axis. Drives that report EPC states
   (`IDLE_A/B/C`, `STANDBY_Y`) show those too.
-- **A page per drive with its power use.** The drive database has wattage data for
-  roughly 900 HDD models. The Drives page prices each drive's time active, idle, in
-  low-power modes and in standby to estimate its draw and the energy standby saved, by
-  day, month or all time, next to the processes doing I/O on its pool.
+- **A page per drive with its power use.** Estimate energy use and standby savings
+  using wattage data for roughly 900 HDD models.
 - **A cause for every wake.** The process that touched the pool, the file it opened, and
   the TrueNAS app or container it runs in. Wakes with no file access are traced to a
   scrub, resilver or trim, a snapshot, a SMART test, a host daemon, or a TrueNAS
   scheduled task (snapshot, replication, cloud sync, rsync, scrub, cron). Each wake also
   shows whether the drive actually read or wrote data, and which SMB clients were
   connected.
-- **What keeps drives awake**, not only what woke them: I/O is tracked continuously
-  between wakes.
+- **What keeps drives awake.** Track I/O continuously between wakes.
 - **Explanations.** Known causes come with what the program is, why it touches disks,
   and what you can do about it.
 - **Sleep inspection.** One page per pool listing everything that decides whether it can
@@ -62,9 +59,7 @@ containers in one page, and database backup and restore.
   mode should work but are untested.
 - **A TrueNAS API key**, ideally for a user with the `READONLY_ADMIN` role. The setup
   page walks you through creating one.
-- **A CPU from roughly 2011 or later** (x86-64-v2). Some budget chips lack it, notably
-  the AMD processors in the HP MicroServer N40L/N54L. On those the app exits at startup
-  and says why.
+- **An x86-64-v2 CPU.** The HP MicroServer N40L/N54L lacks this support.
 
 **Not supported:** TrueNAS CORE, releases older than 25.04, SAS drives
 ([#355](https://github.com/justo/spinwatch/issues/355)), USB drives, hardware RAID
@@ -81,17 +76,14 @@ volumes, and more than one NAS per install. SSDs and NVMe drives are ignored.
 
 ### Updates and version pinning
 
-To pull newer images, select the running app under **Apps → Installed**, click
-**Edit**, and save the existing YAML. This redeploys the app and keeps its history
-and settings.
+To update, open the running app under **Apps → Installed → Edit** and save the
+existing YAML. This pulls newer images and keeps history and settings.
 
 `latest` tracks the newest stable release. Set
 `SPINWATCH_TAG=edge` to follow every build instead. **To pin or roll back**, set
 `SPINWATCH_TAG` to a version or `sha-<short>` tag ([`docs/RELEASING.md`](docs/RELEASING.md)).
-An upgrade that changes the database first saves a copy in `backups/` beside it. An
-older version that has this check refuses to start on the upgraded database, and its
-log names that copy and how to restore it; versions released before it have no such
-check ([Rolling back](docs/RELEASING.md#rolling-back)).
+Upgrades that migrate the database save a copy in `backups/`. Restore it before
+[rolling back](docs/RELEASING.md#rolling-back).
 
 Optional settings are listed in [`.env.example`](.env.example): the port, HTTPS, a
 dedicated IP, and `AUTH_RESET` for a forgotten password ([`docs/AUTH.md`](docs/AUTH.md)).
@@ -101,8 +93,7 @@ SpinWatch is meant for a trusted home network. Don't expose it to the internet.
 
 ## Before you remove SpinWatch
 
-If you applied the spin-down fix, undo it on the **Patches** page first. Removing
-SpinWatch does not remove it.
+If you applied the spin-down fix, undo it in **System Patches** before uninstalling.
 
 ### Uninstalling the fix by hand
 
@@ -175,23 +166,16 @@ Everything else is in the [issue tracker](https://github.com/justo/spinwatch/iss
 
 ## Report a problem
 
-Open **Settings → Diagnostics**, choose what to include, preview the report and
-download it. Attach the file to an
-[issue](https://github.com/justo/spinwatch/issues/new).
+In **Settings → Diagnostics**, choose what to include, preview the report, and
+download it. Attach it to an [issue](https://github.com/justo/spinwatch/issues/new).
 
-By default the report replaces pool, dataset, disk and process names with
-labels and includes catalog matches, not raw text: no serials, paths, drive
-models, command lines or log messages. SpinWatch refuses to produce a labelled
-report if anything other than a label or a known value would be in it. Turn on
-**Real names** to add what each label stands for (names, serials, models and
-paths) along with command lines and log text. Masking there is best effort:
-SpinWatch hides obvious passwords, tokens and keys, but others can get through,
-so check the preview before sharing.
+Reports use labels and catalog matches by default. **Real names** can include
+serial numbers, paths, command lines, and log text. Masking is best effort.
+Check the preview before sharing.
 
 ## Development
 
-The probe is Go; core is a Bun workspace (server, React UI, shared types, drive
-database). You need Go 1.26.11+, Bun and [Task](https://taskfile.dev).
+Requires Go 1.26.11+, Bun, and [Task](https://taskfile.dev).
 
 ```bash
 (cd src/core && bun install --frozen-lockfile)
