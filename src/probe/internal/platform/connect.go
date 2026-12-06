@@ -105,6 +105,8 @@ func (s *Supervisor) authenticate(ctx context.Context, cfg Config) (Conn, Mechan
 type sessionFacts struct {
 	priv *Privilege
 	key  *KeyStatus
+	// keyKnown tells "no expiry" from "could not read it" (#616).
+	keyKnown bool
 }
 
 // Best-effort, both halves: the connection is already authenticated, so a
@@ -129,7 +131,7 @@ func (s *Supervisor) inspect(ctx context.Context, conn Conn, cfg Config) session
 	if err != nil {
 		s.log.Debug("platform: api_key.query unavailable", "err", err)
 	} else {
-		facts.key = key
+		facts.key, facts.keyKnown = key, true
 	}
 	return facts
 }

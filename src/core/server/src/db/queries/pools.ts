@@ -59,10 +59,18 @@ export function poolLeaves(db: Database): Map<string, PoolLeaf[]> {
 // Each open member's leaf, keyed `pool\0device`. A member whose leaf zpool names by
 // a path that no longer resolves gets it by vdevReadingsByDisk's one-to-one rule (#287).
 export function memberLeaves(db: Database): Map<string, PoolLeaf> {
-	const leaves = poolLeaves(db);
+	return assignLeaves(poolLeaves(db), openPoolMembers(db));
+}
+
+type PlaceableLeaf = Pick<PoolLeaf, 'device' | 'unresolved' | 'class'>;
+
+export function assignLeaves<L extends PlaceableLeaf>(
+	leaves: Map<string, L[]>,
+	members: readonly { pool: string; device: string }[],
+): Map<string, L> {
 	const byPool = new Map<string, string[]>();
-	for (const m of openPoolMembers(db)) byPool.set(m.pool, [...(byPool.get(m.pool) ?? []), m.device]);
-	const out = new Map<string, PoolLeaf>();
+	for (const m of members) byPool.set(m.pool, [...(byPool.get(m.pool) ?? []), m.device]);
+	const out = new Map<string, L>();
 	for (const [pool, devices] of byPool) {
 		const list = leaves.get(pool) ?? [];
 		const orphans = devices.filter(device => {

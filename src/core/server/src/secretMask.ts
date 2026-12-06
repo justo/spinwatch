@@ -139,6 +139,21 @@ export function maskArgv(args: readonly string[]): string[] {
 	});
 }
 
+const QUOTED_RUN = /"(?:[^"\\\r\n]|\\.)*"|'[^'\r\n]*'/g;
+const QUOTED_SPACE = '\u0001';
+const QUOTED_TAB = '\u0002';
+const HEADER_RUN = /^([A-Za-z][A-Za-z0-9_-]*):\s/;
+
+// Keep quoted arguments together for exports. Header rules still read separate words.
+export function maskCommandWithQuotedArgs(command: string): string {
+	const joined = command.replace(QUOTED_RUN, run => {
+		const header = HEADER_RUN.exec(run.slice(1));
+		if (header && secretName(header[1]!)) return run;
+		return run.replaceAll(' ', QUOTED_SPACE).replaceAll('\t', QUOTED_TAB);
+	});
+	return maskCommand(joined).replaceAll(QUOTED_SPACE, ' ').replaceAll(QUOTED_TAB, '\t');
+}
+
 // A shell command string, its spacing kept.
 export function maskCommand(command: string): string {
 	const parts = command.match(/\S+|\s+/g) ?? [];

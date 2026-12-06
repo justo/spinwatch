@@ -158,12 +158,26 @@ More in [`SECURITY.md`](SECURITY.md) and
 - **Sleep self-test**: prove a drive can reach standby at all
   ([#412](https://github.com/justo/spinwatch/issues/412)).
 - **Export** of wake history as CSV or JSON
-  ([#39](https://github.com/justo/spinwatch/issues/39)), and a diagnostic report for bug
-  reports ([#154](https://github.com/justo/spinwatch/issues/154)).
+  ([#39](https://github.com/justo/spinwatch/issues/39)).
 - **SAS drives**, once there is hardware to test on
   ([#355](https://github.com/justo/spinwatch/issues/355)).
 
 Everything else is in the [issue tracker](https://github.com/justo/spinwatch/issues).
+
+## Report a problem
+
+Open **Settings → Diagnostics**, choose what to include, preview the report and
+download it. Attach the file to an
+[issue](https://github.com/justo/spinwatch/issues/new).
+
+By default the report replaces pool, dataset, disk and process names with
+labels and includes catalog matches, not raw text: no serials, paths, drive
+models, command lines or log messages. SpinWatch refuses to produce a labelled
+report if anything other than a label or a known value would be in it. Turn on
+**Real names** to add what each label stands for (names, serials, models and
+paths) along with command lines and log text. Masking there is best effort:
+SpinWatch hides obvious passwords, tokens and keys, but others can get through,
+so check the preview before sharing.
 
 ## Development
 
@@ -182,8 +196,7 @@ task server:seed    # demo database with fictional data, no NAS needed
 ```
 
 Sign in to the demo with `admin` / `spinwatch`. Formatting, linting and per-service
-details are in the `AGENTS.md` files. Bug reports and drive data from your own system
-are welcome as [issues](https://github.com/justo/spinwatch/issues).
+details are in the `AGENTS.md` files.
 
 ## License
 

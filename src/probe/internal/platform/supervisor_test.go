@@ -646,3 +646,196 @@ func (f *fakeConn) closedNow() bool {
 	defer f.mu.Unlock()
 	return f.closed
 }
+
+// #616 B1: a call failing on a connection Run has already dropped must not kick
+// the next, healthy one.
+func TestStaleCallFailureDoesNotDropTheNextConnection(t *testing.T) {
+	var mu sync.Mutex
+	var dials int
+	started := make(chan struct{})
+	callDone := make(chan struct{})
+	aborted := &truenas.ClientError{Reason: "WebSocket connection closed", Errno: errnoECONNABORTED}
+
+	var first *fakeConn
+	first = &fakeConn{
+		call: func(ctx context.Context, method string, params ...any) (json.RawMessage, error) {
+			if method != "disk.query" {
+				return json.RawMessage(`null`), nil
+			}
+			close(started)
+			for !first.closedNow() {
+				time.Sleep(time.Millisecond)
+			}
+			return nil, aborted
+		},
+		ping: func(context.Context) (string, error) {
+			<-started
+			return "", aborted
+		},
+	}
+	s := newTestSupervisor(t, configuredTestConfig(), func(context.Context, string, *truenas.Options) (Conn, error) {
+		mu.Lock()
+		dials++
+		n := dials
+		mu.Unlock()
+		if n == 1 {
+			return first, nil
+		}
+		<-callDone
+		return &fakeConn{}, nil
+	})
+	runSupervisor(t, s)
+	waitFor(t, "the first connection", func() bool { return s.current() == first })
+
+	go func() {
+		defer close(callDone)
+		_ = s.Call(context.Background(), "disk.query", nil)
+	}()
+	waitFor(t, "the second connection", func() bool {
+		c := s.current()
+		return c != nil && c != first
+	})
+	time.Sleep(20 * s.pingInterval)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if dials != 2 {
+		t.Errorf("dialled %d times; the stale failure tore down the healthy connection", dials)
+	}
+}
+
+// #616 B3: a seed that fails after a successful subscribe is retried on the
+// same connection, without subscribing twice.
+func TestFailedSeedIsRetriedOnTheSameConnection(t *testing.T) {
+	var mu sync.Mutex
+	var dials, seeds int
+	conn := &fakeConn{}
+	s := newTestSupervisor(t, configuredTestConfig(), func(context.Context, string, *truenas.Options) (Conn, error) {
+		mu.Lock()
+		dials++
+		mu.Unlock()
+		return conn, nil
+	})
+	if err := s.Subscribe(context.Background(), "core.get_jobs", func(context.Context) error {
+		mu.Lock()
+		defer mu.Unlock()
+		seeds++
+		if seeds == 1 {
+			return errors.New("timeout")
+		}
+		return nil
+	}, nil); err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	runSupervisor(t, s)
+
+	waitFor(t, "the seed to be retried", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return seeds >= 2
+	})
+	time.Sleep(10 * s.pingInterval)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if dials != 1 {
+		t.Errorf("dialled %d times; the retry belongs on the existing connection", dials)
+	}
+	if seeds != 2 {
+		t.Errorf("seed ran %d times; once it succeeds it must stop", seeds)
+	}
+	if got := conn.subscribed(); len(got) != 1 {
+		t.Errorf("subscribed %v; a seed retry must not subscribe again", got)
+	}
+}
+
+// #616 B4: a subscribe that loses a race with a reconnect must not land on the
+// replaced connection and mark itself done for the new one.
+func TestActivateRefusesAReplacedConnection(t *testing.T) {
+	s := newTestSupervisor(t, configuredTestConfig(), nil)
+	old, cur := &fakeConn{}, &fakeConn{}
+	s.adopt(s.config(), old, MechPlain, nil, sessionFacts{})
+	s.adopt(s.config(), cur, MechPlain, nil, sessionFacts{})
+	sub := &subscription{name: "core.get_jobs"}
+	if err := s.activate(context.Background(), old, sub); err != nil {
+		t.Fatal(err)
+	}
+	if len(old.subscribed()) != 0 {
+		t.Error("subscribed on the replaced connection")
+	}
+	if err := s.activate(context.Background(), cur, sub); err != nil {
+		t.Fatal(err)
+	}
+	if len(cur.subscribed()) != 1 {
+		t.Error("the current connection was never subscribed")
+	}
+}
+
+// A seed must not run while its subscribe is still in flight: claim marks the
+// generation before Subscribe returns, and a ping-driven reseed landing in that
+// window would snapshot a collection nothing is subscribed to yet.
+func TestReseedWaitsForTheSubscribeToSucceed(t *testing.T) {
+	release := make(chan struct{})
+	var mu sync.Mutex
+	var seeds int
+	conn := &fakeConn{subscribe: func(string) error { <-release; return nil }}
+	s := newTestSupervisor(t, configuredTestConfig(), nil)
+	s.adopt(s.config(), conn, MechPlain, nil, sessionFacts{})
+	seed := func(context.Context) error {
+		mu.Lock()
+		defer mu.Unlock()
+		seeds++
+		return nil
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- s.Subscribe(context.Background(), "core.get_jobs", seed, nil) }()
+	waitFor(t, "the subscribe to be in flight", func() bool { return len(conn.subscribed()) == 1 })
+
+	s.reseed(context.Background())
+	mu.Lock()
+	early := seeds
+	mu.Unlock()
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	if early != 0 {
+		t.Errorf("seed ran %d times before its subscribe succeeded", early)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if seeds != 1 {
+		t.Errorf("seed ran %d times after activation, want 1", seeds)
+	}
+}
+
+// A subscribe from a dead generation that fails late must not clear the claim
+// the current generation holds, or the next activation subscribes twice.
+func TestStaleFailedSubscribeKeepsTheNextGenerationsClaim(t *testing.T) {
+	fail := make(chan struct{})
+	old := &fakeConn{subscribe: func(string) error { <-fail; return errors.New("connection closed") }}
+	cur := &fakeConn{}
+	s := newTestSupervisor(t, configuredTestConfig(), nil)
+	s.adopt(s.config(), old, MechPlain, nil, sessionFacts{})
+	sub := &subscription{name: "core.get_jobs"}
+
+	done := make(chan error, 1)
+	go func() { done <- s.activate(context.Background(), old, sub) }()
+	waitFor(t, "the old subscribe to be in flight", func() bool { return len(old.subscribed()) == 1 })
+
+	s.adopt(s.config(), cur, MechPlain, nil, sessionFacts{})
+	if err := s.activate(context.Background(), cur, sub); err != nil {
+		t.Fatal(err)
+	}
+	close(fail)
+	<-done
+
+	if err := s.activate(context.Background(), cur, sub); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(cur.subscribed()); n != 1 {
+		t.Errorf("current generation subscribed %d times, want 1; a stale failure cleared its claim", n)
+	}
+}
