@@ -538,6 +538,31 @@ zpool trim pool2; zpool wait -t trim pool2; zpool status -LP -t pool2
 Only leaves that support TRIM print the annotation, so the rig's virtual disks
 may need discard enabled.
 
+## 23. fanotify queue under a directory walk — #620
+
+| | |
+|---|---|
+| Source | A representative watched ZFS tree. Use the rig to rehearse and a busy HDD pool to measure production load. |
+| Wakes drives | **Yes** — the walk reads directory entries. Run it on a pool whose wake is acceptable. |
+| Run as | root |
+
+`markEvents` adds `FAN_ONDIR` (#613), so every `readdir` now posts a `FAN_ACCESS`
+on the directory. If event delivery outpaces the probe, the kernel discards
+events and the probe increments `queue_overflows`. On the NAS, set
+`probe_container` to the running probe container and use a path on a watched pool:
+
+```sh
+socket_dir=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/run/spinwatch"}}{{.Source}}{{end}}{{end}}' "$probe_container")
+curl -fsS --unix-socket "$socket_dir/probe.sock" http://probe/metrics
+time find /mnt/pool2 -type d -printf '.' | wc -c
+curl -fsS --unix-socket "$socket_dir/probe.sock" http://probe/metrics
+```
+
+Record the directory count, elapsed time, and any change in `queue_overflows`
+and `dropped_events`. A rise in `queue_overflows` calls for measuring the
+kernel queue drain rate and per-event work. Listing batching happens after the
+kernel queue and only limits entries written to the probe buffer.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

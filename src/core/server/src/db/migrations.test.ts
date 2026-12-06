@@ -23,6 +23,13 @@ describe('runMigrations', () => {
 		expect(ids).toEqual(migrations.map(m => m.id));
 	});
 
+	// A reused id — the hazard a merge renumber exists to avoid — would silently
+	// shadow one migration with another, since schema_migrations keys on id.
+	test('every migration id is unique', () => {
+		const ids = migrations.map(m => m.id);
+		expect(new Set(ids).size).toBe(ids.length);
+	});
+
 	test('is idempotent — a second run applies nothing and adds no duplicate rows', () => {
 		const db = openMemoryDb();
 		const before = db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get() as { n: number };
@@ -321,8 +328,8 @@ describe('migration 12: recompute tiers (#396)', () => {
 	});
 });
 
-describe('migration 28: directory listing counts (#613)', () => {
-	const addDirCount = migrations.find(m => m.id === 28)!;
+describe('migration 29: directory listing counts (#613)', () => {
+	const addDirCount = migrations.find(m => m.id === 29)!;
 
 	test('a fresh database has dir_count on both tables', () => {
 		const db = openMemoryDb();
@@ -333,5 +340,37 @@ describe('migration 28: directory listing counts (#613)', () => {
 	test('a second run is a no-op', () => {
 		const db = openMemoryDb();
 		expect(() => addDirCount.up(db)).not.toThrow();
+	});
+
+	// Upgrade from schema 28 (mask already applied): existing rows must take the
+	// default, not block the ALTER.
+	test('backfills dir_count = 0 on rows written before it', () => {
+		const db = new Database(':memory:');
+		db.exec('PRAGMA foreign_keys = ON');
+		runMigrations(
+			db,
+			migrations.filter(m => m.id < 29),
+		);
+		expect(hasColumn(db, 'wake_attributions', 'dir_count')).toBe(false);
+		const wakeEventId = Number(
+			db.run("INSERT INTO wake_events (woken_at, pool) VALUES (300, 'pool2')").lastInsertRowid,
+		);
+		db.run(
+			`INSERT INTO wake_attributions
+         (wake_event_id, process_name, pool, write_count, first_event_at, last_event_at)
+       VALUES (?, 'fictional-sync', 'pool2', 1, 299, 299)`,
+			[wakeEventId],
+		);
+		db.run(
+			"INSERT INTO io_sessions (process_name, pool, started_at, ended_at) VALUES ('fictional-sync', 'pool2', 0, 10)",
+		);
+
+		runMigrations(db);
+
+		expect(db.prepare('SELECT dir_count FROM wake_attributions').get()).toEqual({ dir_count: 0 });
+		expect(db.prepare('SELECT dir_count FROM io_sessions').get()).toEqual({ dir_count: 0 });
+		expect(db.prepare('SELECT name FROM schema_migrations WHERE id = 29').get()).toEqual({
+			name: 'directory listing counts (#613)',
+		});
 	});
 });

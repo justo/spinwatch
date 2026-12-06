@@ -234,9 +234,11 @@ paths:
         oldest-first, for wake-independent continuous attribution. Unlike
         `/events/query` this is decoupled from any wake time: the caller advances
         the returned `next_seq` cursor on each call so every event is read exactly
-        once with no window-boundary gaps or double-counts. The same `paths`
-        watch-list guard applies. `dropped` is the lifetime buffer-overflow count;
-        a rising value means draining is not keeping up with capture.
+        once with no window-boundary gaps or double-counts. `paths`, when given,
+        filters to events under those prefixes; omit it to drain everything (the
+        buffer only ever holds watched-filesystem events). `dropped` is the
+        lifetime buffer-overflow count; a rising value means draining is not
+        keeping up with capture.
       parameters:
         - name: since_seq
           in: query

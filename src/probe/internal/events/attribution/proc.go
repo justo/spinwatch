@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/justo/spinwatch/src/probe/internal/secretmask"
 )
 
 // procReader reads richer per-PID signals from a /proc filesystem rooted at
@@ -37,8 +39,9 @@ func (p procReader) comm(pid int) string {
 	return strings.TrimSpace(string(data))
 }
 
-// argv returns the process arguments as separate elements. /proc/<pid>/cmdline
-// is NUL-separated with a trailing NUL; kernel threads have an empty cmdline.
+// argv returns the process arguments as separate elements, credentials masked
+// (#608). /proc/<pid>/cmdline is NUL-separated with a trailing NUL; kernel
+// threads have an empty cmdline.
 func (p procReader) argv(pid int) []string {
 	data, err := os.ReadFile(p.file(pid, "cmdline"))
 	if err != nil || len(data) == 0 {
@@ -51,7 +54,7 @@ func (p procReader) argv(pid int) []string {
 			args = append(args, string(arg))
 		}
 	}
-	return args
+	return secretmask.Argv(args)
 }
 
 // commandLine returns the full argv joined by spaces — the human-readable form,

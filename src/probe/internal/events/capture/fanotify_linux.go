@@ -116,9 +116,8 @@ func (r *Runner) flushListings(now time.Time) {
 	}
 }
 
-// markEvents is the mask every watch path is marked with. FAN_ONDIR makes a
-// readdir post FAN_ACCESS on the directory: a walk (find, a media scan) can
-// wake a pool without reading a single file (#613). listings.go throttles them.
+// UNVALIDATED(#620): A busy directory walk can overflow the kernel queue before
+// listing batching runs, losing events needed for wake attribution.
 const markEvents = unix.FAN_ACCESS | unix.FAN_MODIFY | unix.FAN_CLOSE_WRITE | unix.FAN_ONDIR
 
 // applyPaths marks each path on the fanotify fd, at Run start.

@@ -181,7 +181,7 @@
 - name: Maxtor DiamondMax 16
   match: Maxtor 4(R0[68]0[JL]0|R1[26]0L0|A160J0|R120L4)
 - name: Maxtor DiamondMax 4320 Ultra ATA
-  match: Maxtor (91728D8|91512D7|91303D6|91080D5|90845D4|90645D3|90648D[34]|90432D2)
+  match: Maxtor (91728D8|91512D7|91303D6|91080D5|90845D4|90645D3|90648D[34]|90432D[23])
 - name: Maxtor DiamondMax 17 VL
   match: Maxtor 9(0431U1|0641U2|0871U2|1301U3|1741U4)
 - name: Maxtor DiamondMax 20 VL
@@ -528,8 +528,12 @@
   match: TOSHIBA DT01ACA(025|032|050|075|100|150|200|300)
 - name: Toshiba 3.5" DT02 series Desktop HDD
   match: TOSHIBA DT02A(BA[246]|CA2)00
+- name: Toshiba E300
+  match: TOSHIBA HDWA1[123]0
 - name: Toshiba N300/MN NAS HDD
   match: TOSHIBA HDW([GNQ]1[468]0|G(4[48]0|7[468]0|11A|21[CE]|31[EG]|51[CEGJ]|62[AC]|71A))([EUX]ZS[TV][AC])?|TOSHIBA MN(04ACA400|06ACA([68]00|10T)|07ACA1[24]T|08ACA1[46]T|10ADA(400E|[68]00|10T)S)
+- name: Toshiba N300 Pro
+  match: TOSHIBA HDWG(740(UZSV|XZST)D|(760|780|71A|51C|81E|81G|81J|82A|82C|82E)(UZSV|XZST)B)
 - name: Toshiba P300 (CMR)
   match: TOSHIBA HDWD1(05|10|20|30)
 - name: Toshiba P300 (SMR)
@@ -602,6 +606,8 @@
   match: ST(500|1000)LM0(00|14)-.*
 - name: Seagate Medalist 1010, 1720, 1721, 2120, 3230 and 4340
   match: ST3(1010|1720|1721|2120|3230|4340)A
+- name: Seagate Medalist 1012, 1722, 2122, 3232, and 4342
+  match: ST3(101|172|212|323|434)2A
 - name: Seagate Medalist 2110, 3221, 4321, 6531, and 8641
   match: ST3(2110|3221|4321|6531|8641)A
 - name: Seagate U4
@@ -735,7 +741,7 @@
 - name: Seagate Exos X16
   match: ST1[0246]000NM00[13]G-.*
 - name: Seagate Exos X18
-  match: ST1(0000NM0(18|20)G|[2468]000NM00[012]J)-.*|OOS14000G
+  match: ST1(0000NM0(18|20)G|[2468]000NM00[012]J)-.*|OOS1[24]000G
 - name: Seagate Exos X20/X22
   match: ST(16|18|20)000NM00[0347]D-.*|ST(16|2[02])000NM00[014]E-.*|OOS20000G
 - name: Seagate Exos X24
@@ -887,7 +893,7 @@
 - name: Western Digital Scorpio Serial ATA
   match: WDC WD(4|6|8|10|12|16|25)00BEAS-.*
 - name: Western Digital Scorpio Blue Serial ATA
-  match: WDC WD((4|6|8|10|12|16|25|32)00BEVS|(8|12|16|25|32|40|50|64)00BEVT|7500KEVT|10TEVT)-.*
+  match: WDC WD((4|6|8|10|12|16|25|32)00BEVS|(8|12|16|25|32|40|50|64)00B[EV]VT|7500KEVT|10TEVT)-.*
 - name: Western Digital Scorpio Blue Serial ATA (AF)
   match: WDC WD((16|25|32|50|64|75)00BPVT|10[JT]PVT)-.*
 - name: Western Digital Scorpio Black

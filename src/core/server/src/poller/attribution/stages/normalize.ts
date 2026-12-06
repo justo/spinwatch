@@ -3,6 +3,7 @@
 
 import type { ProbeEvent } from '../../probe-client';
 import type { NormalizedEvent, PipelineContext } from '../pipeline';
+import { maskCommandLine } from '../../../secretMask';
 import { resolveDataset } from '../dataset';
 
 export function normalize(events: ProbeEvent[], ctx: PipelineContext): NormalizedEvent[] {
@@ -19,7 +20,7 @@ export function normalize(events: ProbeEvent[], ctx: PipelineContext): Normalize
 		dirs: e.op === 'list' ? (e.dirs ?? 1) : 0,
 		atUnix: Math.floor(new Date(e.at).getTime() / 1000),
 		dataset: resolveDataset(e.path, ctx.mountTable),
-		commandLine: e.command_line ?? '',
+		commandLine: maskCommandLine(e.command_line ?? ''),
 		executable: e.executable ?? '',
 		parentPid: e.parent_pid ?? 0,
 		parentProcess: e.parent_process ?? '',
