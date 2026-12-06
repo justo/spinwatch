@@ -232,7 +232,7 @@ func TestServer_OverSocket_MissingZpoolEntersDiagnosticMode(t *testing.T) {
 
 	// Liveness stays up; the verdict does not.
 	if code := getJSON(t, client, "/health", nil); code != http.StatusOK {
-		t.Error("/health must stay 200 — an orchestrator would restart the container")
+		t.Error("/health must stay 200 — the container is up and explaining the fault")
 	}
 
 	// /info keeps answering in diagnostic mode: the web poll loop stamps contact

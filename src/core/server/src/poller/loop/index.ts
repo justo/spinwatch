@@ -8,8 +8,9 @@
 // and prune schedules until stop() clears them.
 
 import type { Database } from 'bun:sqlite';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EventStream } from '../../stream';
-import { ProbeHttpError } from '../probe-client';
+import { DEFAULT_REQUEST_TIMEOUT_MS, ProbeHttpError } from '../probe-client';
 import type { ProbeClient, Drive, ProbeInfo } from '../probe-client';
 import { StateTracker, type Transition } from '../state-machine';
 import { selectPrimary } from '../attribution';
@@ -70,7 +71,7 @@ import { createPlatterRecorder } from './platter-io';
 import { clampPlatterRetentionDays, PLATTER_BUCKET_SECONDS, prunePlatterIo } from '../../db/queries/platterIo';
 import { POWER_POLL_SINCE_KEY, prunePowerPolls, recordPowerPoll } from '../../db/queries/powerPolls';
 import { attachSmbSample, sampleSmbSessions } from './smb-sessions';
-import { poolKeyOf, sleep, unixSeconds, waitForProbe, wakeStreamPayload } from './util';
+import { poolKeyOf, sleep, trackProbeRequests, unixSeconds, waitForProbe, wakeStreamPayload } from './util';
 
 // The probe's 503 bodies for a first read still running: not yet, not failed.
 const PROBE_NOT_READY = new Set([
@@ -97,6 +98,8 @@ export type PollerOptions = {
 	// POLL_INTERVAL_SECONDS env override; 0/undef = use DB config.
 	intervalOverrideSeconds?: number;
 	log?: Logger;
+	// Test seam: replaces STEP_MARGIN_MS.
+	stepMarginMs?: number;
 };
 
 export type PollerHandle = {
@@ -111,11 +114,46 @@ export type PollerHandle = {
 	renewSession: () => void;
 	// The interval ticks are scheduled on, honouring POLL_INTERVAL_SECONDS.
 	pollIntervalSeconds: () => number;
+	// What /health judges the loop by (#623): the in-process heartbeat, not a read of the database.
+	health: () => PollerHealth;
 };
 
+export type PollerHealth = {
+	// All times here are performance.now() readings: a wall-clock step must not move health.
+	// null until the first check or beat.
+	lastBeatAt: number | null;
+	// The most recent beat's database write threw.
+	writeFailing: boolean;
+	// Three ping intervals.
+	staleAfterMs: number;
+	// When the loop must next have finished a step (a startup retry, a probe request, the wait for a tick), pass or fail.
+	progressDueAt: number;
+};
+
+const STALE_AFTER_BEATS = 3;
+export const STARTUP_GRACE_MS = 5 * 60_000;
+// Added to the probe client's enforced request timeout: the local work between two requests.
+export const STEP_MARGIN_MS = 60_000;
+
 export function startPoller(opts: PollerOptions): PollerHandle {
-	const { db, stream, probe } = opts;
+	const { db, stream } = opts;
 	const log = opts.log ?? defaultLogger;
+
+	let lastBeatAt: number | null = null;
+	let writeFailing = false;
+	let staleAfterMs = STALE_AFTER_BEATS * CONFIG_DEFAULTS.pingIntervalSeconds * 1_000;
+	let progressDueAt = performance.now() + STARTUP_GRACE_MS;
+	const stepBudgetMs =
+		(opts.probe.requestTimeoutMs?.() ?? DEFAULT_REQUEST_TIMEOUT_MS) + (opts.stepMarginMs ?? STEP_MARGIN_MS);
+	const expectProgressWithin = (ms: number) => {
+		progressDueAt = performance.now() + ms;
+	};
+	const tickScope = new AsyncLocalStorage<true>();
+	const probe = trackProbeRequests(
+		opts.probe,
+		() => tickScope.getStore() === true,
+		() => expectProgressWithin(stepBudgetMs),
+	);
 
 	const ac = new AbortController();
 	const tracker = new StateTracker();
@@ -185,16 +223,24 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// takes the whole process down, and on restart every drive's first
 	// observation has `from === ''`, which is not a wake — so a crash mid-wake
 	// loses that wake permanently rather than retrying it.
+	const runTick = () =>
+		tickScope.run(true, () => {
+			expectProgressWithin(stepBudgetMs);
+			return tick();
+		});
+
 	const schedulePoll = () => {
 		if (stopped) return;
+		const waitMs = pollIntervalSec() * 1_000;
+		expectProgressWithin(waitMs + stepBudgetMs);
 		pollTimer = setTimeout(async () => {
 			try {
-				await tick();
+				await runTick();
 			} catch (e) {
 				log.error('poll tick failed', { err: errString(e) });
 			}
 			schedulePoll();
-		}, pollIntervalSec() * 1_000);
+		}, waitMs);
 	};
 
 	// The alert engine matches the poll interval but is independent of the poll
@@ -210,6 +256,34 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			}
 			scheduleAlerts();
 		}, pollIntervalSec() * 1_000);
+	};
+
+	const pingSeconds = (): number => {
+		let seconds: number = CONFIG_DEFAULTS.pingIntervalSeconds;
+		try {
+			seconds = readConfig(db).pingIntervalSeconds;
+		} catch {
+			/* DB may be closing; keep beating at the default */
+		}
+		staleAfterMs = STALE_AFTER_BEATS * seconds * 1_000;
+		return seconds;
+	};
+
+	// Until the first tick completes there is no heartbeat, and stamping daemon_status
+	// early would show the daemon online with the probe down. This write touches no row,
+	// so a read-only or locked database still fails here.
+	let startupCheckTimer: ReturnType<typeof setTimeout> | null = null;
+	const scheduleStartupCheck = () => {
+		if (stopped) return;
+		try {
+			db.prepare('UPDATE daemon_status SET last_ping = last_ping WHERE id = 1').run();
+			lastBeatAt = performance.now();
+			writeFailing = false;
+		} catch (e) {
+			writeFailing = true;
+			log.warn('startup database write check failed', { err: errString(e) });
+		}
+		startupCheckTimer = setTimeout(scheduleStartupCheck, pingSeconds() * 1_000);
 	};
 
 	// Re-read each beat, like schedulePoll, so a Settings change applies from the next beat without a restart.
@@ -236,20 +310,17 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				// never observed. (daemon_status above still stamps — the poll loop
 				// genuinely *is* running, which is what the System page reports.)
 				if (sessionId !== null && compat.recording) touchSession(db, sessionId);
+				lastBeatAt = performance.now();
+				writeFailing = false;
 			} catch (e) {
+				writeFailing = true;
 				log.warn('heartbeat write failed', { err: errString(e) });
 			}
 		};
 		const beat = () => {
 			if (stopped) return;
 			stamp();
-			let seconds: number = CONFIG_DEFAULTS.pingIntervalSeconds;
-			try {
-				seconds = readConfig(db).pingIntervalSeconds;
-			} catch {
-				/* DB may be closing; keep beating at the default */
-			}
-			pingTimer = setTimeout(beat, seconds * 1_000);
+			pingTimer = setTimeout(beat, pingSeconds() * 1_000);
 		};
 		beat();
 	};
@@ -922,13 +993,14 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			// successful tick is about to erase.
 			scheduleAlerts();
 
-			await waitForProbe(probe, ac.signal, log);
+			scheduleStartupCheck();
+			await waitForProbe(probe, ac.signal, log, retryInMs => expectProgressWithin(retryInMs + stepBudgetMs));
 			if (ac.signal.aborted) return;
 
 			// First tick runs immediately so initial state is recorded without
 			// waiting a full interval.
 			try {
-				await tick();
+				await runTick();
 			} catch (e) {
 				log.error('first poll tick failed; the loop will retry', { err: errString(e) });
 			}
@@ -956,6 +1028,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				log,
 			});
 
+			if (startupCheckTimer) clearTimeout(startupCheckTimer);
+			startupCheckTimer = null;
 			schedulePoll();
 			schedulePing();
 			schedulePrune();
@@ -992,6 +1066,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		if (pingTimer) clearTimeout(pingTimer);
 		if (pruneTimer) clearInterval(pruneTimer);
 		if (alertsTimer) clearTimeout(alertsTimer);
+		if (startupCheckTimer) clearTimeout(startupCheckTimer);
+		startupCheckTimer = null;
 		pollTimer = pingTimer = pruneTimer = alertsTimer = null;
 		// Stamp a precise ended_at so coverage ends exactly here rather than at the
 		// last heartbeat.
@@ -1016,7 +1092,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 	};
 
-	return { stop, started, renewSession, pollIntervalSeconds: pollIntervalSec };
+	const health = (): PollerHealth => ({ lastBeatAt, writeFailing, staleAfterMs, progressDueAt });
+
+	return { stop, started, renewSession, pollIntervalSeconds: pollIntervalSec, health };
 }
 
 export { sleep };
