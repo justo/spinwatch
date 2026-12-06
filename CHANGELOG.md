@@ -7,36 +7,39 @@ section into the GitHub Release. How: [docs/RELEASING.md](docs/RELEASING.md#rele
 
 ## 0.0.3 — 2026-12-06
 
-You can browse older wakes by pool, see when a drive may be missing its standby
-timer, and preview a diagnostic report before sharing it.
+SpinWatch masks recognized credentials in captured command lines and lets you
+browse older wakes by pool. The Dashboard warns when something may be resetting
+a drive's idle timer.
 
 ### Features
 
 - On Events, filter wakes by pool and select **Load more** to reach older
   history. (#635)
-- The Dashboard warns when a drive stays spinning past its configured HDD
-  Standby time without platter I/O. The warning links to Sleep inspection and
-  to the spin-down patch where it applies. (#633)
+- When a drive stays spinning past its HDD Standby time without platter I/O,
+  the Dashboard flags possible idle timer resets. The warning links to Sleep
+  inspection and, where it applies, the spin-down patch. (#633)
 - Directory browsing and scans can now be tracked as wake activity. Directory
   counts appear on Events, the timeline and process views. (#621)
 - **Settings → Diagnostics** lets you choose, preview and download a report.
   The default uses labels in place of system identifiers and leaves out command
   lines and raw log text. Check the preview before sharing a report with
   **Real names** enabled. (#601)
-- Choose and reorder Dashboard cards, including live power and standby savings,
-  and set which pool timelines to show. Your settings follow you between
-  browsers. (#606, #612)
+- Open the Dashboard gear to choose and reorder cards, including **Live power**
+  and **Power saved**, and set which pools and tracks to show. Dashboard
+  settings follow you between browsers and are separate from Timeline
+  settings. (#606, #612)
 - The Power page separates totals for monitored hard drives from per-drive
   figures and shows how many drives contribute to each power total. (#604)
 - The timeline detail panel shows the app, container, image and runtime for
   containerized processes. Select the name at the top to open the full
-  details. (#603, #607)
+  details. Find the apps, shares and tasks configured on a dataset in Sleep
+  inspection. (#603, #607)
 
 ### Fixes
 
 - Failed page loads offer **Retry**, a failed refresh keeps the last loaded
-  data, and failed actions show an error. **Clear** is the new label for
-  dismissing an alert. (#638)
+  data, and failed actions show an error. The alert button previously called
+  **Acknowledge** is now **Clear alert**. (#638)
 - An unreadable pool keeps its last known health and maintenance history, so a
   missed read no longer clears a degraded-pool alert. A hung host command no
   longer stalls the pool status response. (#621)
@@ -52,7 +55,8 @@ timer, and preview a diagnostic report before sharing it.
 - SpinWatch now masks recognized credentials in captured process command lines,
   TrueNAS cron commands and existing database records. Previously, credentials
   in those commands could be visible to anyone with access to the relevant
-  SpinWatch pages, database backups or exports. (#609)
+  SpinWatch pages, database backups or exports. Process entries that differed
+  only by a masked credential are merged. (#609)
 
 ### Drive database
 
@@ -62,16 +66,19 @@ timer, and preview a diagnostic report before sharing it.
 ### Upgrade notes
 
 - Update core and probe together. If you update the images separately, update
-  core first. Older core images can count directory listings as writes and
-  raise a false pool-health alert. (#621)
+  core first. An older core can count directory listings as writes. It can also
+  raise a false critical alert for a pool the probe could not read. (#621)
 - The upgrade automatically backs up and migrates the database. To return to
   0.0.2, restore the pre-upgrade backup. This discards activity recorded since
-  the upgrade and can restore unmasked credentials. Older backups and exports
-  can still contain those credentials. [Rollback steps](https://github.com/justo/spinwatch/blob/develop/docs/RELEASING.md#rolling-back). (#606, #609, #621, #635)
-- The containers now report unhealthy if the probe stops responding or core
-  stalls or cannot write to its database. TrueNAS can show **Deploying** while
-  an unhealthy container is still running. Check the container logs for the
-  cause. (#634)
+  the upgrade and can restore unmasked credentials. (#606, #609, #621, #635)
+  [Rollback steps](https://github.com/justo/spinwatch/blob/a0f8dfbf522944f601f90b97ea1b93bd95bbddca/docs/RELEASING.md#rolling-back)
+- The pre-upgrade backup and earlier backups and exports can contain unmasked
+  credentials. Keep the rollback backup until you've verified the upgrade,
+  then remove copies you no longer need. (#609)
+- The probe reports unhealthy if it stops responding. Core reports unhealthy if
+  its poll loop stalls or a database write fails. TrueNAS can show the app as
+  **Deploying** while an unhealthy container is still running. The restart
+  policy acts on container exit. Check the container logs for the cause. (#634)
 
 ## 0.0.2 — 2026-11-28
 
