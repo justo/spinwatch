@@ -162,7 +162,9 @@ describe('the consolidated baseline', () => {
 			'idx_wake_attributions_identity_id',
 			'idx_wake_attributions_primary_window',
 			'idx_wake_event_disks_disk',
+			'idx_wake_events_pool_woken_id',
 			'idx_wake_events_woken',
+			'idx_wake_events_woken_id',
 		]);
 	});
 
@@ -328,8 +330,8 @@ describe('migration 12: recompute tiers (#396)', () => {
 	});
 });
 
-describe('migration 29: directory listing counts (#613)', () => {
-	const addDirCount = migrations.find(m => m.id === 29)!;
+describe('migration 30: directory listing counts (#613)', () => {
+	const addDirCount = migrations.find(m => m.id === 30)!;
 
 	test('a fresh database has dir_count on both tables', () => {
 		const db = openMemoryDb();
@@ -342,14 +344,12 @@ describe('migration 29: directory listing counts (#613)', () => {
 		expect(() => addDirCount.up(db)).not.toThrow();
 	});
 
-	// Upgrade from schema 28 (mask already applied): existing rows must take the
-	// default, not block the ALTER.
-	test('backfills dir_count = 0 on rows written before it', () => {
+	test('backfills dir_count = 0 when upgrading from the paging migration', () => {
 		const db = new Database(':memory:');
 		db.exec('PRAGMA foreign_keys = ON');
 		runMigrations(
 			db,
-			migrations.filter(m => m.id < 29),
+			migrations.filter(m => m.id < 30),
 		);
 		expect(hasColumn(db, 'wake_attributions', 'dir_count')).toBe(false);
 		const wakeEventId = Number(
@@ -369,7 +369,7 @@ describe('migration 29: directory listing counts (#613)', () => {
 
 		expect(db.prepare('SELECT dir_count FROM wake_attributions').get()).toEqual({ dir_count: 0 });
 		expect(db.prepare('SELECT dir_count FROM io_sessions').get()).toEqual({ dir_count: 0 });
-		expect(db.prepare('SELECT name FROM schema_migrations WHERE id = 29').get()).toEqual({
+		expect(db.prepare('SELECT name FROM schema_migrations WHERE id = 30').get()).toEqual({
 			name: 'directory listing counts (#613)',
 		});
 	});

@@ -35,7 +35,7 @@ test('migration 28 merges identities that differed only by a secret, keeping the
 	const second = upsertIdentity(db, fields('fictional-sync --password=two /mnt/a'), 300);
 	const plain = upsertIdentity(db, fields('fictional-sync /mnt/a'), 200);
 	// Seed the wake row by hand at the column set schema 27 actually has: migration 28
-	// masks before dir_count (migration 29) exists, so insertWake's current shape cannot.
+	// masks before dir_count (migration 30) exists, so insertWake's current shape cannot.
 	const wakeEventId = Number(db.run("INSERT INTO wake_events (woken_at, pool) VALUES (300, 'pool2')").lastInsertRowid);
 	db.run(
 		`INSERT INTO wake_attributions

@@ -72,13 +72,13 @@ On wake detection at time T:
 - Non-rotational devices are excluded automatically.
 - A pool can be switched off on the Settings page (#143). Core stores it in `disabled_pools` and names it on every poll as `GET /drives?exclude_pools=<a,b>`, so the probe sends its drives nothing; core also drops them from the answer, for a probe that predates the parameter. A switched-off pool is out of `monitoredPools()` (so every pool-scoped alert), `/api/disks`, `drive_vanished` and the continuous sampler. Its members get an `UNMONITORED` state row at the moment it is switched off, so the gap draws as NO DATA rather than the last real state stretched across it. SSD-only pools are listed but can never be switched on.
 - The probe listens immediately and never waits on discovery. Until middlewared first answers, functional endpoints return `503 discovery pending` (and `/info` reports `discovery.pending`) rather than an empty result core would read as every drive vanishing.
-- If there are still no pool members 90 s after startup, a failing `monitored_devices` check puts the probe in [diagnostic mode](#diagnostic-mode). It is withdrawn when members appear, so a late key or a newly imported pool needs no restart.
+- If there are still no pool members 90 s after startup, a failing `monitored_devices` check puts the probe in diagnostic mode. It is withdrawn when members appear, so a late key or a newly imported pool needs no restart.
 
 ---
 
 ## Probe API
 
-Served over Unix socket at `/run/spinwatch/probe.sock`. All responses `application/json`, except `GET /health`, which has no body.
+The [Probe OpenAPI spec](../src/probe/openapi.yaml) documents routes, authentication, and response formats. The probe serves the API over a Unix socket at `/run/spinwatch/probe.sock`.
 
 If `DEBUG_PORT` and `API_KEY` are both set, the full API is also served over TCP on that port — authenticated with that key (`Authorization: Bearer <key>` or `X-API-Key: <key>`). `/health` is always exempt from auth. With `DEBUG_PORT` set and no `API_KEY` the port is not opened, and the probe logs why (#480).
 
@@ -169,7 +169,7 @@ unreadable output) is never retried and leaves `epc` absent.
 
 Query the sliding event window around a wake time.
 
-**Query params:** `woken_at` (unix timestamp, required) · `window_seconds` (default 30, capped at 300) · `paths` (comma-separated mount point prefixes)
+**Query params:** `woken_at` (unix timestamp, required) · `window_seconds` (default 30, capped at 300) · `paths` (repeat for each mount point prefix; omit to return no events)
 
 ```json
 [
@@ -330,7 +330,9 @@ When a core dependency fails preflight the probe boots without running discovery
 { "error": "unmet dependencies", "detail": "the probe is running in diagnostic mode; see GET /diagnostics", "failed_checks": ["zfs"] }
 ```
 
-`/health`, `/info`, `/metrics`, `/diagnostics`, `/loglevel` and `PUT /platform/credential` keep serving — they are exactly what an operator needs when the probe is broken. The alternative to a 503 is worse than useless: with the sensors stopped, every one of those endpoints would return a well-formed *empty* result that no caller can distinguish from a NAS whose drives are all asleep and behaving.
+`/health`, `/info`, `/metrics`, `/diagnostics`, `/loglevel`, `GET /diskstats/query` and `PUT /platform/credential` keep serving — they are exactly what an operator needs when the probe is broken. The alternative to a 503 is worse than useless: with the sensors stopped, every one of those endpoints would return a well-formed *empty* result that no caller can distinguish from a NAS whose drives are all asleep and behaving.
+
+## Probe compatibility
 
 ### Supported TrueNAS releases
 
@@ -367,7 +369,7 @@ Base path `/api/`. Exposed on host port (default 7070).
 | GET | `/api/disks` | Active disks with current state + stats |
 | GET | `/api/disks/:id` | Single disk |
 | GET | `/api/timeline/states` | Power state history as tiles (`disks`, `from`, `to`, `tile`; #462) |
-| GET | `/api/events` | Wake events, most recent first, primary attribution inlined |
+| GET | `/api/events` | Wake events, newest first (`woken_at DESC, id DESC`, so wakes in one second keep a stable order), primary attribution inlined. The body is a bare JSON array. Filters: `disk_id`, `pool` (exact match), `from`, `to`; `limit` 1–500, default 50. Pages by keyset: send `before` as the previous response's `X-Next-Cursor` header (`<woken_at>:<id>`); the header is absent on the last page. Any malformed `before` is 400: empty, not `digits:digits`, or a number past 2^53 (#630) |
 | GET | `/api/events/:id` | Single wake event |
 | GET | `/api/events/:id/attributions` | All attributions for a wake |
 | GET | `/api/events/:id/smb` | SMB clients Samba held when the wake was detected — point-in-time enrichment, `sampled: false` when no sample was taken (#239) |

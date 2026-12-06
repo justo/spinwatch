@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
+import { Link } from 'react-router';
 import { useShallow } from 'zustand/shallow';
 import { useStore, selectAlerts } from '../store';
-import { api, type AlertSeverity } from '../api';
+import { api, type Alert, type AlertSeverity } from '../api';
 import { CloseButton } from './ui/CloseButton';
 
 function AlertIcon({ tone }: { tone: AlertSeverity }) {
@@ -52,6 +53,22 @@ function ago(unixSeconds: number): string {
 	return `${Math.floor(h / 24)}d ago`;
 }
 
+function TimerResetLinks({ alert }: { alert: Alert }) {
+	if (alert.rule !== 'timer_reset' || alert.disk_id === null) return null;
+	return (
+		<>
+			{' '}
+			<Link to={`/inspection#disk-${alert.disk_id}-timer_reset`}>Sleep inspection</Link>
+			{alert.context?.remedy === 'truenas-spindown' && (
+				<>
+					{' · '}
+					<Link to="/changes#truenas-spindown">Spin-down patch</Link>
+				</>
+			)}
+		</>
+	);
+}
+
 export function AlertList() {
 	const alerts = useStore(useShallow(selectAlerts));
 
@@ -73,7 +90,12 @@ export function AlertList() {
 					<AlertIcon tone={a.severity} />
 					<div className="sw-alert__body">
 						<div className="sw-alert__title">{a.title}</div>
-						{a.detail != null && <div className="sw-alert__det">{a.detail}</div>}
+						{a.detail != null && (
+							<div className="sw-alert__det">
+								{a.detail}
+								<TimerResetLinks alert={a} />
+							</div>
+						)}
 					</div>
 					<div className="sw-alert__side">
 						<div className="sw-alert__ts">{ago(a.raised_at)}</div>

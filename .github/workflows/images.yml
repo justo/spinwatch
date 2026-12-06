@@ -99,6 +99,17 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
+      - uses: actions/setup-go@v6
+        if: matrix.name == 'probe'
+        with:
+          go-version-file: src/probe/go.mod
+          cache-dependency-path: src/probe/go.sum
+
+      - name: Check the Probe API spec
+        if: matrix.name == 'probe'
+        working-directory: src/probe
+        run: go test ./internal/server -run '^TestOpenAPI' -count=1
+
       - uses: docker/setup-buildx-action@v4
 
       # Everything here is read from the checked-out tree, not from `github.sha`:

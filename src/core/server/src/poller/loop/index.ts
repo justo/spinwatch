@@ -159,7 +159,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 	const watchPoolState = createPoolStateWatch(() => {
 		try {
-			runAlertRules(db, { stream, log });
+			runAlertRules(db, { stream, log, pollIntervalSeconds: pollIntervalSec() });
 		} catch (e) {
 			log.warn('alert rule pass failed', { err: errString(e) });
 		}
@@ -205,7 +205,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		if (stopped) return;
 		alertsTimer = setTimeout(() => {
 			try {
-				runAlertRules(db, { stream, log });
+				runAlertRules(db, { stream, log, pollIntervalSeconds: pollIntervalSec() });
 			} catch (e) {
 				log.warn('alert rule pass failed', { err: errString(e) });
 			}

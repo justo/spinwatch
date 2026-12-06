@@ -64,7 +64,7 @@ probe  (privileged)     CAP_SYS_ADMIN + CAP_SYS_RAWIO + CAP_SYS_PTRACE + apparmo
 core   (unprivileged)   poll loop + SQLite + REST/SSE + UI static files
 ```
 
-`probe` exposes `GET /drives`, `GET /events/query`, `GET /info`, `GET /health` over a Unix socket. `core` owns the poll loop, SQLite, browser API, and UI static files. See `docs/REQUIREMENTS.md` for the full API spec.
+`probe` exposes `GET /drives`, `GET /events/query`, `GET /info`, `GET /health` over a Unix socket. `core` owns the poll loop, SQLite, browser API, and UI static files. See `src/probe/openapi.yaml` for the Probe API spec.
 
 ## Issue tracking
 

@@ -5,6 +5,7 @@ import { api } from '../api';
 import { Badge } from '../components/ui/Badge';
 import { CheckRow } from '../components/inspection/CheckRow';
 import { fmtDatetime, useTimeFormat } from '../hooks/useTimeFormat';
+import { useScrollToHash } from '../hooks/useScrollToHash';
 
 const TIER: Record<string, string> = {
 	spinning: 'Spinning',
@@ -65,7 +66,7 @@ function DiskSection({ disk }: { disk: InspectionDisk }) {
 			<DiskChanges disk={disk} />
 			<ul className="sw-insp__list">
 				{disk.checks.map(c => (
-					<CheckRow key={c.id} check={c} />
+					<CheckRow key={c.id} check={c} id={`disk-${disk.disk_id}-${c.id}`} />
 				))}
 			</ul>
 		</details>
@@ -105,6 +106,7 @@ function PoolCard({ pool }: { pool: InspectionPool }) {
 export default function Inspection() {
 	const [data, setData] = useState<SleepInspection | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	useScrollToHash(data !== null);
 
 	useEffect(() => {
 		api

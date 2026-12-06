@@ -6,7 +6,7 @@ import { getPlatformCredentialInfo } from '../db/queries/platformCredential';
 import { getRemedyManaged } from '../db/queries/remedyManaged';
 import { readRemedyStatuses } from '../db/queries/remedyStatus';
 import { getRemedyWriteKeyInfo } from '../db/queries/remedyWriteKey';
-import { monitoredMembers, observeMembersTimerReset } from '../inspection';
+import { type InspectionMember, monitoredMembers, observeMembersTimerReset } from '../inspection';
 import { driveTimer, elapsed, type TimerResetObservation } from '../inspection/timerReset';
 import { ALWAYS_ON } from '../poller/alerts/rules/standbyDisabled';
 import { probeIsRecordingAt } from '../presence';
@@ -35,6 +35,19 @@ function evidenceSummary(o: TimerResetObservation): string {
 	return `Spinning with no I/O for ${s.truncated ? 'at least ' : ''}${elapsed(s.seconds)} (${elapsed(o.timerSeconds)} timer)`;
 }
 
+export function timerResetEvidence(m: InspectionMember, pool: string, o: TimerResetObservation): TimerResetEvidence {
+	return {
+		kind: 'timer_reset',
+		diskId: m.diskId,
+		disk: m.name,
+		pool,
+		model: m.model,
+		outcome: o.outcome,
+		qualifyingSeconds: o.qualifying[0]?.seconds ?? null,
+		summary: evidenceSummary(o),
+	};
+}
+
 export function gatherEvidence(db: Database, now: number, pollIntervalSeconds?: number): TimerResetEvidence[] {
 	const config = getConfig(db);
 	const recording = probeIsRecordingAt(config, now);
@@ -42,19 +55,7 @@ export function gatherEvidence(db: Database, now: number, pollIntervalSeconds?: 
 	const observed = observeMembersTimerReset(db, members, now, { pollIntervalSeconds, recording, config });
 	return members.flatMap((m): TimerResetEvidence[] => {
 		const o = observed.get(m.diskId);
-		if (!o) return [];
-		return [
-			{
-				kind: 'timer_reset',
-				diskId: m.diskId,
-				disk: m.name,
-				pool: m.pool,
-				model: m.model,
-				outcome: o.outcome,
-				qualifyingSeconds: o.qualifying.length > 0 ? (o.longestQuiet?.seconds ?? null) : null,
-				summary: evidenceSummary(o),
-			},
-		];
+		return o ? [timerResetEvidence(m, m.pool, o)] : [];
 	});
 }
 

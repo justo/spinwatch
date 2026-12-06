@@ -151,7 +151,7 @@ The core service reports it via `/api/system`
 
 ## Deploying to the NAS
 
-See [the README](../README.md#deploying-to-truenas-scale). In short: TrueNAS pulls
+See [the README](../README.md#install). In short: TrueNAS pulls
 from GHCR, and you redeploy from the Apps UI to pick up a new build.
 
 ### Which compose file the app actually runs
@@ -197,8 +197,9 @@ question does not arise.
 Set `SPINWATCH_TAG` to the `sha-<short>` (or `X.Y.Z`) tag of a known-good build
 and redeploy. This pins both images; unset it to return to tracking `latest`.
 
-The same pair runs a branch build on a test host: dispatch **Actions → Build
-dev images** with the branch, then set `SPINWATCH_PACKAGE_SUFFIX=-dev` and
+The same pair runs a branch build on a test host: dispatch
+[**Deploy dev images**](../.github/workflows/dev-image.yml) with the branch,
+then set `SPINWATCH_PACKAGE_SUFFIX=-dev` and
 `SPINWATCH_TAG=dev`. `dev` moves to every dispatch, whichever branch it built, so
 a redeploy picks up the latest one; set a `sha-<short>` from the run summary
 instead to pin. `-dev` packages never carry `latest`, `edge` or a version, so the tag is
