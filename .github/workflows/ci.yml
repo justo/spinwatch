@@ -75,6 +75,8 @@ jobs:
             tasks: hdddb:build server:build server:test
           - component: ui
             tasks: ui:lint ui:build ui:test
+          - component: e2e
+            tasks: ui:e2e
     steps:
       - uses: actions/checkout@v7
         with:
@@ -95,6 +97,11 @@ jobs:
         working-directory: src/core
         run: bun install --frozen-lockfile
 
+      - name: Install Chromium
+        if: matrix.component == 'e2e'
+        working-directory: src/core/ui
+        run: bunx playwright install chromium --with-deps --no-shell
+
       - name: ${{ matrix.tasks }}
         run: |
           for t in ${{ matrix.tasks }}; do
@@ -102,6 +109,15 @@ jobs:
             task "$t"
             echo "::endgroup::"
           done
+
+      - name: Upload Playwright failure traces
+        if: failure() && matrix.component == 'e2e'
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-results
+          path: src/core/ui/test-results
+          retention-days: 7
+          if-no-files-found: ignore
 
   validation:
     name: validation markers

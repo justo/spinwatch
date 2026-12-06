@@ -13,7 +13,8 @@ bun run test:e2e          # run all checks (auto-starts `bun run dev`)
 ```
 
 `playwright.config.ts` starts the dev server itself (`webServer`) and reuses one if
-already running locally.
+already running locally. CI runs it as the `core (e2e)` job (`task ui:e2e`), after
+`playwright install chromium`; a failing or flaky spec fails the release.
 
 ## How it works
 

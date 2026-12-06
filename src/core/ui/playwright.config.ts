@@ -15,12 +15,12 @@ export default defineConfig({
 	testMatch: '**/*.pw.ts',
 	fullyParallel: true,
 	forbidOnly: !!process.env.CI,
-	retries: process.env.CI ? 1 : 0,
+	retries: 0,
 	reporter: process.env.CI ? 'line' : 'list',
 	use: {
 		baseURL: 'http://localhost:5173',
 		viewport: { width: 1000, height: 900 },
-		trace: 'on-first-retry',
+		trace: process.env.CI ? 'retain-on-failure' : 'off',
 		// Resolve a baked/cached Chromium instead of a `playwright install` download.
 		launchOptions: { executablePath: resolveChromium(), args: ['--no-sandbox'] },
 	},
