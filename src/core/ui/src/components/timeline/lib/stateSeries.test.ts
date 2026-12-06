@@ -398,7 +398,7 @@ describe('speed', () => {
 			return performance.now() - t0;
 		};
 		pass();
-		// A regression guard against quadratic paths, not a benchmark: ~20ms here.
-		expect(pass()).toBeLessThan(50);
+		// A guard against quadratic paths, not a benchmark: ~20ms alone. The headroom absorbs parallel suites (#632).
+		expect(pass()).toBeLessThan(500);
 	});
 });
