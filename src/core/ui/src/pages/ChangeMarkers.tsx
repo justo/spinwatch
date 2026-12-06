@@ -32,8 +32,9 @@ export default function ChangeMarkers() {
 	};
 
 	const [deleting, setDeleting] = useState<ChangeMarker | null>(null);
+	const [removing, setRemoving] = useState(false);
 	async function remove(m: ChangeMarker) {
-		setDeleting(null);
+		setRemoving(true);
 		setDeleteError(false);
 		try {
 			await api.deleteChangeMarker(m.id);
@@ -41,6 +42,9 @@ export default function ChangeMarkers() {
 			retry();
 		} catch {
 			setDeleteError(true);
+		} finally {
+			setRemoving(false);
+			setDeleting(null);
 		}
 	}
 
@@ -119,8 +123,9 @@ export default function ChangeMarkers() {
 				title="Delete this marker?"
 				danger
 				confirmLabel="Delete"
-				onConfirm={() => deleting && void remove(deleting)}
-				onCancel={() => setDeleting(null)}
+				busy={removing}
+				onConfirm={() => deleting && !removing && void remove(deleting)}
+				onCancel={() => !removing && setDeleting(null)}
 			>
 				<p>{deleting?.label}</p>
 			</Modal>

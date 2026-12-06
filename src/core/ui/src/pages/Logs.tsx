@@ -111,29 +111,27 @@ export default function Logs() {
 					Failed to load logs: {error}
 				</RequestError>
 			)}
-			{(!error || fetched.query) && (
-				<>
-					<div className="sw-stat-row">
-						<StatPill label="POLL COUNT" value="?" />
-						<StatPill label="ERRORS · SESSION" value={String(errorCount)} tone={errorCount > 0 ? 'alert' : undefined} />
-						<StatPill label="NEXT POLL" value={paused ? '—' : String(nextIn)} unit={paused ? undefined : 's'} />
-						<StatPill label="STATUS" value={paused ? 'PAUSED' : 'LIVE'} tone={paused ? 'warn' : 'ok'} />
-					</div>
+			<>
+				<div className="sw-stat-row">
+					<StatPill label="POLL COUNT" value="?" />
+					<StatPill label="ERRORS · SESSION" value={String(errorCount)} tone={errorCount > 0 ? 'alert' : undefined} />
+					<StatPill label="NEXT POLL" value={paused ? '—' : String(nextIn)} unit={paused ? undefined : 's'} />
+					<StatPill label="STATUS" value={paused ? 'PAUSED' : 'LIVE'} tone={paused ? 'warn' : 'ok'} />
+				</div>
 
-					<LogViewer
-						entries={shown}
-						filter={filter}
-						source={source}
-						search={search}
-						onFilterChange={setFilter}
-						onSourceChange={setSource}
-						onSearchChange={setSearch}
-						paused={paused}
-						onTogglePause={() => setPaused(p => !p)}
-						onClear={clear}
-					/>
-				</>
-			)}
+				<LogViewer
+					entries={shown}
+					filter={filter}
+					source={source}
+					search={search}
+					onFilterChange={setFilter}
+					onSourceChange={setSource}
+					onSearchChange={setSearch}
+					paused={paused}
+					onTogglePause={() => setPaused(p => !p)}
+					onClear={clear}
+				/>
+			</>
 		</div>
 	);
 }
