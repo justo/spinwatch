@@ -58,14 +58,36 @@ import type {
 // user back to the login screen even mid-session (e.g. after a cookie expires).
 export const AUTH_EXPIRED_EVENT = 'sw:auth-expired';
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function requestResponse(path: string, init?: RequestInit): Promise<Response> {
 	const res = await fetch(path, init);
 	if (res.status === 401) {
 		window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
 		throw new Error(`${init?.method ?? 'GET'} ${path}: 401`);
 	}
 	if (!res.ok) throw new Error(`${init?.method ?? 'GET'} ${path}: ${res.status}`);
-	return res.json();
+	return res;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+	return (await requestResponse(path, init)).json();
+}
+
+type EventsParams = {
+	disk_id?: number;
+	pool?: string;
+	from?: number;
+	to?: number;
+	limit?: number;
+	before?: string;
+};
+
+function eventsPath(params: EventsParams = {}): string {
+	const q = new URLSearchParams(
+		Object.entries(params)
+			.filter(([, v]) => v !== undefined)
+			.map(([k, v]) => [k, String(v)]),
+	).toString();
+	return `/api/events${q ? '?' + q : ''}`;
 }
 
 // request() for endpoints whose refusals are actionable — "host is required",
@@ -212,9 +234,11 @@ export const api = {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
 		return request<Membership[]>(`/api/memberships${q ? '?' + q : ''}`);
 	},
-	getEvents: (params?: { disk_id?: number; from?: number; to?: number; limit?: number }, signal?: AbortSignal) => {
-		const q = new URLSearchParams(params as Record<string, string>).toString();
-		return request<WakeEvent[]>(`/api/events${q ? '?' + q : ''}`, { signal });
+	getEvents: (params?: EventsParams, signal?: AbortSignal) => request<WakeEvent[]>(eventsPath(params), { signal }),
+	// `nextCursor` is the server's `X-Next-Cursor`: null means this was the last page.
+	getEventsPage: async (params?: EventsParams, signal?: AbortSignal) => {
+		const res = await requestResponse(eventsPath(params), { signal });
+		return { events: (await res.json()) as WakeEvent[], nextCursor: res.headers.get('X-Next-Cursor') };
 	},
 	getEventAttributions: (id: number) => request<WakeAttribution[]>(`/api/events/${id}/attributions`),
 	getEventSmb: (id: number, signal?: AbortSignal) => request<WakeSmbClients>(`/api/events/${id}/smb`, { signal }),
