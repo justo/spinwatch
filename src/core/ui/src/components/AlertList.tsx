@@ -118,14 +118,14 @@ export function AlertList() {
 								<TimerResetLinks alert={a} />
 							</div>
 						)}
-						{ackError === a.id && <ActionError>Could not acknowledge alert.</ActionError>}
+						{ackError === a.id && <ActionError>Could not clear alert.</ActionError>}
 					</div>
 					<div className="sw-alert__side">
 						<div className="sw-alert__ts">{ago(a.raised_at)}</div>
 						{a.acked_at === null && (
 							<CloseButton
 								className="sw-alert__ack"
-								aria-label="Acknowledge"
+								aria-label="Clear alert"
 								disabled={acknowledging !== null}
 								onClick={() => void acknowledge(a.id)}
 							/>

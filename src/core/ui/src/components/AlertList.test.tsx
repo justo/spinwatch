@@ -135,17 +135,17 @@ describe('timer_reset alert links', () => {
 	});
 });
 
-test('a failed acknowledgement keeps the alert and its action', async () => {
+test('a failed clear keeps the alert and its action', async () => {
 	getAlerts.mockResolvedValue({
 		alerts: [mk({ id: 1, title: 'Pool monitoring stopped' })],
 		counts: { total: 1, unacked: 1 },
 	});
 	vi.mocked(api.ackAlert).mockRejectedValueOnce(new Error('offline'));
 	render(<AlertList />);
-	fireEvent.click(await screen.findByRole('button', { name: 'Acknowledge' }));
-	expect(await screen.findByRole('alert')).toHaveTextContent('Could not acknowledge alert');
+	fireEvent.click(await screen.findByRole('button', { name: 'Clear alert' }));
+	expect(await screen.findByRole('alert')).toHaveTextContent('Could not clear alert');
 	expect(screen.getByText('Pool monitoring stopped')).toBeInTheDocument();
-	expect(screen.getByRole('button', { name: 'Acknowledge' })).toBeEnabled();
+	expect(screen.getByRole('button', { name: 'Clear alert' })).toBeEnabled();
 });
 
 test('a failed first load offers retry instead of "No active alerts"', async () => {
@@ -171,25 +171,25 @@ test('a failed refresh keeps the alerts on screen and says they are stale', asyn
 	expect(screen.getByText('Still here')).toBeInTheDocument();
 });
 
-test('an acknowledgement the server refuses is a failure, and a later success clears it', async () => {
+test('a clear the server refuses is a failure, and a later success clears it', async () => {
 	getAlerts.mockResolvedValue({ alerts: [mk({ id: 5, title: 'Refused' })], counts: { total: 1, unacked: 1 } });
 	vi.mocked(api.ackAlert).mockReset().mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: true });
 	render(<AlertList />);
-	fireEvent.click(await screen.findByRole('button', { name: 'Acknowledge' }));
-	expect(await screen.findByRole('alert')).toHaveTextContent('Could not acknowledge alert');
-	fireEvent.click(screen.getByRole('button', { name: 'Acknowledge' }));
-	await waitFor(() => expect(screen.queryByText('Could not acknowledge alert.')).toBeNull());
+	fireEvent.click(await screen.findByRole('button', { name: 'Clear alert' }));
+	expect(await screen.findByRole('alert')).toHaveTextContent('Could not clear alert');
+	fireEvent.click(screen.getByRole('button', { name: 'Clear alert' }));
+	await waitFor(() => expect(screen.queryByText('Could not clear alert.')).toBeNull());
 	expect(api.ackAlert).toHaveBeenCalledTimes(2);
 });
 
-test('a double click while acknowledging sends one request', async () => {
+test('a double click while clearing sends one request', async () => {
 	getAlerts.mockResolvedValue({ alerts: [mk({ id: 6, title: 'Once' })], counts: { total: 1, unacked: 1 } });
 	let release!: (v: { ok: boolean }) => void;
 	vi.mocked(api.ackAlert)
 		.mockReset()
 		.mockReturnValueOnce(new Promise(r => (release = r)));
 	render(<AlertList />);
-	const button = await screen.findByRole('button', { name: 'Acknowledge' });
+	const button = await screen.findByRole('button', { name: 'Clear alert' });
 	fireEvent.click(button);
 	fireEvent.click(button);
 	expect(button).toBeDisabled();
