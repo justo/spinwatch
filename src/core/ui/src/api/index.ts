@@ -50,7 +50,7 @@ import type {
 	SystemInfo,
 	TierNotice,
 	WakeAttribution,
-	WakeCause,
+	WakeCauses,
 	WakeEvent,
 } from './types';
 
@@ -319,7 +319,7 @@ export const api = {
 	getStats: () => request<Stats>('/api/stats'),
 	getWakeCauses: (params: { from: number; to: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as unknown as Record<string, string>).toString();
-		return request<WakeCause[]>(`/api/stats/causes?${q}`, { signal });
+		return request<WakeCauses>(`/api/stats/causes?${q}`, { signal });
 	},
 	getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),
 	getProbeCompat: () => request<ProbeCompat>('/api/compat'),

@@ -2675,7 +2675,8 @@ a:focus-visible {
 	font-size: 9px;
 	letter-spacing: 0.06em;
 }
-.sw-table td.sw-wake-peak {
+.sw-table td.sw-wake-last {
+	white-space: nowrap;
 	font-family: var(--font-mono);
 	font-size: 10px;
 	color: var(--fg-3);

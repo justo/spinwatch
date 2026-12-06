@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import type { WakeCause, AttributionSource } from '../api';
+import type { WakeCauses, AttributionSource } from '../api';
 import { Link } from 'react-router';
 import { Card } from './ui/Card';
 import { causePath, processGroupPath, processPath } from './identity/route';
@@ -21,8 +21,7 @@ const FETCH_DEBOUNCE_MS = 250;
 const LIVE_REFRESH_MS = 60_000;
 const FALLBACK_SPAN_MS = 24 * 3600 * 1000;
 
-interface Loaded {
-	rows: WakeCause[];
+interface Loaded extends WakeCauses {
 	label: string;
 }
 
@@ -57,8 +56,8 @@ export function WakeCausesCard({ group }: { group: string }) {
 		const timer = setTimeout(() => {
 			api
 				.getWakeCauses({ from: Math.floor(from / 1000), to: Math.ceil(to / 1000) }, ctrl.signal)
-				.then(rows => {
-					setData({ rows, label });
+				.then(causes => {
+					setData({ ...causes, label });
 					setFailed(false);
 				})
 				.catch(() => {
@@ -81,9 +80,11 @@ export function WakeCausesCard({ group }: { group: string }) {
 
 	useEffect(() => () => setCauseHighlight(group, null), [group, setCauseHighlight]);
 
+	const today = new Date().toDateString();
 	const rows = data?.rows ?? null;
-	const total = (rows ?? []).reduce((s, r) => s + r.wakes, 0);
-	const maxWakes = rows && rows.length > 0 ? rows[0].wakes : 0;
+	const total = data?.total_wakes ?? 0;
+	const attributed = data?.attributed_wakes ?? 0;
+	const unattributed = total - attributed;
 
 	return (
 		<Card title="WAKE CAUSES" meta={data?.label ?? label} flush>
@@ -105,14 +106,21 @@ export function WakeCausesCard({ group }: { group: string }) {
 						<tr>
 							<th style={{ width: '40%', paddingLeft: 14 }}>CAUSE</th>
 							<th style={{ width: '16%', textAlign: 'right' }}>WAKES</th>
-							<th style={{ width: '30%' }}>SHARE</th>
-							<th style={{ width: '14%', textAlign: 'right', paddingRight: 14 }}>PEAK</th>
+							<th style={{ width: '24%' }} title="Share of all attributed wakes in this period">
+								SHARE
+							</th>
+							<th style={{ width: '20%', textAlign: 'right', paddingRight: 14 }}>LAST WAKE</th>
 						</tr>
 					</thead>
 					<tbody onPointerLeave={() => setCauseHighlight(group, null)}>
 						{rows.map(row => {
-							const pct = total > 0 ? Math.round((row.wakes / total) * 100) : 0;
-							const barW = maxWakes > 0 ? Math.round((row.wakes / maxWakes) * 100) : 0;
+							const share = (row.wakes / attributed) * 100;
+							const lastWake = new Date(row.last_wake_at * 1000);
+							const tooltip = lastWake.toLocaleString(undefined, {
+								dateStyle: 'medium',
+								timeStyle: 'long',
+							});
+							const wakeTime = lastWake.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 							const hiWake = row.wakes > 200;
 							return (
 								<tr
@@ -171,16 +179,27 @@ export function WakeCausesCard({ group }: { group: string }) {
 												<div
 													className="sw-wake-bar-fill"
 													style={{
-														width: barW + '%',
+														width: share + '%',
 														background: hiWake ? 'var(--warn)' : 'var(--accent-dim)',
 													}}
 												/>
 											</div>
-											<span className="sw-wake-pct">{pct}%</span>
+											<span className="sw-wake-pct">{share < 1 ? '<1' : Math.round(share)}%</span>
 										</div>
 									</td>
-									<td className="sw-wake-peak" style={{ textAlign: 'right', paddingRight: 14 }}>
-										{row.peak}/hr
+									<td className="sw-wake-last" style={{ textAlign: 'right', paddingRight: 14 }}>
+										<time
+											dateTime={lastWake.toISOString()}
+											title={row.last_wake_pool ? `${row.last_wake_pool} · ${tooltip}` : tooltip}
+										>
+											{lastWake.toDateString() !== today && (
+												<span>
+													{lastWake.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+													<br />
+												</span>
+											)}
+											{wakeTime}
+										</time>
 									</td>
 								</tr>
 							);
@@ -189,10 +208,14 @@ export function WakeCausesCard({ group }: { group: string }) {
 				</table>
 			)}
 
-			<div className="sw-wake-foot">
-				<span>{rows?.length ?? 0} causes</span>
-				<span>{total.toLocaleString()} total wakes</span>
-			</div>
+			{data && !failed && total > 0 && (
+				<div className="sw-wake-foot">
+					<span>
+						{total.toLocaleString()} pool {total === 1 ? 'wake' : 'wakes'}
+					</span>
+					{unattributed > 0 && <span>{unattributed.toLocaleString()} unattributed</span>}
+				</div>
+			)}
 		</Card>
 	);
 }

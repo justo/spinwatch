@@ -58,6 +58,7 @@ describe('GET /api/stats/causes', () => {
 		// the cause counted per wake.
 		insertWake(db, {
 			device: '/dev/sda',
+			pool: 'tank',
 			woken_at: now - 100,
 			attributions: [
 				{
@@ -106,17 +107,71 @@ describe('GET /api/stats/causes', () => {
 			],
 		});
 
-		const causes = (await (await get(app, '/api/stats/causes')).json()) as Array<{
-			process: string;
-			source: string;
-			wakes: number;
-			peak: number;
-		}>;
+		const { rows: causes } = (await (await get(app, '/api/stats/causes')).json()) as {
+			rows: Array<{
+				process: string;
+				source: string;
+				wakes: number;
+				last_wake_at: number;
+				last_wake_pool: string;
+			}>;
+		};
 
-		expect(causes[0]).toMatchObject({ process: 'smbd', source: 'file', wakes: 2 });
+		expect(causes[0]).toMatchObject({
+			process: 'smbd',
+			source: 'file',
+			wakes: 2,
+			last_wake_at: now - 100,
+			last_wake_pool: 'tank',
+		});
 		const scrub = causes.find(c => c.process === 'ZFS scrub');
 		expect(scrub).toMatchObject({ source: 'zfs', wakes: 1 });
-		expect(causes[0]!.peak).toBeGreaterThanOrEqual(1);
+	});
+
+	test('counts wakes beyond the listed causes and excludes disabled pools', async () => {
+		const { app, db } = makeApp();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		registerDisk(db, { device: '/dev/sdb', pool: 'pool2' });
+		db.prepare("INSERT INTO disabled_pools (pool) VALUES ('pool2')").run();
+		const at = Math.floor(Date.now() / 1000) - 100;
+		const attribution = {
+			process_name: 'smbd',
+			read_count: 1,
+			write_count: 0,
+			first_event_at: at - 1,
+			last_event_at: at - 1,
+			confidence: 'high',
+			is_primary: true,
+		} as const;
+		for (let n = 0; n < 13; n++) {
+			insertWake(db, {
+				device: '/dev/sda',
+				pool: 'tank',
+				woken_at: at,
+				attributions: [{ ...attribution, process_name: `cause-${n}`, pool: 'tank' }],
+			});
+		}
+		insertWake(db, {
+			device: '/dev/sda',
+			pool: 'tank',
+			woken_at: at,
+			attributions: [{ ...attribution, is_primary: false, pool: 'tank' }],
+		});
+		insertWake(db, {
+			device: '/dev/sdb',
+			pool: 'pool2',
+			woken_at: at,
+			attributions: [{ ...attribution, pool: 'pool2' }],
+		});
+
+		const result = (await (await get(app, '/api/stats/causes')).json()) as {
+			rows: Array<{ process: string }>;
+			total_wakes: number;
+			attributed_wakes: number;
+		};
+		expect(result.rows).toHaveLength(12);
+		expect(result.rows.some(row => row.process === 'smbd')).toBe(false);
+		expect(result).toMatchObject({ total_wakes: 14, attributed_wakes: 13 });
 	});
 
 	test('excludes wakes outside the range', async () => {
@@ -139,10 +194,8 @@ describe('GET /api/stats/causes', () => {
 				},
 			],
 		});
-		const causes = (await (
-			await get(app, `/api/stats/causes?from=${Math.floor(Date.now() / 1000) - 7 * 86400}`)
-		).json()) as unknown[];
-		expect(causes).toHaveLength(0);
+		const result = await (await get(app, `/api/stats/causes?from=${Math.floor(Date.now() / 1000) - 7 * 86400}`)).json();
+		expect(result).toEqual({ rows: [], total_wakes: 0, attributed_wakes: 0 });
 	});
 
 	test('from/to bound the window on both sides', async () => {
@@ -171,9 +224,9 @@ describe('GET /api/stats/causes', () => {
 				],
 			});
 		}
-		const causes = (await (await get(app, `/api/stats/causes?from=${now - 4000}&to=${now - 2000}`)).json()) as Array<{
-			process: string;
-		}>;
+		const { rows: causes } = (await (
+			await get(app, `/api/stats/causes?from=${now - 4000}&to=${now - 2000}`)
+		).json()) as { rows: Array<{ process: string }> };
 		expect(causes.map(c => c.process)).toEqual(['inside']);
 	});
 
@@ -197,7 +250,9 @@ describe('GET /api/stats/causes', () => {
 				},
 			],
 		});
-		const causes = (await (await get(app, '/api/stats/causes?from=abc&to=')).json()) as Array<{ process: string }>;
+		const { rows: causes } = (await (await get(app, '/api/stats/causes?from=abc&to=')).json()) as {
+			rows: Array<{ process: string }>;
+		};
 		expect(causes.map(c => c.process)).toEqual(['smbd']);
 	});
 });
@@ -1002,11 +1057,13 @@ describe('identity_id on the read models (#171)', () => {
 			identity: { ...IDENTITY, commandLine: '/usr/bin/python3 /usr/local/bin/middlewared --other' },
 		});
 
-		const causes = (await (await get(app, '/api/stats/causes')).json()) as Array<{
-			process: string;
-			identity_id: number | null;
-			identity_count: number;
-		}>;
+		const { rows: causes } = (await (await get(app, '/api/stats/causes')).json()) as {
+			rows: Array<{
+				process: string;
+				identity_id: number | null;
+				identity_count: number;
+			}>;
+		};
 		const row = causes.find(c => c.process === 'middlewared')!;
 		expect(row.identity_count).toBe(2);
 
@@ -1041,10 +1098,12 @@ describe('identity_id on the read models (#171)', () => {
 			],
 		});
 
-		const causes = (await (await get(app, '/api/stats/causes')).json()) as Array<{
-			identity_id: number | null;
-			identity_count: number;
-		}>;
+		const { rows: causes } = (await (await get(app, '/api/stats/causes')).json()) as {
+			rows: Array<{
+				identity_id: number | null;
+				identity_count: number;
+			}>;
+		};
 		expect(causes[0]!.identity_id).toBeNull();
 		expect(causes[0]!.identity_count).toBe(0);
 	});
