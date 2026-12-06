@@ -5,6 +5,74 @@ newest first. A section is written in a pull request before the release runs —
 the Release workflow refuses a version that has no section here, and copies the
 section into the GitHub Release. How: [docs/RELEASING.md](docs/RELEASING.md#release-notes).
 
+## 0.0.3 — 2026-12-06
+
+You can browse older wakes by pool, see when a drive may be missing its standby
+timer, and preview a diagnostic report before sharing it.
+
+### Features
+
+- On Events, filter wakes by pool and select **Load more** to reach older
+  history. (#635)
+- The Dashboard warns when a drive stays spinning past its configured HDD
+  Standby time without platter I/O. The warning links to Sleep inspection and
+  to the spin-down patch where it applies. (#633)
+- Directory browsing and scans can now be tracked as wake activity. Directory
+  counts appear on Events, the timeline and process views. (#621)
+- **Settings → Diagnostics** lets you choose, preview and download a report.
+  The default uses labels in place of system identifiers and leaves out command
+  lines and raw log text. Check the preview before sharing a report with
+  **Real names** enabled. (#601)
+- Choose and reorder Dashboard cards, including live power and standby savings,
+  and set which pool timelines to show. Your settings follow you between
+  browsers. (#606, #612)
+- The Power page separates totals for monitored hard drives from per-drive
+  figures and shows how many drives contribute to each power total. (#604)
+- The timeline detail panel shows the app, container, image and runtime for
+  containerized processes. Select the name at the top to open the full
+  details. (#603, #607)
+
+### Fixes
+
+- Failed page loads offer **Retry**, a failed refresh keeps the last loaded
+  data, and failed actions show an error. **Clear** is the new label for
+  dismissing an alert. (#638)
+- An unreadable pool keeps its last known health and maintenance history, so a
+  missed read no longer clears a degraded-pool alert. A hung host command no
+  longer stalls the pool status response. (#621)
+- The probe recovers more reliably after a TrueNAS middleware restart. A failed
+  expiry check keeps the last known API key expiry. (#622)
+- Panning keeps the selected zoom preset. Hovering or focusing a timeline
+  marker brings it in front of overlapping markers. (#606, #607)
+- When a drive refuses a standby request, SpinWatch shows the reason returned
+  by the probe for supported refusals. (#607)
+
+### Security
+
+- SpinWatch now masks recognized credentials in captured process command lines,
+  TrueNAS cron commands and existing database records. Previously, credentials
+  in those commands could be visible to anyone with access to the relevant
+  SpinWatch pages, database backups or exports. (#609)
+
+### Drive database
+
+- Recognizes Toshiba E300, Toshiba N300 Pro and additional Seagate Medalist
+  drives. Researched coverage remains at 1,225 models across 115 families. (#611)
+
+### Upgrade notes
+
+- Update core and probe together. If you update the images separately, update
+  core first. Older core images can count directory listings as writes and
+  raise a false pool-health alert. (#621)
+- The upgrade automatically backs up and migrates the database. To return to
+  0.0.2, restore the pre-upgrade backup. This discards activity recorded since
+  the upgrade and can restore unmasked credentials. Older backups and exports
+  can still contain those credentials. [Rollback steps](https://github.com/justo/spinwatch/blob/develop/docs/RELEASING.md#rolling-back). (#606, #609, #621, #635)
+- The containers now report unhealthy if the probe stops responding or core
+  stalls or cannot write to its database. TrueNAS can show **Deploying** while
+  an unhealthy container is still running. Check the container logs for the
+  cause. (#634)
+
 ## 0.0.2 — 2026-11-28
 
 Wakes caused by ZFS itself now get a cause, more TrueNAS services are named,
