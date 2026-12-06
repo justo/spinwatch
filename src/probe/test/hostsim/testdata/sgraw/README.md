@@ -43,5 +43,4 @@ The tests build the sense bytes around them to SAT's descriptor layout
 (`hostsim.StatusReturnSense`), and say so. None of them is a byte dump; a raw
 hex capture is owed by #415.
 
-No serials or device names appear. Never captured, so still `UNVALIDATED(#415)`
-in `drives/powermode.go`: 0x01, 0x80, 0x40 and 0x41, and fixed-format sense.
+No serials or device names appear. Fixed-format sense is tracked under #355.

@@ -126,7 +126,6 @@ ls -l /sys/block/sda/device/scsi_generic/       # each monitored drive
 cat /proc/spl/kstat/zfs/<pool>/txgs | head -40
 cat /proc/self/mountinfo
 cat /proc/<pid>/cgroup                          # a TrueNAS app, and a middlewared child
-cat /proc/<pid>/cgroup                          # an Incus container's init, 25.04/25.10
 cat /proc/diskstats
 ```
 
@@ -148,9 +147,8 @@ the 5s poll can miss a flush (#284).
 found a live defect: `detectRuntime` matched the substring `docker` before
 checking for a systemd unit, so `docker.service` and `containerd.service` were
 reported as containers. Fixed. The sg-handle layout is confirmed on virtio-scsi
-but remains the array's question, since it is the HBA's; podman and kubernetes
-paths remain unseen. A libvirt-LXC container path was captured on 27.0.0-RC.1 (#352);
-an Incus container's on 25.04/25.10 (`virt.instance`) has not been.
+but remains the array's question, since it is the HBA's. Podman and Kubernetes
+paths remain unseen. A libvirt-LXC container path was captured on 27.0.0-RC.1 (#352).
 
 ## 6. TrueNAS middleware — #279
 
@@ -211,8 +209,7 @@ zpool events -v | head -200
 ```
 
 **Answered 2026-09-20** for the line shape —
-`test/hostsim/testdata/zpool/events-v.txt`, read by the probe's `zeventParser`. The
-attribution weights in #283's other two markers are not a capture question.
+`test/hostsim/testdata/zpool/events-v.txt`, read by the probe's `zeventParser`.
 
 **Open — a write and the flush that commits it** (`stages/explain.ts`). A txg
 flush is credited to a writer seen on the pool by the flush's first sample. That
@@ -252,11 +249,8 @@ sqlite3 /path/to/spinwatch.db "SELECT p.source, r.source,
 
 ## 9. Timings — #284
 
-Not a capture, a measurement, and **the array's alone** — a sparse file answers
-in microseconds, so a rig timing is not a slow answer's floor, it is noise.
-Whenever any of the above is run there, `time` it. Every timeout, poll interval
-and backoff in the probe was reasoned about and none was measured;
-`openSeaChest --showEPCSettings` is the one whose real cost matters most.
+Measure these on **the array**. Check whether the txg ring retains more than
+one 5s poll of history under real write load using the kstat capture in §5.
 
 `disk.query` with `extra.pools` joins them: since #231 it runs every minute
 (`discovery.DefaultInterval`), so its cost is standing load on middlewared, and
@@ -296,31 +290,6 @@ backup is `midclt call cloud_backup.sync <id>`, after which middleware starts
 not recorded. The rows are
 `testdata/midclt/{rsynctask,cloudsync,cloud-backup}-query-{25.10,27}.json`.
 
-## 11. Pool members napping in step — #331
-
-| | |
-|---|---|
-| Source | **The array** — the rig's drives never sleep |
-| Wakes drives | **No** — reads SpinWatch's own database |
-| Run as | anyone who can read the app's data volume |
-
-With every drive correctly configured, count each member's naps over the last week:
-
-```sh
-sqlite3 /data/spinwatch.db "
-  SELECT pm.pool, pm.device, COUNT(*) AS naps FROM (
-    SELECT disk_id, tier, recorded_at, LAG(tier) OVER (PARTITION BY disk_id ORDER BY recorded_at) AS prev
-      FROM disk_states) s
-  JOIN pool_memberships pm ON pm.disk_id = s.disk_id AND pm.left_at IS NULL
-  WHERE s.tier = 'sleep' AND (s.prev IS NULL OR s.prev <> 'sleep') AND s.recorded_at > unixepoch() - 7 * 86400
-  GROUP BY pm.pool, pm.device ORDER BY pm.pool, pm.device"
-```
-
-Settles whether `pool_member_not_sleeping` can treat a pool-mate's naps as every
-member's opportunity (`src/core/server/src/poller/alerts/rules/poolMemberNotSleeping.ts`),
-mirrors especially. A member at zero beside peers in double figures is the false
-positive that rule would raise.
-
 ## 13. Pool members spinning up behind a peer — #349
 
 | | |
@@ -345,8 +314,8 @@ and how far they extend is the bound.
 | | |
 |---|---|
 | Source | **The array** — the rig has no HBA, so its libata capture says nothing about a firmware SATL |
-| Wakes drives | **No** — sysfs attributes the kernel cached at scan time |
-| Run as | anyone |
+| Wakes drives | **No** — cached sysfs attributes and CHECK POWER MODE |
+| Run as | anyone for sysfs, root for CHECK POWER MODE |
 
 ```sh
 for d in /sys/block/sd*; do echo $d $(cat $d/device/vendor) $([ -e $d/device/vpd_pg89 ] && echo pg89); done
@@ -355,43 +324,29 @@ for d in /sys/block/sd*; do echo $d $(cat $d/device/vendor) $([ -e $d/device/vpd
 Settles the `ata` rule in `drives.Classify` (`internal/drives/transport.go`): a
 SATA drive behind the array's SAS HBA (mpt3sas) must print vendor `ATA` or
 `pg89`. One that prints neither reads `UNSUPPORTED` and loses power-state
-monitoring. Closes the marker on #355; send the full listing, since a SAS drive
-on the same HBA is the counter-example the rule needs.
+monitoring. Send the full listing, since a SAS drive on the same HBA is the
+counter-example the rule needs.
 
-## 15. CHECK POWER MODE bytes not yet seen — #415
+- **Fixed-format sense**. Send the full output of the CHECK POWER MODE command
+  in §15 from a drive or HBA where sg_raw prints `Fixed format`. The probe
+  uses smartctl's fixed-format register offsets, which still need a capture.
+
+## 15. CHECK POWER MODE raw sense bytes — #415
 
 | | |
 |---|---|
 | Source | **The array** — QEMU answers 0xff whatever happens |
-| Wakes drives | **Forcing a state does**: `--transitionPower` moves the drive, and `standby_y` spins it down. The read itself (`sg_raw` CHECK POWER MODE) wakes nothing |
+| Wakes drives | **No** — CHECK POWER MODE |
 | Run as | root |
 
 ```sh
-# Force the state, then read the byte straight away: forced states did not hold long.
-openSeaChest_PowerControl -d /dev/sgN --transitionPower standby_y
-sg_raw -R /dev/sdX 85 06 20 00 00 00 00 00 00 00 00 00 00 00 e5 00
+sg_raw -R -vvv /dev/sdX 85 06 20 00 00 00 00 00 00 00 00 00 00 00 e5 00
 ```
 
-`-R` opens the device read-only, as the probe does. Settles the
-`UNVALIDATED(#415)` rows of `drives.powerModes`
-(`internal/drives/powermode.go`). Send sg_raw's whole output each time, and
-smartctl's `power_mode` read at the same moment if the drive holds the state:
-
-- **0x01 STANDBY_Y** needs an EPC drive whose `--showEPCSettings` table has a
-  Standby Y row. The IronWolf Pro 18TB does not: it lists Idle A/B/C and Standby Z only.
-- **0x80 IDLE** needs a non-EPC model that reports plain idle separately. The
-  HGST Deskstar NAS 4TB does not: after IDLE IMMEDIATE (`e1` in place of `e5`)
-  it still answered 0xff, four times at 0.25s intervals.
-- **0x40 / 0x41** (NV-cache power mode, obsolete since ACS-3) need a drive old
-  enough to have it. They are the least likely to ever appear.
-- **Fixed-format sense**: any drive or HBA where sg_raw prints `Fixed format`
-  rather than `Descriptor format` for this command. That shape is read the way
-  smartctl reads it, and has never been seen.
-- **A raw hex dump** of any reply (`sg_raw -R -vvv`), so one fixture pins the
-  sense bytes themselves rather than the fields sg_raw decodes from them.
-
-The captured replies and their provenance are in
-`src/probe/test/hostsim/testdata/sgraw/`. #415 stays open until these land.
+`-R` opens the device read-only, as the probe does. Send the raw hex dump of
+any reply. The dump lets a fixture pin the sense
+bytes directly and closes #415. Existing captures and their provenance are in
+`src/probe/test/hostsim/testdata/sgraw/`.
 
 ## 16. Time from last command to standby — retired (#419)
 
@@ -440,82 +395,28 @@ followed `modprobe -r drivetemp` and back exactly as the host's did
 (`testdata/midclt/system-host-id-*.json`) and came back unchanged after a reboot of
 each guest.
 
-The lapse grace (`LAPSE_GRACE_SECONDS` in core's `remedies/spindown/status.ts`,
-also `UNVALIDATED(#439)`) assumes the hourly run unloads a reloaded driver within
-the hour, and that a boot's Post Init runs before the grace matters. On the rig,
-with the remedy applied, reboot and compare:
+The boot half was timed by comparing these logs, after a reboot with the remedy
+applied, with the core app's first `remedy status` row:
 
 ```sh
 journalctl -b -u ix-postinit -o short-iso | tail -3   # when Post Init finished
 journalctl -b -t spindown -o short-iso | head -3      # the first run's log line
 ```
 
-against the core app's first `remedy status` row after the boot. Running it
-reboots the guest; on the array it would spin every drive up.
-
-**Boot half answered 2026-11-07 on both rigs**, the remedy entered by hand: Post Init
+**Boot timing answered 2026-11-07 on both rigs**, the remedy entered by hand: Post Init
 logged `drivetemp unloaded` 41 s (27.0.0-RC.1) and 68 s (25.10.7) after boot, and the
 SpinWatch containers started 4 s and 10 s after that, so a boot never shows core a
-loaded driver. **Left:** the hourly half, a reload seen mid-uptime and unloaded by the
-next cron run, which takes an hour to watch.
+loaded driver.
 
-## 19. restic's argv for a scheduled Cloud Backup — #545
+**Still owed, on the array:**
 
-| | |
-|---|---|
-| Source | **The rig**: the argv is middleware's, and no platter is involved |
-| Wakes drives | **No** on the rig. On the array a scheduled backup *is* the wake |
-| Run as | root on the guest |
-
-Schedule a Cloud Backup one minute out (an `rclone serve s3` stand-in on the guest
-works, as in §10), then sample every restic process's argv as it runs:
-
-```sh
-while :; do for p in $(pgrep -x restic); do tr '\0' ' ' < /proc/$p/cmdline; echo; done; sleep 0.02; done | awk '!seen[$0]++'
-```
-
-Settles whether `unlock`, `cat config` and `backup` carry `--json -r`, which the
-`task-run` signature in `knowledge/programs/platform/restic.ts` keys on. Send each
-line; the repository URL can be replaced with a placeholder.
-
-## 20. A jobs seed lists every running job — #551
-
-| | |
-|---|---|
-| Source | **The rig**: job visibility is middleware's, and no platter is involved |
-| Wakes drives | **No** |
-| Run as | the probe's `READONLY_ADMIN` key, over the API (not root's `midclt`, which sees every job) |
-
-Start a replication or cloud sync that runs for over a minute (`replication.run` and
-`cloudsync.sync` are the two kinds a `READONLY_ADMIN` key can see, #237). While it
-runs, call `core.get_jobs` with `[["method","in",["replication.run","cloudsync.sync"]]]`
-over `wss://<rig>/api/current`, authenticated with the probe's key, and send the
-answer. The job must be listed and `RUNNING`. That is what `jobs.Store.Seeded`
-relies on when it marks an unlisted job `LOST` on each reconnect.
-
-## 21. Background work that writes metadata-only txgs — #595
-
-`causes/txg.ts` names a committed txg that writes with `ndirty` 0 a `ZFS metadata
-sync`. The rig showed that snapshots, dataset changes and scrubs write such txgs.
-The array capture can identify which background ZFS work produces the same pattern.
-Use **the array**, on a pool that is asleep. **The loop wakes
-nothing** (procfs and the in-memory zevent ring). **`zpool history` may wake the
-array**, since the history object is on the pool: run it afterwards, once the
-drives are awake anyway.
-
-```sh
-P=<pool>; seen=$(awk 'NR>1&&$3=="C"{t=$1} END{print t}' /proc/spl/kstat/zfs/$P/txgs)
-zpool events -f -v $P > events-$P.txt &
-while :; do
-  awk -v s=$seen -v t=$(date +%s) 'NR>1&&$3=="C"{if($1>s&&$4==0&&$6>0)print t,$1,$6; if($1>m)m=$1} END{print "seen",m}' \
-    /proc/spl/kstat/zfs/$P/txgs > /tmp/t595
-  grep -v '^seen' /tmp/t595; seen=$(awk '/^seen/{print $2}' /tmp/t595); sleep 5
-done
-```
-
-Leave it a day, then send its output with `events-$P.txt` and, once the drives
-are awake, `zpool history -il $P` for the same hours. Look for flushes with no
-command or event nearby to investigate as possible background work.
+- After undoing the remedy, `modprobe drivetemp` and confirm TrueNAS shows SATA
+  disk temperatures again. The rig has no hwmon devices. Reloading it brings back
+  the 5-minute temperature reads that can keep drives awake (#229), so unload it
+  again afterwards if the remedy stays.
+- While `alert.block_source SMART` holds, confirm the 90-minute `smartctl -x` stops:
+  the wake count, or a hand-run `scsi_dispatch_cmd_start` trace. Middleware can't
+  show its locks.
 
 ## What happens to a sample
 
