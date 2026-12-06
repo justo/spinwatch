@@ -20,7 +20,8 @@ test('masking a stored line again changes nothing', () => {
 	for (const c of cases.argv) {
 		const once = maskCommandLine(c.in.join(' '));
 		expect(maskCommandLine(once)).toBe(once);
-		expect(once).toBe(maskCommandLine(c.out.join(' ')));
+		// A stored line cannot recover a boundary inside a whitespace-bearing argument.
+		if (c.in.every(arg => !/\s/.test(arg))) expect(once).toBe(maskCommandLine(c.out.join(' ')));
 	}
 });
 

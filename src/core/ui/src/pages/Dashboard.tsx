@@ -5,6 +5,7 @@ import { Card } from '../components/ui/Card';
 import { useStore, selectDrives, selectPoolStatus, selectAlertCounts } from '../store';
 import { useShallow } from 'zustand/shallow';
 import { useDaemonStatus } from '../hooks/useDaemonStatus';
+import { useNow } from '../hooks/useNow';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
 import { useTimelineData } from '../components/timeline/hooks/useTimelineData';
@@ -91,9 +92,13 @@ export default function Dashboard() {
 	const attached = drives.filter(d => d.present !== false && d.current_tier !== 'unsupported');
 	const sleeping = attached.filter(d => d.current_tier === 'sleep').length;
 	const total = attached.length;
-	// Its own last 24h from the tile cache, not whatever window the loader holds (#467).
-	const last24h = useSeries(drives, now - 24 * HOUR, now);
-	const asleep24h = useMemo(() => fleetAsleepPct(last24h, { start: now - 24 * HOUR, end: now }, now), [last24h, now]);
+	// Refresh the fleet history even when no visible pool timeline is updating.
+	const statsNow = useNow();
+	const last24h = useSeries(drives, statsNow - 24 * HOUR, statsNow);
+	const asleep24h = useMemo(
+		() => fleetAsleepPct(last24h, { start: statsNow - 24 * HOUR, end: statsNow }, statsNow),
+		[last24h, statsNow],
+	);
 	const online = daemon?.online ?? false;
 
 	return (

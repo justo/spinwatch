@@ -15,6 +15,7 @@ const URL_USERINFO = /([A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s/@:]*):[^\s/@]+@/g;
 const KEY_SHAPED = /[A-Za-z0-9_+]{32,}/g;
 const SEPARATORS = new Set([';', '&&', '||', '|']);
 const HEADER_NAME = /^["']?([A-Za-z][A-Za-z0-9_-]*):$/;
+const HEADER_PREFIX = /^[ \t\n]+(?:(?:bearer|basic)[ \t\n]+)?/i;
 const AUTH_SCHEME = /^(bearer|basic)$/i;
 
 const PROGRAM_FLAGS: Record<string, Record<string, Style>> = {
@@ -59,7 +60,6 @@ function maskKeys(token: string): string {
 }
 
 function maskArg(arg: string, program: string, setPending: (style: Style) => void): string {
-	if (/[ \t\n]/.test(arg)) return maskCommand(arg);
 	const unwrapped = arg.replace(URL_USERINFO, `$1:${SECRET_MASK}@`);
 	const flags = PROGRAM_FLAGS[program];
 	if (flags) {
@@ -78,7 +78,8 @@ function maskArg(arg: string, program: string, setPending: (style: Style) => voi
 	const named = NAMED_VALUE.exec(unwrapped);
 	if (named && secretName(named[1]!)) {
 		if (AUTH_SCHEME.test(named[3]!)) setPending('all');
-		return `${named[1]}${named[2]}${SECRET_MASK}`;
+		const prefix = named[2] === ':' ? (HEADER_PREFIX.exec(named[3]!)?.[0] ?? '') : '';
+		return `${named[1]}${named[2]}${prefix}${SECRET_MASK}`;
 	}
 	const header = HEADER_NAME.exec(unwrapped);
 	if ((FLAG_ONLY.test(unwrapped) && secretName(unwrapped)) || (header && secretName(header[1]!))) {
@@ -89,7 +90,9 @@ function maskArg(arg: string, program: string, setPending: (style: Style) => voi
 		setPending('all');
 		return unwrapped;
 	}
-	return maskKeys(unwrapped.split(',').map(maskNamed).join(','));
+	const masked = unwrapped.split(',').map(maskNamed).join(',');
+	if (masked === unwrapped && /[ \t\n]/.test(arg)) return maskCommand(unwrapped);
+	return maskKeys(masked);
 }
 
 // Mount-style option lists: user=u,password=x

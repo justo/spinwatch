@@ -65,17 +65,20 @@ function Segmented<T extends string>({
 
 // Drag by the handle (pointer events, so touch works too), or focus it and use the arrow keys.
 function CardList({ cards, onChange }: { cards: StatCardSetting[]; onChange: (cards: StatCardSetting[]) => void }) {
+	const list = useRef<HTMLOListElement>(null);
 	const rows = useRef(new Map<string, HTMLLIElement>());
-	const [dragging, setDragging] = useState<string | null>(null);
+	const [dragging, setDragging] = useState<{ id: string; pointerId: number } | null>(null);
 
 	const onPointerDown = (e: ReactPointerEvent, id: string) => {
+		if (e.button !== 0 || dragging || !list.current) return;
 		e.preventDefault();
-		e.currentTarget.setPointerCapture(e.pointerId);
-		setDragging(id);
+		// Reordering can move the handle in the DOM, which releases its capture.
+		list.current.setPointerCapture(e.pointerId);
+		setDragging({ id, pointerId: e.pointerId });
 	};
 	const onPointerMove = (e: ReactPointerEvent) => {
-		if (dragging === null) return;
-		const from = cards.findIndex(c => c.id === dragging);
+		if (dragging?.pointerId !== e.pointerId) return;
+		const from = cards.findIndex(c => c.id === dragging.id);
 		// The dragged card's slot is the number of other cards whose middle is above the pointer.
 		const to = cards.filter((c, i) => {
 			const r = i === from ? null : rows.current.get(c.id)?.getBoundingClientRect();
@@ -83,14 +86,20 @@ function CardList({ cards, onChange }: { cards: StatCardSetting[]; onChange: (ca
 		}).length;
 		if (to !== from) onChange(moveCard(cards, from, to));
 	};
-	const end = () => setDragging(null);
-
 	return (
 		<>
 			<span id="sw-dset-reorder-help" hidden>
 				Drag, or press the up and down arrow keys, to move this card.
 			</span>
-			<ol className="sw-dset-cards" aria-label="Stat cards">
+			<ol
+				ref={list}
+				className="sw-dset-cards"
+				aria-label="Stat cards"
+				onPointerMove={onPointerMove}
+				onLostPointerCapture={e => {
+					if (e.target === e.currentTarget && dragging?.pointerId === e.pointerId) setDragging(null);
+				}}
+			>
 				{cards.map((c, i) => {
 					const meta = STAT_CARDS[c.id];
 					return (
@@ -100,7 +109,7 @@ function CardList({ cards, onChange }: { cards: StatCardSetting[]; onChange: (ca
 								if (el) rows.current.set(c.id, el);
 								else rows.current.delete(c.id);
 							}}
-							className={'sw-dset-card' + (dragging === c.id ? ' is-dragging' : '') + (c.on ? '' : ' is-off')}
+							className={'sw-dset-card' + (dragging?.id === c.id ? ' is-dragging' : '') + (c.on ? '' : ' is-off')}
 							data-testid={`stat-card-${c.id}`}
 						>
 							<button
@@ -109,9 +118,6 @@ function CardList({ cards, onChange }: { cards: StatCardSetting[]; onChange: (ca
 								aria-label={`Reorder ${meta.name}`}
 								aria-describedby="sw-dset-reorder-help"
 								onPointerDown={e => onPointerDown(e, c.id)}
-								onPointerMove={onPointerMove}
-								onPointerUp={end}
-								onPointerCancel={end}
 								onKeyDown={e => {
 									const to = e.key === 'ArrowUp' ? i - 1 : e.key === 'ArrowDown' ? i + 1 : null;
 									if (to === null) return;
