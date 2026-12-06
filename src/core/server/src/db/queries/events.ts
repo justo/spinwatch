@@ -153,7 +153,7 @@ export function listAttributions(db: Database, eventId: string | number): unknow
     ORDER BY wa.is_primary DESC,
              CASE wa.relation WHEN 'tie' THEN 0 WHEN 'flush' THEN 1 ELSE 2 END,
              CASE wa.confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
-             wa.read_count + wa.write_count DESC
+             wa.read_count + wa.write_count + wa.dir_count DESC
   `)
 		.all(eventId);
 }

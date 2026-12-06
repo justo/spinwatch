@@ -554,6 +554,11 @@ export const migrations: Migration[] = [
 					db.exec(`ALTER TABLE ${table} ADD COLUMN dir_count INTEGER NOT NULL DEFAULT 0`);
 				}
 			}
+			// An earlier #613 build recorded this migration as 29, so such a DB never ran the paging indexes.
+			db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_wake_events_woken_id ON wake_events(woken_at DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_wake_events_pool_woken_id ON wake_events(pool, woken_at DESC, id DESC);
+      `);
 		},
 	},
 ];
