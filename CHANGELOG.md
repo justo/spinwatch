@@ -18,8 +18,8 @@ a drive's idle timer.
 - When a drive stays spinning past its HDD Standby time without platter I/O,
   the Dashboard flags possible idle timer resets. The warning links to Sleep
   inspection and, where it applies, the spin-down patch. (#633)
-- Directory browsing and scans can now be tracked as wake activity. Directory
-  counts appear on Events, the timeline and process views. (#621)
+- SpinWatch can now identify directory browsing and scans that wake a drive.
+  Directory counts appear on Events, the timeline and process views. (#621)
 - **Settings → Diagnostics** lets you choose, preview and download a report.
   The default uses labels in place of system identifiers and leaves out command
   lines and raw log text. Check the preview before sharing a report with
@@ -38,11 +38,16 @@ a drive's idle timer.
 ### Fixes
 
 - Failed page loads offer **Retry**, a failed refresh keeps the last loaded
-  data, and failed actions show an error. The alert button previously called
-  **Acknowledge** is now **Clear alert**. (#638)
+  data, and failed actions show an error. The alert action is now called
+  **Clear**. (#638)
 - An unreadable pool keeps its last known health and maintenance history, so a
-  missed read no longer clears a degraded-pool alert. A hung host command no
-  longer stalls the pool status response. (#621)
+  missed read no longer clears a degraded-pool alert. Pool status still responds
+  when a host command hangs, and the probe avoids queuing more status commands
+  for that pool. (#621)
+- On shutdown, the probe gives in-flight requests time to finish. Disk I/O
+  statistics are available in probe diagnostic mode. (#621)
+- Obsolete ATA NV-cache power modes now report `UNKNOWN 0x40` or
+  `UNKNOWN 0x41` without a known power level. (#640)
 - The probe recovers more reliably after a TrueNAS middleware restart. A failed
   expiry check keeps the last known API key expiry. (#622)
 - Panning keeps the selected zoom preset. Hovering or focusing a timeline
@@ -75,10 +80,9 @@ a drive's idle timer.
 - The pre-upgrade backup and earlier backups and exports can contain unmasked
   credentials. Keep the rollback backup until you've verified the upgrade,
   then remove copies you no longer need. (#609)
-- The probe reports unhealthy if it stops responding. Core reports unhealthy if
-  its poll loop stalls or a database write fails. TrueNAS can show the app as
-  **Deploying** while an unhealthy container is still running. The restart
-  policy acts on container exit. Check the container logs for the cause. (#634)
+- The probe container now reports Docker health. TrueNAS can show an unhealthy
+  probe as **Starting** and the app as **Deploying** while the container is still
+  running. The restart policy acts on container exit. (#634)
 
 ## 0.0.2 — 2026-11-28
 
