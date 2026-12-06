@@ -48,7 +48,12 @@ export type IdentityFields = {
 	kbFingerprint: string;
 };
 
-export function identityHash(f: IdentityFields): string {
+export type CapturedIdentity = Pick<
+	IdentityFields,
+	'rawProcess' | 'commandLine' | 'parentProcess' | 'containerId' | 'containerName' | 'runtime' | 'userId' | 'cgroupPath'
+>;
+
+export function identityHash(f: CapturedIdentity): string {
 	const h = createHash('sha256');
 	h.update(
 		[
