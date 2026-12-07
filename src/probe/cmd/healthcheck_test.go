@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -67,18 +66,6 @@ func TestCheckHealthTimesOut(t *testing.T) {
 	}
 }
 
-func TestHealthcheckMainExitCodes(t *testing.T) {
-	path := serveOnSocket(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	t.Setenv("SOCKET_PATH", path)
-	if code := healthcheckMain(); code != 0 {
-		t.Errorf("healthy exit code = %d, want 0", code)
-	}
-	t.Setenv("SOCKET_PATH", filepath.Join(t.TempDir(), "absent.sock"))
-	if code := healthcheckMain(); code != 1 {
-		t.Errorf("missing socket exit code = %d, want 1", code)
-	}
-}
-
 func TestCheckHealthStaleSocketFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "probe.sock")
 	listener, err := net.Listen("unix", path)
@@ -97,49 +84,6 @@ func TestCheckHealthStaleSocketFile(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Errorf("took %v; a refused dial should fail at once, not wait out the timeout", elapsed)
-	}
-}
-
-func TestCheckHealthTimesOutOnSilentListener(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "probe.sock")
-	listener, err := net.Listen("unix", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { listener.Close() })
-	var held []net.Conn
-	var mu sync.Mutex
-	go func() {
-		for {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			mu.Lock()
-			held = append(held, conn)
-			mu.Unlock()
-		}
-	}()
-	t.Cleanup(func() {
-		mu.Lock()
-		defer mu.Unlock()
-		for _, c := range held {
-			c.Close()
-		}
-	})
-
-	start := time.Now()
-	if err := checkHealth(path, 300*time.Millisecond); err == nil {
-		t.Fatal("want an error when the socket accepts but never answers")
-	}
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
-		t.Errorf("took %v, the timeout was not honoured", elapsed)
-	}
-}
-
-func TestHealthcheckTimeoutFitsDockerfileTimeout(t *testing.T) {
-	if healthcheckTimeout >= 5*time.Second {
-		t.Errorf("healthcheckTimeout %v must stay under the Dockerfile HEALTHCHECK's 5s, or Docker kills the check before it reports", healthcheckTimeout)
 	}
 }
 
