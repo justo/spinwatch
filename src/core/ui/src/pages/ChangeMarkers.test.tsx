@@ -101,3 +101,27 @@ describe('Change markers page', () => {
 		expect(fromLocalInput('')).toBeNull();
 	});
 });
+
+test('shows a failed marker list and retries it', async () => {
+	vi.spyOn(api, 'getChangeMarkers')
+		.mockRejectedValueOnce(new Error('offline'))
+		.mockResolvedValue([marker({})]);
+	page();
+	expect(await screen.findByRole('alert')).toHaveTextContent('Could not load change markers');
+	expect(screen.queryByText(/No changes yet/)).toBeNull();
+	fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+	expect(await screen.findByText('HDD Standby 10 min → 30 min')).toBeInTheDocument();
+});
+
+test('retries a failed before and after comparison', async () => {
+	vi.spyOn(api, 'getChangeMarkers').mockResolvedValue([marker({})]);
+	const comparison = vi
+		.spyOn(api, 'getChangeComparison')
+		.mockRejectedValueOnce(new Error('offline'))
+		.mockResolvedValue(improvementComparison());
+	page('/markers/1');
+	expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the comparison');
+	fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+	await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+	expect(comparison).toHaveBeenCalledTimes(2);
+});

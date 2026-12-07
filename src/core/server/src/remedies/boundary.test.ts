@@ -15,6 +15,7 @@ const IMPORTERS = new Set([
 	'routes/api/remedies.ts',
 	'poller/loop/remedy-status.ts',
 	'poller/alerts/rules/remedyLapsed.ts',
+	'poller/alerts/rules/timerReset.ts',
 	'remedyActions/actions.ts',
 ]);
 

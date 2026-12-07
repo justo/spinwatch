@@ -4,6 +4,7 @@ import { containerIdentityLabel } from '@spinwatch/shared';
 import { api, type ProcessGroupItem } from '../api';
 import { processGroupPath } from '../components/identity/route';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
+import { RequestError } from '../components/ui/RequestError';
 
 // One row per listed name (#573); `app` and `program` read "N …" when members differ.
 type Row = ProcessGroupItem & { app: string | null; program: string | null };
@@ -115,14 +116,12 @@ export default function Processes() {
 					<span className="eyebrow">Processes seen</span>
 					{rows && <span className="sw-card__meta">{rows.length} processes · all retained history</span>}
 				</header>
-				{error && !rows ? (
-					<div className="sw-sysempty" role="alert">
-						Could not load processes: {error}{' '}
-						<button type="button" className="sw-btn sw-btn--ghost" onClick={load}>
-							↻ retry
-						</button>
-					</div>
-				) : !sorted ? (
+				{error && (
+					<RequestError retry={load} stale={!!rows}>
+						Could not load processes: {error}
+					</RequestError>
+				)}
+				{!sorted && error ? null : !sorted ? (
 					<div className="loading">Loading…</div>
 				) : sorted.length === 0 ? (
 					<div className="sw-sysempty">No processes seen yet.</div>

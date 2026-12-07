@@ -1,4 +1,3 @@
-import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
@@ -9,6 +8,7 @@ import { api } from '../api';
 import type { Disk } from '../api';
 import { GENERIC_PROFILE } from '../test/profileFixture';
 import { IoAttribution } from '../components/drives/IoAttribution';
+import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const NOW = Math.floor(Date.now() / 1000);
 
@@ -484,4 +484,44 @@ test('the header follows the live state, not an older power fetch', async () => 
 	const head = screen.getByRole('heading', { name: 'tank-1' }).parentElement!;
 	expect(head).toHaveTextContent('STANDBY_Z · for 10m');
 	expect(head).not.toHaveTextContent('ACTIVE');
+});
+
+test('shows a failed drive list with retry before showing an empty fleet', async () => {
+	mockApi([]);
+	vi.mocked(api.getDisks).mockRejectedValueOnce(new Error('offline'));
+	renderAt();
+	expect(await screen.findByRole('alert')).toHaveTextContent('Could not load drives');
+	expect(screen.queryByText('No monitored drives yet.')).toBeNull();
+	fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+	expect(await screen.findByText('No monitored drives yet.')).toBeInTheDocument();
+});
+
+describe('request failures on the drive detail', () => {
+	afterEach(() => useStore.setState({ drivesError: null }));
+
+	test('a drive with no pool says it has no attributed IO instead of loading forever', async () => {
+		mockApi([disk({ pool: null })]);
+		renderAt('/drives/1');
+		expect(await screen.findByText('no attributed IO')).toBeInTheDocument();
+		expect(screen.queryByText('loading…')).toBeNull();
+	});
+
+	test('a failed pool activity read is not shown as still loading', async () => {
+		mockApi([disk()]);
+		vi.mocked(api.getActivity).mockRejectedValue(new Error('offline'));
+		renderAt('/drives/1');
+		expect(await screen.findByText('Could not load pool activity.')).toBeInTheDocument();
+		expect(screen.queryByText('loading…')).toBeNull();
+	});
+
+	test('the live-state notice clears once a drive read succeeds', async () => {
+		mockApi([disk()]);
+		vi.spyOn(api, 'getPools').mockResolvedValue([]);
+		vi.mocked(api.getDisks).mockRejectedValueOnce(new Error('offline'));
+		await useStore.getState().loadDrives();
+		expect(useStore.getState().drivesError).not.toBeNull();
+		renderAt('/drives/1');
+		await screen.findByRole('region', { name: 'Selected drive' });
+		await waitFor(() => expect(screen.queryByText(/Could not refresh live drive states/)).toBeNull());
+	});
 });

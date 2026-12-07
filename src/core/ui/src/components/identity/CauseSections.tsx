@@ -72,10 +72,12 @@ export function useCauseGuidance(source: CauseSource, name: string): KbGuidance 
 	useEffect(() => {
 		let live = true;
 		setGuidance(null);
-		api.getCauseGuidance(source, name).then(
-			r => live && setGuidance(r.guidance),
-			() => {},
-		);
+		api
+			.getCauseGuidance(source, name)
+			.then(r => live && setGuidance(r.guidance))
+			.catch(() => {
+				// Guidance is optional: a failed read leaves it hidden.
+			});
 		return () => {
 			live = false;
 		};

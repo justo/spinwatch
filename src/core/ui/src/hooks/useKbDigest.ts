@@ -23,22 +23,38 @@ function isKbDigest(v: unknown): v is KbDigest {
 // nothing without tracking that state itself. The digest is also null-shaped
 // when `empty` — most loads change nothing, and a card reading "0 new" every
 // deploy would be worse than no card.
-export function useKbDigest(): { digest: KbDigest | null; dismiss: () => void } {
+export function useKbDigest(): {
+	digest: KbDigest | null;
+	dismiss: () => void;
+	dismissFailed: boolean;
+	dismissing: boolean;
+} {
 	const [digest, setDigest] = useState<KbDigest | null>(null);
+
+	const [dismissFailed, setDismissFailed] = useState(false);
+	const [dismissing, setDismissing] = useState(false);
 
 	useEffect(() => {
 		api
 			.getKbDigest()
 			.then(d => setDigest(isKbDigest(d) && !d.empty ? d : null))
-			.catch(() => {});
+			.catch(() => {
+				// Optional notice: a failed read leaves it hidden.
+			});
 	}, []);
 
-	const dismiss = useCallback(() => {
-		// Optimistic: the card goes away immediately, and a failed POST just means
-		// it reappears on the next load.
-		setDigest(null);
-		api.dismissKbDigest().catch(() => {});
+	const dismiss = useCallback(async () => {
+		setDismissing(true);
+		setDismissFailed(false);
+		try {
+			if ((await api.dismissKbDigest()).ok) setDigest(null);
+			else setDismissFailed(true);
+		} catch {
+			setDismissFailed(true);
+		} finally {
+			setDismissing(false);
+		}
 	}, []);
 
-	return { digest, dismiss };
+	return { digest, dismiss, dismissFailed, dismissing };
 }

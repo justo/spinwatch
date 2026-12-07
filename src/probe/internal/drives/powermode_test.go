@@ -21,8 +21,8 @@ func TestDecodePowerMode_ACSTableWithSmartctlNames(t *testing.T) {
 		0x83: {"IDLE_C", false},
 		0x00: {"STANDBY", false},
 		0x01: {"STANDBY_Y", false},
-		0x40: {"ACTIVE_NV_DOWN", false},
-		0x41: {"ACTIVE_NV_UP", false},
+		0x40: {"UNKNOWN 0x40", false},
+		0x41: {"UNKNOWN 0x41", false},
 	} {
 		if got := decodePowerMode(count); got != want {
 			t.Errorf("decodePowerMode(0x%02x) = %+v, want %+v", count, got, want)

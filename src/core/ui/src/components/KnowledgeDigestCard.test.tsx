@@ -136,3 +136,12 @@ describe('KnowledgeDigestCard', () => {
 		expect(await screen.findByText(/process previously unknown is now identified/)).toBeInTheDocument();
 	});
 });
+
+test('a failed dismissal keeps the knowledge digest visible', async () => {
+	vi.spyOn(api, 'getKbDigest').mockResolvedValue(digest({ identified: { identities: 1, events: 5 } }));
+	vi.spyOn(api, 'dismissKbDigest').mockRejectedValueOnce(new Error('offline'));
+	render(<KnowledgeDigestCard />);
+	await userEvent.click(await screen.findByRole('button', { name: 'Dismiss' }));
+	expect(await screen.findByRole('alert')).toHaveTextContent('Could not dismiss the knowledge digest');
+	expect(screen.getByRole('button', { name: 'Dismiss' })).toBeEnabled();
+});

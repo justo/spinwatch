@@ -4,6 +4,7 @@ import { useSystemInfo } from '../hooks/useSystemInfo';
 import { useAuth } from '../hooks/useAuth';
 import { useSystemChangesEnabled } from '../hooks/useSystemChangesEnabled';
 import spinwatchIcon from '../assets/spinwatch-icon.svg';
+import { useState } from 'react';
 
 type IconName =
 	| 'dashboard'
@@ -167,9 +168,10 @@ function NavItem({ to, label, icon, end, onNavigate }: NavEntry & { onNavigate?:
 }
 
 export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProps) {
-	const status = useDaemonStatus();
+	const { data: status, error: statusError } = useDaemonStatus();
 	const online = status?.online === true;
-	const sysInfo = useSystemInfo();
+	const { data: sysInfo } = useSystemInfo();
+	const [signingOut, setSigningOut] = useState(false);
 	const { status: authStatus, logout } = useAuth();
 	const changes = useSystemChangesEnabled();
 	const showSignOut = authStatus?.authenticated ?? false;
@@ -215,17 +217,28 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 				<div className="sw-status-row">
 					<NavLink to="/logs" className="sw-probe-link" onClick={onNavigate}>
 						<span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
-						{online ? 'probe connected' : 'probe unreachable'}
+						{statusError
+							? status
+								? 'probe status stale'
+								: 'probe status unavailable'
+							: online
+								? 'probe connected'
+								: 'probe unreachable'}
 					</NavLink>
 					{showSignOut && (
 						<button
 							type="button"
 							className="sw-btn sw-btn--ghost sw-signout"
 							title={authStatus?.user ? `Signed in as ${authStatus.user}` : undefined}
-							onClick={() => {
-								// A failed request still signs this tab out (useAuth's finally); nothing to report.
-								logout().catch(() => {});
-								onNavigate?.();
+							disabled={signingOut}
+							onClick={async () => {
+								setSigningOut(true);
+								try {
+									await logout();
+									onNavigate?.();
+								} finally {
+									setSigningOut(false);
+								}
 							}}
 						>
 							sign out

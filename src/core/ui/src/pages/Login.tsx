@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../hooks/useAuth';
+import { HttpError, SessionExpiredError } from '../api';
+import { ActionError } from '../components/ui/RequestError';
 
 export default function Login() {
-	const { login } = useAuth();
+	const { login, logoutFailed } = useAuth();
 	const [username, setUsername] = useState('');
 	const [password, setPassword] = useState('');
 	const [error, setError] = useState<string | null>(null);
@@ -14,8 +16,14 @@ export default function Login() {
 		setBusy(true);
 		try {
 			await login(username, password);
-		} catch {
-			setError('Invalid username or password.');
+		} catch (error) {
+			setError(
+				error instanceof SessionExpiredError
+					? 'Invalid username or password.'
+					: error instanceof HttpError && error.status === 429
+						? error.message
+						: 'Could not sign in. Try again.',
+			);
 			setPassword('');
 		} finally {
 			setBusy(false);
@@ -58,10 +66,8 @@ export default function Login() {
 					/>
 				</label>
 
-				{error && (
-					<div className="sw-login-error" role="alert">
-						{error}
-					</div>
+				{(error || logoutFailed) && (
+					<ActionError className="sw-login-error">{error ?? 'Could not end the session on the server.'}</ActionError>
 				)}
 
 				<button className="sw-btn sw-btn--primary" type="submit" disabled={busy}>

@@ -55,7 +55,40 @@ describe('SleepDriveButton', () => {
 		render(<SleepDriveButton diskIds={[3]} />);
 		fireEvent.click(screen.getByRole('button', { name: 'Sleep disk' }));
 		fireEvent.click(screen.getByRole('button', { name: 'Confirm sleep disk' }));
-		await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Failed'));
+		await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Sleep failed'));
+	});
+
+	it('reports a pool as failed when any member fails, after every member was tried', async () => {
+		sleepDrive.mockImplementation((id: number) =>
+			id === 2 ? Promise.reject(new Error('busy')) : Promise.resolve({ ok: true }),
+		);
+		render(<SleepDriveButton diskIds={[1, 2, 4]} />);
+		fireEvent.click(screen.getByRole('button', { name: 'Sleep pool' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Confirm sleep pool' }));
+		await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Sleep failed'));
+		expect(sleepDrive).toHaveBeenCalledTimes(3);
+	});
+
+	it('treats a refused sleep as a failure', async () => {
+		sleepDrive.mockResolvedValue({ ok: false });
+		render(<SleepDriveButton diskIds={[3]} />);
+		fireEvent.click(screen.getByRole('button', { name: 'Sleep disk' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Confirm sleep disk' }));
+		await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Sleep failed'));
+	});
+
+	it('offers the action again after a failure, and a retry can succeed', async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		sleepDrive.mockRejectedValueOnce(new Error('offline'));
+		render(<SleepDriveButton diskIds={[3]} />);
+		fireEvent.click(screen.getByRole('button', { name: 'Sleep disk' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Confirm sleep disk' }));
+		await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+		await vi.advanceTimersByTimeAsync(3100);
+		fireEvent.click(await screen.findByRole('button', { name: 'Sleep disk' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Confirm sleep disk' }));
+		await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Sleeping'));
+		expect(screen.queryByRole('alert')).toBeNull();
 	});
 
 	it('returns to idle after the result window', async () => {

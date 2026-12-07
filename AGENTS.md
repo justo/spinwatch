@@ -64,7 +64,7 @@ probe  (privileged)     CAP_SYS_ADMIN + CAP_SYS_RAWIO + CAP_SYS_PTRACE + apparmo
 core   (unprivileged)   poll loop + SQLite + REST/SSE + UI static files
 ```
 
-`probe` exposes `GET /drives`, `GET /events/query`, `GET /info`, `GET /health` over a Unix socket. `core` owns the poll loop, SQLite, browser API, and UI static files. See `docs/REQUIREMENTS.md` for the full API spec.
+`probe` exposes `GET /drives`, `GET /events/query`, `GET /info`, `GET /health` over a Unix socket. `core` owns the poll loop, SQLite, browser API, and UI static files. See `src/probe/openapi.yaml` for the Probe API spec.
 
 ## Issue tracking
 
@@ -171,6 +171,11 @@ Instead:
 3. Both come out when the capture lands: a fixture under
    `src/probe/test/hostsim/testdata/<tool>/`, the marker deleted, the issue
    closed.
+
+The owner can instead retire a claim as a tolerance when a miss would be visible
+or would do little harm. The marker and its row come out, and the issue closes as
+not planned with the reason. Don't mark a retired claim again without new
+evidence.
 
 **Never write a fixture from documentation.** A file under `testdata/` is output
 captured from a real system or it does not exist. A plausible reconstruction is

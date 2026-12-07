@@ -1,8 +1,8 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import ProcessDetail, { ProcessGroupDetail } from './ProcessDetail';
-import { api } from '../api';
+import { api, HttpError } from '../api';
 import type {
 	CauseDetail,
 	Identity,
@@ -269,11 +269,12 @@ describe('ProcessDetail', () => {
 		expect(screen.queryByTestId('identity-sibling-note')).not.toBeInTheDocument();
 	});
 
-	test('a failed load says so rather than spinning forever', async () => {
-		vi.spyOn(api, 'getIdentity').mockRejectedValue(new Error('offline'));
+	test('a failed process read says so and can be retried', async () => {
+		vi.spyOn(api, 'getIdentity').mockRejectedValueOnce(new Error('offline')).mockResolvedValue(detail());
 		show();
-
-		await waitFor(() => expect(screen.getByText(/Could not load this process/)).toBeInTheDocument());
+		expect(await screen.findByRole('alert')).toHaveTextContent('Could not load this process');
+		fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+		expect(await screen.findByText('middlewared')).toBeInTheDocument();
 	});
 
 	test('a maintenance cause renders the other template, explained rather than described', async () => {
@@ -348,11 +349,20 @@ describe('ProcessDetail', () => {
 		expect(screen.getByText('medium')).toBeInTheDocument();
 	});
 
-	test('a cause the install has never seen says so rather than showing zeroes', async () => {
-		vi.spyOn(api, 'getCause').mockRejectedValue(new Error('404'));
+	test('a failed cause read shows an error and can be retried', async () => {
+		vi.spyOn(api, 'getCause').mockRejectedValueOnce(new Error('offline')).mockResolvedValue(cause());
 		show('/processes/txg:ZFS%20txg%20sync');
 
-		await waitFor(() => expect(screen.getByText(/Could not load this cause/)).toBeInTheDocument());
+		expect(await screen.findByRole('alert')).toHaveTextContent('Could not load this cause');
+		fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+		expect(await screen.findByText('WHAT THIS IS')).toBeInTheDocument();
+	});
+
+	test('an unknown cause says so without offering a retry that cannot help', async () => {
+		vi.spyOn(api, 'getCause').mockRejectedValue(new HttpError('not found', 404));
+		show('/processes/txg:nothing');
+		expect(await screen.findByText('Could not load this cause.')).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
 	});
 
 	test('an id that names neither a process nor a cause is refused', async () => {
@@ -415,4 +425,13 @@ describe('ProcessGroupDetail (#573)', () => {
 
 		await waitFor(() => expect(screen.getByText('TrueNAS middleware')).toBeInTheDocument());
 	});
+});
+
+test('a failed group read offers retry', async () => {
+	vi.spyOn(api, 'getProcessGroup').mockRejectedValueOnce(new Error('offline')).mockResolvedValue(group());
+	vi.spyOn(api, 'getProcessGroupEvents').mockResolvedValue([]);
+	show('/processes/name/smbd');
+	expect(await screen.findByRole('alert')).toHaveTextContent('Could not load this process');
+	fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+	expect(await screen.findByText('2 under this name')).toBeInTheDocument();
 });

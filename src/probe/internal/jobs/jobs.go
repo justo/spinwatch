@@ -201,7 +201,6 @@ func (s *Store) Since(since time.Time) ([]Job, bool) {
 const Lost = "LOST"
 
 // Seeded marks the store fed and closes unfinished jobs the seed does not list.
-// UNVALIDATED(#551): assumes the seed lists every running job its events deliver; if not, live jobs read LOST.
 func (s *Store) Seeded(rows []json.RawMessage, asked time.Time) {
 	listed := map[key]bool{}
 	for _, raw := range rows {

@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import type { InspectionCheck, SleepInspection } from '@spinwatch/shared';
 import Inspection from './Inspection';
@@ -58,7 +58,7 @@ beforeEach(() => {
 describe('Sleep inspection', () => {
 	test('lists unbuilt inputs beside shipped ones, with their data and alerts', async () => {
 		vi.spyOn(api, 'getInspection').mockResolvedValue(inspection());
-		render(<Inspection />);
+		render(<Inspection />, { wrapper: MemoryRouter });
 
 		await waitFor(() => expect(screen.getByText('Pool · tank')).toBeInTheDocument());
 		expect(screen.getByText('not built yet')).toBeInTheDocument();
@@ -80,7 +80,7 @@ describe('Sleep inspection', () => {
 			changes: [],
 		});
 		vi.spyOn(api, 'getInspection').mockResolvedValue(data);
-		render(<Inspection />);
+		render(<Inspection />, { wrapper: MemoryRouter });
 
 		await waitFor(() => expect(screen.getByText('tank-2')).toBeInTheDocument());
 		expect(screen.getByText('Not supported')).toBeInTheDocument();
@@ -107,14 +107,14 @@ describe('Sleep inspection', () => {
 
 	test('has no refresh button: the browser reloads the page', async () => {
 		vi.spyOn(api, 'getInspection').mockResolvedValue(inspection());
-		render(<Inspection />);
+		render(<Inspection />, { wrapper: MemoryRouter });
 		await screen.findAllByText(/Observed/);
 		expect(screen.queryByRole('button', { name: /refresh/i })).toBeNull();
 	});
 
 	test('pools and drives start open; a flagged check opens, the rest collapse to title and verdict', async () => {
 		vi.spyOn(api, 'getInspection').mockResolvedValue(inspection());
-		const { container } = render(<Inspection />);
+		const { container } = render(<Inspection />, { wrapper: MemoryRouter });
 
 		await waitFor(() => expect(screen.getByText('Pool · tank')).toBeInTheDocument());
 		expect(container.querySelector('.sw-insp__pool')).toHaveAttribute('open');
@@ -157,7 +157,7 @@ describe('Sleep inspection', () => {
 			}),
 		);
 		vi.spyOn(api, 'getInspection').mockResolvedValue(data);
-		const { container } = render(<Inspection />);
+		const { container } = render(<Inspection />, { wrapper: MemoryRouter });
 
 		await waitFor(() => expect(screen.getByText('Reported by the drive')).toBeInTheDocument());
 		const groups = container.querySelectorAll('[data-check="power_config"] .sw-insp__group');
@@ -166,4 +166,97 @@ describe('Sleep inspection', () => {
 			'Reported by the driveStandby Znot exposed',
 		]);
 	});
+});
+
+describe('Sleep inspection anchors (#418)', () => {
+	const twoDrives = (): SleepInspection => {
+		const data = inspection();
+		const reset = (alerts: InspectionCheck['alerts'] = []) =>
+			check({ id: 'timer_reset', input: 'Possible idle timer resets', verdict: 'flag', alerts });
+		data.pools[0].disks[0].checks.push(reset([{ title: 'Possible idle timer resets on tank-1', severity: 'warn' }]));
+		data.pools[0].disks.push({ ...data.pools[0].disks[0], disk_id: 11, name: 'tank-11', checks: [reset()] });
+		data.pools.push({
+			pool: 'backup',
+			checks: [],
+			disks: [{ ...data.pools[0].disks[0], disk_id: 2, name: 'backup-2', checks: [reset()] }],
+		});
+		return data;
+	};
+
+	beforeEach(() => {
+		Element.prototype.scrollIntoView = vi.fn();
+	});
+
+	test('every drive’s timer_reset row has its own anchor, with no collisions', async () => {
+		vi.spyOn(api, 'getInspection').mockResolvedValue(twoDrives());
+		const { container } = render(<Inspection />, { wrapper: MemoryRouter });
+		await screen.findByText('Pool · backup');
+		for (const id of ['disk-1-timer_reset', 'disk-11-timer_reset', 'disk-2-timer_reset'])
+			expect(container.querySelector(`#${id}`)).toHaveAttribute('data-check', 'timer_reset');
+		const ids = [...container.querySelectorAll('[id]')].map(e => e.id);
+		expect(new Set(ids).size).toBe(ids.length);
+	});
+
+	test('the alert’s link target is the row the page draws', async () => {
+		vi.spyOn(api, 'getInspection').mockResolvedValue(twoDrives());
+		const { container } = render(<Inspection />, { wrapper: MemoryRouter });
+		await screen.findByText('Pool · backup');
+		const row = container.querySelector('#disk-1-timer_reset')!;
+		expect(row.querySelector('.sw-insp__alert')?.textContent).toBe(
+			'Alert active: Possible idle timer resets on tank-1',
+		);
+	});
+
+	test('a hash that arrives before the data scrolls once the data has loaded', async () => {
+		let resolve!: (d: SleepInspection) => void;
+		vi.spyOn(api, 'getInspection').mockReturnValue(new Promise(r => (resolve = r)));
+		const scroll = vi.fn();
+		Element.prototype.scrollIntoView = scroll;
+		render(
+			<MemoryRouter initialEntries={['/inspection#disk-11-timer_reset']}>
+				<Inspection />
+			</MemoryRouter>,
+		);
+		expect(scroll).not.toHaveBeenCalled();
+		resolve(twoDrives());
+		await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+		expect((scroll.mock.contexts[0] as HTMLElement).id).toBe('disk-11-timer_reset');
+	});
+
+	test('a hash naming no row, or no hash at all, scrolls nothing and does not throw', async () => {
+		const scroll = vi.fn();
+		Element.prototype.scrollIntoView = scroll;
+		vi.spyOn(api, 'getInspection').mockResolvedValue(twoDrives());
+		for (const entry of ['/inspection#disk-99-timer_reset', '/inspection']) {
+			const { unmount } = render(
+				<MemoryRouter initialEntries={[entry]}>
+					<Inspection />
+				</MemoryRouter>,
+			);
+			await screen.findByText('Pool · backup');
+			unmount();
+		}
+		expect(scroll).not.toHaveBeenCalled();
+	});
+
+	test('a failed load never scrolls', async () => {
+		const scroll = vi.fn();
+		Element.prototype.scrollIntoView = scroll;
+		vi.spyOn(api, 'getInspection').mockRejectedValue(new Error('boom'));
+		render(
+			<MemoryRouter initialEntries={['/inspection#disk-1-timer_reset']}>
+				<Inspection />
+			</MemoryRouter>,
+		);
+		await screen.findByText('Could not load sleep inspection.');
+		expect(scroll).not.toHaveBeenCalled();
+	});
+});
+
+test('retries a failed inspection read', async () => {
+	vi.spyOn(api, 'getInspection').mockRejectedValueOnce(new Error('offline')).mockResolvedValue(inspection());
+	render(<Inspection />, { wrapper: MemoryRouter });
+	expect(await screen.findByRole('alert')).toHaveTextContent('Could not load sleep inspection');
+	fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+	expect(await screen.findByText('Pool · tank')).toBeInTheDocument();
 });

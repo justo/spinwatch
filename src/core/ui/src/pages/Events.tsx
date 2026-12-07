@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import type { WakeEvent, WakeAttribution, WakeTie, AttributionSource, ScheduledMatchDTO } from '../api';
 import { containerIdentityLabel } from '@spinwatch/shared';
@@ -8,6 +8,7 @@ import { useStore } from '../store';
 import { causePath, processPath } from '../components/identity/route';
 import { ClockIcon } from '../components/ui/ClockIcon';
 import { SmbClients, isSmbdAttribution } from '../components/SmbClients';
+import { ActionError, RequestError } from '../components/ui/RequestError';
 
 // Both row shapes carry the container fields under the same snake_case names;
 // this is the adapter to the shared label helper (#172). The full container
@@ -225,13 +226,62 @@ function AttrRow({ a, smbWake }: { a: WakeAttribution; smbWake: WakeEvent | null
 	);
 }
 
+const PAGE_SIZE = 100;
+
+const newestFirst = (a: WakeEvent, b: WakeEvent) => b.woken_at - a.woken_at || b.id - a.id;
+
+function PoolFilter({
+	pools,
+	value,
+	onChange,
+}: {
+	pools: string[];
+	value: string | null;
+	onChange: (pool: string | null) => void;
+}) {
+	const options = [{ key: null, label: 'All' }, ...pools.map(p => ({ key: p, label: p }))];
+	return (
+		<div className="sw-dset-seg" role="radiogroup" aria-label="Filter by pool">
+			{options.map(o => (
+				<button
+					key={o.key ?? 'all'}
+					type="button"
+					role="radio"
+					aria-checked={value === o.key}
+					className={'sw-dset-seg-btn' + (value === o.key ? ' is-on' : '')}
+					onClick={() => onChange(o.key)}
+				>
+					{o.label}
+				</button>
+			))}
+		</div>
+	);
+}
+
 export default function Events() {
 	const { hour12 } = useTimeFormat();
 	const latestWake = useStore(s => s.latestWakeEvent);
+	const drives = useStore(s => s.drives);
 	const [events, setEvents] = useState<WakeEvent[]>([]);
 	const [loading, setLoading] = useState(true);
+	const [loaded, setLoaded] = useState(false);
 	const [loadError, setLoadError] = useState<string | null>(null);
+	const [pool, setPool] = useState<string | null>(null);
+	const poolRef = useRef(pool);
+	// Bumped on every filter change: a response from before it belongs to a list that is gone,
+	// even when the filter has since come back to the same value.
+	const generation = useRef(0);
+	// The server's cursor for the deepest page loaded; a row that arrived by SSE says nothing about it.
+	const nextCursor = useRef<string | null>(null);
+	const [hasMore, setHasMore] = useState(false);
+	const [loadingMore, setLoadingMore] = useState(false);
+	const [moreError, setMoreError] = useState<string | null>(null);
+	// The first page decides whether more exist; later refreshes of it must not
+	// reset that after the operator has paged further down.
+	const sizedHistory = useRef(false);
+	const [knownPools, setKnownPools] = useState<string[]>([]);
 	const [expanded, setExpanded] = useState<Set<number>>(new Set());
+	const [attrErrors, setAttrErrors] = useState<Record<number, boolean>>({});
 	const [attrCache, setAttrCache] = useState<Record<number, WakeAttribution[]>>({});
 
 	// One fetch at a time: a burst of wakes in one tick collapses into a single follow-up.
@@ -246,11 +296,25 @@ export default function Events() {
 			do {
 				again.current = false;
 				try {
-					const e = await api.getEvents({ limit: 200 });
-					setEvents(prev => [...prev.filter(w => !e.some(x => x.id === w.id)), ...e].sort((a, b) => b.id - a.id));
+					const asked = poolRef.current;
+					const gen = generation.current;
+					const { events: e, nextCursor: next } = await api.getEventsPage({
+						limit: PAGE_SIZE,
+						...(asked ? { pool: asked } : {}),
+					});
+					if (gen !== generation.current) {
+						again.current = true;
+						continue;
+					}
+					setEvents(prev => [...prev.filter(w => !e.some(x => x.id === w.id)), ...e].sort(newestFirst));
+					if (!sizedHistory.current) {
+						sizedHistory.current = true;
+						nextCursor.current = next;
+						setHasMore(next !== null);
+					}
 					setLoadError(null);
+					setLoaded(true);
 				} catch (err) {
-					// Rows already shown stay; the error matters only while there are none.
 					setLoadError(err instanceof Error ? err.message : String(err));
 				}
 			} while (again.current);
@@ -264,12 +328,64 @@ export default function Events() {
 		load().finally(() => setLoading(false));
 	}, [load]);
 
+	function choosePool(next: string | null) {
+		if (next === poolRef.current) return;
+		poolRef.current = next;
+		generation.current++;
+		sizedHistory.current = false;
+		nextCursor.current = null;
+		setLoadingMore(false);
+		setPool(next);
+		setEvents([]);
+		setHasMore(false);
+		setMoreError(null);
+		setLoading(true);
+		load().finally(() => setLoading(false));
+	}
+
+	async function loadMore() {
+		const before = nextCursor.current;
+		if (!before || loadingMore) return;
+		const asked = poolRef.current;
+		const gen = generation.current;
+		setLoadingMore(true);
+		setMoreError(null);
+		try {
+			const { events: e, nextCursor: next } = await api.getEventsPage({
+				limit: PAGE_SIZE,
+				before,
+				...(asked ? { pool: asked } : {}),
+			});
+			if (gen !== generation.current) return;
+			setEvents(prev => [...prev.filter(w => !e.some(x => x.id === w.id)), ...e].sort(newestFirst));
+			nextCursor.current = next;
+			setHasMore(next !== null);
+		} catch (err) {
+			if (gen === generation.current) setMoreError(err instanceof Error ? err.message : String(err));
+		} finally {
+			if (gen === generation.current) setLoadingMore(false);
+		}
+	}
+
+	// Pools the filter offers: those the drives sit in plus any a loaded wake names,
+	// kept as they were found so a pool with no wakes yet is still a choice.
+	const poolChoices = useMemo(() => {
+		const found = [...Object.values(drives).map(d => d.pool), ...events.map(e => e.pool), pool].filter(
+			(p): p is string => !!p,
+		);
+		return [...new Set([...knownPools, ...found])].sort();
+	}, [drives, events, pool, knownPools]);
+	useEffect(() => {
+		setKnownPools(prev => (prev.length === poolChoices.length ? prev : poolChoices));
+	}, [poolChoices]);
+
 	// The SSE payload lacks the process link and scheduled line, so the row is
 	// shown at once and then replaced by the full one (#528).
 	// A wake that arrived before this page mounted is in the initial fetch already.
 	const wakeAtMount = useRef(latestWake);
 	useEffect(() => {
 		if (latestWake === null || latestWake === wakeAtMount.current) return;
+		if (poolRef.current && latestWake.pool !== poolRef.current) return;
 		setEvents(prev => (prev.some(w => w.id === latestWake.id) ? prev : [latestWake, ...prev]));
 		load();
 	}, [latestWake, load]);
@@ -284,11 +400,16 @@ export default function Events() {
 			}
 			return next;
 		});
-		if (!attrCache[id]) {
-			api.getEventAttributions(id).then(
-				rows => setAttrCache(prev => ({ ...prev, [id]: rows })),
-				() => setAttrCache(prev => ({ ...prev, [id]: [] })),
-			);
+		if (!expanded.has(id) && !attrCache[id]) void loadAttributions(id);
+	}
+
+	async function loadAttributions(id: number) {
+		setAttrErrors(prev => ({ ...prev, [id]: false }));
+		try {
+			const rows = await api.getEventAttributions(id);
+			setAttrCache(prev => ({ ...prev, [id]: rows }));
+		} catch {
+			setAttrErrors(prev => ({ ...prev, [id]: true }));
 		}
 	}
 
@@ -297,20 +418,22 @@ export default function Events() {
 			<section className="sw-card">
 				<header className="sw-card__head">
 					<span className="eyebrow">Wake events</span>
-					<span className="sw-card__meta">{events.length} events</span>
+					{(poolChoices.length > 1 || pool) && <PoolFilter pools={poolChoices} value={pool} onChange={choosePool} />}
+					<span className="sw-card__meta">
+						{events.length}
+						{hasMore ? '+' : ''} events
+					</span>
 				</header>
+				{loadError && (
+					<RequestError retry={() => void load()} stale={loaded || events.length > 0}>
+						Could not load wake events: {loadError}
+					</RequestError>
+				)}
 				{loading ? (
 					<div className="loading">Loading…</div>
-				) : events.length === 0 && loadError ? (
-					<div className="sw-sysempty" role="alert">
-						Could not load wake events: {loadError}{' '}
-						<button type="button" className="sw-btn sw-btn--ghost" onClick={() => void load()}>
-							↻ retry
-						</button>
-					</div>
-				) : events.length === 0 ? (
+				) : events.length === 0 && loadError ? null : events.length === 0 ? (
 					<div className="events-empty">
-						<p>No wake events recorded yet.</p>
+						<p>{pool ? `No wake events recorded for ${pool}.` : 'No wake events recorded yet.'}</p>
 					</div>
 				) : (
 					<div className="sw-table-wrap">
@@ -406,7 +529,20 @@ export default function Events() {
 												</td>
 											</tr>
 											{isOpen &&
-												(attrs === undefined ? (
+												(attrErrors[e.id] ? (
+													<tr className="sw-attr-row">
+														<td colSpan={7}>
+															<ActionError>Could not load event attributions.</ActionError>{' '}
+															<button
+																className="sw-btn sw-btn--ghost"
+																type="button"
+																onClick={() => void loadAttributions(e.id)}
+															>
+																Retry
+															</button>
+														</td>
+													</tr>
+												) : attrs === undefined ? (
 													<tr key={`${e.id}-loading`} className="sw-attr-row">
 														<td
 															className="sw-attr-row__lead"
@@ -436,6 +572,23 @@ export default function Events() {
 								})}
 							</tbody>
 						</table>
+						{(hasMore || moreError) && (
+							<div className="sw-card__body" style={{ textAlign: 'center' }}>
+								{moreError && (
+									<div role="alert" style={{ color: 'var(--color-muted)', fontSize: 12, marginBottom: 8 }}>
+										Could not load more wake events: {moreError}
+									</div>
+								)}
+								<button
+									type="button"
+									className="sw-btn sw-btn--ghost"
+									disabled={loadingMore}
+									onClick={() => void loadMore()}
+								>
+									{loadingMore ? 'Loading…' : 'Load more'}
+								</button>
+							</div>
+						)}
 					</div>
 				)}
 			</section>

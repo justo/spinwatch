@@ -9,6 +9,7 @@ import {
 import { api } from '../api';
 import { Card } from './ui/Card';
 import { Button } from './ui/Button';
+import { ActionError } from './ui/RequestError';
 
 const ROWS: Array<{ service: LogService; label: string; help: string }> = [
 	{ service: 'core', label: 'Core log level', help: 'Web service.' },
@@ -96,7 +97,7 @@ export function LogLevelCard() {
 						</div>
 					);
 				})}
-			{error && <div className="sw-set-status sw-set-status--alert">{error}</div>}
+			{error && <ActionError>{error}</ActionError>}
 		</Card>
 	);
 }

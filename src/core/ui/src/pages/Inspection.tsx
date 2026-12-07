@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
-import type { InspectionDisk, InspectionPool, SleepInspection } from '@spinwatch/shared';
 import { Link } from 'react-router';
 import { api } from '../api';
 import { Badge } from '../components/ui/Badge';
 import { CheckRow } from '../components/inspection/CheckRow';
 import { fmtDatetime, useTimeFormat } from '../hooks/useTimeFormat';
+import { useScrollToHash } from '../hooks/useScrollToHash';
+import { RequestError } from '../components/ui/RequestError';
+import { useRequest } from '../hooks/useRequest';
+import type { InspectionDisk, InspectionPool } from '@spinwatch/shared';
 
 const TIER: Record<string, string> = {
 	spinning: 'Spinning',
@@ -65,7 +67,7 @@ function DiskSection({ disk }: { disk: InspectionDisk }) {
 			<DiskChanges disk={disk} />
 			<ul className="sw-insp__list">
 				{disk.checks.map(c => (
-					<CheckRow key={c.id} check={c} />
+					<CheckRow key={c.id} check={c} id={`disk-${disk.disk_id}-${c.id}`} />
 				))}
 			</ul>
 		</details>
@@ -103,15 +105,8 @@ function PoolCard({ pool }: { pool: InspectionPool }) {
 // Sleep inspection (#220): every input SpinWatch reads, with what it says now.
 // The server puts flagged rows first, each with its remedy (#533).
 export default function Inspection() {
-	const [data, setData] = useState<SleepInspection | null>(null);
-	const [error, setError] = useState<string | null>(null);
-
-	useEffect(() => {
-		api
-			.getInspection()
-			.then(setData)
-			.catch((e: Error) => setError(e.message));
-	}, []);
+	const { data, error, retry, pending } = useRequest(api.getInspection);
+	useScrollToHash(data !== undefined);
 
 	return (
 		<div className="sw-insp">
@@ -124,7 +119,11 @@ export default function Inspection() {
 					</div>
 				)}
 			</header>
-			{error && <div className="sw-sysempty">Could not load: {error}</div>}
+			{error && (
+				<RequestError retry={retry} pending={pending}>
+					Could not load sleep inspection.
+				</RequestError>
+			)}
 			{!data && !error && <div className="sw-sysempty">Loading…</div>}
 			{data?.pools.length === 0 && <div className="sw-sysempty">No monitored drives yet.</div>}
 			{data?.pools.map(p => (

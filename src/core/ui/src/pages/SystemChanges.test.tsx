@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import SystemChanges from './SystemChanges';
 import { Sidebar } from '../components/Sidebar';
@@ -51,10 +51,14 @@ describe('Patches page', () => {
 		expect(container.querySelector('[data-remedy]')).toBeNull();
 	});
 
-	test('a failed load says so', async () => {
-		vi.spyOn(api, 'getRemedies').mockRejectedValue(new Error('boom'));
+	test('a failed load says so and can be retried', async () => {
+		vi.spyOn(api, 'getRemedies')
+			.mockRejectedValueOnce(new Error('offline'))
+			.mockResolvedValue({ enabled: false, remedies: [] });
 		page();
-		await waitFor(() => expect(screen.getByText('Could not load: boom')).toBeInTheDocument());
+		expect(await screen.findByRole('alert')).toHaveTextContent('Could not load system patches');
+		fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+		expect(await screen.findByRole('link', { name: 'Settings' })).toBeInTheDocument();
 	});
 });
 
@@ -99,5 +103,47 @@ describe('kill switch in the nav', () => {
 		vi.spyOn(api, 'getConfig').mockRejectedValue(new Error('500'));
 		nav();
 		await screen.findByRole('link', { name: 'System Patches' });
+	});
+});
+
+describe('Patches page anchor (#418)', () => {
+	const at = (hash: string) =>
+		render(
+			<MemoryRouter initialEntries={[`/changes${hash}`]}>
+				<SystemChanges />
+			</MemoryRouter>,
+		);
+
+	test('the spin-down card is the target of #truenas-spindown, and scrolls into view once loaded', async () => {
+		const scroll = vi.fn();
+		Element.prototype.scrollIntoView = scroll;
+		let resolve!: (d: { enabled: boolean; remedies: ReturnType<typeof remedyFixture>[] }) => void;
+		vi.spyOn(api, 'getRemedies').mockReturnValue(new Promise(r => (resolve = r)));
+		const { container } = at('#truenas-spindown');
+		expect(scroll).not.toHaveBeenCalled();
+		resolve({ enabled: true, remedies: [remedyFixture()] });
+		await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+		const card = container.querySelector('#truenas-spindown')!;
+		expect(card).toHaveAttribute('data-remedy', 'truenas-spindown');
+		expect(scroll.mock.contexts[0]).toBe(card);
+	});
+
+	test('switched off in Settings: no card, nothing to scroll to, no error', async () => {
+		const scroll = vi.fn();
+		Element.prototype.scrollIntoView = scroll;
+		vi.spyOn(api, 'getRemedies').mockResolvedValue({ enabled: false, remedies: [] });
+		const { container } = at('#truenas-spindown');
+		await waitFor(() => expect(container.querySelector('[data-state="disabled"]')).not.toBeNull());
+		expect(container.querySelector('#truenas-spindown')).toBeNull();
+		expect(scroll).not.toHaveBeenCalled();
+	});
+
+	test('no hash, no scroll', async () => {
+		const scroll = vi.fn();
+		Element.prototype.scrollIntoView = scroll;
+		vi.spyOn(api, 'getRemedies').mockResolvedValue({ enabled: true, remedies: [remedyFixture()] });
+		const { container } = at('');
+		await waitFor(() => expect(container.querySelector('#truenas-spindown')).not.toBeNull());
+		expect(scroll).not.toHaveBeenCalled();
 	});
 });

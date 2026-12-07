@@ -1,8 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { useShallow } from 'zustand/shallow';
 import { useStore, selectAlerts } from '../store';
-import { api, type AlertSeverity } from '../api';
+import { api, type Alert, type AlertSeverity } from '../api';
 import { CloseButton } from './ui/CloseButton';
+import { ActionError, RequestError } from './ui/RequestError';
 
 function AlertIcon({ tone }: { tone: AlertSeverity }) {
 	const common = {
@@ -52,38 +54,80 @@ function ago(unixSeconds: number): string {
 	return `${Math.floor(h / 24)}d ago`;
 }
 
+function TimerResetLinks({ alert }: { alert: Alert }) {
+	if (alert.rule !== 'timer_reset' || alert.disk_id === null) return null;
+	return (
+		<>
+			{' '}
+			<Link to={`/inspection#disk-${alert.disk_id}-timer_reset`}>Sleep inspection</Link>
+			{alert.context?.remedy === 'truenas-spindown' && (
+				<>
+					{' · '}
+					<Link to="/changes#truenas-spindown">Spin-down patch</Link>
+				</>
+			)}
+		</>
+	);
+}
+
 export function AlertList() {
 	const alerts = useStore(useShallow(selectAlerts));
 
-	useEffect(() => {
-		useStore
-			.getState()
-			.loadAlerts()
-			.catch(() => {});
-	}, []);
+	const load = useStore(s => s.loadAlerts);
+	const loaded = useStore(s => s.alertsLoaded);
+	const error = useStore(s => s.alertsError);
+	const pending = useStore(s => s.alertsPending);
+	const [acknowledging, setAcknowledging] = useState<number | null>(null);
+	const [ackError, setAckError] = useState<number | null>(null);
 
-	if (alerts.length === 0) {
-		return <div className="sw-alerts sw-alerts--empty">No active alerts</div>;
+	useEffect(() => {
+		void load();
+	}, [load]);
+
+	async function acknowledge(id: number) {
+		setAcknowledging(id);
+		setAckError(null);
+		try {
+			const result = await api.ackAlert(id);
+			if (!result.ok) setAckError(id);
+		} catch {
+			setAckError(id);
+		} finally {
+			setAcknowledging(null);
+		}
 	}
 
 	return (
 		<div className="sw-alerts">
+			{error && (
+				<RequestError retry={load} stale={loaded} pending={pending}>
+					Could not load alerts.
+				</RequestError>
+			)}
+			{!error && alerts.length === 0 && (
+				<div className="sw-alerts--empty">{loaded ? 'No active alerts' : 'Loading alerts…'}</div>
+			)}
 			{alerts.map(a => (
 				<div key={a.id} className={'sw-alert sw-alert--' + a.severity + (a.acked_at !== null ? ' is-acked' : '')}>
 					<AlertIcon tone={a.severity} />
 					<div className="sw-alert__body">
 						<div className="sw-alert__title">{a.title}</div>
-						{a.detail != null && <div className="sw-alert__det">{a.detail}</div>}
+						{a.detail != null && (
+							<div className="sw-alert__det">
+								{a.detail}
+								<TimerResetLinks alert={a} />
+							</div>
+						)}
+						{ackError === a.id && <ActionError>Could not clear alert.</ActionError>}
 					</div>
 					<div className="sw-alert__side">
 						<div className="sw-alert__ts">{ago(a.raised_at)}</div>
 						{a.acked_at === null && (
 							<CloseButton
 								className="sw-alert__ack"
-								aria-label="Acknowledge"
-								onClick={() => {
-									api.ackAlert(a.id).catch(() => {});
-								}}
+								aria-label="Clear alert"
+								disabled={acknowledging !== null}
+								onClick={() => void acknowledge(a.id)}
 							/>
 						)}
 					</div>

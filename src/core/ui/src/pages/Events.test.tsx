@@ -55,6 +55,18 @@ function attribution(p: Partial<WakeAttribution> = {}): WakeAttribution {
 	};
 }
 
+type EventsPage = Awaited<ReturnType<typeof api.getEventsPage>>;
+
+// What the server answers: a cursor only when the page is full, as a short page is the last.
+function pg(events: WakeEvent[], nextCursor?: string | null): EventsPage {
+	const last = events[events.length - 1];
+	return {
+		events,
+		nextCursor:
+			nextCursor !== undefined ? nextCursor : last && events.length >= 100 ? `${last.woken_at}:${last.id}` : null,
+	};
+}
+
 function show() {
 	render(
 		<MemoryRouter>
@@ -70,7 +82,7 @@ beforeEach(() => {
 
 describe('Events', () => {
 	test('the waker name links to that process page', async () => {
-		vi.spyOn(api, 'getEvents').mockResolvedValue([event()]);
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event()]));
 		show();
 
 		await waitFor(() => expect(screen.getByText('middlewared')).toBeInTheDocument());
@@ -80,7 +92,7 @@ describe('Events', () => {
 	test('following the link does not also collapse the row', async () => {
 		// The row toggles its attributions on click; the link sits inside it, so
 		// the two interactions have to stay separate.
-		vi.spyOn(api, 'getEvents').mockResolvedValue([event()]);
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event()]));
 		const attrs = vi.spyOn(api, 'getEventAttributions').mockResolvedValue([attribution()]);
 		show();
 
@@ -91,9 +103,9 @@ describe('Events', () => {
 	});
 
 	test('an identity-less ZFS wake links to that cause page (#210)', async () => {
-		vi.spyOn(api, 'getEvents').mockResolvedValue([
-			event({ waker_process: 'ZFS scrub', attribution_source: 'zfs', identity_id: null }),
-		]);
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
+			pg([event({ waker_process: 'ZFS scrub', attribution_source: 'zfs', identity_id: null })]),
+		);
 		show();
 
 		await waitFor(() => expect(screen.getByText('ZFS scrub')).toBeInTheDocument());
@@ -102,9 +114,9 @@ describe('Events', () => {
 
 	test('a file wake with no identity leaves the name as plain text', async () => {
 		// Recorded before identities existed (#78): there is nothing to open.
-		vi.spyOn(api, 'getEvents').mockResolvedValue([
-			event({ waker_process: 'smbd', attribution_source: 'file', identity_id: null }),
-		]);
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
+			pg([event({ waker_process: 'smbd', attribution_source: 'file', identity_id: null })]),
+		);
 		show();
 
 		await waitFor(() => expect(screen.getByText('smbd')).toBeInTheDocument());
@@ -112,7 +124,7 @@ describe('Events', () => {
 	});
 
 	test('an attribution row links to its own process page', async () => {
-		vi.spyOn(api, 'getEvents').mockResolvedValue([event({ waker_process: 'smbd', identity_id: null })]);
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event({ waker_process: 'smbd', identity_id: null })]));
 		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([
 			attribution({ id: 11, process_name: 'rclone', identity_id: 77 }),
 		]);
@@ -126,17 +138,19 @@ describe('Events', () => {
 	});
 
 	test('a wake that could not choose names the causes it tied with, each linked (#299)', async () => {
-		vi.spyOn(api, 'getEvents').mockResolvedValue([
-			event({
-				waker_process: 'ZFS scrub',
-				attribution_source: 'zfs',
-				identity_id: null,
-				waker_ties: [
-					{ process_name: 'ZFS txg sync', source: 'txg', identity_id: null },
-					{ process_name: 'jellyfin', source: 'file', identity_id: 9 },
-				],
-			}),
-		]);
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
+			pg([
+				event({
+					waker_process: 'ZFS scrub',
+					attribution_source: 'zfs',
+					identity_id: null,
+					waker_ties: [
+						{ process_name: 'ZFS txg sync', source: 'txg', identity_id: null },
+						{ process_name: 'jellyfin', source: 'file', identity_id: 9 },
+					],
+				}),
+			]),
+		);
 		show();
 
 		const line = await screen.findByTestId('tied-line');
@@ -150,7 +164,7 @@ describe('Events', () => {
 	});
 
 	test('a wake with no ties, or from a server that sends none, shows no tie line', async () => {
-		vi.spyOn(api, 'getEvents').mockResolvedValue([event({ id: 1, waker_ties: [] }), event({ id: 2 })]);
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event({ id: 1, waker_ties: [] }), event({ id: 2 })]));
 		show();
 
 		await waitFor(() => expect(screen.getAllByText('middlewared')).toHaveLength(2));
@@ -158,7 +172,7 @@ describe('Events', () => {
 	});
 
 	test('the expanded rows say which tie with the primary and which is its flush', async () => {
-		vi.spyOn(api, 'getEvents').mockResolvedValue([event({ waker_process: 'smbd', identity_id: null })]);
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event({ waker_process: 'smbd', identity_id: null })]));
 		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([
 			attribution({ id: 11, process_name: 'smbd', write_count: 2 }),
 			attribution({ id: 12, process_name: 'cron', source: 'journal', is_primary: false, relation: 'tie' }),
@@ -175,15 +189,17 @@ describe('Events', () => {
 	});
 
 	test('a wake started by a scheduled task names the task (#236)', async () => {
-		vi.spyOn(api, 'getEvents').mockResolvedValue([
-			event({
-				waker_process: 'ZFS scrub',
-				attribution_source: 'zfs',
-				identity_id: null,
-				scheduled: { kind: 'scrub', task_id: 1, name: 'Scrub of tank', schedule: 'Sundays 00:00', fired_at: 0 },
-			}),
-			event({ id: 2, waker_process: 'smbd' }),
-		]);
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
+			pg([
+				event({
+					waker_process: 'ZFS scrub',
+					attribution_source: 'zfs',
+					identity_id: null,
+					scheduled: { kind: 'scrub', task_id: 1, name: 'Scrub of tank', schedule: 'Sundays 00:00', fired_at: 0 },
+				}),
+				event({ id: 2, waker_process: 'smbd' }),
+			]),
+		);
 		show();
 
 		await waitFor(() => expect(screen.getByText('ZFS scrub')).toBeInTheDocument());
@@ -193,7 +209,7 @@ describe('Events', () => {
 	});
 
 	test('a wake with smbd attributions shows the SMB clients sampled at it once (#183)', async () => {
-		vi.spyOn(api, 'getEvents').mockResolvedValue([event({ id: 7, waker_process: 'smbd', identity_id: null })]);
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event({ id: 7, waker_process: 'smbd', identity_id: null })]));
 		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([
 			attribution({ process_name: 'smbd', raw_process_name: 'smbd[192.0.2.' }),
 			attribution({ id: 11, process_name: 'rclone', raw_process_name: 'rclone', is_primary: false }),
@@ -225,7 +241,7 @@ describe('Events', () => {
 	});
 
 	test('a wake with no smbd attribution never asks for SMB clients', async () => {
-		vi.spyOn(api, 'getEvents').mockResolvedValue([event({ identity_id: null })]);
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event({ identity_id: null })]));
 		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([attribution()]);
 		const smb = vi.spyOn(api, 'getEventSmb');
 		show();
@@ -241,7 +257,7 @@ describe('Events', () => {
 	test('the enrichment hint stays a hint rather than growing', async () => {
 		// The miniature version of what the process page does properly (#171) — it
 		// points there instead of accumulating fields of its own.
-		vi.spyOn(api, 'getEvents').mockResolvedValue([event({ identity_id: null })]);
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event({ identity_id: null })]));
 		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([attribution()]);
 		show();
 
@@ -254,7 +270,7 @@ describe('Events', () => {
 
 describe('Events (#528)', () => {
 	test('a row expands from the keyboard', async () => {
-		vi.spyOn(api, 'getEvents').mockResolvedValue([event()]);
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event()]));
 		const attrs = vi.spyOn(api, 'getEventAttributions').mockResolvedValue([attribution()]);
 		show();
 
@@ -266,11 +282,11 @@ describe('Events (#528)', () => {
 	});
 
 	test('a live wake is replaced by the full row', async () => {
-		const get = vi.spyOn(api, 'getEvents').mockResolvedValue([]);
+		const get = vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([]));
 		show();
 		await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
 
-		get.mockResolvedValue([event({ id: 2, waker_process: 'rclone', identity_id: 7 })]);
+		get.mockResolvedValue(pg([event({ id: 2, waker_process: 'rclone', identity_id: 7 })]));
 		act(() => useStore.getState().setLatestWakeEvent(event({ id: 2, waker_process: 'rclone', identity_id: null })));
 		expect(await screen.findByRole('link', { name: 'rclone' })).toHaveAttribute('href', '/processes/7');
 		expect(get).toHaveBeenCalledTimes(2);
@@ -279,12 +295,247 @@ describe('Events (#528)', () => {
 
 describe('Events load failure (#528)', () => {
 	test('says the load failed rather than that there are no wakes, and retries', async () => {
-		const get = vi.spyOn(api, 'getEvents').mockRejectedValueOnce(new Error('GET /api/events: 502'));
-		get.mockResolvedValueOnce([event()]);
+		const get = vi.spyOn(api, 'getEventsPage').mockRejectedValueOnce(new Error('GET /api/events: 502'));
+		get.mockResolvedValueOnce(pg([event()]));
 		show();
 		expect(await screen.findByRole('alert')).toHaveTextContent('GET /api/events: 502');
 		expect(screen.queryByText('No wake events recorded yet.')).toBeNull();
-		await userEvent.click(screen.getByRole('button', { name: /retry/ }));
+		await userEvent.click(screen.getByRole('button', { name: /retry/i }));
 		expect(await screen.findByText('middlewared')).toBeInTheDocument();
+	});
+
+	test('a failed attribution read says so, keeps the row and retries', async () => {
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event({ waker_process: 'smbd', identity_id: null })]));
+		const attrs = vi.spyOn(api, 'getEventAttributions').mockRejectedValueOnce(new Error('offline'));
+		attrs.mockResolvedValue([attribution()]);
+		show();
+		await userEvent.click(await screen.findByText('smbd'));
+		expect(await screen.findByText('Could not load event attributions.')).toHaveAttribute('role', 'alert');
+		expect(screen.getByText('smbd')).toBeInTheDocument();
+		await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+		await waitFor(() => expect(screen.queryByText('Could not load event attributions.')).toBeNull());
+		expect(attrs).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe('Events paging and pool filter (#630)', () => {
+	const PAGE = 100;
+	const wakes = (n: number, from: number, p: Partial<WakeEvent> = {}) =>
+		Array.from({ length: n }, (_, i) =>
+			event({ id: from - i, woken_at: 1_770_000_000 + from - i, waker_process: `proc-${from - i}`, ...p }),
+		);
+
+	test('Load more asks for the page after the last row and appends it', async () => {
+		const first = wakes(PAGE, 250);
+		const get = vi
+			.spyOn(api, 'getEventsPage')
+			.mockResolvedValueOnce(pg(first))
+			.mockResolvedValueOnce(pg(wakes(30, 150)));
+		show();
+
+		await screen.findByText('proc-250');
+		expect(screen.getByText('100+ events')).toBeInTheDocument();
+		await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+
+		await screen.findByText('proc-121');
+		expect(get).toHaveBeenLastCalledWith({ limit: PAGE, before: '1770000151:151' });
+		expect(screen.getByText('130 events')).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+	});
+
+	test.each([
+		['newer', 251],
+		['backdated', 5],
+	] as const)('a %s live wake between pages preserves the history boundary', async (_description, timestamp) => {
+		const history = wakes(125, 250);
+		const live = event({ id: 251, woken_at: 1_770_000_000 + timestamp, waker_process: 'live-waker' });
+		const rows = [...history];
+		const get = vi.spyOn(api, 'getEventsPage').mockImplementation(async params => {
+			const [time, id] = params?.before?.split(':').map(Number) ?? [];
+			const after = rows.filter(
+				row => !params?.before || row.woken_at < time || (row.woken_at === time && row.id < id),
+			);
+			const events = after.slice(0, PAGE);
+			const last = events[events.length - 1];
+			return pg(events, after.length > PAGE && last ? `${last.woken_at}:${last.id}` : null);
+		});
+		show();
+		await screen.findByText('100+ events');
+		rows.push(live);
+		rows.sort((a, b) => b.woken_at - a.woken_at || b.id - a.id);
+		await act(async () => useStore.getState().setLatestWakeEvent(live));
+		expect(get).toHaveBeenCalledTimes(2);
+		expect(screen.getByText('101+ events')).toBeInTheDocument();
+		await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+		expect(get).toHaveBeenLastCalledWith({ limit: PAGE, before: '1770000151:151' });
+		expect(await screen.findByText('126 events')).toBeInTheDocument();
+		expect(screen.getAllByRole('link', { name: /^(live-waker|proc-\d+)$/ }).map(link => link.textContent)).toEqual(
+			rows.map(row => row.waker_process),
+		);
+		expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+	});
+
+	test.each(['resolves', 'rejects'])('ignores an old Load more that %s after a pool switch', async outcome => {
+		let resolve!: (page: EventsPage) => void;
+		let reject!: (error: Error) => void;
+		const pending = new Promise<EventsPage>((ok, fail) => {
+			resolve = ok;
+			reject = fail;
+		});
+		const first = wakes(PAGE, 250);
+		first[0].pool = 'pool2';
+		vi.spyOn(api, 'getEventsPage')
+			.mockResolvedValueOnce(pg(first))
+			.mockReturnValueOnce(pending)
+			.mockResolvedValueOnce(pg([first[0]]));
+		show();
+		await screen.findByText('100+ events');
+		await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+		await userEvent.click(screen.getByRole('radio', { name: 'pool2' }));
+		await screen.findByText('1 events');
+		await act(async () => {
+			if (outcome === 'resolves') resolve(pg(wakes(10, 150)));
+			else reject(new Error('old page failed'));
+		});
+		expect(screen.queryByRole('alert')).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+		expect(screen.getByText('1 events')).toBeInTheDocument();
+		expect(screen.queryByText('proc-150')).toBeNull();
+	});
+
+	test('switching back to All discards the older All request', async () => {
+		const first = wakes(PAGE, 250);
+		first[0].pool = 'pool2';
+		let resolve!: (page: EventsPage) => void;
+		vi.spyOn(api, 'getEventsPage')
+			.mockResolvedValueOnce(pg(first))
+			.mockReturnValueOnce(
+				new Promise<EventsPage>(ok => {
+					resolve = ok;
+				}),
+			)
+			.mockResolvedValueOnce(pg([first[0]]))
+			.mockResolvedValueOnce(pg(wakes(PAGE, 450)));
+		show();
+		await screen.findByText('100+ events');
+		await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+		await userEvent.click(screen.getByRole('radio', { name: 'pool2' }));
+		await screen.findByText('1 events');
+		await userEvent.click(screen.getByRole('radio', { name: 'All' }));
+		await screen.findByText('proc-450');
+		await act(async () => resolve(pg(wakes(20, 150))));
+		expect(screen.queryByText('proc-150')).toBeNull();
+		expect(screen.getByText('100+ events')).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled();
+	});
+
+	test('a full page without a cursor offers no Load more and no "+"', async () => {
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg(wakes(PAGE, 250), null));
+		show();
+
+		await screen.findByText('proc-250');
+		expect(screen.getByText('100 events')).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+	});
+
+	test('the last page is the one the server sends no cursor with', async () => {
+		const get = vi
+			.spyOn(api, 'getEventsPage')
+			.mockResolvedValueOnce(pg(wakes(PAGE, 250), '1770000151:151'))
+			.mockResolvedValueOnce(pg(wakes(PAGE, 150), null));
+		show();
+
+		await screen.findByText('proc-250');
+		await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+		await screen.findByText('proc-51');
+		expect(get).toHaveBeenLastCalledWith({ limit: PAGE, before: '1770000151:151' });
+		expect(screen.getByText('200 events')).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+	});
+
+	test('a short first page offers no Load more', async () => {
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg(wakes(3, 10)));
+		show();
+		await screen.findByText('proc-10');
+		expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+	});
+
+	test('a failed Load more says so and keeps the rows and the button', async () => {
+		vi.spyOn(api, 'getEventsPage')
+			.mockResolvedValueOnce(pg(wakes(PAGE, 250)))
+			.mockRejectedValueOnce(new Error('GET /api/events: 502'));
+		show();
+
+		await screen.findByText('proc-250');
+		await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+		expect(await screen.findByRole('alert')).toHaveTextContent('GET /api/events: 502');
+		expect(screen.getByText('proc-250')).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled();
+	});
+
+	test('the pool filter refetches from the server and pages within it', async () => {
+		const get = vi
+			.spyOn(api, 'getEventsPage')
+			.mockResolvedValueOnce(
+				pg([
+					event({ id: 3, pool: 'tank', waker_process: 'in-tank' }),
+					event({ id: 2, pool: 'pool2', waker_process: 'in-pool2' }),
+				]),
+			)
+			.mockResolvedValueOnce(pg(wakes(PAGE, 500, { pool: 'pool2' })))
+			.mockResolvedValueOnce(pg(wakes(5, 300, { pool: 'pool2' })));
+		show();
+
+		await screen.findByText('in-tank');
+		const group = screen.getByRole('radiogroup', { name: 'Filter by pool' });
+		expect(group).toBeInTheDocument();
+		await userEvent.click(screen.getByRole('radio', { name: 'pool2' }));
+
+		await screen.findByText('proc-500');
+		expect(get).toHaveBeenLastCalledWith({ limit: PAGE, pool: 'pool2' });
+		expect(screen.queryByText('in-tank')).toBeNull();
+		expect(screen.getByRole('radio', { name: 'pool2' })).toHaveAttribute('aria-checked', 'true');
+		// The other pool stays a choice while one is filtered.
+		expect(screen.getByRole('radio', { name: 'tank' })).toBeInTheDocument();
+
+		await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+		await screen.findByText('proc-300');
+		expect(get).toHaveBeenLastCalledWith({ limit: PAGE, before: '1770000401:401', pool: 'pool2' });
+
+		get.mockResolvedValueOnce(pg([]));
+		await userEvent.click(screen.getByRole('radio', { name: 'All' }));
+		await waitFor(() => expect(get).toHaveBeenLastCalledWith({ limit: PAGE }));
+	});
+
+	test('an empty filtered pool keeps the filter and names the pool', async () => {
+		vi.spyOn(api, 'getEventsPage')
+			.mockResolvedValueOnce(pg([event({ id: 3, pool: 'tank' }), event({ id: 2, pool: 'pool2', waker_process: 'x' })]))
+			.mockResolvedValueOnce(pg([]));
+		show();
+
+		await screen.findByText('x');
+		await userEvent.click(screen.getByRole('radio', { name: 'pool2' }));
+		expect(await screen.findByText('No wake events recorded for pool2.')).toBeInTheDocument();
+		expect(screen.getByRole('radiogroup', { name: 'Filter by pool' })).toBeInTheDocument();
+	});
+
+	test('a live wake from another pool is not added to a filtered list', async () => {
+		vi.spyOn(api, 'getEventsPage')
+			.mockResolvedValueOnce(pg([event({ id: 3, pool: 'tank' }), event({ id: 2, pool: 'pool2', waker_process: 'x' })]))
+			.mockResolvedValueOnce(pg([event({ id: 2, pool: 'pool2', waker_process: 'x' })]));
+		show();
+
+		await screen.findByText('x');
+		await userEvent.click(screen.getByRole('radio', { name: 'pool2' }));
+		await waitFor(() => expect(screen.getByText('1 events')).toBeInTheDocument());
+		act(() => useStore.getState().setLatestWakeEvent(event({ id: 9, pool: 'tank', waker_process: 'elsewhere' })));
+		expect(screen.queryByText('elsewhere')).toBeNull();
+	});
+
+	test('a single pool shows no filter', async () => {
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event()]));
+		show();
+		await screen.findByText('middlewared');
+		expect(screen.queryByRole('radiogroup', { name: 'Filter by pool' })).toBeNull();
 	});
 });

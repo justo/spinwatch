@@ -150,6 +150,7 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 	const applied = remedy.status.state === 'applied_by_hand' || remedy.status.state === 'applied_by_spinwatch';
 	return (
 		<article
+			id={remedy.id}
 			className={`sw-card sw-remedy${applied ? ' is-applied' : remedy.offered ? ' is-offered' : ''}`}
 			data-remedy={remedy.id}
 		>

@@ -104,3 +104,16 @@ describe('Processes page', () => {
 		expect(names()[0]).toBe('middlewared');
 	});
 });
+
+test('retries a rejected processes read before showing the list', async () => {
+	vi.spyOn(api, 'listProcessGroups').mockRejectedValueOnce(new Error('offline')).mockResolvedValue(ROWS);
+	render(
+		<MemoryRouter>
+			<Processes />
+		</MemoryRouter>,
+	);
+	expect(await screen.findByRole('alert')).toHaveTextContent('Could not load processes');
+	expect(screen.queryByText('No processes seen yet.')).toBeNull();
+	await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+	expect(await screen.findByRole('link', { name: 'rsync' })).toBeInTheDocument();
+});

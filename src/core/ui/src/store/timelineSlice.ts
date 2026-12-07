@@ -239,6 +239,12 @@ export type TimelineSlice = {
 	 * alongside the segments it learned about, so marker and bars always agree.
 	 */
 	dataAsOf: number;
+	timelineError: boolean;
+	timelineStale: boolean;
+	timelinePending: boolean;
+	markerRefreshFailed: boolean;
+	platterRefreshFailed: boolean;
+	retryTimeline: () => void;
 	/**
 	 * Load every drive's history for `window` and commit it in ONE `set`, so all the
 	 * bars on the page repaint in a single React commit instead of popping in one
@@ -374,6 +380,12 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 		platterIoByDrive: {},
 		changeMarkers: [],
 		dataAsOf: Date.now(),
+		timelineError: false,
+		timelineStale: false,
+		timelinePending: false,
+		markerRefreshFailed: false,
+		platterRefreshFailed: false,
+		retryTimeline: () => cache.retryFailures(),
 
 		setView: (group, patch) =>
 			set(state => {
@@ -393,6 +405,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 
 		loadTimelineWindow: async (drives, window, view = window) => {
 			if (drives.length === 0) return;
+			set({ timelinePending: true });
 			const gen = ++seq;
 			inflight?.abort();
 			const ctrl = new AbortController();
@@ -421,24 +434,36 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			loaded = { drives, range: { start: range.start, end: Math.max(window.end, now + 1) } };
 			// Its own request and commit: the slowest query here, and only enrichment.
 			const platterDone = loadPlatter(drives, view, signal).then(platterIoByDrive => {
-				if (platterIoByDrive && gen === seq) {
-					set(state => ({ platterIoByDrive: { ...state.platterIoByDrive, ...platterIoByDrive } }));
+				if (gen !== seq) return;
+				if (platterIoByDrive) {
+					set(state => ({
+						platterIoByDrive: { ...state.platterIoByDrive, ...platterIoByDrive },
+						platterRefreshFailed: false,
+					}));
+				} else {
+					set(state => ({ platterRefreshFailed: drives.some(d => d.key in state.platterIoByDrive) }));
 				}
 			});
 
-			// Enrichment like the platter lane: a failure costs only the marker lines.
 			const markersDone = Promise.resolve()
 				.then(() => api.getChangeMarkers({ from, to }, signal))
 				.then(changeMarkers => {
-					if (Array.isArray(changeMarkers) && gen === seq) set({ changeMarkers });
+					if (gen !== seq) return;
+					if (!Array.isArray(changeMarkers)) throw new Error('Unexpected marker response.');
+					set({ changeMarkers, markerRefreshFailed: false });
 				})
-				.catch(() => {});
+				.catch(() => {
+					if (gen === seq) set({ markerRefreshFailed: true });
+				});
 
 			let activity: ActivityItemDTO[][] | null = null;
+			let activityFailed = false;
 			await Promise.all([
 				Promise.all(pools.map(p => api.getActivity({ pool: p, from, to }, signal))).then(
 					a => (activity = a),
-					() => {},
+					() => {
+						activityFailed = true;
+					},
 				),
 				cache.pump(),
 			]);
@@ -447,6 +472,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 				await Promise.all([platterDone, markersDone]);
 				return;
 			}
+			const power = cache.status(ids, view);
 			const landed: ActivityItemDTO[][] | null = activity;
 			const activityByPool: TimelineSlice['activityByPool'] = {};
 			pools.forEach((p, i) => {
@@ -466,6 +492,9 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 				stateSeries: { ...state.stateSeries, ...assemble() },
 				tileVersion: state.tileVersion + 1,
 				activityByPool: landed ? { ...state.activityByPool, ...activityByPool } : state.activityByPool,
+				timelineError: power.failed || activityFailed,
+				timelineStale: power.held || pools.some(pool => pool in state.activityByPool),
+				timelinePending: false,
 				dataAsOf: Math.max(state.dataAsOf, Date.now()),
 			}));
 			await Promise.all([platterDone, markersDone]);
