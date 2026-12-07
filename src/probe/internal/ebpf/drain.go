@@ -174,7 +174,7 @@ func (c *collector) addLoss(snap *Snapshot, at anchor) {
 			}
 		}
 	}
-	snap.DroppedSince, snap.DroppedUntil = at.wallOf(c.lossSince), at.wallOf(readAt)
+	snap.DroppedSince, snap.DroppedUntil = at.wallOf(c.lossSince), at.wallOf(c.mono())
 	c.prevCalls, c.prevDrops, c.lossSince = calls, drops, readAt
 }
 

@@ -287,8 +287,8 @@ func TestCollectorDecodesAndAttributesLoss(t *testing.T) {
 	if len(again.Activity) != 0 || again.HookCalls[HookRead] != 2 || len(again.Dropped) != 0 {
 		t.Errorf("second drain: activity %v calls %v dropped %v", again.Activity, again.HookCalls, again.Dropped)
 	}
-	if !again.DroppedSince.Equal(snap.DroppedUntil) || !again.DroppedUntil.After(again.DroppedSince) {
-		t.Errorf("loss windows do not tile: %v..%v then %v..%v", snap.DroppedSince, snap.DroppedUntil, again.DroppedSince, again.DroppedUntil)
+	if again.DroppedSince.After(snap.DroppedUntil) || !again.DroppedUntil.After(snap.DroppedUntil) {
+		t.Errorf("loss windows leave a gap: %v..%v then %v..%v", snap.DroppedSince, snap.DroppedUntil, again.DroppedSince, again.DroppedUntil)
 	}
 }
 
@@ -297,12 +297,15 @@ func TestCollectorDecodesAndAttributesLoss(t *testing.T) {
 func TestLossCountedAfterTheSwapIsInsideTheReportedWindow(t *testing.T) {
 	f := newFixture(t, false)
 	counters := f.c.counters
+	var observed time.Time
 	f.c.counters = func() ([]uint64, []uint64, error) {
-		f.drops[DropActivityFull]++ // the new buffer fills between the swap and this read
+		f.c.mono()
+		observed = f.c.now()
+		f.drops[DropActivityFull]++ // the new buffer fills during this read
 		return counters()
 	}
 	snap := f.c.drain()
-	if snap.Dropped[StreamActivity] != 1 || !snap.DroppedUntil.After(snap.Through[StreamActivity]) {
+	if snap.Dropped[StreamActivity] != 1 || snap.DroppedUntil.Before(observed) || !snap.DroppedUntil.After(snap.Through[StreamActivity]) {
 		t.Errorf("dropped %v until %v, through %v", snap.Dropped, snap.DroppedUntil, snap.Through[StreamActivity])
 	}
 }

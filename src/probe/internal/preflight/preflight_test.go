@@ -42,6 +42,16 @@ func checkByName(t *testing.T, r Report, name string) Check {
 	return Check{}
 }
 
+func TestFanotifyFallbackDoesNotBlockEBPFStartup(t *testing.T) {
+	deps := healthyDeps()
+	deps.FanotifySupported = func() error { return syscall.EPERM }
+	deps.FanotifyFallback = true
+	report := Run(deps)
+	if !report.OK || checkByName(t, report, "fanotify").Status != StatusWarn {
+		t.Fatalf("eBPF preflight blocked by unavailable fallback: %+v", report)
+	}
+}
+
 func TestRun_HealthyHostPassesEverything(t *testing.T) {
 	r := Run(healthyDeps())
 	if !r.OK {

@@ -33,6 +33,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/drives"
 	"github.com/justo/spinwatch/src/probe/internal/events"
 	"github.com/justo/spinwatch/src/probe/internal/events/capture"
+	"github.com/justo/spinwatch/src/probe/internal/iocapture"
 	"github.com/justo/spinwatch/src/probe/internal/jobs"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
 	"github.com/justo/spinwatch/src/probe/internal/placement"
@@ -48,6 +49,7 @@ import (
 // function types, so they are named rather than positional.
 type Config struct {
 	Buffer     *events.Buffer
+	IOCapture  *iocapture.Collector
 	WatchPaths func() []string
 	MountTable func() map[string]string
 	// PoolAccess reports which host datasets the container was not given (#249).
@@ -103,6 +105,7 @@ type Config struct {
 
 type Server struct {
 	buf           *events.Buffer
+	ioCapture     *iocapture.Collector
 	watchPathsFn  func() []string
 	mountTableFn  func() map[string]string
 	poolAccessFn  func() []capture.PoolAccess
@@ -178,6 +181,7 @@ func New(cfg Config) *Server {
 	}
 	return &Server{
 		buf:           cfg.Buffer,
+		ioCapture:     cfg.IOCapture,
 		watchPathsFn:  cfg.WatchPaths,
 		mountTableFn:  cfg.MountTable,
 		poolAccessFn:  cfg.PoolAccess,
@@ -311,6 +315,8 @@ func (s *Server) registerRoutes(register func(string, func(http.ResponseWriter, 
 	register("GET /pools", s.gated(s.handlePools))
 	register("GET /events/query", s.gated(s.handleEventsQuery))
 	register("GET /events/drain", s.gated(s.handleEventsDrain))
+	register("GET /io/query", s.gated(s.handleIOQuery))
+	register("GET /io/drain", s.gated(s.handleIODrain))
 	register("GET /zfs/activity", s.gated(s.handleZFSActivity))
 	register("GET /zfs/txgs", s.gated(s.handleZFSTxgs))
 	register("GET /zfs/snapshots", s.gated(s.handleZFSSnapshots))

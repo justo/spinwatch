@@ -30,11 +30,7 @@ func Supported() error {
 	return unix.Close(fd)
 }
 
-// Run blocks until ctx is cancelled.
-//
-// This file is the one host-privilege boundary outside internal/hostcmd:
-// fanotify drives raw CAP_SYS_ADMIN syscalls on a long-lived fd rather than a
-// one-shot command, so it cannot be wrapped as a hostcmd function.
+// Run captures fanotify events until ctx is cancelled or the listener fails.
 func (r *Runner) Run(ctx context.Context) error {
 	fd, err := unix.FanotifyInit(
 		unix.FAN_CLOEXEC|unix.FAN_CLASS_NOTIF|unix.FAN_NONBLOCK,
@@ -48,7 +44,10 @@ func (r *Runner) Run(ctx context.Context) error {
 	// Watch first: the baseline is taken here, so a dataset mounted before the
 	// marks go on is still reported.
 	mountChanged := watchMountinfo(ctx, r.mountinfoPath, r.mountPollInterval, r.watchedFSType, r.log)
-	r.applyPaths(fd, r.WatchPaths())
+	watching := !r.paused.Load()
+	if watching {
+		r.applyPaths(fd, r.WatchPaths())
+	}
 
 	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
 	if err != nil {
@@ -75,9 +74,13 @@ func (r *Runner) Run(ctx context.Context) error {
 		// Marks move here so every fanotify syscall stays on the fd's owner.
 		select {
 		case <-mountChanged:
-			r.remarkPaths(fd)
+			if err := r.syncCapture(fd, &watching); err != nil {
+				return err
+			}
 		case <-r.resync:
-			r.remarkPaths(fd)
+			if err := r.syncCapture(fd, &watching); err != nil {
+				return err
+			}
 		default:
 		}
 
@@ -100,6 +103,26 @@ func (r *Runner) Run(ctx context.Context) error {
 		}
 		r.processEvents(readBuf[:bytesRead])
 	}
+}
+
+func (r *Runner) syncCapture(fd int, watching *bool) error {
+	enabled := !r.paused.Load()
+	switch {
+	case enabled && *watching:
+		r.remarkPaths(fd)
+	case enabled:
+		r.syncMountTable()
+		r.applyPaths(fd, r.WatchPaths())
+	case *watching:
+		if err := unix.FanotifyMark(fd, unix.FAN_MARK_FLUSH|unix.FAN_MARK_FILESYSTEM, 0, unix.AT_FDCWD, ""); err != nil {
+			return fmt.Errorf("pause fanotify marks: %w", err)
+		}
+		r.syncMountTable()
+	default:
+		r.syncMountTable()
+	}
+	*watching = enabled
+	return nil
 }
 
 // markEvents is the mask every watch path is marked with.
@@ -203,6 +226,10 @@ func (r *Runner) processEvents(data []byte) {
 			continue
 		}
 
+		if r.paused.Load() {
+			unix.Close(eventFD)
+			continue
+		}
 		path, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", eventFD))
 		if err == nil {
 			path = r.hostPath(eventFD, int(meta.Pid), path, byDataset)

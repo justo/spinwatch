@@ -104,6 +104,12 @@ func (s *Source) Pools() map[string]string {
 	return s.layout.Pools
 }
 
+func (s *Source) CurrentPools() (map[string]string, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.layout.Pools, !s.status.LastRefresh.IsZero() && !s.status.Stale
+}
+
 func (s *Source) Aliases() map[string]string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

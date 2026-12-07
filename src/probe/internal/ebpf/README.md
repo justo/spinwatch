@@ -407,8 +407,8 @@ The `drops` reasons map to streams as follows:
 | `pool_name_too_long` | none: such a pool can never be watched |
 
 `Snapshot.Dropped` has an entry only for streams that are running. It counts
-losses between the previous drain's counter read and this one's,
-`(DroppedSince, DroppedUntil]`. The counters are read after the swaps, so
+losses bounded by the start of the previous counter read and the end of this
+drain's loss sampling, `(DroppedSince, DroppedUntil]`. The counters are read after the swaps, so
 that window can reach past `Through` into the next snapshot's rows. A
 consumer marks the whole window as a gap. An unpaired call is counted when it
 is found, which can be long after the call.

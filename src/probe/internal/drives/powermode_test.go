@@ -276,8 +276,8 @@ func TestPowerModeReader_OverlappingReadsShareOneCommand(t *testing.T) {
 		t.Errorf("%d commands for %d overlapping reads, want 1", n, callers)
 	}
 	for i, got := range results {
-		if got.State != ActiveOrIdle {
-			t.Errorf("caller %d = %+v, want the shared answer", i, got)
+		if got.State != ActiveOrIdle || got.CheckedAt.IsZero() || !got.CheckedAt.Equal(results[0].CheckedAt) {
+			t.Errorf("caller %d = %+v, want the shared observation at %v", i, got, results[0].CheckedAt)
 		}
 	}
 }
@@ -289,12 +289,12 @@ func TestPowerModeReader_TimeoutThenPendingUntilItReturns(t *testing.T) {
 	reader := newPowerModeReader(reply.send, 20*time.Millisecond)
 
 	got, err := reader.Read("/dev/sda")
-	if err != nil || got.State != Unreadable || !errors.Is(got.Err, errPassThroughTimeout) {
+	if err != nil || got.State != Unreadable || !got.CheckedAt.IsZero() || !errors.Is(got.Err, errPassThroughTimeout) {
 		t.Fatalf("Read = %+v, %v; want UNREADABLE timeout", got, err)
 	}
 	start := time.Now()
 	got, _ = reader.Read("/dev/sda")
-	if !errors.Is(got.Err, errPassThroughPending) || time.Since(start) > 10*time.Millisecond {
+	if !errors.Is(got.Err, errPassThroughPending) || !got.CheckedAt.IsZero() || time.Since(start) > 10*time.Millisecond {
 		t.Fatalf("second Read = %+v after %v; want pending at once", got, time.Since(start))
 	}
 	if other, _ := newPowerModeReader(goodReply, time.Second).Read("/dev/sdb"); other.State != ActiveOrIdle {
@@ -310,7 +310,7 @@ func TestPowerModeReader_TimeoutThenPendingUntilItReturns(t *testing.T) {
 		time.Sleep(time.Millisecond)
 		got, _ = reader.Read("/dev/sda")
 	}
-	if got.State != ActiveOrIdle || reply.calls.Load() != 2 {
+	if got.State != ActiveOrIdle || got.CheckedAt.Before(start) || reply.calls.Load() != 2 {
 		t.Errorf("after the stuck call returned: %+v with %d commands, want the drive read again", got, reply.calls.Load())
 	}
 }
@@ -328,5 +328,50 @@ func TestPowerModeReader_LateJoinerWaitsOnTheSameCall(t *testing.T) {
 	second, _ := reader.Read("/dev/sda")
 	if second.State != ActiveOrIdle || (<-first).State != ActiveOrIdle || reply.calls.Load() != 1 {
 		t.Errorf("second = %+v with %d commands, want one shared answer", second, reply.calls.Load())
+	}
+}
+
+func TestPowerModeReader_CheckedAtUsesWakeBracketEdges(t *testing.T) {
+	for _, count := range []byte{0x00, 0x01, 0xff, 0x81} {
+		var observed time.Time
+		reader := newPowerModeReader(func(device string) (SGIOResult, error) {
+			res, err := goodReply(device)
+			if err != nil {
+				return res, err
+			}
+			res.Sense[13] = count
+			observed = time.Now()
+			return res, nil
+		}, time.Second)
+		got, err := reader.Read("/dev/sda")
+		if err != nil || got.Registers == nil || got.Registers.Count != count || got.CheckedAt.IsZero() {
+			t.Fatalf("0x%02x reading = %+v, %v", count, got, err)
+		}
+		standby := count == 0x00 || count == 0x01
+		if standby && got.CheckedAt.After(observed) || !standby && got.CheckedAt.Before(observed) {
+			t.Errorf("0x%02x checked_at = %v, reply arrived around %v", count, got.CheckedAt, observed)
+		}
+	}
+}
+
+func TestPowerModeReader_PrefersIoctlTimestamps(t *testing.T) {
+	submitted := time.UnixMilli(1000)
+	completed := submitted.Add(time.Millisecond)
+	for _, count := range []byte{0x00, 0xff} {
+		reader := newPowerModeReader(func(device string) (SGIOResult, error) {
+			res, err := goodReply(device)
+			res.Sense[13] = count
+			res.submittedAt = submitted
+			res.completedAt = completed
+			return res, err
+		}, time.Second)
+		reading, err := reader.Read("/dev/sda")
+		want := completed
+		if count == 0x00 {
+			want = submitted
+		}
+		if err != nil || !reading.CheckedAt.Equal(want) {
+			t.Errorf("0x%02x checked_at = %v, err = %v, want %v", count, reading.CheckedAt, err, want)
+		}
 	}
 }

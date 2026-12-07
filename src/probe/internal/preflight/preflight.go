@@ -22,6 +22,7 @@ type Deps struct {
 	// kernel or a seccomp policy can refuse fanotify regardless of what we
 	// grant ourselves, and only an attempt distinguishes the cases.
 	FanotifySupported func() error
+	FanotifyFallback  bool
 }
 
 func HostDeps(fanotifySupported func() error) Deps {

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -249,4 +250,49 @@ func TestAttribute_AnUnnamedContainerHitDoesNotExtendTheTTL(t *testing.T) {
 	if got := a.Attribute(4242).CommandLine; got != "worker --reused" {
 		t.Errorf("CommandLine = %q, want the entry to expire on its original TTL", got)
 	}
+}
+
+func TestContainerForInstanceChecksLifetimeAndComm(t *testing.T) {
+	root := t.TempDir()
+	writeProc(t, root, 77, map[string]string{
+		"comm":   "worker\n",
+		"stat":   "77 (worker) S 1 77 77 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 4242 100",
+		"cgroup": "0::/system.slice/docker-abc123def456.scope\n",
+	})
+	a := newAttributor(instanceResolver{}, root)
+	cgroups := t.TempDir()
+	dir := filepath.Join(cgroups, "system.slice/docker-abc123def456.scope")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := info.Sys().(*syscall.Stat_t).Ino
+	if got := a.containerForInstance(77, 4242, "worker", id, cgroups); got != "test-app" {
+		t.Fatalf("matching process named %q", got)
+	}
+	for _, query := range []struct {
+		ticks uint64
+		comm  string
+		id    uint64
+	}{
+		{4241, "worker", id},
+		{4242, "prior-comm", id},
+		{4242, "worker", id + 1},
+	} {
+		if got := a.containerForInstance(77, query.ticks, query.comm, query.id, cgroups); got != "" {
+			t.Errorf("different process named %q", got)
+		}
+	}
+}
+
+type instanceResolver struct{}
+
+func (instanceResolver) Resolve(id string) ContainerInfo {
+	if id == "abc123def456" {
+		return ContainerInfo{Name: "test-app"}
+	}
+	return ContainerInfo{}
 }
