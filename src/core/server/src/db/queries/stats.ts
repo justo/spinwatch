@@ -34,48 +34,59 @@ export function getStats(db: Database): Record<string, unknown> {
 	return { ...stats, top_waker_7d: topWaker };
 }
 
-// Top wake causes over `from`..`to` (epoch seconds): the primary attribution
-// per wake, grouped by (process, source). `wakes` counts wakes caused; `peak`
-// is the busiest single hour for that cause.
+// Top wake causes over `from`..`to` (epoch seconds, inclusive), monitored pools
+// only: the primary attribution per wake, grouped by (process, source), with each
+// cause's latest wake. The totals count every wake in the window, so a share is of
+// all attributed wakes, not of the 12 rows shown.
 //
 // Each row also carries an identity, so a cause opens the detail panel (#171).
-// The grouping key is a *name*, though, and a name is not an identity: two
-// containers can both run `rclone` with entirely different command lines and
-// land in one row here. So the row reports both the dominant identity (most
-// wakes in the group) and how many distinct ones there are, and the panel says
-// so when the count is above one rather than presenting one command line as if
-// it were the whole story. `group_name` is that identity's listed name (#573),
-// which an old row's recorded process_name may predate.
-export function getCauses(db: Database, from: number, to: number): unknown[] {
-	return db
+// The grouping key is a *name*, and a name is not an identity: two containers can
+// both run `rclone` with different command lines and land in one row. So the row
+// reports the dominant identity (most wakes in the group) and how many distinct
+// ones there are, and the panel says so when there is more than one. `group_name`
+// is that identity's listed name (#573), which an old row's process_name may predate.
+export function getCauses(db: Database, from: number, to: number) {
+	const totals = db
 		.prepare(`
-    WITH primary_wakes AS (
-      SELECT wa.process_name AS process, wa.source AS source, we.woken_at AS woken_at,
-             wa.identity_id AS identity_id
-      FROM wake_attributions wa
-      JOIN wake_events we ON we.id = wa.wake_event_id
-      WHERE wa.is_primary = 1 AND we.woken_at >= ? AND we.woken_at <= ?
+    SELECT COUNT(*) AS total_wakes,
+           COUNT(*) FILTER (WHERE EXISTS (
+             SELECT 1 FROM wake_attributions wa WHERE wa.wake_event_id = we.id AND wa.is_primary = 1
+           )) AS attributed_wakes
+    FROM wake_events we
+    WHERE we.woken_at >= ? AND we.woken_at <= ? AND we.${MONITORED}
+  `)
+		.get(from, to) as { total_wakes: number; attributed_wakes: number };
+
+	// Bound the per-cause metadata lookups to this window's indexed read.
+	const rows = db
+		.prepare(`
+    WITH primary_wakes AS MATERIALIZED (
+      SELECT wa.process_name AS process, wa.source, we.woken_at, we.pool,
+             we.id AS wake_id, wa.identity_id
+      FROM wake_events we
+      JOIN wake_attributions wa ON wa.wake_event_id = we.id
+      WHERE wa.is_primary = 1 AND we.woken_at >= ? AND we.woken_at <= ? AND we.${MONITORED}
     ),
-    hourly AS (
-      SELECT process, source, woken_at / 3600 AS hr, COUNT(*) AS cnt
-      FROM primary_wakes GROUP BY process, source, hr
+    ranked AS (
+      SELECT p.process, p.source, COUNT(*) AS wakes, MAX(p.woken_at) AS last_wake_at,
+             COUNT(DISTINCT p.identity_id) AS identity_count
+      FROM primary_wakes p
+      GROUP BY p.process, p.source
+      ORDER BY wakes DESC, last_wake_at DESC, p.process, p.source
+      LIMIT 12
     )
-    , ranked AS (
-    SELECT p.process, p.source, COUNT(*) AS wakes,
-           (SELECT MAX(cnt) FROM hourly h WHERE h.process = p.process AND h.source = p.source) AS peak,
-           (SELECT COUNT(DISTINCT q.identity_id) FROM primary_wakes q
-             WHERE q.process = p.process AND q.source = p.source AND q.identity_id IS NOT NULL) AS identity_count,
-           (SELECT q.identity_id FROM primary_wakes q
-             WHERE q.process = p.process AND q.source = p.source AND q.identity_id IS NOT NULL
-             GROUP BY q.identity_id ORDER BY COUNT(*) DESC, q.identity_id ASC LIMIT 1) AS identity_id
-    FROM primary_wakes p
-    GROUP BY p.process, p.source
-    ORDER BY wakes DESC
-    LIMIT 12
+    SELECT r.*, i.id AS identity_id, COALESCE(NULLIF(i.process, ''), i.raw_process) AS group_name,
+           (SELECT q.pool FROM primary_wakes q
+             WHERE q.process = r.process AND q.source = r.source AND q.woken_at = r.last_wake_at
+             ORDER BY q.wake_id DESC LIMIT 1) AS last_wake_pool
+    FROM ranked r LEFT JOIN attribution_identities i ON i.id = (
+      SELECT q.identity_id FROM primary_wakes q
+      WHERE q.process = r.process AND q.source = r.source AND q.identity_id IS NOT NULL
+      GROUP BY q.identity_id ORDER BY COUNT(*) DESC, q.identity_id ASC LIMIT 1
     )
-    SELECT r.*, COALESCE(NULLIF(i.process, ''), i.raw_process) AS group_name
-    FROM ranked r LEFT JOIN attribution_identities i ON i.id = r.identity_id
-    ORDER BY r.wakes DESC
+    ORDER BY r.wakes DESC, r.last_wake_at DESC, r.process, r.source
   `)
 		.all(from, to);
+
+	return { rows, ...totals };
 }
