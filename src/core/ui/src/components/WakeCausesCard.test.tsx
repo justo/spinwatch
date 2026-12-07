@@ -1,10 +1,11 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { WakeCausesCard } from './WakeCausesCard';
 import { api } from '../api';
 import type { WakeCause, WakeCauses } from '../api';
 import { useStore } from '../store';
+import { TimeFormatProvider } from '../hooks/useTimeFormat';
 
 function cause(p: Partial<WakeCause> = {}): WakeCause {
 	return {
@@ -27,13 +28,16 @@ function summary(...rows: WakeCause[]): WakeCauses {
 function show() {
 	render(
 		<MemoryRouter>
-			<WakeCausesCard group="g" />
+			<TimeFormatProvider>
+				<WakeCausesCard group="g" />
+			</TimeFormatProvider>
 		</MemoryRouter>,
 	);
 }
 
 beforeEach(() => {
 	vi.restoreAllMocks();
+	localStorage.removeItem('timeFormat');
 	useStore.getState().setView('g', { start: 1_000_000, end: 4_600_000, follow: false });
 	useStore.getState().setCauseHighlight('g', null);
 });
@@ -90,6 +94,13 @@ describe('WakeCausesCard', () => {
 		await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ from: 2000, to: 9200 }, expect.anything()));
 	});
 
+	test('excludes seconds just outside a pinned window with fractional edges', async () => {
+		const spy = vi.spyOn(api, 'getWakeCauses').mockResolvedValue(summary());
+		useStore.getState().setView('g', { start: 1_000_001, end: 4_600_999 });
+		show();
+		await waitFor(() => expect(spy).toHaveBeenCalledWith({ from: 1001, to: 4600 }, expect.anything()));
+	});
+
 	test('shows the last wake and the share of all attributed wakes', async () => {
 		vi.spyOn(api, 'getWakeCauses').mockResolvedValue({
 			rows: [cause()],
@@ -103,6 +114,25 @@ describe('WakeCausesCard', () => {
 		expect(screen.getByText('10 unattributed')).toBeInTheDocument();
 		const lastWake = screen.getByTitle(/^tank · /);
 		expect(lastWake).toHaveAttribute('datetime', '1970-01-01T01:15:00.000Z');
+	});
+
+	test('formats the last wake using the selected local clock format', async () => {
+		const hour12 = !Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12;
+		localStorage.setItem('timeFormat', hour12 ? '12h' : '24h');
+		const at = new Date(2026, 0, 5, 17, 42, 13);
+		vi.spyOn(api, 'getWakeCauses').mockResolvedValue(summary(cause({ last_wake_at: at.getTime() / 1000 })));
+		show();
+
+		const time = await screen.findByTitle(/^tank · /);
+		expect(time).toHaveTextContent(at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12 }));
+		expect(time).toHaveAttribute(
+			'title',
+			`tank · ${at.toLocaleString(undefined, {
+				dateStyle: 'medium',
+				timeStyle: 'long',
+				hour12,
+			})}`,
+		);
 	});
 
 	test('hovering a row highlights its cause on the timeline', async () => {
@@ -147,6 +177,32 @@ describe('WakeCausesCard', () => {
 		show();
 		await screen.findByText('Could not load wake causes.');
 		expect(screen.queryByText(/No attributed wakes/)).not.toBeInTheDocument();
+	});
+
+	test('keeps the counts with the last loaded data on error and refreshes both on retry', async () => {
+		const spy = vi.spyOn(api, 'getWakeCauses').mockResolvedValue({
+			rows: [cause()],
+			total_wakes: 13,
+			attributed_wakes: 12,
+		});
+		show();
+		await screen.findByText('13 pool wakes');
+
+		spy.mockRejectedValueOnce(new Error('boom')).mockResolvedValue({
+			rows: [],
+			total_wakes: 3,
+			attributed_wakes: 0,
+		});
+		act(() => useStore.getState().setView('g', { start: 2_000_000, end: 9_200_000 }));
+		await screen.findByText(/Showing last loaded data/);
+		expect(screen.getByText('middlewared')).toBeInTheDocument();
+		expect(screen.getByText('13 pool wakes')).toBeInTheDocument();
+		expect(screen.getByText('1 unattributed')).toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+		expect(await screen.findByText('3 pool wakes')).toBeInTheDocument();
+		expect(screen.getByText('3 unattributed')).toBeInTheDocument();
+		expect(screen.getByText('No attributed wakes in this period.')).toBeInTheDocument();
 	});
 
 	test('a following window asks at most once a minute', async () => {

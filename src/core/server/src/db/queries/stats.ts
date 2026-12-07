@@ -46,9 +46,10 @@ export function getCauses(db: Database, from: number, to: number) {
   `)
 		.get(from, to) as { total_wakes: number; attributed_wakes: number };
 
+	// Bound the per-cause metadata lookups to this window's indexed read.
 	const rows = db
 		.prepare(`
-    WITH primary_wakes AS (
+    WITH primary_wakes AS MATERIALIZED (
       SELECT wa.process_name AS process, wa.source, we.woken_at, we.pool,
              we.id AS wake_id, wa.identity_id
       FROM wake_events we
@@ -57,20 +58,21 @@ export function getCauses(db: Database, from: number, to: number) {
     ),
     ranked AS (
       SELECT p.process, p.source, COUNT(*) AS wakes, MAX(p.woken_at) AS last_wake_at,
-             COUNT(DISTINCT p.identity_id) AS identity_count,
-             (SELECT q.identity_id FROM primary_wakes q
-               WHERE q.process = p.process AND q.source = p.source AND q.identity_id IS NOT NULL
-               GROUP BY q.identity_id ORDER BY COUNT(*) DESC, q.identity_id ASC LIMIT 1) AS identity_id
+             COUNT(DISTINCT p.identity_id) AS identity_count
       FROM primary_wakes p
       GROUP BY p.process, p.source
       ORDER BY wakes DESC, last_wake_at DESC, p.process, p.source
       LIMIT 12
     )
-    SELECT r.*, COALESCE(NULLIF(i.process, ''), i.raw_process) AS group_name,
+    SELECT r.*, i.id AS identity_id, COALESCE(NULLIF(i.process, ''), i.raw_process) AS group_name,
            (SELECT q.pool FROM primary_wakes q
              WHERE q.process = r.process AND q.source = r.source AND q.woken_at = r.last_wake_at
              ORDER BY q.wake_id DESC LIMIT 1) AS last_wake_pool
-    FROM ranked r LEFT JOIN attribution_identities i ON i.id = r.identity_id
+    FROM ranked r LEFT JOIN attribution_identities i ON i.id = (
+      SELECT q.identity_id FROM primary_wakes q
+      WHERE q.process = r.process AND q.source = r.source AND q.identity_id IS NOT NULL
+      GROUP BY q.identity_id ORDER BY COUNT(*) DESC, q.identity_id ASC LIMIT 1
+    )
     ORDER BY r.wakes DESC, r.last_wake_at DESC, r.process, r.source
   `)
 		.all(from, to);

@@ -164,7 +164,8 @@ describe('GET /api/stats/causes', () => {
 			attributions: [{ ...attribution, pool: 'pool2' }],
 		});
 
-		const result = (await (await get(app, '/api/stats/causes')).json()) as {
+		const window = `from=${at}&to=${at}`;
+		const result = (await (await get(app, `/api/stats/causes?${window}`)).json()) as {
 			rows: Array<{ process: string }>;
 			total_wakes: number;
 			attributed_wakes: number;
@@ -172,6 +173,8 @@ describe('GET /api/stats/causes', () => {
 		expect(result.rows).toHaveLength(12);
 		expect(result.rows.some(row => row.process === 'smbd')).toBe(false);
 		expect(result).toMatchObject({ total_wakes: 14, attributed_wakes: 13 });
+		const events = (await (await get(app, `/api/events?pool=tank&${window}`)).json()) as unknown[];
+		expect(result.total_wakes).toBe(events.length);
 	});
 
 	test('excludes wakes outside the range', async () => {
@@ -203,9 +206,11 @@ describe('GET /api/stats/causes', () => {
 		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
 		const now = Math.floor(Date.now() / 1000);
 		for (const [name, at] of [
-			['before', now - 5000],
+			['before', now - 4001],
+			['lower edge', now - 4000],
 			['inside', now - 3000],
-			['after', now - 1000],
+			['upper edge', now - 2000],
+			['after', now - 1999],
 		] as const) {
 			insertWake(db, {
 				device: '/dev/sda',
@@ -227,7 +232,42 @@ describe('GET /api/stats/causes', () => {
 		const { rows: causes } = (await (
 			await get(app, `/api/stats/causes?from=${now - 4000}&to=${now - 2000}`)
 		).json()) as { rows: Array<{ process: string }> };
-		expect(causes.map(c => c.process)).toEqual(['inside']);
+		expect(causes.map(c => c.process)).toEqual(['upper edge', 'inside', 'lower edge']);
+	});
+
+	test('uses the newest event ID for last-wake metadata when the timestamps tie', async () => {
+		const { app, db } = makeApp();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		registerDisk(db, { device: '/dev/sdb', pool: 'pool2' });
+		const at = Math.floor(Date.now() / 1000) - 100;
+		for (const [device, pool] of [
+			['/dev/sda', 'tank'],
+			['/dev/sdb', 'pool2'],
+		] as const) {
+			insertWake(db, {
+				device,
+				pool,
+				woken_at: at,
+				attributions: [
+					{
+						process_name: 'smbd',
+						read_count: 1,
+						write_count: 0,
+						first_event_at: at - 1,
+						last_event_at: at - 1,
+						confidence: 'high',
+						is_primary: true,
+						pool,
+					},
+				],
+			});
+		}
+		const result = await (await get(app, `/api/stats/causes?from=${at}&to=${at}`)).json();
+		expect(result).toMatchObject({
+			rows: [{ process: 'smbd', wakes: 2, last_wake_at: at, last_wake_pool: 'pool2' }],
+			total_wakes: 2,
+			attributed_wakes: 2,
+		});
 	});
 
 	test('an unparseable bound falls back to the last 24h rather than matching nothing', async () => {

@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { Card } from './ui/Card';
 import { causePath, processGroupPath, processPath } from './identity/route';
 import { useStore, selectView } from '../store';
+import { fmtTimestamp, useTimeFormat } from '../hooks/useTimeFormat';
 import { fmtDur } from './timeline/lib/format';
 import { RequestError } from './ui/RequestError';
 
@@ -29,6 +30,7 @@ interface Loaded extends WakeCauses {
 // Counts the wakes inside `group`'s visible timeline window, and lights a row's
 // bars on that timeline while the cursor is on it.
 export function WakeCausesCard({ group }: { group: string }) {
+	const { hour12 } = useTimeFormat();
 	const viewStart = useStore(s => selectView(group)(s)?.start ?? 0);
 	const viewEnd = useStore(s => selectView(group)(s)?.end ?? 0);
 	const follow = useStore(s => selectView(group)(s)?.follow ?? false);
@@ -57,7 +59,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 		const ctrl = new AbortController();
 		const timer = setTimeout(() => {
 			api
-				.getWakeCauses({ from: Math.floor(from / 1000), to: Math.ceil(to / 1000) }, ctrl.signal)
+				.getWakeCauses({ from: Math.ceil(from / 1000), to: Math.floor(to / 1000) }, ctrl.signal)
 				.then(causes => {
 					if (ctrl.signal.aborted) return;
 					setData({ ...causes, label });
@@ -123,8 +125,9 @@ export function WakeCausesCard({ group }: { group: string }) {
 							const tooltip = lastWake.toLocaleString(undefined, {
 								dateStyle: 'medium',
 								timeStyle: 'long',
+								hour12,
 							});
-							const wakeTime = lastWake.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+							const wakeTime = fmtTimestamp(row.last_wake_at, hour12);
 							const hiWake = row.wakes > 200;
 							return (
 								<tr
@@ -212,7 +215,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 				</table>
 			)}
 
-			{data && !failed && total > 0 && (
+			{total > 0 && (
 				<div className="sw-wake-foot">
 					<span>
 						{total.toLocaleString()} pool {total === 1 ? 'wake' : 'wakes'}
