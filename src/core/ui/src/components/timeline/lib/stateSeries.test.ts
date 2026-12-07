@@ -18,7 +18,6 @@ import {
 	stateAt,
 	windowStats,
 	type DiskTile,
-	type StateSeries,
 } from './stateSeries';
 
 // Deterministic PRNG so a failure reproduces.
