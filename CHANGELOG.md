@@ -67,17 +67,10 @@ a drive's idle timer.
 
 ### Upgrade notes
 
-- To roll back to 0.0.2, restore the database backup created during the upgrade.
-  Restoring discards newer activity and can bring back unmasked credentials.
-  Keep the backup until you've verified the upgrade. (#606, #609, #635)
-  [Rollback steps](https://github.com/justo/spinwatch/blob/a0f8dfbf522944f601f90b97ea1b93bd95bbddca/docs/RELEASING.md#rolling-back)
 - Database backups and exports made before the credentials migration can retain
   unmasked credentials. Remove copies you no longer need. (#609)
 - The probe container now reports health. TrueNAS can show a running unhealthy
   probe as **Starting** and the app as **Deploying**. (#634)
-- API clients should read wake causes from `rows` in the
-  `/api/stats/causes` response. The response also includes wake totals. Process
-  and process-group details omit the `attachments` field. (#607, #641)
 
 ## 0.0.2 — 2026-11-28
 
