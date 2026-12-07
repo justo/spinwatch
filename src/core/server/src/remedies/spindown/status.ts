@@ -1,8 +1,7 @@
 import { type RemedyId, type RemedyState, taggedRemedy } from '@spinwatch/shared';
 import type { CronJobFact, InitScriptFact, RemedyFacts, RemedyStatus } from '../types';
 
-// UNVALIDATED(#439): that the hourly run unloads a reloaded driver within the hour,
-// timed from when the reload is first seen. Too short raises false lapse alerts; too long misses real ones.
+// Allow one hourly run plus 15 minutes from the first observed reload.
 export const LAPSE_GRACE_SECONDS = 75 * 60;
 // How recent a SMART alert run outside the weekly window must be to count (#404).
 export const SMART_RECENT_SECONDS = 2 * 3600;

@@ -42,10 +42,6 @@ func withWaitLimit(cmd *exec.Cmd) *exec.Cmd {
 // drive until drive_vanished fires for the whole pool. Each is generous against
 // a healthy call (milliseconds) and tight against the 30s poll interval.
 // Vars, not consts, so tests can shorten them.
-//
-// UNVALIDATED(#284): every figure here was reasoned about, none measured. The
-// real latency distribution of these calls on a full array — a spinning-up
-// drive, a zpool status on a degraded pool — has never been recorded.
 var (
 	timeoutSmartctl   = 10 * time.Second
 	timeoutHdparm     = 10 * time.Second

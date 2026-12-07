@@ -1630,8 +1630,8 @@ components:
             byte (sent as SG_IO ATA PASS-THROUGH(16)) decoded by the ACS table
             with smartctl 7.5's names: `ACTIVE or IDLE` (0xff), `IDLE` (0x80),
             `IDLE_A`..`IDLE_C` (0x81–0x83), `STANDBY` (0x00), `STANDBY_Y`
-            (0x01), `ACTIVE_NV_DOWN` / `ACTIVE_NV_UP` (0x40/0x41). Any other
-            byte is `UNKNOWN 0x<hex>` and names no power level. `UNREADABLE`
+            (0x01). Any other byte, including obsolete NV-cache values 0x40
+            and 0x41, is `UNKNOWN 0x<hex>` and names no power level. `UNREADABLE`
             when the command failed, returned no registers, or did not answer
             within 3s (under a 5s client budget, so one slow drive never costs
             the whole response).

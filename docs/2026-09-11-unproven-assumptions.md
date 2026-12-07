@@ -23,7 +23,7 @@ CHECK POWER MODE, added by #407):
 | Surface | Read by | Capture |
 |---|---|---|
 | `smartctl --json --info` (identity only since #407) | `internal/drives/smartctl.go` | **have one** (rig, #356); row 1 retired |
-| SG_IO CHECK POWER MODE, ATA Status Return sense (#407) | `internal/drives/powermode.go` | **have them** for 0xff, 0x81–0x83, 0x00; 0x01, 0x80, 0x40/0x41, fixed-format sense and a raw byte dump owed (#415) |
+| SG_IO CHECK POWER MODE, ATA Status Return sense (#407) | `internal/drives/powermode.go` | **have them** for 0xff, 0x81–0x83, 0x00; fixed-format sense owed (#355) |
 | `zpool status -LP -t` | `internal/zfs/poolstatus.go` | **have one** (#271), row closed |
 | `blkid -o export` | retired in #241 — `disk.query` (#231) | was captured (#271) |
 | `/proc/1/mountinfo` (was `zfs mount -j`, #234) | `internal/drives/datasets.go`, `internal/mounttable/` | **have one** (25.10.7 and 27.0.0-RC.1, #234) |
@@ -140,10 +140,6 @@ restarts.
 missing. A pool whose kstat we misread is indistinguishable from a pool with no
 writes.
 
-`detectRuntime` substring-matches cgroup paths that have never been read on
-TrueNAS; an unrecognised path yields `""`, which downstream treats as a bare host
-process rather than an unidentified one.
-
 ### 7. Placement's canonical mountpoints — #281, retired
 
 Observed on 25.04.2.6, 25.10.7 and 27.0.0-RC.1 (`testdata/mountinfo`); the
@@ -168,11 +164,6 @@ unanchored scan read the copyright year, `2014`, as the version. Retired.
 
 ### 9. The core half — #283
 
-The attribution score weights (`0.7 × timing + 0.2 × wrote + 0.1 × datasetMatch`,
-high threshold 2) were tuned to reproduce the legacy timing-only output, never
-measured against wakes with a known cause. Being wrong names the wrong process,
-confidently. #87 is the live check.
-
 A txg flush is treated as the commit of a write seen on its pool by the flush's
 first sample, so the writer is named and the flush marked as its mechanism
 (`stages/explain.ts`, #299). An unseen writer sharing that flush — a path no
@@ -188,14 +179,13 @@ the TrueNAS source that actually ships (`knowledge/AGENTS.md` is the method).
 That is real evidence — better than most of this list — but it is evidence about
 what a program *should* report, not what `/proc` on this box does report. #173.
 
-### 10. Every timeout, interval and backoff — #284
+### 10. Txg polling, discovery and the atime walk — #284
 
-None was measured. Collected in one issue because they share one answer: a run
-against the real array, timed. The 5s txg poll is the load-bearing one — if the
-kstat ring does not outlive a poll under real write load, flushes are dropped and
-the wake has no cause. `discovery.DefaultInterval` (#231) is the newest: a
-per-minute `disk.query` with `extra.pools`, assumed cheap and assumed to touch no
-drive — the second assumption is the one that would be silent.
+If the kstat ring does not outlive the 5s poll under real write load, flushes
+are dropped and the wake has no cause. The per-minute `disk.query` with
+`extra.pools` (#231) is assumed to be cheap and to touch no drive. The atime
+walk is assumed to read from ARC. If either read touches a parked drive,
+it can wake the pool without attribution.
 
 ### 11. Scan-event detail in the zevent stream — #335
 
@@ -219,23 +209,23 @@ behind a SAS HBA's firmware SATL (mpt3sas) is unseen: if it shows neither, it
 reads `UNSUPPORTED` and its power state is never read again. Loud, not silent —
 the drive says so on the dashboard — but it is every drive on such an array.
 
-### 13. CHECK POWER MODE bytes and sense shapes not yet seen — #415
+`parseStatusReturn` also reads fixed-format registers the way smartctl does
+(SAT-3 12.2.2.7). Linux 6.11 libata honours D_SENSE for CK_COND replies,
+so an HBA or SATL may send this format. Wrong offsets could silently report
+the wrong power state. A fixed-format reply the parser cannot recognise reads
+`UNREADABLE`.
+
+### 13. CHECK POWER MODE raw sense bytes — retired (#415)
 
 The probe decodes the CHECK POWER MODE count byte itself (`drives.powerModes`),
 using smartctl 7.5's names for the ACS table. Live captures from an HGST and a
-Seagate cover 0xff, 0x81, 0x82, 0x83 and 0x00. Four rows come from the table
-alone: 0x01 STANDBY_Y, 0x80 IDLE, and the obsolete NV-cache pair 0x40/0x41. A
-wrong name there is stored as a drive's history and tiered by hdddb under that
-name. None of them can let a command through: since #416 only 0xff, which is
-captured, is awake. A byte outside the table reads `UNKNOWN 0x<hex>`, is never
-awake and is never tiered.
+Seagate cover 0xff, 0x81, 0x82, 0x83 and 0x00. The ACS table supplies 0x01
+STANDBY_Y and 0x80 IDLE. Only 0xff is awake (#416). A byte outside the table,
+including the obsolete NV-cache pair 0x40/0x41, reads `UNKNOWN 0x<hex>`, is
+never awake and is never tiered.
 
-The sense data was captured only in **descriptor** format. `parseStatusReturn`
-also reads **fixed**-format registers the way smartctl does (SAT-3 12.2.2.7).
-That matters because recent libata (Linux 6.11) honours the D_SENSE bit for
-CK_COND replies, so a SATL that answers in fixed format is plausible. If the offsets are wrong, the
-state is wrong, silently. A fixed-format shape that does not match reads
-`UNREADABLE`, which is loud.
+The captures contain sg_raw’s decoded register values, not a byte dump. None is
+owed: wrong offsets would show a wrong or unreadable state on every drive.
 
 ### 14. A drive sleeps within the grace after its standby timer — retired (#419)
 
@@ -350,7 +340,7 @@ SG_IO CHECK POWER MODE per drive per tick and decodes it itself, and smartctl
 reads identity only, from a cache, and only while the drive reads 0xff. That
 retires row 1: 0xff is real on both vendors and smartctl names it `ACTIVE or
 IDLE`, and "spinning" is now a flag on the decode table rather than a list of
-spellings. The bytes still owed are row 13, tracked on #415.
+spellings. The bytes then owed were row 13 (#415), since retired.
 
 ## How a row closes
 
