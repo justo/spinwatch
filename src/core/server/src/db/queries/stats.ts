@@ -34,6 +34,17 @@ export function getStats(db: Database): Record<string, unknown> {
 	return { ...stats, top_waker_7d: topWaker };
 }
 
+// Top wake causes over `from`..`to` (epoch seconds, inclusive), monitored pools
+// only: the primary attribution per wake, grouped by (process, source), with each
+// cause's latest wake. The totals count every wake in the window, so a share is of
+// all attributed wakes, not of the 12 rows shown.
+//
+// Each row also carries an identity, so a cause opens the detail panel (#171).
+// The grouping key is a *name*, and a name is not an identity: two containers can
+// both run `rclone` with different command lines and land in one row. So the row
+// reports the dominant identity (most wakes in the group) and how many distinct
+// ones there are, and the panel says so when there is more than one. `group_name`
+// is that identity's listed name (#573), which an old row's process_name may predate.
 export function getCauses(db: Database, from: number, to: number) {
 	const totals = db
 		.prepare(`
