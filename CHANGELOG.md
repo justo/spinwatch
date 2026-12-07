@@ -5,7 +5,7 @@ newest first. A section is written in a pull request before the release runs —
 the Release workflow refuses a version that has no section here, and copies the
 section into the GitHub Release. How: [docs/RELEASING.md](docs/RELEASING.md#release-notes).
 
-## 0.0.3 — 2026-12-06
+## 0.0.3 — 2026-12-07
 
 SpinWatch masks recognized credentials in captured command lines and lets you
 browse older wakes by pool. The Dashboard warns when something may be resetting
@@ -15,6 +15,9 @@ a drive's idle timer.
 
 - On Events, filter wakes by pool and select **Load more** to reach older
   history. (#635)
+- The Dashboard's **Wake Causes** card shows the latest wake for each cause.
+  **Share** uses all attributed wakes in the selected window, and the footer
+  shows total and unattributed wakes for monitored pools. (#641)
 - When a drive stays spinning past its HDD Standby time without platter I/O,
   the Dashboard flags possible idle timer resets. The warning links to Sleep
   inspection and, where it applies, the spin-down patch. (#633)
@@ -27,11 +30,11 @@ a drive's idle timer.
   settings follow you between browsers and are separate from Timeline
   settings. (#606, #612)
 - The Power page separates totals for monitored hard drives from per-drive
-  figures and shows how many drives contribute to each power total. (#604)
+  figures and shows how many drives contribute when coverage is incomplete. (#604)
 - The timeline detail panel shows the app, container, image and runtime for
   containerized processes. Select the name at the top to open the full
-  details. Find the apps, shares and tasks configured on a dataset in Sleep
-  inspection. (#603, #607)
+  details. Sleep inspection shows the apps, shares and tasks configured on a
+  dataset. (#603, #607)
 
 ### Fixes
 
@@ -41,7 +44,8 @@ a drive's idle timer.
 - Obsolete ATA NV-cache power modes now report `UNKNOWN 0x40` or
   `UNKNOWN 0x41` without a known power level. (#640)
 - The probe recovers more reliably after a TrueNAS middleware restart. A failed
-  expiry check keeps the last known API key expiry. (#622)
+  read of running jobs is retried after reconnecting, and a failed expiry check
+  keeps the last known API key expiry. (#622)
 - Panning keeps the selected zoom preset. Hovering or focusing a timeline
   marker brings it in front of overlapping markers. (#606, #607)
 - When a drive refuses a standby request, SpinWatch shows the reason returned
@@ -62,30 +66,17 @@ a drive's idle timer.
 
 ### Upgrade notes
 
-- The upgrade automatically backs up and migrates the database. To return to
-  0.0.2, restore the pre-upgrade backup. This discards activity recorded since
-  the upgrade and can restore unmasked credentials. (#606, #609, #635)
+- To roll back to 0.0.2, restore the database backup created during the upgrade.
+  Restoring discards newer activity and can bring back unmasked credentials.
+  Keep the backup until you've verified the upgrade. (#606, #609, #635)
   [Rollback steps](https://github.com/justo/spinwatch/blob/a0f8dfbf522944f601f90b97ea1b93bd95bbddca/docs/RELEASING.md#rolling-back)
-- The pre-upgrade backup and earlier backups and exports can contain unmasked
-  credentials. Keep the rollback backup until you've verified the upgrade,
-  then remove copies you no longer need. (#609)
-- The probe container now reports Docker health. TrueNAS can show an unhealthy
-  probe as **Starting** and the app as **Deploying** while the container is still
-  running. The restart policy acts on container exit. (#634)
-
-### Probe monitoring and reliability
-
-- SpinWatch can now identify directory browsing and scans that wake a drive.
-  Directory counts appear on Events, the timeline and process views. (#621)
-- An unreadable pool keeps its last known health and maintenance history, so a
-  missed read no longer clears a degraded-pool alert. Pool status still responds
-  when a host command hangs, and the probe avoids queuing more status commands
-  for that pool. (#621)
-- On shutdown, the probe gives in-flight requests time to finish. Disk I/O
-  statistics are available in probe diagnostic mode. (#621)
-- Update core and probe together. If you update the images separately, update
-  core first. An older core can count directory listings as writes. It can also
-  raise a false critical alert for a pool the probe could not read. (#621)
+- Database backups and exports made before the credentials migration can retain
+  unmasked credentials. Remove copies you no longer need. (#609)
+- The probe container now reports health. TrueNAS can show a running unhealthy
+  probe as **Starting** and the app as **Deploying**. (#634)
+- API clients should read wake causes from `rows` in the
+  `/api/stats/causes` response. The response also includes wake totals. Process
+  and process-group details omit the `attachments` field. (#607, #641)
 
 ## 0.0.2 — 2026-11-28
 
