@@ -166,6 +166,25 @@ async function stubData(page: Page) {
 	await page.route(/\/api\/alerts/, r => r.fulfill({ json: { alerts: [], unacked: 0, total: 0 } }));
 	await page.route(/\/api\/config$/, r => r.fulfill({ json: {} }));
 	await page.route(/\/api\/inspection$/, r => r.fulfill({ json: INSPECTION }));
+	await page.route(/\/api\/stats\/causes\?/, r =>
+		r.fulfill({
+			json: {
+				rows: [
+					{
+						process: 'a-process-name-long-enough-to-crowd-a-phone-row',
+						source: 'file',
+						wakes: 1234,
+						last_wake_at: 1_700_000_000,
+						last_wake_pool: 'mypool',
+						identity_id: 1,
+						identity_count: 1,
+					},
+				],
+				total_wakes: 1235,
+				attributed_wakes: 1234,
+			},
+		}),
+	);
 	await page.route(/\/api\/remedies$/, r => r.fulfill({ json: REMEDIES_ON }));
 	await page.route(/\/api\/change-markers$/, r => r.fulfill({ json: [improvementComparison().marker] }));
 	await page.route(/\/api\/change-markers\/2\/comparison/, r => r.fulfill({ json: improvementComparison() }));
@@ -204,6 +223,15 @@ for (const vp of WIDTHS) {
 			crashes.length = 0;
 			await page.goto(route, { waitUntil: 'domcontentloaded' });
 			await page.waitForSelector('.sw-content');
+			if (route === '/' && vp.width === 390) {
+				const wakeRow = page.locator('.sw-wake-table tbody tr').first();
+				await expect(wakeRow.getByText('a-process-name-long-enough-to-crowd-a-phone-row')).toBeVisible();
+				await page.evaluate(() => document.fonts.ready);
+				const cellOverflow = await wakeRow
+					.locator('td')
+					.evaluateAll(cells => cells.map(cell => cell.scrollWidth - cell.clientWidth));
+				expect(cellOverflow, 'Wake causes should fit within their columns').toEqual([0, 0, 0, 0]);
+			}
 			if (route === '/drives') {
 				const controls = page.locator('#sw-subbar .sw-dd__controls');
 				await expect(controls.getByRole('switch')).toBeVisible();

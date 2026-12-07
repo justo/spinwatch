@@ -2651,6 +2651,10 @@ a:focus-visible {
 .sw-wake-table {
 	table-layout: fixed;
 }
+.sw-wake-table tbody td:first-child {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
 .sw-wake-table tbody tr {
 	cursor: default;
 }
@@ -2665,6 +2669,7 @@ a:focus-visible {
 	margin-left: 7px;
 }
 .sw-wake-src {
+	white-space: nowrap;
 	margin-left: 6px;
 	padding: 2px 5px 1px;
 	line-height: 1;
@@ -2675,7 +2680,8 @@ a:focus-visible {
 	font-size: 9px;
 	letter-spacing: 0.06em;
 }
-.sw-table td.sw-wake-peak {
+.sw-table td.sw-wake-last {
+	white-space: nowrap;
 	font-family: var(--font-mono);
 	font-size: 10px;
 	color: var(--fg-3);

@@ -369,7 +369,8 @@ export type WakeCause = {
 	process: string;
 	source: AttributionSource;
 	wakes: number;
-	peak: number;
+	last_wake_at: number;
+	last_wake_pool: string;
 	// The identity behind most of this cause's wakes, and how many distinct ones
 	// the row actually covers (#171). A cause is grouped by process *name*, which
 	// several identities can share, so the panel qualifies itself when count > 1.
@@ -377,6 +378,12 @@ export type WakeCause = {
 	identity_count: number;
 	// The listed name of that identity (#573): the process page to open. Null without one.
 	group_name?: string | null;
+};
+
+export type WakeCauses = {
+	rows: WakeCause[];
+	total_wakes: number;
+	attributed_wakes: number;
 };
 
 // Alerts (#116). Mirrors @spinwatch/shared's Alert; severity maps to the panel's
