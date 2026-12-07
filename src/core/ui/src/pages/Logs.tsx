@@ -3,6 +3,7 @@ import { api } from '../api';
 import type { LogLine } from '../api';
 import { StatPill } from '../components/ui/StatPill';
 import { LogViewer, lineBase, sourceOf, type LevelChip, type SourceChip } from '../components/LogViewer';
+import { RequestError } from '../components/ui/RequestError';
 
 const POLL_MS = 10_000;
 const POLL_SECONDS = POLL_MS / 1000;
@@ -18,6 +19,7 @@ export default function Logs() {
 	const [debouncedSearch, setDebouncedSearch] = useState('');
 	const [paused, setPaused] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const [attempt, setAttempt] = useState(0);
 	const [nextIn, setNextIn] = useState(POLL_SECONDS);
 	// "clear" hides the lines on screen by identity; a poll that re-fetched them would otherwise undo it.
 	const [cleared, setCleared] = useState<{ queries: string[]; counts: Map<string, number> } | null>(null);
@@ -36,8 +38,11 @@ export default function Logs() {
 		const needle = debouncedSearch.trim();
 		const only = sourceOf(source);
 		const query = `${filter}|${source}|${needle}`;
-		const load = () =>
-			api
+		let loading = false;
+		const load = async () => {
+			if (loading) return;
+			loading = true;
+			await api
 				.getLogs({
 					limit: WINDOW,
 					...(filter !== 'ALL' ? { level: filter } : {}),
@@ -53,6 +58,8 @@ export default function Logs() {
 				.catch(e => {
 					if (active) setError(String(e));
 				});
+			loading = false;
+		};
 
 		load();
 		if (paused)
@@ -68,7 +75,7 @@ export default function Logs() {
 			active = false;
 			clearInterval(id);
 		};
-	}, [filter, source, debouncedSearch, paused]);
+	}, [filter, source, debouncedSearch, paused, attempt]);
 
 	// Countdown to the next poll.
 	useEffect(() => {
@@ -99,27 +106,32 @@ export default function Logs() {
 
 	return (
 		<div className="prb-logs-page">
-			{error && <div className="prb-error">Failed to load logs: {error}</div>}
+			{error && (
+				<RequestError retry={() => setAttempt(n => n + 1)} stale={fetched.query !== ''}>
+					Failed to load logs: {error}
+				</RequestError>
+			)}
+			<>
+				<div className="sw-stat-row">
+					<StatPill label="POLL COUNT" value="?" />
+					<StatPill label="ERRORS · SESSION" value={String(errorCount)} tone={errorCount > 0 ? 'alert' : undefined} />
+					<StatPill label="NEXT POLL" value={paused ? '—' : String(nextIn)} unit={paused ? undefined : 's'} />
+					<StatPill label="STATUS" value={paused ? 'PAUSED' : 'LIVE'} tone={paused ? 'warn' : 'ok'} />
+				</div>
 
-			<div className="sw-stat-row">
-				<StatPill label="POLL COUNT" value="?" />
-				<StatPill label="ERRORS · SESSION" value={String(errorCount)} tone={errorCount > 0 ? 'alert' : undefined} />
-				<StatPill label="NEXT POLL" value={paused ? '—' : String(nextIn)} unit={paused ? undefined : 's'} />
-				<StatPill label="STATUS" value={paused ? 'PAUSED' : 'LIVE'} tone={paused ? 'warn' : 'ok'} />
-			</div>
-
-			<LogViewer
-				entries={shown}
-				filter={filter}
-				source={source}
-				search={search}
-				onFilterChange={setFilter}
-				onSourceChange={setSource}
-				onSearchChange={setSearch}
-				paused={paused}
-				onTogglePause={() => setPaused(p => !p)}
-				onClear={clear}
-			/>
+				<LogViewer
+					entries={shown}
+					filter={filter}
+					source={source}
+					search={search}
+					onFilterChange={setFilter}
+					onSourceChange={setSource}
+					onSearchChange={setSearch}
+					paused={paused}
+					onTogglePause={() => setPaused(p => !p)}
+					onClear={clear}
+				/>
+			</>
 		</div>
 	);
 }

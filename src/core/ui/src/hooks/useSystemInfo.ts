@@ -1,14 +1,6 @@
-import { useEffect, useState } from 'react';
 import { api } from '../api';
-import type { SystemInfo } from '../api';
+import { useRequest } from './useRequest';
 
-export function useSystemInfo(): SystemInfo | null {
-	const [info, setInfo] = useState<SystemInfo | null>(null);
-	useEffect(() => {
-		api
-			.getSystemInfo()
-			.then(setInfo)
-			.catch(() => {});
-	}, []);
-	return info;
+export function useSystemInfo() {
+	return useRequest(api.getSystemInfo);
 }

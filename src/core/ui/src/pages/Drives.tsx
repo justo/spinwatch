@@ -1,9 +1,9 @@
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
-import type { DrivePower, FleetPower, FleetPowerDrive, InspectionDisk, SleepInspection } from '@spinwatch/shared';
+import type { FleetPower, FleetPowerDrive, InspectionDisk } from '@spinwatch/shared';
 import { api } from '../api';
-import type { ActivityItemDTO, Disk, WakeEvent } from '../api';
+import type { Disk } from '../api';
 import { useStore } from '../store';
 import { useNow } from '../hooks/useNow';
 import { FleetStrip } from '../components/drives/FleetStrip';
@@ -30,6 +30,8 @@ import {
 	rangeShort,
 } from '../components/drives/range';
 import '../components/drives/drives.css';
+import { RequestError } from '../components/ui/RequestError';
+import { useRequest } from '../hooks/useRequest';
 
 const REFRESH_MS = 60_000;
 const INSPECTION_MS = 5 * 60_000;
@@ -184,114 +186,79 @@ export default function Drives() {
 	// Every range but Day recomputes whole histories, so it refreshes every 10 minutes, not every minute.
 	const fetchSec = range === 'day' ? nowSec : Math.floor(nowSec / 600) * 600;
 
-	const [order, setOrder] = useState<Disk[]>([]);
+	const diskList = useRequest(api.getDisks);
+	const order = diskList.data;
 	// The shell's slot under the topbar; on a first page load it mounts in the same commit, so look again before paint.
 	const [subbar, setSubbar] = useState(() => document.getElementById('sw-subbar'));
 	useLayoutEffect(() => {
 		if (!subbar) setSubbar(document.getElementById('sw-subbar'));
 	}, [subbar]);
-	const [loading, setLoading] = useState(true);
 	const live = useStore(s => s.drives);
-	const [fleetResult, setFleet] = useState<{ range: DriveRange; estimate: boolean; data: FleetPower } | null>(null);
-	const [powerResult, setPower] = useState<{ estimate: boolean; data: DrivePower } | null>(null);
-	const fleet = fleetResult?.range === range && fleetResult.estimate === estimate ? fleetResult.data : null;
-	const power = powerResult?.estimate === estimate ? powerResult.data : null;
-	const [wakes, setWakes] = useState<WakeEvent[] | null>(null);
-	const [activity, setActivity] = useState<ActivityItemDTO[] | null>(null);
-	const [inspection, setInspection] = useState<SleepInspection | null>(null);
-	const [createdAt, setCreatedAt] = useState<number | null>(null);
-	const inspectionTick = useNow(INSPECTION_MS);
 	const alerts = useStore(s => s.alerts);
+	const inspectionRequest = useRequest(api.getInspection, { interval: INSPECTION_MS });
+	const inspection = inspectionRequest.data;
 
 	useEffect(() => {
-		api
-			.getDisks()
-			.then(fetched => {
-				const store = useStore.getState();
-				store.setDrives(fetched.map(d => newerState(d, store.drives[d.id])));
-				setOrder(fetched);
-			})
-			.catch(() => {})
-			.finally(() => setLoading(false));
-	}, []);
+		if (!order) return;
+		const store = useStore.getState();
+		store.setDrives(order.map(d => newerState(d, store.drives[d.id])));
+	}, [order]);
 
-	const disks = useMemo(() => order.map(d => live[d.id] ?? d), [order, live]);
+	const disks = useMemo(() => (order ?? []).map(d => live[d.id] ?? d), [order, live]);
 	const requested = Number(params.id);
 	const current = disks.find(d => d.id === requested) ?? disks[0] ?? null;
 	const currentId = current?.id ?? null;
 	const currentPool = current?.pool ?? null;
 
-	useEffect(() => {
-		const ctl = new AbortController();
-		api
-			.getFleetPower({ ...fleetQuery(range, fetchSec), ...(estimate ? { estimate: '1' } : {}) }, ctl.signal)
-			.then(data => {
-				if (!ctl.signal.aborted) setFleet({ range, estimate, data });
-			})
-			.catch(() => {});
-		return () => ctl.abort();
-	}, [range, fetchSec, estimate]);
+	const readFleet = useCallback(
+		(signal: AbortSignal) =>
+			api.getFleetPower({ ...fleetQuery(range, fetchSec), ...(estimate ? { estimate: '1' } : {}) }, signal),
+		[range, fetchSec, estimate],
+	);
+	const fleetRequest = useRequest(readFleet, { key: [range, estimate].join(':'), revision: fetchSec });
+	const fleet = fleetRequest.data ?? null;
 
-	// Clear what belongs to another drive or range as soon as the selection moves.
-	// Declared before the fetch below, so a value it sets at once (no pool) stays set.
-	useEffect(() => {
-		setPower(null);
-		setWakes(null);
-		setActivity(null);
-	}, [currentId, range]);
+	const readPower = useCallback(
+		(signal: AbortSignal) =>
+			currentId === null
+				? Promise.resolve(null)
+				: api.getDrivePower(
+						currentId,
+						{ ...rangeQuery(range, fetchSec), ...(estimate ? { estimate: '1' } : {}) },
+						signal,
+					),
+		[currentId, range, fetchSec, estimate],
+	);
+	const powerRequest = useRequest(readPower, { key: [currentId, range, estimate].join(':'), revision: fetchSec });
+	const shown = powerRequest.data?.disk_id === currentId ? powerRequest.data : null;
+	const liveDrivesStale = useStore(s => s.drivesError !== null);
 
-	useEffect(() => {
-		if (currentId === null) return;
-		const ctl = new AbortController();
-		api
-			.getDrivePower(currentId, { ...rangeQuery(range, fetchSec), ...(estimate ? { estimate: '1' } : {}) }, ctl.signal)
-			.then(data => {
-				if (!ctl.signal.aborted) setPower({ estimate, data });
-			})
-			.catch(() => {});
-		return () => ctl.abort();
-	}, [currentId, range, fetchSec, estimate]);
+	const readWakes = useCallback(
+		(signal: AbortSignal) =>
+			currentId === null || range !== 'day'
+				? Promise.resolve(null)
+				: api.getEvents({ disk_id: currentId, from: fetchSec - 86_400, to: fetchSec, limit: 500 }, signal),
+		[currentId, range, fetchSec],
+	);
+	const wakesRequest = useRequest(readWakes, { key: [currentId, range].join(':'), revision: fetchSec });
 
-	useEffect(() => {
-		if (currentId === null) return;
-		const ctl = new AbortController();
-		if (range === 'day') {
-			const from = fetchSec - 86_400;
-			api
-				.getEvents({ disk_id: currentId, from, to: fetchSec, limit: 500 }, ctl.signal)
-				.then(setWakes)
-				.catch(() => {});
-			if (currentPool) {
-				api
-					.getActivity({ pool: currentPool, from, to: fetchSec }, ctl.signal)
-					.then(setActivity)
-					.catch(() => {});
-			} else setActivity([]);
-		}
-		return () => ctl.abort();
-	}, [currentId, currentPool, range, fetchSec]);
+	const readActivity = useCallback(
+		(signal: AbortSignal) =>
+			range !== 'day'
+				? Promise.resolve(null)
+				: currentPool === null
+					? Promise.resolve([])
+					: api.getActivity({ pool: currentPool, from: fetchSec - 86_400, to: fetchSec }, signal),
+		[currentPool, range, fetchSec],
+	);
+	const activityRequest = useRequest(readActivity, { key: JSON.stringify([currentPool, range]), revision: fetchSec });
 
-	useEffect(() => {
-		api
-			.getInspection()
-			.then(setInspection)
-			.catch(() => {});
-	}, [inspectionTick]);
-
-	useEffect(() => {
-		if (currentId === null) return;
-		let stale = false;
-		setCreatedAt(null);
-		api
-			.getDisk(currentId)
-			.then(d => {
-				if (!stale) setCreatedAt((d as Disk & { created_at?: number }).created_at ?? null);
-			})
-			.catch(() => {});
-		return () => {
-			stale = true;
-		};
-	}, [currentId]);
+	const readDisk = useCallback(
+		() => (currentId === null ? Promise.resolve(null) : api.getDisk(currentId)),
+		[currentId],
+	);
+	const diskDetail = useRequest(readDisk);
+	const createdAt = (diskDetail.data as (Disk & { created_at?: number }) | null | undefined)?.created_at ?? null;
 
 	const fleetById = useMemo(
 		() => new Map<number, FleetPowerDrive>((fleet?.drives ?? []).map(d => [d.disk_id, d])),
@@ -331,7 +298,16 @@ export default function Drives() {
 	);
 	const pinned = subbar ? createPortal(controls, subbar) : null;
 
-	if (loading)
+	if (!order && diskList.error)
+		return (
+			<>
+				{pinned}
+				<RequestError retry={diskList.retry} pending={diskList.pending}>
+					Could not load drives.
+				</RequestError>
+			</>
+		);
+	if (!order)
 		return (
 			<>
 				{pinned}
@@ -347,7 +323,6 @@ export default function Drives() {
 		);
 
 	const select = (id: number) => navigate({ pathname: `/drives/${id}`, search: search.toString() });
-	const shown = power && power.disk_id === currentId ? power : null;
 	// undefined while loading; null when the inspection does not list the drive.
 	const inspected: InspectionDisk | null | undefined = inspection
 		? (inspection.pools.flatMap(p => p.disks).find(d => d.disk_id === currentId) ?? null)
@@ -357,11 +332,26 @@ export default function Drives() {
 	return (
 		<div className="sw-dd">
 			{pinned ?? controls}
+			{liveDrivesStale && !diskList.error && (
+				<RequestError retry={() => void useStore.getState().loadDrives()} stale>
+					Could not refresh live drive states.
+				</RequestError>
+			)}
+			{diskList.error && (
+				<RequestError retry={diskList.retry} pending={diskList.pending} stale>
+					Could not refresh drives.
+				</RequestError>
+			)}
 
 			<section className="sw-dd__group" aria-labelledby="sw-dd-all">
 				<PageHeading id="sw-dd-all" title={`All drives · ${fleet ? rangeLabel(range, fleet.from) : rangeShort(range)}`}>
 					Power drawn by the hard drives SpinWatch monitors, not the whole NAS
 				</PageHeading>
+				{fleetRequest.error && (
+					<RequestError retry={fleetRequest.retry} pending={fleetRequest.pending} stale={!!fleet}>
+						Could not load fleet power history.
+					</RequestError>
+				)}
 				<FleetSummary disks={disks} fleet={fleet} range={range} />
 				{fleet && <SystemPower disks={disks} fleet={fleet} />}
 			</section>
@@ -374,19 +364,48 @@ export default function Drives() {
 				{current && (
 					<section className="sw-dd__detail" aria-label="Selected drive">
 						<DriveHead disk={current} now={shown?.now ?? null} nowSec={nowSec} />
+						{powerRequest.error && (
+							<RequestError retry={powerRequest.retry} pending={powerRequest.pending} stale={!!shown}>
+								Could not load drive power history.
+							</RequestError>
+						)}
+						{wakesRequest.error && (
+							<RequestError retry={wakesRequest.retry} pending={wakesRequest.pending} stale={!!wakesRequest.data}>
+								Could not load drive wake events.
+							</RequestError>
+						)}
+						{activityRequest.error && (
+							<RequestError
+								retry={activityRequest.retry}
+								pending={activityRequest.pending}
+								stale={!!activityRequest.data}
+							>
+								Could not load pool activity.
+							</RequestError>
+						)}
 						{shown ? (
 							<DriveTimeline
 								power={shown}
 								range={range}
-								wakes={range === 'day' ? wakes : null}
-								activity={range === 'day' ? activity : null}
+								wakes={wakesRequest.data ?? null}
+								activity={activityRequest.data ?? (activityRequest.error ? [] : null)}
 								unsupported={current.current_tier === 'unsupported'}
 							/>
 						) : (
-							<div className="sw-dd__loading">Loading…</div>
+							!powerRequest.error && <div className="sw-dd__loading">Loading…</div>
 						)}
 						{shown && <PowerSection power={shown} range={range} />}
 						<IoAttribution key={`${current.id}:${range}`} diskId={current.id} range={range} nowSec={fetchSec} />
+						{inspectionRequest.error && (
+							<RequestError retry={inspectionRequest.retry} pending={inspectionRequest.pending} stale={!!inspection}>
+								Could not load sleep inspection.
+							</RequestError>
+						)}
+						{diskDetail.error && (
+							<RequestError retry={diskDetail.retry} pending={diskDetail.pending}>
+								Could not load drive details.
+							</RequestError>
+						)}
 						<div className="sw-dd__panels">
 							<InspectionPanel inspection={inspected} disk={current} />
 							<div className="sw-dd__panels-side">

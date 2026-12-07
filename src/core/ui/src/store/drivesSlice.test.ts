@@ -126,4 +126,61 @@ describe('drivesSlice', () => {
 		expect(store.getState().drives[7]).toEqual(testDisk);
 		expect(store.getState().poolStatus).toEqual({});
 	});
+
+	test('a failed refresh keeps the last drives, and a later success clears the error', async () => {
+		const disk = minimalDisk({ id: 1 });
+		vi.mocked(api.getDisks).mockResolvedValueOnce([disk]);
+		vi.mocked(api.getPools).mockResolvedValue([{ name: 'tank', health: 'ONLINE', status_text: '', errors_text: '' }]);
+		await store.getState().loadDrives();
+		const loadedAt = store.getState().lastUpdated;
+
+		vi.mocked(api.getDisks).mockRejectedValueOnce(new Error('500'));
+		vi.mocked(api.getPools).mockRejectedValueOnce(new Error('500'));
+		await expect(store.getState().loadDrives()).resolves.toBeUndefined();
+		expect(store.getState().drives[1]).toEqual(disk);
+		expect(store.getState().lastUpdated).toBe(loadedAt);
+		expect(store.getState().drivesError).toBeTruthy();
+		expect(store.getState().poolStatusError).toBe(true);
+		expect(store.getState().poolStatus.tank?.health).toBe('ONLINE');
+		expect(store.getState().drivesPending).toBe(false);
+
+		vi.mocked(api.getDisks).mockResolvedValueOnce([disk]);
+		await store.getState().loadDrives();
+		expect(store.getState().drivesError).toBeNull();
+		expect(store.getState().poolStatusError).toBe(false);
+	});
+
+	test('a drive list that is not an array is an error, not an empty fleet', async () => {
+		vi.mocked(api.getDisks).mockResolvedValueOnce({ error: 'proxy' } as never);
+		vi.mocked(api.getPools).mockResolvedValueOnce([]);
+		await store.getState().loadDrives();
+		expect(store.getState().drivesError).toBeTruthy();
+		expect(store.getState().lastUpdated).toBeNull();
+	});
+
+	test('a synchronous throw from the client still settles the load', async () => {
+		vi.mocked(api.getDisks).mockImplementationOnce(() => {
+			throw new Error('sync');
+		});
+		vi.mocked(api.getPools).mockResolvedValueOnce([]);
+		await expect(store.getState().loadDrives()).resolves.toBeUndefined();
+		expect(store.getState().drivesError).toBeTruthy();
+		expect(store.getState().drivesPending).toBe(false);
+	});
+
+	test('overlapping loads share one request, and the next load fetches again', async () => {
+		let release!: (d: Disk[]) => void;
+		vi.mocked(api.getDisks).mockClear();
+		vi.mocked(api.getDisks).mockReturnValueOnce(new Promise<Disk[]>(r => (release = r)));
+		vi.mocked(api.getPools).mockResolvedValue([]);
+		const a = store.getState().loadDrives();
+		const b = store.getState().loadDrives();
+		expect(store.getState().drivesPending).toBe(true);
+		release([minimalDisk({ id: 2 })]);
+		await Promise.all([a, b]);
+		expect(api.getDisks).toHaveBeenCalledTimes(1);
+		vi.mocked(api.getDisks).mockResolvedValueOnce([]);
+		await store.getState().loadDrives();
+		expect(api.getDisks).toHaveBeenCalledTimes(2);
+	});
 });

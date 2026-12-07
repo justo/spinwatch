@@ -7,6 +7,7 @@ import { Card } from './ui/Card';
 import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
 import { Toggle } from './ui/Toggle';
+import { ActionError } from './ui/RequestError';
 
 // The TrueNAS API key form (#242), used both in Settings and as step 2 of first
 // run (#243). The key is write-only, so a configured credential shows its host
@@ -85,7 +86,9 @@ export function PlatformCard({
 		api
 			.getRemedyWriteKey()
 			.then(key => mounted.current && setWriteKey(key))
-			.catch(() => {});
+			.catch(() => {
+				// Optional row: a failed read leaves it hidden.
+			});
 	}
 	useEffect(load, []);
 
@@ -149,7 +152,9 @@ export function PlatformCard({
 			api
 				.getRemedyWriteKey()
 				.then(key => mounted.current && setWriteKey(key))
-				.catch(() => {});
+				.catch(() => {
+					// The key was saved; preserve the previous write-key display until status reloads.
+				});
 			await settle();
 		} catch (e) {
 			setError(e instanceof Error ? e.message : 'Failed to save the key');
@@ -326,7 +331,7 @@ export function PlatformCard({
 						</Button>
 					)}
 					{notice && <span className={`sw-set-status sw-set-status--${notice.tone}`}>{notice.text}</span>}
-					{error && <span className="sw-set-status sw-set-status--alert">{error}</span>}
+					{error && <ActionError>{error}</ActionError>}
 				</div>
 			</div>
 

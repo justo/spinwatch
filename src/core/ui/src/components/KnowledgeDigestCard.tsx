@@ -2,6 +2,7 @@ import type { KbDigest } from '../api';
 import { Card } from './ui/Card';
 import { CloseButton } from './ui/CloseButton';
 import { useKbDigest } from '../hooks/useKbDigest';
+import { ActionError } from './ui/RequestError';
 
 // "Since you last looked, we identified 3 processes you were seeing as unknown,
 // covering 1,247 events." That moment is the payoff for the whole knowledge
@@ -90,7 +91,7 @@ function lines(digest: KbDigest) {
 }
 
 export function KnowledgeDigestCard() {
-	const { digest, dismiss } = useKbDigest();
+	const { digest, dismiss, dismissFailed, dismissing } = useKbDigest();
 	if (!digest) return null;
 
 	// The first run matches everything at once. That is an initial import, not
@@ -101,8 +102,9 @@ export function KnowledgeDigestCard() {
 		: 'Since you last looked';
 
 	return (
-		<Card title={title} accent meta={<CloseButton onClick={dismiss} aria-label="Dismiss" />}>
+		<Card title={title} accent meta={<CloseButton onClick={dismiss} disabled={dismissing} aria-label="Dismiss" />}>
 			<div className="sw-kbdigest">
+				{dismissFailed && <ActionError>Could not dismiss the knowledge digest.</ActionError>}
 				<p className="sw-kbdigest__intro">{intro}</p>
 				<ul className="sw-kbdigest__lines">{lines(digest)}</ul>
 			</div>
