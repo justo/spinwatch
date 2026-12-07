@@ -5,6 +5,73 @@ newest first. A section is written in a pull request before the release runs —
 the Release workflow refuses a version that has no section here, and copies the
 section into the GitHub Release. How: [docs/RELEASING.md](docs/RELEASING.md#release-notes).
 
+## 0.0.3 — 2026-12-07
+
+SpinWatch masks recognized credentials in captured command lines and lets you
+browse older wakes by pool. The Dashboard warns when something may be resetting
+a drive's idle timer.
+
+### Features
+
+- On Events, filter wakes by pool and select **Load more** to reach older
+  history. (#635)
+- The Dashboard's **Wake Causes** card shows each cause's latest wake in your
+  12- or 24-hour format. **Share** uses all attributed wakes in the selected
+  window, and the footer shows total and unattributed wakes. The card counts
+  monitored pools only. (#641)
+- When a drive stays spinning past its HDD Standby time without platter I/O,
+  the Dashboard flags possible idle timer resets. The warning links to Sleep
+  inspection and, where it applies, the spin-down patch. (#633)
+- **Settings → Diagnostics** lets you choose, preview and download a report.
+  The default uses labels in place of system identifiers and leaves out command
+  lines and raw log text. Check the preview before sharing a report with
+  **Real names** enabled. (#601)
+- Open the Dashboard gear to choose and reorder cards, including **Live power**
+  and **Power saved**, and set which pools and tracks to show. Dashboard
+  settings follow you between browsers and are separate from Timeline
+  settings. (#606, #612)
+- The Power page separates totals for monitored hard drives from per-drive
+  figures and shows how many drives contribute when coverage is incomplete. (#604)
+- The timeline detail panel shows the app, container, image and runtime for
+  containerized processes. Select the name at the top to open the full
+  details. Sleep inspection shows the apps, shares and tasks configured on a
+  dataset. (#603, #607)
+
+### Fixes
+
+- Failed page loads offer **Retry**, a failed refresh keeps the last loaded
+  data, and failed actions show an error. The alert action is now called
+  **Clear**. (#638)
+- Obsolete ATA NV-cache power modes now report `UNKNOWN 0x40` or
+  `UNKNOWN 0x41` without a known power level. (#640)
+- The probe recovers more reliably after a TrueNAS middleware restart. A failed
+  read of running jobs is retried after reconnecting, and a failed expiry check
+  keeps the last known API key expiry. (#622)
+- Panning keeps the selected zoom preset. Hovering or focusing a timeline
+  marker brings it in front of overlapping markers. (#606, #607)
+- When a drive refuses a standby request, SpinWatch shows the reason returned
+  by the probe for supported refusals. (#607)
+
+### Security
+
+- SpinWatch now masks recognized credentials in captured process command lines,
+  TrueNAS cron commands and existing database records. Previously, credentials
+  in those commands could be visible to anyone with access to the relevant
+  SpinWatch pages, database backups or exports. Process entries that differed
+  only by a masked credential are merged. (#609)
+
+### Drive database
+
+- Recognizes Toshiba E300, Toshiba N300 Pro and additional Seagate Medalist
+  drives. Researched coverage remains at 1,225 models across 115 families. (#611)
+
+### Upgrade notes
+
+- Database backups and exports made before the credentials migration can retain
+  unmasked credentials. Remove copies you no longer need. (#609)
+- The probe container now reports health. TrueNAS can show a running unhealthy
+  probe as **Starting** and the app as **Deploying**. (#634)
+
 ## 0.0.2 — 2026-11-28
 
 Wakes caused by ZFS itself now get a cause, more TrueNAS services are named,
