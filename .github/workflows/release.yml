@@ -3,7 +3,7 @@ run-name: "Release (${{ inputs.version != '' && format('v{0}', inputs.version) |
 
 # The one path to a published image. Run it from the Actions tab.
 #
-#   resolve → ci + security → build → promote → publish → tag → cleanup
+#   resolve → ci (with security) → build → promote → publish → tag → cleanup
 #
 # Leave `version` blank for an ordinary release: whatever is on develop becomes
 # `edge`. Do this as often as you like — every PR, or every third.
@@ -16,7 +16,7 @@ run-name: "Release (${{ inputs.version != '' && format('v{0}', inputs.version) |
 # Tick `move_dev_tag` to also point the `-dev` packages' `dev` tag at the
 # release, so a test NAS tracking `dev` picks it up.
 #
-# The bump commit is what CI, Security and Build check, but it waits on a
+# The bump commit is what CI (with Security) and Build check, but it waits on a
 # temporary `release/vX.Y.Z` branch and reaches develop only in `promote`, with
 # main, in one atomic push. A failed gate leaves develop, main and the registry
 # untouched.
@@ -157,20 +157,11 @@ jobs:
     permissions:
       contents: read
 
-  security:
-    name: Security
-    needs: resolve
-    uses: ./.github/workflows/security.yml
-    with:
-      ref: ${{ needs.resolve.outputs.sha }}
-    permissions:
-      contents: read
-
-  # Build both images without pushing. This, with CI and Security, is the gate:
+  # Build both images without pushing. This, with CI, is the gate:
   # if any fails, the run stops here and main never moves.
   build:
     name: Build
-    needs: [resolve, ci, security]
+    needs: [resolve, ci]
     uses: ./.github/workflows/images.yml
     with:
       ref: ${{ needs.resolve.outputs.sha }}
@@ -307,7 +298,7 @@ jobs:
   cleanup:
     name: Remove bump branch
     if: always() && needs.resolve.outputs.bumped == 'true'
-    needs: [resolve, ci, security, build, promote, publish, tag]
+    needs: [resolve, ci, build, promote, publish, tag]
     runs-on: ubuntu-latest
     permissions:
       contents: write
