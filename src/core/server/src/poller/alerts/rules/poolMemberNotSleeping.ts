@@ -11,8 +11,6 @@ import { ALWAYS_ON } from './standbyDisabled';
 // A pool member that has not reached standby while a pool-mate slept repeatedly
 // over the same window (#291). Peers share the pool's workload, so their naps
 // are the evidence that standby was reachable; no timer register is consulted.
-// UNVALIDATED(#331): that peers nap in step. If a mirror serves a steady read
-// load from one side, this raises on a healthy member.
 export const PEER_WINDOW_SECONDS = 48 * 3600;
 export const MIN_OBSERVED_SECONDS = 12 * 3600;
 export const MIN_PEER_NAPS = 2;

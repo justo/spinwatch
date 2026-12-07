@@ -172,6 +172,11 @@ Instead:
    `src/probe/test/hostsim/testdata/<tool>/`, the marker deleted, the issue
    closed.
 
+The owner can instead retire a claim as a tolerance when a miss would be visible
+or would do little harm. The marker and its row come out, and the issue closes as
+not planned with the reason. Don't mark a retired claim again without new
+evidence.
+
 **Never write a fixture from documentation.** A file under `testdata/` is output
 captured from a real system or it does not exist. A plausible reconstruction is
 not a weaker fixture, it is a worse one — it proves only that the parser agrees

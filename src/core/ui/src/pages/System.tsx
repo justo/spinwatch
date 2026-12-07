@@ -1,5 +1,3 @@
-import { useEffect, useState } from 'react';
-import type { PoolMonitoringState, ProbeSensorFailure } from '@spinwatch/shared';
 import { api } from '../api';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
@@ -8,6 +6,9 @@ import { PoolAccessList, poolAccessSummary } from '../components/PoolAccessList'
 import { useSystemInfo } from '../hooks/useSystemInfo';
 import { useDaemonStatus } from '../hooks/useDaemonStatus';
 import { fmtDatetime, useTimeFormat } from '../hooks/useTimeFormat';
+import { RequestError } from '../components/ui/RequestError';
+import { useRequest } from '../hooks/useRequest';
+import type { ProbeSensorFailure } from '@spinwatch/shared';
 
 // Relative time from a unix-seconds timestamp, e.g. "14m ago".
 function ago(seconds: number | null): string {
@@ -63,25 +64,19 @@ function SensorReport({ failures }: { failures: ProbeSensorFailure[] | undefined
 // versions monitoring depends on, and it is the first thing to check when the
 // numbers elsewhere look wrong. Debug stays a raw inspector.
 export default function System() {
-	const info = useSystemInfo();
-	const daemon = useDaemonStatus();
-	const compat = useProbeCompat();
-	const [monitoring, setMonitoring] = useState<Record<string, PoolMonitoringState>>({});
-	const [config, setConfig] = useState<Record<string, string> | null>(null);
-
-	useEffect(() => {
-		api
-			.getPoolMonitoring()
-			.then(list => setMonitoring(Object.fromEntries(list.map(p => [p.pool, p.state]))))
-			.catch(() => {});
-		api
-			.getConfig()
-			.then(setConfig)
-			.catch(() => {});
-	}, []);
+	const host = useSystemInfo();
+	const poll = useDaemonStatus();
+	const report = useProbeCompat();
+	const poolsRequest = useRequest(api.getPoolMonitoring);
+	const configRequest = useRequest(api.getConfig);
+	const info = host.data;
+	const daemon = poll.data;
+	const compat = report.data;
+	const config = configRequest.data;
+	const monitoring = Object.fromEntries((poolsRequest.data ?? []).map(p => [p.pool, p.state]));
 
 	const pollTone = daemon?.online ? 'ok' : 'alert';
-	const pollLabel = daemon?.online ? 'Running' : 'Stopped';
+	const pollLabel = daemon ? (daemon.online ? 'Running' : 'Stopped') : 'Unknown';
 
 	let compatTone: 'ok' | 'warn' | 'alert' | 'neutral' = 'neutral';
 	let compatLabel = 'No report yet';
@@ -100,6 +95,11 @@ export default function System() {
 	return (
 		<div className="sw-sysgrid">
 			<Card title="Host">
+				{host.error && (
+					<RequestError retry={host.retry} pending={host.pending} stale={!!info}>
+						Could not load host information.
+					</RequestError>
+				)}
 				{info ? (
 					<>
 						<Field label="Hostname" value={info.hostname ?? 'unknown'} />
@@ -107,11 +107,21 @@ export default function System() {
 						<Field label="SpinWatch" value={`${info.app_version} (${info.app_commit})`} />
 					</>
 				) : (
-					<div className="sw-sysempty">Loading…</div>
+					!host.error && <div className="sw-sysempty">Loading…</div>
 				)}
 			</Card>
 
 			<Card title="Poll loop" meta={<Badge tone={pollTone}>{pollLabel}</Badge>}>
+				{poll.error && (
+					<RequestError retry={poll.retry} pending={poll.pending} stale={!!daemon}>
+						Could not load the poll loop status.
+					</RequestError>
+				)}
+				{configRequest.error && (
+					<RequestError retry={configRequest.retry} pending={configRequest.pending} stale={!!config}>
+						Could not load polling settings.
+					</RequestError>
+				)}
 				<Field
 					label="Poll interval"
 					value={
@@ -136,7 +146,12 @@ export default function System() {
 			</Card>
 
 			<Card title="Pool access" meta={poolSummary && <Badge tone={poolSummary.tone}>{poolSummary.label}</Badge>}>
-				{pools === undefined && (
+				{poolsRequest.error && (
+					<RequestError retry={poolsRequest.retry} pending={poolsRequest.pending} stale={!!poolsRequest.data}>
+						Could not load pool monitoring settings.
+					</RequestError>
+				)}
+				{pools === undefined && !poll.error && (
 					<div className="sw-sysempty">Waiting for the probe to report which pools it was given.</div>
 				)}
 				{pools?.length === 0 && <div className="sw-sysempty">No pools found on this system.</div>}
@@ -155,7 +170,12 @@ export default function System() {
 				meta={<Badge tone={compatTone}>{compatLabel}</Badge>}
 				accent={compat?.ok === false}
 			>
-				{compat === null && <div className="sw-sysempty">Loading…</div>}
+				{report.error && (
+					<RequestError retry={report.retry} pending={report.pending} stale={!!compat}>
+						Could not load probe compatibility.
+					</RequestError>
+				)}
+				{compat === undefined && !report.error && <div className="sw-sysempty">Loading…</div>}
 
 				{compat?.ok === null && <div className="sw-sysempty">Not reported yet.</div>}
 

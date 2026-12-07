@@ -3,6 +3,7 @@ import { type ManagedPreview, type RemedyActionResult, type RemedyView, remedyTa
 import { api } from '../../api';
 import { Modal } from '../ui/Modal';
 import { DeleteWriteKey, PausedNote, ROOT_WARNING } from './WriteKeyControls';
+import { ActionError } from '../ui/RequestError';
 
 // The managed path (#430): SpinWatch makes the TrueNAS entries itself, after the
 // operator has seen them exactly and confirmed.
@@ -130,11 +131,7 @@ function WriteKey({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => 
 					</button>
 				</form>
 			)}
-			{error && (
-				<p className="sw-remedy__text sw-remedy__text--warn" role="alert">
-					{error}
-				</p>
-			)}
+			{error && <ActionError className="sw-remedy__text sw-remedy__text--warn">{error}</ActionError>}
 		</div>
 	);
 }
@@ -332,11 +329,7 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 			</Modal>
 
 			{result && <Outcome result={result} />}
-			{error && (
-				<p className="sw-remedy__text sw-remedy__text--warn" role="alert">
-					{error}
-				</p>
-			)}
+			{error && <ActionError className="sw-remedy__text sw-remedy__text--warn">{error}</ActionError>}
 		</div>
 	);
 }

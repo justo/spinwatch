@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { api } from '../api';
-import type { Stats } from '../api';
 import { useShallow } from 'zustand/shallow';
 import { useStore, selectDrives, selectPoolStatus } from '../store';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
@@ -11,13 +10,18 @@ import { fleetAsleepPct } from '../components/timeline/lib/stateSeries';
 import { useSeries } from '../components/timeline/hooks/useSeries';
 import { HOUR } from '../components/timeline/lib/timeWindow';
 import { StatPill } from '../components/ui/StatPill';
+import { RequestError } from '../components/ui/RequestError';
+import { useRequest } from '../hooks/useRequest';
+import { useDriveList } from '../hooks/useDriveList';
 
 const TIMELINE_GROUP = 'timeline';
 
 export default function Timeline() {
 	const drives = useStore(useShallow(selectDrives));
+	const driveList = useDriveList();
+	const poolError = useStore(s => s.poolStatusError);
 	const poolStatus = useStore(selectPoolStatus);
-	const [stats, setStats] = useState<Stats | null>(null);
+	const stats = useRequest(api.getStats);
 
 	const sections = useMemo(() => poolSections(drives), [drives]);
 	// The Unknown bucket is a card, not a pool — counting it as one would report a
@@ -27,14 +31,8 @@ export default function Timeline() {
 	// Per-drive history is the whole point of this page — expand every pool by
 	// default. `now` comes back from the loader: it is the instant the data on
 	// screen describes, so the now-marker never runs ahead of the bars.
-	const now = useTimelineData(drives, TIMELINE_GROUP);
-
-	useEffect(() => {
-		api
-			.getStats()
-			.then(setStats)
-			.catch(() => {});
-	}, []);
+	const history = useTimelineData(drives, TIMELINE_GROUP);
+	const { now } = history;
 
 	// Its own last 24h from the tile cache, not whatever window the loader holds (#467).
 	const last24h = useSeries(drives, now - 24 * HOUR, now);
@@ -45,11 +43,26 @@ export default function Timeline() {
 
 	return (
 		<div>
+			{driveList.error && (
+				<RequestError retry={driveList.retry} pending={driveList.pending} stale={driveList.loaded}>
+					{driveList.error}
+				</RequestError>
+			)}
+			{poolError && !driveList.error && (
+				<RequestError retry={driveList.retry} pending={driveList.pending} stale={Object.keys(poolStatus).length > 0}>
+					Could not load pool status.
+				</RequestError>
+			)}
+			{stats.error && (
+				<RequestError retry={stats.retry} pending={stats.pending} stale={!!stats.data}>
+					Could not load timeline statistics.
+				</RequestError>
+			)}
 			<div className="sw-stat-row sw-stat-row--3">
 				<StatPill
 					label="WAKE EVENTS · 24H"
-					value={String(stats?.wakes_24h ?? 0)}
-					tone={(stats?.wakes_24h ?? 0) > 100 ? 'warn' : undefined}
+					value={stats.data ? String(stats.data.wakes_24h) : '—'}
+					tone={(stats.data?.wakes_24h ?? 0) > 100 ? 'warn' : undefined}
 				/>
 				<StatPill
 					label="ASLEEP · 24H"
@@ -67,7 +80,17 @@ export default function Timeline() {
 				</span>
 			</div>
 
-			{drives.length === 0 ? (
+			{history.error && (
+				<RequestError retry={history.retry} pending={history.pending} stale={history.stale}>
+					Could not load timeline history.
+				</RequestError>
+			)}
+			{history.annotationsStale && !history.error && (
+				<RequestError retry={history.retry} pending={history.pending} stale>
+					Could not refresh timeline annotations.
+				</RequestError>
+			)}
+			{(driveList.error && !driveList.loaded) || (history.error && !history.stale) ? null : drives.length === 0 ? (
 				<div className="loading">Waiting for drives…</div>
 			) : (
 				<TimelineGroupProvider>

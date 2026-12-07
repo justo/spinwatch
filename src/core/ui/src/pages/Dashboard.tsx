@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
-import type { Stats } from '../api';
 import { Card } from '../components/ui/Card';
 import { useStore, selectDrives, selectPoolStatus, selectAlertCounts } from '../store';
 import { useShallow } from 'zustand/shallow';
@@ -20,16 +19,21 @@ import { TierNoticeCard } from '../components/TierNoticeCard';
 import { StatCards } from '../components/dashboard/StatCards';
 import { DashboardSettingsDrawer } from '../components/dashboard/DashboardSettingsDrawer';
 import { TrackConfigProvider } from '../components/timeline/TrackConfigContext';
+import { RequestError, ActionError } from '../components/ui/RequestError';
+import { useRequest } from '../hooks/useRequest';
+import { useDriveList } from '../hooks/useDriveList';
 
 const DASHBOARD_GROUP = 'dashboard';
 
 export default function Dashboard() {
 	const drives = useStore(useShallow(selectDrives));
+	const driveList = useDriveList();
+	const poolError = useStore(s => s.poolStatusError);
 	const poolStatus = useStore(selectPoolStatus);
 	const alertCounts = useStore(useShallow(selectAlertCounts));
-	const daemon = useDaemonStatus();
-	const [stats, setStats] = useState<Stats | null>(null);
-	const [refreshing, setRefreshing] = useState(false);
+	const { data: daemon, error: daemonError } = useDaemonStatus();
+	const stats = useRequest(api.getStats);
+	const [pollState, setPollState] = useState<'idle' | 'pending' | 'failed'>('idle');
 	const [revision, setRevision] = useState(0);
 	const settings = useStore(s => s.dashboard);
 	const setDashboardTracks = useStore(s => s.setDashboardTracks);
@@ -49,7 +53,8 @@ export default function Dashboard() {
 	// Page-level history loading for the shown pools' drives, against the shared dashboard
 	// window. `now` comes back from the loader: it is the instant the data on screen
 	// describes, so the now-marker never runs ahead of the bars.
-	const now = useTimelineData(shownDrives, DASHBOARD_GROUP);
+	const history = useTimelineData(shownDrives, DASHBOARD_GROUP);
+	const { now } = history;
 
 	// A changed default window applies at once; on mount the panels seed it themselves.
 	const lastWindow = useRef(settings.window);
@@ -63,27 +68,18 @@ export default function Dashboard() {
 		void useStore.getState().syncDashboard();
 	}, []);
 
-	useEffect(() => {
-		api
-			.getStats()
-			.then(setStats)
-			.catch(() => {});
-	}, []);
-
 	function pollNow() {
-		setRefreshing(true);
-		Promise.all([
-			useStore
-				.getState()
-				.loadDrives()
-				.catch(() => {}),
-			api
-				.getStats()
-				.then(setStats)
-				.catch(() => {}),
-		]).finally(() => setRefreshing(false));
+		setPollState('pending');
+		void driveList.retry();
+		stats.retry();
 		setRevision(r => r + 1);
 	}
+	const refreshing = stats.pending || driveList.pending;
+	useEffect(() => {
+		if (pollState === 'pending' && !refreshing) {
+			setPollState(driveList.error || stats.error || poolError ? 'failed' : 'idle');
+		}
+	}, [pollState, refreshing, driveList.error, stats.error, poolError]);
 
 	// Absent drives are excluded from both halves: a drive that is not in the
 	// machine is neither asleep nor awake, and counting it inflates the
@@ -103,10 +99,25 @@ export default function Dashboard() {
 
 	return (
 		<div>
+			{driveList.error && (
+				<RequestError retry={driveList.retry} pending={driveList.pending} stale={driveList.loaded}>
+					{driveList.error}
+				</RequestError>
+			)}
+			{poolError && !driveList.error && (
+				<RequestError retry={driveList.retry} pending={driveList.pending} stale={Object.keys(poolStatus).length > 0}>
+					Could not load pool status.
+				</RequestError>
+			)}
+			{stats.error && (
+				<RequestError retry={stats.retry} pending={stats.pending} stale={!!stats.data}>
+					Could not load dashboard statistics.
+				</RequestError>
+			)}
 			<StatCards
 				cards={settings.cards}
 				drives={drives}
-				stats={stats}
+				stats={stats.data ?? null}
 				sleeping={sleeping}
 				total={total}
 				asleep24h={asleep24h}
@@ -124,7 +135,7 @@ export default function Dashboard() {
 							className="sw-live-dot"
 							style={online ? undefined : { background: 'var(--fg-3)', animation: 'none' }}
 						/>
-						{online ? 'polling' : 'offline'}
+						{daemonError ? (daemon ? 'poll status stale' : 'poll status unavailable') : online ? 'polling' : 'offline'}
 					</span>
 					<button className="sw-btn sw-btn--ghost" onClick={pollNow} disabled={refreshing}>
 						↻ poll now
@@ -132,7 +143,18 @@ export default function Dashboard() {
 				</div>
 			</div>
 
-			{drives.length === 0 ? (
+			{pollState === 'failed' && <ActionError>Poll now failed to refresh all dashboard data.</ActionError>}
+			{history.error && (
+				<RequestError retry={history.retry} pending={history.pending} stale={history.stale}>
+					Could not load timeline history.
+				</RequestError>
+			)}
+			{history.annotationsStale && !history.error && (
+				<RequestError retry={history.retry} pending={history.pending} stale>
+					Could not refresh timeline annotations.
+				</RequestError>
+			)}
+			{(driveList.error && !driveList.loaded) || (history.error && !history.stale) ? null : drives.length === 0 ? (
 				<div className="loading">Waiting for drives…</div>
 			) : shown.length === 0 ? (
 				<div className="loading">Every pool is hidden in dashboard settings.</div>

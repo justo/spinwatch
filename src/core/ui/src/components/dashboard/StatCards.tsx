@@ -1,30 +1,26 @@
-import { useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import type { FleetPower } from '@spinwatch/shared';
 import { api, type Disk, type Stats } from '../../api';
 import { StatPill } from '../ui/StatPill';
-import { useNow } from '../../hooks/useNow';
 import { fleetQuery } from '../drives/range';
 import type { StatCardId, StatCardSetting } from '../../store/dashboardSlice';
 import { STAT_CARDS, livePower, powerSaved, type PowerFigure } from './statCards';
+import { useRequest } from '../../hooks/useRequest';
+import { RequestError } from '../ui/RequestError';
 
 const REFRESH_MS = 60_000;
 
-function useFleetPower(estimate: boolean, enabled: boolean, revision: number): FleetPower | null {
-	const tick = useNow(REFRESH_MS);
-	const [fleet, setFleet] = useState<FleetPower | null>(null);
-	useEffect(() => {
-		if (!enabled) return;
-		const ctl = new AbortController();
-		const nowSec = Math.floor(tick / 1000);
-		api
-			.getFleetPower({ ...fleetQuery('day', nowSec), ...(estimate ? { estimate: '1' } : {}) }, ctl.signal)
-			.then(data => {
-				if (!ctl.signal.aborted) setFleet(data);
-			})
-			.catch(() => {});
-		return () => ctl.abort();
-	}, [estimate, enabled, tick, revision]);
-	return enabled ? fleet : null;
+function useFleetPower(estimate: boolean, enabled: boolean, revision: number) {
+	const read = useCallback(
+		(signal: AbortSignal) => {
+			const nowSec = Math.floor(Date.now() / 1000);
+			return enabled
+				? api.getFleetPower({ ...fleetQuery('day', nowSec), ...(estimate ? { estimate: '1' } : {}) }, signal)
+				: Promise.resolve(null);
+		},
+		[estimate, enabled],
+	);
+	return useRequest(read, { key: enabled, interval: REFRESH_MS, revision });
 }
 
 export type StatCardsProps = {
@@ -59,12 +55,12 @@ export function StatCards({ cards, drives, stats, sleeping, total, asleep24h, re
 		switch (id) {
 			case 'live-power':
 			case 'live-power-est': {
-				const f = power(id === 'live-power' ? plain : estimate, livePower, asleepNote);
+				const f = power(id === 'live-power' ? (plain.data ?? null) : (estimate.data ?? null), livePower, asleepNote);
 				return <StatPill key={id} label={label} value={f.value} unit={f.unit} note={f.note} estimated={f.estimated} />;
 			}
 			case 'saved-24h':
 			case 'saved-24h-est': {
-				const f = power(id === 'saved-24h' ? plain : estimate, powerSaved);
+				const f = power(id === 'saved-24h' ? (plain.data ?? null) : (estimate.data ?? null), powerSaved);
 				return <StatPill key={id} label={label} value={f.value} unit={f.unit} note={f.note} estimated={f.estimated} />;
 			}
 			case 'asleep-24h':
@@ -81,7 +77,7 @@ export function StatCards({ cards, drives, stats, sleeping, total, asleep24h, re
 					<StatPill
 						key={id}
 						label={label}
-						value={String(wakes24h)}
+						value={stats ? String(wakes24h) : '—'}
 						unit="pool wakes"
 						tone={wakes24h > 0 ? 'warn' : undefined}
 						note={
@@ -94,13 +90,25 @@ export function StatCards({ cards, drives, stats, sleeping, total, asleep24h, re
 			case 'asleep-now':
 				return <StatPill key={id} label={label} value={`${sleeping} / ${total}`} unit="drives" />;
 			case 'wakes-7d':
-				return <StatPill key={id} label={label} value={String(stats?.wakes_7d ?? 0)} unit="pool wakes" />;
+				return <StatPill key={id} label={label} value={stats ? String(stats.wakes_7d) : '—'} unit="pool wakes" />;
 		}
 	};
 
 	return (
-		<div className="sw-stat-row sw-stat-row--fluid" data-testid="dashboard-stats">
-			{shown.map(c => render(c.id))}
-		</div>
+		<>
+			{plain.error && (
+				<RequestError retry={plain.retry} pending={plain.pending} stale={!!plain.data}>
+					Could not load fleet power figures.
+				</RequestError>
+			)}
+			{estimate.error && (
+				<RequestError retry={estimate.retry} pending={estimate.pending} stale={!!estimate.data}>
+					Could not load estimated fleet power figures.
+				</RequestError>
+			)}
+			<div className="sw-stat-row sw-stat-row--fluid" data-testid="dashboard-stats">
+				{shown.map(c => render(c.id))}
+			</div>
+		</>
 	);
 }

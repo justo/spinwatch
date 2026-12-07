@@ -3,6 +3,7 @@ import { setup as setupApi } from '../api';
 import { useAuth } from '../hooks/useAuth';
 import { PlatformCard } from '../components/PlatformCard';
 import { Button } from '../components/ui/Button';
+import { ActionError } from '../components/ui/RequestError';
 
 // First run (#243). Step 1 must come first: an API key is a real credential, so
 // the page taking it cannot be reachable by an anonymous visitor.
@@ -90,11 +91,7 @@ export function CreateAdmin() {
 					/>
 				</label>
 
-				{error && (
-					<div className="sw-login-error" role="alert">
-						{error}
-					</div>
-				)}
+				{error && <ActionError className="sw-login-error">{error}</ActionError>}
 
 				<p className="sw-setup-note">
 					There is no email reset. If you lose this password, set <code>AUTH_RESET=1</code> on the container and restart
@@ -109,7 +106,13 @@ export function CreateAdmin() {
 	);
 }
 
-export function ConnectPlatform({ onDone }: { onDone: () => void }) {
+export function ConnectPlatform({
+	onDone,
+	connectionError,
+}: {
+	onDone: () => void;
+	connectionError?: React.ReactNode;
+}) {
 	const [personal, setPersonal] = useState(false);
 	const [configured, setConfigured] = useState(false);
 
@@ -119,6 +122,7 @@ export function ConnectPlatform({ onDone }: { onDone: () => void }) {
 				<Brand caption="first run · step 2 of 2" />
 
 				<p className="sw-setup-lede">SpinWatch needs a TrueNAS API key.</p>
+				{connectionError}
 
 				<div className="sw-setup-steps">
 					<p className="sw-setup-note">A read-only key is safer: it cannot change your NAS.</p>

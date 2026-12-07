@@ -158,3 +158,16 @@ describe('clear pressed before a new query answers (#528)', () => {
 		expect(screen.queryByText('seen already')).toBeNull();
 	});
 });
+
+test('a rejected log read shows retry and recovers', async () => {
+	getLogs.mockRejectedValueOnce(new Error('offline'));
+	getLogs.mockResolvedValue({
+		entries: [{ time: 2000, level: 'INFO', msg: 'log recovered', source: 'core' }],
+		has_more: false,
+	});
+	render(<Logs />);
+	expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load logs');
+	expect(screen.queryByText('log recovered')).toBeNull();
+	fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+	expect(await screen.findByText('log recovered')).toBeInTheDocument();
+});

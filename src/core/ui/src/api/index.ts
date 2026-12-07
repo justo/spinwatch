@@ -58,13 +58,26 @@ import type {
 // user back to the login screen even mid-session (e.g. after a cookie expires).
 export const AUTH_EXPIRED_EVENT = 'sw:auth-expired';
 
+export class SessionExpiredError extends Error {}
+
+export class HttpError extends Error {
+	status: number;
+	constructor(message: string, status: number) {
+		super(message);
+		this.status = status;
+	}
+}
+
+function checkSession(res: Response) {
+	if (res.status !== 401) return;
+	window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+	throw new SessionExpiredError('Your session expired. Sign in again.');
+}
+
 async function requestResponse(path: string, init?: RequestInit): Promise<Response> {
 	const res = await fetch(path, init);
-	if (res.status === 401) {
-		window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
-		throw new Error(`${init?.method ?? 'GET'} ${path}: 401`);
-	}
-	if (!res.ok) throw new Error(`${init?.method ?? 'GET'} ${path}: ${res.status}`);
+	checkSession(res);
+	if (!res.ok) throw new HttpError(`${init?.method ?? 'GET'} ${path}: ${res.status}`, res.status);
 	return res;
 }
 
@@ -95,10 +108,7 @@ function eventsPath(params: EventsParams = {}): string {
 // user to the logs for something the server already explained.
 async function requestWithReason<T>(path: string, init?: RequestInit): Promise<T> {
 	const res = await fetch(path, init);
-	if (res.status === 401) {
-		window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
-		throw new Error('Your session expired. Sign in again.');
-	}
+	checkSession(res);
 	if (!res.ok) throw await reasonFromResponse(res, path);
 	return res.json();
 }
@@ -111,10 +121,7 @@ async function remedyAction(path: string, op: string, body: unknown): Promise<Re
 		headers: { 'Content-Type': 'application/json', 'X-SpinWatch-Confirm': op },
 		body: JSON.stringify(body),
 	});
-	if (res.status === 401) {
-		window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
-		throw new Error('Your session expired. Sign in again.');
-	}
+	checkSession(res);
 	const json = (await res.json().catch(() => null)) as RemedyActionResult | { error?: string } | null;
 	if (json && 'code' in json) return json;
 	throw new Error((json && 'error' in json && json.error) || `${path}: ${res.status}`);
@@ -123,11 +130,11 @@ async function remedyAction(path: string, op: string, body: unknown): Promise<Re
 async function reasonFromResponse(res: Response, path: string): Promise<Error> {
 	try {
 		const body = (await res.json()) as { error?: string };
-		if (body?.error) return new Error(body.error);
+		if (body?.error) return new HttpError(body.error, res.status);
 	} catch {
 		// Non-JSON error body — fall through to the status-code message.
 	}
-	return new Error(`${path}: ${res.status}`);
+	return new HttpError(`${path}: ${res.status}`, res.status);
 }
 
 // These three endpoints hand back or destroy the whole database, and are the one
@@ -149,10 +156,7 @@ async function maintenanceRequest(operation: string, path: string, init: Request
 		method: 'POST',
 		headers: { [CONFIRM_HEADER]: operation, ...(init.headers ?? {}) },
 	});
-	if (res.status === 401) {
-		window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
-		throw new Error('Your session expired. Sign in again.');
-	}
+	checkSession(res);
 	if (!res.ok) throw await reasonFromResponse(res, path);
 	return res;
 }
@@ -177,7 +181,7 @@ export const setup = {
 export const auth = {
 	status: () => request<AuthStatus>('/api/auth/status'),
 	login: (username: string, password: string) =>
-		request<{ ok: boolean; user: string | null }>('/api/auth/login', {
+		requestWithReason<{ ok: boolean; user: string | null }>('/api/auth/login', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ username, password }),
@@ -204,6 +208,7 @@ export type PoolStatus = {
 };
 
 export const api = {
+	getDebug: () => request<Record<string, Record<string, unknown>[]>>('/api/debug'),
 	createDiagnosticReport: (body: DiagnosticReportRequest) =>
 		requestWithReason<Record<string, unknown>>('/api/diagnostics/report', {
 			method: 'POST',
@@ -294,7 +299,7 @@ export const api = {
 		}),
 	deleteChangeMarker: async (id: number) => {
 		const res = await fetch(`/api/change-markers/${id}`, { method: 'DELETE' });
-		if (res.status === 401) window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+		checkSession(res);
 		if (!res.ok) throw await reasonFromResponse(res, `/api/change-markers/${id}`);
 	},
 	getChangeComparison: (id: number, days?: number, signal?: AbortSignal) =>

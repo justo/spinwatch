@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import SystemChanges from './SystemChanges';
 import { Sidebar } from '../components/Sidebar';
@@ -51,10 +51,14 @@ describe('Patches page', () => {
 		expect(container.querySelector('[data-remedy]')).toBeNull();
 	});
 
-	test('a failed load says so', async () => {
-		vi.spyOn(api, 'getRemedies').mockRejectedValue(new Error('boom'));
+	test('a failed load says so and can be retried', async () => {
+		vi.spyOn(api, 'getRemedies')
+			.mockRejectedValueOnce(new Error('offline'))
+			.mockResolvedValue({ enabled: false, remedies: [] });
 		page();
-		await waitFor(() => expect(screen.getByText('Could not load: boom')).toBeInTheDocument());
+		expect(await screen.findByRole('alert')).toHaveTextContent('Could not load system patches');
+		fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+		expect(await screen.findByRole('link', { name: 'Settings' })).toBeInTheDocument();
 	});
 });
 

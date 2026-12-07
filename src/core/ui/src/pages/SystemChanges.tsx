@@ -1,32 +1,30 @@
-import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import type { SystemChanges as SystemChangesData } from '@spinwatch/shared';
 import { api } from '../api';
 import { RemedyCard } from '../components/RemedyCard';
 import { useScrollToHash } from '../hooks/useScrollToHash';
+import { RequestError } from '../components/ui/RequestError';
+import { useRequest } from '../hooks/useRequest';
 
 // Patches (#425): guided and managed fixes, each with the evidence SpinWatch has seen.
 export default function SystemChanges() {
-	const [data, setData] = useState<SystemChangesData | null>(null);
-	const [error, setError] = useState<string | null>(null);
+	const { data, error, retry, pending } = useRequest(api.getRemedies);
 	useScrollToHash(data?.enabled === true);
 
-	const load = useCallback(() => {
-		api
-			.getRemedies()
-			.then(d => {
-				setData(d);
-				setError(null);
-			})
-			.catch((e: Error) => setError(e.message));
-	}, []);
-	useEffect(load, [load]);
-
-	if (error) return <div className="sw-sysempty">Could not load: {error}</div>;
+	if (error && !data)
+		return (
+			<RequestError retry={retry} pending={pending}>
+				Could not load system patches.
+			</RequestError>
+		);
 	if (!data) return <div className="sw-sysempty">Loading…</div>;
 	if (!data.enabled) {
 		return (
 			<div className="sw-sysempty" data-state="disabled">
+				{error && (
+					<RequestError retry={retry} pending={pending} stale>
+						Could not refresh system patches.
+					</RequestError>
+				)}
 				System Patches are switched off. Turn them back on in <Link to="/settings">Settings</Link>.
 			</div>
 		);
@@ -34,8 +32,13 @@ export default function SystemChanges() {
 	const remedies = Array.isArray(data.remedies) ? data.remedies : [];
 	return (
 		<div className="sw-remedies">
+			{error && (
+				<RequestError retry={retry} pending={pending} stale>
+					Could not refresh system patches.
+				</RequestError>
+			)}
 			{remedies.map(r => (
-				<RemedyCard key={r.id} remedy={r} onChanged={load} />
+				<RemedyCard key={r.id} remedy={r} onChanged={retry} />
 			))}
 		</div>
 	);
