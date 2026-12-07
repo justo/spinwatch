@@ -2,7 +2,8 @@ name: CI
 run-name: "CI (${{ inputs.ref || github.ref_name }})"
 
 # Manual only, to save Actions minutes: run it from the Actions tab, and
-# Release calls it as a gate before anything is built.
+# Release calls it as a gate before anything is built. It includes Security, so a
+# run by hand checks everything Release's gate does except the image build.
 on:
   workflow_dispatch:
     inputs:
@@ -133,3 +134,13 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./scripts/check-validation-markers.sh
+
+  # Dependency audits. Called from here rather than separately by Release, so a
+  # manual CI run fails on the same advisories a release would.
+  security:
+    name: Security
+    uses: ./.github/workflows/security.yml
+    with:
+      ref: ${{ inputs.ref }}
+    permissions:
+      contents: read
