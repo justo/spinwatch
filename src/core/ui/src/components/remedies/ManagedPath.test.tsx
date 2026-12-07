@@ -225,6 +225,8 @@ describe('undo', () => {
 		expect(screen.getByRole('button', { name: 'Delete key' })).toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: /Apply fix/ })).toBeNull();
 		expect(container.querySelector('[data-warning="root"]')).toHaveTextContent(ROOT_WARNING);
+		expect(container.querySelector('[data-section="managed-active"] [data-icon="check"]')).not.toBeNull();
+		expect(container.querySelectorAll('[data-section="warnings"] [data-icon="warning"]')).toHaveLength(2);
 	});
 
 	test('a managed fix not fully in place offers re-apply', () => {
