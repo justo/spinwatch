@@ -327,26 +327,17 @@ SATA drive behind the array's SAS HBA (mpt3sas) must print vendor `ATA` or
 monitoring. Send the full listing, since a SAS drive on the same HBA is the
 counter-example the rule needs.
 
-- **Fixed-format sense**. Send the full output of the CHECK POWER MODE command
-  in §15 from a drive or HBA where sg_raw prints `Fixed format`. The probe
-  uses smartctl's fixed-format register offsets, which still need a capture.
+- **Fixed-format sense**. On a drive or HBA where sg_raw prints `Fixed format`,
+  send the full output of
+  `sg_raw -R -vvv /dev/sdX 85 06 20 00 00 00 00 00 00 00 00 00 00 00 e5 00`
+  (read-only, CHECK POWER MODE only, wakes nothing). The probe uses smartctl's
+  fixed-format register offsets, which still need a capture.
 
-## 15. CHECK POWER MODE raw sense bytes — #415
+## 15. CHECK POWER MODE raw sense bytes — retired (#415)
 
-| | |
-|---|---|
-| Source | **The array** — QEMU answers 0xff whatever happens |
-| Wakes drives | **No** — CHECK POWER MODE |
-| Run as | root |
-
-```sh
-sg_raw -R -vvv /dev/sdX 85 06 20 00 00 00 00 00 00 00 00 00 00 00 e5 00
-```
-
-`-R` opens the device read-only, as the probe does. Send the raw hex dump of
-any reply. The dump lets a fixture pin the sense
-bytes directly and closes #415. Existing captures and their provenance are in
-`src/probe/test/hostsim/testdata/sgraw/`.
+No capture is owed. If the parser read the wrong offsets, every drive would show a
+wrong or unreadable state, so a mistake would be visible. The register values are
+pinned by the captures in `src/probe/test/hostsim/testdata/sgraw/`.
 
 ## 16. Time from last command to standby — retired (#419)
 

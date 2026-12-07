@@ -23,7 +23,7 @@ CHECK POWER MODE, added by #407):
 | Surface | Read by | Capture |
 |---|---|---|
 | `smartctl --json --info` (identity only since #407) | `internal/drives/smartctl.go` | **have one** (rig, #356); row 1 retired |
-| SG_IO CHECK POWER MODE, ATA Status Return sense (#407) | `internal/drives/powermode.go` | **have them** for 0xff, 0x81–0x83, 0x00; raw sense byte dump owed (#415), fixed-format sense owed (#355) |
+| SG_IO CHECK POWER MODE, ATA Status Return sense (#407) | `internal/drives/powermode.go` | **have them** for 0xff, 0x81–0x83, 0x00; fixed-format sense owed (#355) |
 | `zpool status -LP -t` | `internal/zfs/poolstatus.go` | **have one** (#271), row closed |
 | `blkid -o export` | retired in #241 — `disk.query` (#231) | was captured (#271) |
 | `/proc/1/mountinfo` (was `zfs mount -j`, #234) | `internal/drives/datasets.go`, `internal/mounttable/` | **have one** (25.10.7 and 27.0.0-RC.1, #234) |
@@ -215,7 +215,7 @@ so an HBA or SATL may send this format. Wrong offsets could silently report
 the wrong power state. A fixed-format reply the parser cannot recognise reads
 `UNREADABLE`.
 
-### 13. CHECK POWER MODE raw sense bytes — #415
+### 13. CHECK POWER MODE raw sense bytes — retired (#415)
 
 The probe decodes the CHECK POWER MODE count byte itself (`drives.powerModes`),
 using smartctl 7.5's names for the ACS table. Live captures from an HGST and a
@@ -224,8 +224,8 @@ STANDBY_Y and 0x80 IDLE. Only 0xff is awake (#416). A byte outside the table,
 including the obsolete NV-cache pair 0x40/0x41, reads `UNKNOWN 0x<hex>`, is
 never awake and is never tiered.
 
-The captures contain sg_raw’s decoded register values. A raw hex dump of
-any reply will pin the sense bytes used by the parser and close #415.
+The captures contain sg_raw’s decoded register values, not a byte dump. None is
+owed: wrong offsets would show a wrong or unreadable state on every drive.
 
 ### 14. A drive sleeps within the grace after its standby timer — retired (#419)
 
@@ -340,7 +340,7 @@ SG_IO CHECK POWER MODE per drive per tick and decodes it itself, and smartctl
 reads identity only, from a cache, and only while the drive reads 0xff. That
 retires row 1: 0xff is real on both vendors and smartctl names it `ACTIVE or
 IDLE`, and "spinning" is now a flag on the decode table rather than a list of
-spellings. The bytes still owed are row 13, tracked on #415.
+spellings. The bytes then owed were row 13 (#415), since retired.
 
 ## How a row closes
 

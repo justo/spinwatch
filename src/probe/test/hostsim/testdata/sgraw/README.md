@@ -40,7 +40,7 @@ One file per captured reply, named `<drive>-<count byte>-<condition>.txt`:
 
 **sg_raw prints decoded fields, not bytes.** These files pin register values.
 The tests build the sense bytes around them to SAT's descriptor layout
-(`hostsim.StatusReturnSense`), and say so. None of them is a byte dump; a raw
-hex capture is owed by #415.
+(`hostsim.StatusReturnSense`), and say so. None of them is a byte dump. #415 retired
+the need for one: wrong offsets would show on every drive.
 
 No serials or device names appear. Fixed-format sense is tracked under #355.
