@@ -21,7 +21,7 @@ release an older commit. Then:
 | Job | What it does | If it fails |
 | --- | --- | --- |
 | `resolve` | Checks the ref fast-forwards `main`; if versioned, checks the notes exist and the tag does not, and commits the `VERSION` bump to a temporary `release/vX.Y.Z` branch; pins the SHA | Nothing published, `develop` untouched |
-| `ci`, `security` | Tests, lint and dependency audits on that SHA | `main` and `develop` untouched, nothing published |
+| `ci`, `security` | Tests (including the `core (e2e)` Playwright suite in Chromium), lint and dependency audits on that SHA | `main` and `develop` untouched, nothing published |
 | `build` | Builds both images and [boots them](#boot-check), **pushing nothing** | `main` and `develop` untouched, nothing published |
 | `promote` | Fast-forwards `main` to that SHA — and, with a bump, `develop` too, in one atomic push | Neither moved; re-run |
 | `publish` | Pushes `sha-<short>` plus `edge`, or `X.Y.Z` (and `latest` unless a pre-release) | `main` moved but images did not — re-run |
