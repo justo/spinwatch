@@ -36,12 +36,8 @@ var powerModes = map[byte]powerMode{
 	0x82: {"IDLE_B", false},
 	0x83: {"IDLE_C", false},
 	0x00: {"STANDBY", false},
-	// UNVALIDATED(#415): never read off a drive, only from the ACS table. A drive that sends one
-	// still decodes, but a wrong name here would be stored as that drive's history.
 	0x01: {"STANDBY_Y", false},
 	0x80: {"IDLE", false},
-	0x40: {"ACTIVE_NV_DOWN", false},
-	0x41: {"ACTIVE_NV_UP", false},
 }
 
 // decodePowerMode names a count byte. A byte outside the ACS table keeps its hex
@@ -145,7 +141,7 @@ func parseStatusReturn(res SGIOResult) (ATAStatus, error) {
 		// smartctl's workaround for SATLs that set a bogus sense key on a good return.
 		keyOK = key == senseKeyNoSense || key == senseKeyRecovered || regs.Status&(ataBSY|ataDRDY|ataERR) == ataDRDY
 	case 0x70, 0x71:
-		// UNVALIDATED(#415): fixed-format registers (SAT-3 12.2.2.7) are uncaptured. Misread
+		// UNVALIDATED(#355): fixed-format registers (SAT-3 12.2.2.7) are uncaptured. Misread
 		// offsets would serve a wrong power state; a shape not matched here reads UNREADABLE.
 		// As in smartctl: no descriptor type marks these bytes, so ASC/ASCQ must, and no key workaround.
 		if len(sense) < 14 || sense[12] != 0x00 || sense[13] != 0x1d || sense[4] == 0 {

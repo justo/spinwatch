@@ -29,7 +29,6 @@ export const restic: Program = {
 	signatures: [
 		// middlewared's invocation: `--json -r <type>:<url>/<path>`, optionally
 		// preceded by `--cache-dir`.
-		// UNVALIDATED(#545): read from source, argv never captured; if wrong, runs fall to `any` silently.
 		{
 			id: 'task-run',
 			process: 'restic',

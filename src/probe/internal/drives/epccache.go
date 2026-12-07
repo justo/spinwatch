@@ -13,9 +13,6 @@ const (
 	// names no bound of its own. TrueNAS never writes EPC, but firmware that
 	// mirrors `hdparm -S` into Standby Z moves it at boot and on disk.update
 	// (#226), so a reading cached for the life of the process can go stale.
-	// UNVALIDATED(#284): six hours is a guess at how often disk.update rewrites
-	// these timers. Too long serves a stale reading as current; too short forks
-	// openSeaChest more than the drives warrant.
 	DefaultEPCMaxAge = 6 * time.Hour
 
 	// MinEPCMaxAge / MaxEPCMaxAge clamp what a caller may ask for. The floor is

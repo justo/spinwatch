@@ -73,7 +73,7 @@ first-run flow.
 
 A token is **read-only** by default: `GET` and the SSE stream. A key created with
 **Allow writes** checked, or `API_TOKEN` with `API_TOKEN_ACCESS=write`, may also
-send writes (spin a drive down, acknowledge an alert, add a change marker, change
+send writes (spin a drive down, clear an alert, add a change marker, change
 settings). Keys made before this existed are read-only.
 
 Whatever its access, **no token** reaches these. They need a signed-in browser:

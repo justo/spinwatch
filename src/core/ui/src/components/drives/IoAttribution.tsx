@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import { Link } from 'react-router';
-import type { DriveIo } from '@spinwatch/shared';
 import { api } from '../../api';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { fmtDateTime, fmtDay, fmtDur } from '../timeline/lib/format';
 import { type DriveRange, rangeLabel, rangeQuery } from './range';
+import { RequestError } from '../ui/RequestError';
+import { useRequest } from '../../hooks/useRequest';
 
 const BIN: Record<DriveRange, string> = { day: '3600', month: 'day', year: 'week', all: 'week' };
 const CELL: Record<DriveRange, string> = { day: 'hour', month: 'day', year: 'week', all: 'week' };
@@ -17,43 +18,42 @@ export function shade(active: number, span: number): number {
 
 export function IoAttribution({ diskId, range, nowSec }: { diskId: number; range: DriveRange; nowSec: number }) {
 	const { hour12 } = useTimeFormat();
-	const [io, setIo] = useState<DriveIo | 'error' | null>(null);
-
-	useEffect(() => {
-		// The parent keys this on drive and range, so a refresh keeps the rows it has.
-		const ctl = new AbortController();
-		api
-			.getDriveIo(diskId, { ...rangeQuery(range, nowSec), bin: BIN[range] }, ctl.signal)
-			// A response without the table's shape reads as nothing to show.
-			.then(r => {
-				if (ctl.signal.aborted) return;
-				setIo(Array.isArray(r?.processes) ? r : 'error');
-			})
-			.catch(() => {
-				if (!ctl.signal.aborted) setIo(prev => (prev && prev !== 'error' ? prev : 'error'));
-			});
-		return () => ctl.abort();
-	}, [diskId, range, nowSec]);
+	const read = useCallback(
+		async (signal: AbortSignal) => {
+			const result = await api.getDriveIo(diskId, { ...rangeQuery(range, nowSec), bin: BIN[range] }, signal);
+			if (!Array.isArray(result?.processes)) throw new Error('Unexpected IO attribution response.');
+			return result;
+		},
+		[diskId, range, nowSec],
+	);
+	const {
+		data: io,
+		error,
+		retry,
+		pending,
+	} = useRequest(read, {
+		key: [diskId, range].join(':'),
+		revision: nowSec,
+	});
 
 	const cellLabel = (i: number) =>
-		io && io !== 'error'
-			? range === 'day'
-				? fmtDateTime(io.edges[i]! * 1000, hour12)
-				: fmtDay(io.edges[i]! * 1000)
-			: '';
+		io ? (range === 'day' ? fmtDateTime(io.edges[i]! * 1000, hour12) : fmtDay(io.edges[i]! * 1000)) : '';
 
 	return (
 		<div className="sw-dd__section">
 			<div className="sw-dd__section-head">
-				<span className="eyebrow">IO attribution · {rangeLabel(range, io && io !== 'error' ? io.from : null)}</span>
+				<span className="eyebrow">IO attribution · {rangeLabel(range, io?.from ?? null)}</span>
 				<span className="sw-fg-3">
 					Pool IO during this drive’s membership, by process and {CELL[range]}, with wakes caused
 				</span>
 			</div>
-			{io === null ? (
+			{error && (
+				<RequestError retry={retry} pending={pending} stale={!!io}>
+					IO attribution could not be loaded.
+				</RequestError>
+			)}
+			{!io && error ? null : !io ? (
 				<p className="sw-dd__para sw-fg-3">Loading…</p>
-			) : io === 'error' ? (
-				<p className="sw-dd__para">IO attribution could not be loaded.</p>
 			) : io.processes.length === 0 ? (
 				<p className="sw-dd__para">No attributed IO in this range.</p>
 			) : (

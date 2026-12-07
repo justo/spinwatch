@@ -13,12 +13,14 @@ bun run test:e2e          # run all checks (auto-starts `bun run dev`)
 ```
 
 `playwright.config.ts` starts the dev server itself (`webServer`) and reuses one if
-already running locally.
+already running locally. CI runs it as the `core (e2e)` job (`task ui:e2e`), after
+`playwright install chromium`; a failing or flaky spec fails the release.
 
 ## How it works
 
-- **No `playwright install`.** `e2e/browser.ts` resolves a baked/cached Chromium
-  (cloud `PLAYWRIGHT_BROWSERS_PATH`, or the local `~/.cache/ms-playwright` cache),
+- **No `playwright install` locally.** `e2e/browser.ts` resolves a baked/cached Chromium
+  (cloud `PLAYWRIGHT_BROWSERS_PATH`, or the `~/.cache/ms-playwright` cache, which is
+  where CI's `playwright install chromium` puts it),
   mirroring `scripts/design/screenshots.ts`. Set `SW_CHROMIUM=/path/to/chrome` to
   override. WSL needs the Chromium system libs once:
   `sudo apt-get install -y libnss3 libnspr4 libasound2t64`.

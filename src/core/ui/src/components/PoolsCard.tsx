@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useStore } from '../store';
 import { Card } from './ui/Card';
 import { Toggle } from './ui/Toggle';
+import { ActionError } from './ui/RequestError';
 
 export function poolHelp(p: PoolMonitoring): string {
 	if (p.state === 'flash_only') return 'No spinning drives. SSD pools are never monitored';
@@ -35,10 +36,7 @@ export function PoolsCard() {
 		try {
 			setPools(await api.setPoolMonitored(pool, monitored));
 			// The drive list hides a switched-off pool, and the app loads it once.
-			useStore
-				.getState()
-				.loadDrives()
-				.catch(() => {});
+			void useStore.getState().loadDrives();
 		} catch (err) {
 			setError((err as Error).message);
 		} finally {
@@ -66,7 +64,7 @@ export function PoolsCard() {
 					</div>
 				</div>
 			))}
-			{error && <div className="sw-set-status sw-set-status--alert">{error}</div>}
+			{error && <ActionError>{error}</ActionError>}
 		</Card>
 	);
 }

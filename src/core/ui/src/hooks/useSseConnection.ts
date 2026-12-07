@@ -25,7 +25,6 @@ export function useSseConnection(): void {
 			useStore
 				.getState()
 				.loadDrives()
-				.catch(() => {})
 				.finally(() => {
 					reloading = false;
 					if (reloadAgain && !disposed) {
@@ -40,14 +39,8 @@ export function useSseConnection(): void {
 			useStore.getState().setConnectionError(null);
 			// A reconnect may have missed state or alert events; reload what they carried.
 			if (opened) {
-				useStore
-					.getState()
-					.loadDrives()
-					.catch(() => {});
-				useStore
-					.getState()
-					.loadAlerts()
-					.catch(() => {});
+				void useStore.getState().loadDrives();
+				void useStore.getState().loadAlerts();
 			}
 			opened = true;
 		};
@@ -111,6 +104,7 @@ export function useSseConnection(): void {
 		const onError = () => {
 			if (!es || es.readyState !== EventSource.CLOSED) {
 				useStore.getState().setConnectionStatus('connecting');
+				if (opened) useStore.getState().setConnectionError('SSE connection interrupted');
 				return;
 			}
 			useStore.getState().setConnectionStatus('disconnected');

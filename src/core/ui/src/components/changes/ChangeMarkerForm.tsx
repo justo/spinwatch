@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { ChangeMarker, NewOperatorMarker } from '@spinwatch/shared';
 import { api, type Disk } from '../../api';
 import { Button } from '../ui/Button';
+import { ActionError } from '../ui/RequestError';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -93,7 +94,7 @@ export function ChangeMarkerForm({ drives, onCreated }: { drives: Disk[]; onCrea
 				<Button type="submit" variant="primary" disabled={busy || label.trim() === ''}>
 					Add marker
 				</Button>
-				{error && <span className="sw-cmk-error">{error}</span>}
+				{error && <ActionError className="sw-cmk-error">{error}</ActionError>}
 			</div>
 		</form>
 	);

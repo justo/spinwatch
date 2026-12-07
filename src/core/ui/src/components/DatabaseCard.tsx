@@ -3,6 +3,7 @@ import { api } from '../api';
 import { Card } from './ui/Card';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
+import { ActionError } from './ui/RequestError';
 
 type Operation = 'export' | 'import' | 'reset';
 
@@ -159,7 +160,7 @@ export function DatabaseCard() {
 						}}
 					/>
 				</label>
-				{error && <div className="sw-modal__error">{error}</div>}
+				{error && <ActionError className="sw-modal__error">{error}</ActionError>}
 			</Modal>
 
 			<Modal
@@ -186,7 +187,7 @@ export function DatabaseCard() {
 						setError(null);
 					}}
 				/>
-				{error && <div className="sw-modal__error">{error}</div>}
+				{error && <ActionError className="sw-modal__error">{error}</ActionError>}
 			</Modal>
 
 			<Modal
@@ -203,7 +204,7 @@ export function DatabaseCard() {
 					<strong>Erases drives, history, alerts and API tokens, and restores default settings.</strong> A backup is
 					saved first.
 				</p>
-				{error && <div className="sw-modal__error">{error}</div>}
+				{error && <ActionError className="sw-modal__error">{error}</ActionError>}
 			</Modal>
 		</>
 	);

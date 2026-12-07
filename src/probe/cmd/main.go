@@ -31,6 +31,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--healthcheck" {
+		os.Exit(healthcheckMain())
+	}
+
 	log, logCloser, logLevel := newLogger(envOr("LOG_DIR", ""))
 	defer logCloser.Close()
 	slog.SetDefault(log)
@@ -238,7 +242,7 @@ func main() {
 		go superviseDiscovery(ctx, discovered, func() platform.State { return middleware.Status().State }, srv, report, discoveryGrace, log)
 	}
 
-	if err := srv.ListenAndServe(ctx, envOr("SOCKET_PATH", "/run/spinwatch/probe.sock")); err != nil {
+	if err := srv.ListenAndServe(ctx, envOr("SOCKET_PATH", defaultSocketPath)); err != nil {
 		log.Error("server error", "err", err)
 		os.Exit(1)
 	}

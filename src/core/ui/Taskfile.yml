@@ -25,6 +25,12 @@ tasks:
     cmds:
       - bun run vitest run
 
+  e2e:
+    desc: Run the UI Playwright suite
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - bun run test:e2e
+
   dev:
     desc: Start Vite dev server (proxies /api to localhost:3000)
     dir: '{{.TASKFILE_DIR}}'

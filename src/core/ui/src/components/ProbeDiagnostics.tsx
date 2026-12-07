@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, type CompatCheck, type ProbeCompat } from '../api';
+import { useRequest } from '../hooks/useRequest';
 
 // Poll cadence while the probe is broken. Slow: nothing here changes without an
 // operator restarting the probe, and this view is what they stare at while they
@@ -11,31 +11,8 @@ const REFRESH_MS = 15_000;
 //
 // `null` verdict (no report yet, or a probe predating #33) is deliberately not
 // an error state: the app renders exactly as it always did.
-export function useProbeCompat(): ProbeCompat | null {
-	const [compat, setCompat] = useState<ProbeCompat | null>(null);
-
-	useEffect(() => {
-		let cancelled = false;
-		const load = () => {
-			api
-				.getProbeCompat()
-				.then(c => {
-					if (!cancelled) setCompat(c);
-				})
-				.catch(() => {
-					// A failed fetch must not manufacture a verdict — leaving the
-					// last known state is the honest fallback.
-				});
-		};
-		load();
-		const id = setInterval(load, REFRESH_MS);
-		return () => {
-			cancelled = true;
-			clearInterval(id);
-		};
-	}, []);
-
-	return compat;
+export function useProbeCompat() {
+	return useRequest(api.getProbeCompat, { interval: REFRESH_MS });
 }
 
 function statusTone(status: CompatCheck['status']): string {

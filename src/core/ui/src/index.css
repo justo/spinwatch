@@ -5415,3 +5415,16 @@ a:focus-visible {
 .sw-diagnostics-handoff a {
 	color: var(--accent);
 }
+
+.sw-request-error {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 4px 10px;
+	padding: 8px 0;
+	color: var(--alert);
+	font-size: var(--t-sm);
+}
+.sw-request-error p {
+	margin: 0;
+}

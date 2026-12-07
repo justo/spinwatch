@@ -1,14 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { containerIdentityLabel } from '@spinwatch/shared';
-import {
-	api,
-	type CauseDetail,
-	type IdentityDetail,
-	type IdentityEvent,
-	type ProcessGroupDetail as GroupDetail,
-	type ProcessGroupMember,
-} from '../api';
+import { api, type CauseDetail, type IdentityEvent, type ProcessGroupMember } from '../api';
 import { Card } from '../components/ui/Card';
 import { useTimeFormat } from '../hooks/useTimeFormat';
 import {
@@ -33,6 +26,8 @@ import { EventStrip } from '../components/identity/EventStrip';
 import { parseDetailId, processGroupPath, processPath } from '../components/identity/route';
 import { fmtDatetime } from '../hooks/useTimeFormat';
 import { fmtDur } from '../components/timeline/lib/format';
+import { RequestError } from '../components/ui/RequestError';
+import { useRequest } from '../hooks/useRequest';
 
 // Everything collected about one thing that keeps disks awake. Two templates:
 // a process is described, a cause with no process is explained.
@@ -54,9 +49,15 @@ const Loading = () => (
 	</Page>
 );
 
-const Failed = ({ what }: { what: string }) => (
+const Failed = ({ what, retry, pending }: { what: string; retry?: () => void; pending?: boolean }) => (
 	<Page title="Detail">
-		<p className="sw-detail-prose sw-detail-empty">Could not load this {what}.</p>
+		{retry ? (
+			<RequestError retry={retry} pending={pending}>
+				Could not load this {what}.
+			</RequestError>
+		) : (
+			<p className="sw-detail-prose sw-detail-empty">Could not load this {what}.</p>
+		)}
 	</Page>
 );
 
@@ -120,24 +121,11 @@ function Events({ events, hour12 }: { events: IdentityEvent[]; hour12: boolean }
 // No FACTS or PROVENANCE: nothing captured, nothing to re-attribute.
 function CauseTemplate({ source, name }: { source: CauseDetail['source']; name: string }) {
 	const { hour12 } = useTimeFormat();
-	const [detail, setDetail] = useState<CauseDetail | null>(null);
-	const [failed, setFailed] = useState(false);
+	const readDetail = useCallback(() => api.getCause(source, name), [source, name]);
+	const { data: detail, error, status, retry, pending } = useRequest(readDetail);
 
-	useEffect(() => {
-		let live = true;
-		setDetail(null);
-		setFailed(false);
-		api.getCause(source, name).then(
-			d => live && setDetail(d),
-			() => live && setFailed(true),
-		);
-		return () => {
-			live = false;
-		};
-	}, [source, name]);
-
-	if (failed) return <Failed what="cause" />;
-	if (detail === null) return <Loading />;
+	if (error) return <Failed what="cause" {...(status === 404 ? {} : { retry, pending })} />;
+	if (!detail) return <Loading />;
 
 	return (
 		<Page
@@ -181,31 +169,14 @@ function CauseTemplate({ source, name }: { source: CauseDetail['source']; name: 
 
 function ProcessTemplate({ id }: { id: number }) {
 	const { hour12 } = useTimeFormat();
-	const [detail, setDetail] = useState<IdentityDetail | null>(null);
-	const [events, setEvents] = useState<IdentityEvent[]>([]);
-	const [failed, setFailed] = useState(false);
+	const readDetail = useCallback(() => api.getIdentity(id), [id]);
+	const { data: detail, error, status, retry, pending } = useRequest(readDetail);
+	const readEvents = useCallback(() => api.getIdentityEvents(id), [id]);
+	const eventRequest = useRequest(readEvents);
+	const events = eventRequest.data ?? [];
 
-	useEffect(() => {
-		let live = true;
-		setDetail(null);
-		setEvents([]);
-		setFailed(false);
-		api.getIdentity(id).then(
-			d => live && setDetail(d),
-			() => live && setFailed(true),
-		);
-		// Its own request: the header should not wait on the unbounded list.
-		api.getIdentityEvents(id).then(
-			rows => live && setEvents(rows),
-			() => {},
-		);
-		return () => {
-			live = false;
-		};
-	}, [id]);
-
-	if (failed) return <Failed what="process" />;
-	if (detail === null) return <Loading />;
+	if (error) return <Failed what="process" {...(status === 404 ? {} : { retry, pending })} />;
+	if (!detail) return <Loading />;
 
 	const i = detail.identity;
 	const comm = i.raw_process && i.raw_process !== i.process ? i.raw_process : null;
@@ -243,7 +214,15 @@ function ProcessTemplate({ id }: { id: number }) {
 				meta={events.length > 0 ? `${events.length} most recent` : undefined}
 				flush={events.length > 0}
 			>
-				<Events events={events} hour12={hour12} />
+				{eventRequest.error ? (
+					<RequestError retry={eventRequest.retry} pending={eventRequest.pending}>
+						Could not load events.
+					</RequestError>
+				) : eventRequest.data ? (
+					<Events events={events} hour12={hour12} />
+				) : (
+					<div className="loading">Loading…</div>
+				)}
 			</Card>
 
 			<Card title="FACTS">
@@ -325,30 +304,15 @@ function Members({ members, hour12 }: { members: ProcessGroupMember[]; hour12: b
 // Every process listed under one name (#573). A name with one member is that process's own page.
 function GroupTemplate({ name }: { name: string }) {
 	const { hour12 } = useTimeFormat();
-	const [detail, setDetail] = useState<GroupDetail | null>(null);
-	const [events, setEvents] = useState<IdentityEvent[]>([]);
-	const [failed, setFailed] = useState(false);
+	const readDetail = useCallback(() => api.getProcessGroup(name), [name]);
+	const { data: detail, error, status, retry, pending } = useRequest(readDetail);
+	const readEvents = useCallback(() => api.getProcessGroupEvents(name), [name]);
+	const eventRequest = useRequest(readEvents);
+	const events = eventRequest.data ?? [];
 
-	useEffect(() => {
-		let live = true;
-		setDetail(null);
-		setEvents([]);
-		setFailed(false);
-		api.getProcessGroup(name).then(
-			d => live && setDetail(d),
-			() => live && setFailed(true),
-		);
-		api.getProcessGroupEvents(name).then(
-			rows => live && setEvents(rows),
-			() => {},
-		);
-		return () => {
-			live = false;
-		};
-	}, [name]);
+	if (error) return <Failed what="process" {...(status === 404 ? {} : { retry, pending })} />;
+	if (!detail) return <Loading />;
 
-	if (failed) return <Failed what="process" />;
-	if (detail === null) return <Loading />;
 	if (detail.members.length === 1) return <ProcessTemplate id={detail.members[0]!.id} />;
 
 	const n = detail.members.length;
@@ -387,7 +351,15 @@ function GroupTemplate({ name }: { name: string }) {
 				meta={events.length > 0 ? `${events.length} most recent` : undefined}
 				flush={events.length > 0}
 			>
-				<Events events={events} hour12={hour12} />
+				{eventRequest.error ? (
+					<RequestError retry={eventRequest.retry} pending={eventRequest.pending}>
+						Could not load events.
+					</RequestError>
+				) : eventRequest.data ? (
+					<Events events={events} hour12={hour12} />
+				) : (
+					<div className="loading">Loading…</div>
+				)}
 			</Card>
 		</Page>
 	);

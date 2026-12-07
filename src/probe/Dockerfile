@@ -30,4 +30,5 @@ LABEL org.opencontainers.image.description="SpinWatch probe; bundles smartmontoo
 RUN apk add --no-cache libgcc libstdc++ util-linux
 COPY --from=smctl-builder /usr/sbin/smartctl /usr/local/bin/smartctl
 COPY --from=builder /probe /usr/local/bin/probe
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD ["/usr/local/bin/probe", "--healthcheck"]
 ENTRYPOINT ["/usr/local/bin/probe"]

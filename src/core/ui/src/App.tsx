@@ -41,6 +41,8 @@ import { useDetailHistory } from './hooks/useDetailHistory';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Card } from './components/ui/Card';
 import { Button } from './components/ui/Button';
+import { useRequest } from './hooks/useRequest';
+import { RequestError } from './components/ui/RequestError';
 
 // The banner is redundant wherever the full report is already on screen — the
 // dashboard (taken over) and System (its permanent home) — so it shows
@@ -83,11 +85,12 @@ function DetailHistory() {
 
 // The signed-in application: live data wiring + router shell. Mounted only once
 // auth has cleared, so the SSE stream and initial loads carry the session.
-function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
+function AuthenticatedApp({ platform, platformError }: { platform: PlatformStatus | null; platformError?: ReactNode }) {
 	useSseConnection();
 	const [navOpen, setNavOpen] = useState(false);
 	const isDrawer = useMediaQuery(NAV_DRAWER_QUERY);
-	const compat = useProbeCompat();
+	const { data: compat } = useProbeCompat();
+	const liveInterrupted = useStore(s => s.connectionError !== null);
 
 	// A drawer that is open when the viewport grows back past the breakpoint
 	// leaves the scrim covering a page whose sidebar is already docked.
@@ -111,12 +114,7 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 	}, [navOpen]);
 
 	useEffect(() => {
-		useStore
-			.getState()
-			.loadDrives()
-			.catch(() => {
-				useStore.getState().setConnectionError('Failed to load drives');
-			});
+		void useStore.getState().loadDrives();
 	}, []);
 
 	// A failed verdict replaces the dashboard, and only the dashboard. Every
@@ -171,6 +169,12 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 						</div>
 						<div className="sw-content">
 							{incompatible && <RouteBanner />}
+							{liveInterrupted && (
+								<div className="sw-request-error" role="status">
+									Live updates are interrupted. Showing last loaded data.
+								</div>
+							)}
+							{platformError}
 							<PlatformExpiryBanner platform={platform} />
 							<RouteBoundary>
 								<Routes>
@@ -228,7 +232,17 @@ function ShellDetailPanel() {
 
 // Renders nothing until the check resolves, to avoid a flash of the wrong view.
 function AuthGate() {
-	const { status } = useAuth();
+	const { status, statusFailed, statusPending, refresh } = useAuth();
+	if (statusFailed && !status?.authenticated)
+		return (
+			<div className="sw-login">
+				<Card title="Sign in">
+					<RequestError retry={refresh} pending={statusPending}>
+						Could not check sign-in status.
+					</RequestError>
+				</Card>
+			</div>
+		);
 	if (status === null) return null;
 	if (status.setup_required) return <CreateAdmin />;
 	if (!status.authenticated) return <Login />;
@@ -239,23 +253,17 @@ function AuthGate() {
 // `unreachable` or a failed read — middlewared restarts on every system update,
 // and a blip must not bounce a working install back to setup (#243).
 function PlatformGate() {
-	const [ready, setReady] = useState<boolean | null>(null);
-	const [platform, setPlatform] = useState<PlatformStatus | null>(null);
-
-	const check = useCallback(() => {
-		api
-			.getPlatformStatus()
-			.then(status => {
-				setPlatform(status);
-				setReady(status.credential !== null && status.probe?.state !== 'unauthenticated');
-			})
-			.catch(() => setReady(true));
-	}, []);
-	useEffect(check, [check]);
-
-	if (ready === null) return null;
-	if (!ready) return <ConnectPlatform onDone={check} />;
-	return <AuthenticatedApp platform={platform} />;
+	const { data, error, pending, retry } = useRequest(api.getPlatformStatus);
+	if (!data && !error) return null;
+	const failed = error && (
+		<RequestError retry={retry} pending={pending} stale={!!data}>
+			Could not check the TrueNAS connection.
+		</RequestError>
+	);
+	if (data && (data.credential === null || data.probe?.state === 'unauthenticated')) {
+		return <ConnectPlatform onDone={retry} connectionError={failed} />;
+	}
+	return <AuthenticatedApp platform={data ?? null} platformError={failed} />;
 }
 
 export default function App() {

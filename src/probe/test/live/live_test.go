@@ -47,8 +47,6 @@ var knownStates = map[string]bool{
 	"IDLE_C":         true,
 	"STANDBY":        true,
 	"STANDBY_Y":      true,
-	"ACTIVE_NV_DOWN": true,
-	"ACTIVE_NV_UP":   true,
 	"UNREADABLE":     true,
 	"UNSUPPORTED":    true,
 }

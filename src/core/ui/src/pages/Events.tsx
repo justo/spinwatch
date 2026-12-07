@@ -8,6 +8,7 @@ import { useStore } from '../store';
 import { causePath, processPath } from '../components/identity/route';
 import { ClockIcon } from '../components/ui/ClockIcon';
 import { SmbClients, isSmbdAttribution } from '../components/SmbClients';
+import { ActionError, RequestError } from '../components/ui/RequestError';
 
 // Both row shapes carry the container fields under the same snake_case names;
 // this is the adapter to the shared label helper (#172). The full container
@@ -263,6 +264,7 @@ export default function Events() {
 	const drives = useStore(s => s.drives);
 	const [events, setEvents] = useState<WakeEvent[]>([]);
 	const [loading, setLoading] = useState(true);
+	const [loaded, setLoaded] = useState(false);
 	const [loadError, setLoadError] = useState<string | null>(null);
 	const [pool, setPool] = useState<string | null>(null);
 	const poolRef = useRef(pool);
@@ -279,6 +281,7 @@ export default function Events() {
 	const sizedHistory = useRef(false);
 	const [knownPools, setKnownPools] = useState<string[]>([]);
 	const [expanded, setExpanded] = useState<Set<number>>(new Set());
+	const [attrErrors, setAttrErrors] = useState<Record<number, boolean>>({});
 	const [attrCache, setAttrCache] = useState<Record<number, WakeAttribution[]>>({});
 
 	// One fetch at a time: a burst of wakes in one tick collapses into a single follow-up.
@@ -310,8 +313,8 @@ export default function Events() {
 						setHasMore(next !== null);
 					}
 					setLoadError(null);
+					setLoaded(true);
 				} catch (err) {
-					// Rows already shown stay; the error matters only while there are none.
 					setLoadError(err instanceof Error ? err.message : String(err));
 				}
 			} while (again.current);
@@ -397,11 +400,16 @@ export default function Events() {
 			}
 			return next;
 		});
-		if (!attrCache[id]) {
-			api.getEventAttributions(id).then(
-				rows => setAttrCache(prev => ({ ...prev, [id]: rows })),
-				() => setAttrCache(prev => ({ ...prev, [id]: [] })),
-			);
+		if (!expanded.has(id) && !attrCache[id]) void loadAttributions(id);
+	}
+
+	async function loadAttributions(id: number) {
+		setAttrErrors(prev => ({ ...prev, [id]: false }));
+		try {
+			const rows = await api.getEventAttributions(id);
+			setAttrCache(prev => ({ ...prev, [id]: rows }));
+		} catch {
+			setAttrErrors(prev => ({ ...prev, [id]: true }));
 		}
 	}
 
@@ -416,16 +424,14 @@ export default function Events() {
 						{hasMore ? '+' : ''} events
 					</span>
 				</header>
+				{loadError && (
+					<RequestError retry={() => void load()} stale={loaded || events.length > 0}>
+						Could not load wake events: {loadError}
+					</RequestError>
+				)}
 				{loading ? (
 					<div className="loading">Loading…</div>
-				) : events.length === 0 && loadError ? (
-					<div className="sw-sysempty" role="alert">
-						Could not load wake events: {loadError}{' '}
-						<button type="button" className="sw-btn sw-btn--ghost" onClick={() => void load()}>
-							↻ retry
-						</button>
-					</div>
-				) : events.length === 0 ? (
+				) : events.length === 0 && loadError ? null : events.length === 0 ? (
 					<div className="events-empty">
 						<p>{pool ? `No wake events recorded for ${pool}.` : 'No wake events recorded yet.'}</p>
 					</div>
@@ -523,7 +529,20 @@ export default function Events() {
 												</td>
 											</tr>
 											{isOpen &&
-												(attrs === undefined ? (
+												(attrErrors[e.id] ? (
+													<tr className="sw-attr-row">
+														<td colSpan={7}>
+															<ActionError>Could not load event attributions.</ActionError>{' '}
+															<button
+																className="sw-btn sw-btn--ghost"
+																type="button"
+																onClick={() => void loadAttributions(e.id)}
+															>
+																Retry
+															</button>
+														</td>
+													</tr>
+												) : attrs === undefined ? (
 													<tr key={`${e.id}-loading`} className="sw-attr-row">
 														<td
 															className="sw-attr-row__lead"

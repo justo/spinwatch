@@ -4,6 +4,7 @@ import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { Card } from './ui/Card';
 import { Button } from './ui/Button';
 import { copy as copyText } from './CopyButton';
+import { ActionError } from './ui/RequestError';
 
 // Settings card for DB-backed API tokens: list existing keys (name + prefix,
 // created / last-used), revoke them, and generate new ones. A freshly created
@@ -147,7 +148,7 @@ export function ApiKeysCard() {
 				<Button variant="primary" onClick={create} disabled={!name.trim() || busy}>
 					{busy ? 'Generating…' : 'Generate key'}
 				</Button>
-				{error && <span className="sw-set-status sw-set-status--alert">{error}</span>}
+				{error && <ActionError>{error}</ActionError>}
 			</div>
 		</Card>
 	);
