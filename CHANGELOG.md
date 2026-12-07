@@ -15,9 +15,10 @@ a drive's idle timer.
 
 - On Events, filter wakes by pool and select **Load more** to reach older
   history. (#635)
-- The Dashboard's **Wake Causes** card shows the latest wake for each cause.
-  **Share** uses all attributed wakes in the selected window, and the footer
-  shows total and unattributed wakes for monitored pools. (#641)
+- The Dashboard's **Wake Causes** card shows each cause's latest wake in your
+  12- or 24-hour format. **Share** uses all attributed wakes in the selected
+  window, and the footer shows total and unattributed wakes. The card counts
+  monitored pools only. (#641)
 - When a drive stays spinning past its HDD Standby time without platter I/O,
   the Dashboard flags possible idle timer resets. The warning links to Sleep
   inspection and, where it applies, the spin-down patch. (#633)
