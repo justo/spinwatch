@@ -80,7 +80,8 @@ function replay(
 			return [df(n, '/dev/sda', 200), df(n, '/dev/sdb', 400)];
 		},
 		pools: async () => [],
-		zfsActivity: async () => [{ pool: 'tank', kind: 'scrub', at: new Date(base + 3_000).toISOString() }],
+		zfsActivity: async () =>
+			backend?.backend === 'ebpf' ? [{ pool: 'tank', kind: 'scrub', at: new Date(base + 3_000).toISOString() }] : [],
 		zfsSnapshots: async () => [],
 		zfsTxgs: async () => {
 			calls.kstat++;
