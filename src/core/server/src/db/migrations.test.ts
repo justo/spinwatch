@@ -322,3 +322,31 @@ describe('migration 12: recompute tiers (#396)', () => {
 		]);
 	});
 });
+
+test('eBPF provenance migrates existing fanotify history', () => {
+	const db = openMemoryDb();
+	db.exec(`
+		DELETE FROM schema_migrations WHERE id = 30;
+		ALTER TABLE disk_states DROP COLUMN checked_at;
+		ALTER TABLE wake_events DROP COLUMN attribution_status;
+		ALTER TABLE io_sessions DROP COLUMN capture_kind;
+		INSERT INTO disks (id, serial) VALUES (1, 'FIXTURE-1');
+		INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at) VALUES (1, 'ACTIVE', 'spinning', 100);
+		INSERT INTO wake_events (woken_at, pool) VALUES (100, 'tank');
+		INSERT INTO io_sessions (process_name, pool, started_at, ended_at) VALUES ('fixture-reader', 'tank', 100, 110);
+	`);
+	runMigrations(db);
+	expect(db.query('SELECT checked_at, recorded_at FROM disk_states').get()).toEqual({
+		checked_at: null,
+		recorded_at: 100,
+	});
+	expect(db.query('SELECT attribution_status, woken_at FROM wake_events').get()).toEqual({
+		attribution_status: null,
+		woken_at: 100,
+	});
+	expect(db.query('SELECT capture_kind, process_name FROM io_sessions').get()).toEqual({
+		capture_kind: 'fanotify',
+		process_name: 'fixture-reader',
+	});
+	db.close();
+});

@@ -11,7 +11,7 @@ export type Tier = 'spinning' | 'low_power' | 'sleep' | 'unreadable' | 'unsuppor
 // Which sensor produced a wake attribution. 'file' is a userspace file op
 // (fanotify); the rest are non-file causes — ZFS maintenance, a ZFS txg flush,
 // or host-daemon activity from the journal.
-export type AttributionSource = 'file' | 'zfs' | 'txg' | 'journal';
+export type AttributionSource = 'file' | 'disk_read' | CauseSource;
 
 export type Disk = {
 	id: number;
@@ -92,6 +92,8 @@ export type WakeEvent = {
 	compose_project: string | null;
 	compose_service: string | null;
 	attribution_source: AttributionSource | null;
+	attribution_status?: 'confirmed' | 'unavailable' | 'unresolved' | null;
+	attribution_updated?: true;
 	attribution_confidence: 'high' | 'medium' | 'low' | 'unknown' | null;
 	// Identity behind the primary attribution (#171). Null on pre-identity wakes
 	// and on non-file causes, which capture no /proc facts to normalise.

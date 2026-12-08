@@ -409,6 +409,15 @@ loaded driver.
   the wake count, or a hand-run `scsi_dispatch_cmd_start` trace. Middleware can't
   show its locks.
 
+## 19. eBPF pool wake evidence — #649
+
+With the opt-in dev image on a sleeping HDD, read a file from a disposable
+dataset (`cat <test-file> >/dev/null`), repeat while warm, then test a buffered
+write after the drive returns to standby. Keep the probe's power observations,
+I/O feed, TXG samples and core wake rows for each trial. The cold read and write
+flush can wake the test drive. Compare the recorded cause with the known
+operation before enabling eBPF by default.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

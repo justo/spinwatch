@@ -92,6 +92,10 @@ export function useSseConnection(): void {
 			useStore.getState().setLatestWakeEvent(event);
 		};
 
+		const onWakeAttribution = (e: MessageEvent) => {
+			useStore.getState().setLatestWakeEvent({ ...(JSON.parse(e.data) as WakeEvent), attribution_updated: true });
+		};
+
 		const onAlert = (e: MessageEvent) => {
 			const alert = JSON.parse(e.data) as Alert;
 			// The engine emits the full row on raise/change/clear; the store drops it
@@ -135,6 +139,7 @@ export function useSseConnection(): void {
 			es.removeEventListener('open', onOpen);
 			es.removeEventListener('state', onState);
 			es.removeEventListener('wake', onWake);
+			es.removeEventListener('wake-attribution', onWakeAttribution);
 			es.removeEventListener('alert', onAlert);
 			es.removeEventListener('error', onError);
 			es.close();
@@ -148,6 +153,7 @@ export function useSseConnection(): void {
 			es.addEventListener('open', onOpen);
 			es.addEventListener('state', onState);
 			es.addEventListener('wake', onWake);
+			es.addEventListener('wake-attribution', onWakeAttribution);
 			es.addEventListener('alert', onAlert);
 			es.addEventListener('error', onError);
 		};

@@ -94,7 +94,7 @@ describe('SmbClients', () => {
 		vi.spyOn(api, 'getEventSmb').mockResolvedValue(clients());
 		render(<SmbClients eventId={1} wokenAt={NOW - 3600} />);
 
-		expect(await screen.findByTestId('smb-clients-status')).toHaveTextContent('none connected');
+		await waitFor(() => expect(screen.getByTestId('smb-clients-status')).toHaveTextContent('none connected'));
 	});
 
 	test('a failed sample reads as unknown, not as nobody connected', async () => {

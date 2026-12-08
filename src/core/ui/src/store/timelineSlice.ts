@@ -175,6 +175,7 @@ function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | TimelineC
 		readCount: w.read_count,
 		writeCount: w.write_count,
 		fromWake: true,
+		wakeSource: w.source === 'disk_read' ? 'disk_read' : 'file',
 	};
 }
 

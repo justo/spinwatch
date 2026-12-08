@@ -99,7 +99,7 @@ IDs unique for the collector's lifetime.
 
 Capture TGID, leader start time and comm with each process key, and cgroup ID
 in the value. Resolve containers at drain using existing naming. Verify the
-start time before enriching from `/proc`. Keep the event comm for an exited
+process lifetime and event cgroup before using `/proc` to label a container. Keep the event comm for an exited
 process, with masked exec argv when available. Keep TGID and start time out of
 the durable display identity hash so repeated invocations can share a label.
 
@@ -113,10 +113,11 @@ there rarely are any.
 Serve authenticated `GET /io/query` (`from`, `to`) and `GET /io/drain`
 (`since_seq`) over one bounded buffer of drained rows. Follow the existing
 `/events/query` and `/events/drain` patterns. Retain enough data for the longest
-supported poll interval with margin. The cursor response carries `next_seq` and
-`dropped`. Rows include the resolved pool or dataset, event identity and the
-fields for their stream. Keep monotonic time inside the probe. Add one wall-ms
-`checked_at` to each drive observation at its CHECK POWER MODE call. Report the
+supported poll interval with margin. The feed carries `next_seq`, `dropped`,
+the retained time range, and capture gaps. A drain signals `cursor_reset`
+when the caller's cursor is outside the retained sequence. Rows carry the
+resolved pool or dataset and process identity. Drive `checked_at` uses the
+CHECK POWER MODE submission time for standby and reply time for awake. Report the
 backend, attach verdict, missing optional hooks and failure reason under
 `/info.capture`. [Probe API](../src/probe/openapi.yaml)
 
@@ -150,10 +151,10 @@ Check known-size and short reads and writes plus the overhead gate for bytes.
 
 ## P2 · Core wake causes and awake spans
 
-For each pool, use the last reliable standby `checked_at` and the first known
-awake `checked_at` to bracket a confirmed wake. Keep refreshing the standby
-bound even when state stays the same. Choose the earlier of these candidates
-in that pool and bracket.
+For each waking drive, retain its last reliable standby `checked_at` and first
+awake `checked_at`. Bracket the pool's wake with the earliest of each across
+the waking members. Refresh the standby observation even when state stays the
+same. Choose the earliest eligible candidate inside that pool bracket.
 
 - **Read.** The earliest eligible miss `first_ms`. Store `disk_read` in
   `wake_attributions.source` and name the captured actor. Cached ZPL reads
@@ -162,7 +163,8 @@ in that pool and bracket.
 - **Write.** The earliest `spa_sync` start with kstat `nwritten > 0` for the
   same pool and TXG ID. Store the `txg` cause and list the verified writers
   joined by that ID. With the writer capability off or no observed writers,
-  show the flush alone. ZIL-first wakes without a qualifying TXG stay unresolved.
+  show the flush alone. Keep the cause unavailable if an earlier sync has no
+  kstat confirmation. ZIL-first wakes without a qualifying TXG stay unresolved.
 
 Attribute at detection with the existing wake rows, source and confidence
 fields. The cause is pool-level. If loss or a missing power observation leaves
@@ -216,12 +218,13 @@ cold/warm latency, and names the actual issuer in both command trials. Use
 rigs for load, filtering and overhead, and replay derived cases in CI. Ship
 only the timing and command paths the NAS evidence supports.
 
-Add `UNVALIDATED(#N)` markers and matching rows in [Capture requests](CAPTURE-REQUESTS.md)
-with code that relies on observations only the NAS can provide. The claims are
-the read/write wake bracket (P2), first request and spin-up estimate (P3), and
-command issuer and idle-timer effect (P3). Each row names the capture and
-whether it wakes the drive. Settle the claims with derived fixtures from real
-captures and record their provenance. [Repository validation rules](../AGENTS.md#unproven-assumptions)
+The read/write wake bracket and per-drive request timing need the NAS capture.
+Keep the marker and capture request until the live cases have fixtures derived
+from real captures. [#649](https://github.com/justo/spinwatch/issues/649) ·
+[Capture requests](CAPTURE-REQUESTS.md) · [Validation rules](../AGENTS.md#unproven-assumptions)
+
+Coordinate command issuer and idle-timer evidence with the existing feasibility
+spike. [#404](https://github.com/justo/spinwatch/issues/404)
 
 ## P4 · Retire fanotify
 

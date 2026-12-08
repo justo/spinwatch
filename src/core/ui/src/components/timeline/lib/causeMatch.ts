@@ -13,5 +13,5 @@ export interface CauseKey {
 export function barMatchesCause(bar: TimelineBar, key: CauseKey): boolean {
 	if (isMaintenanceBar(bar)) return key.source === 'zfs' && zfsCauseName(bar.operation) === key.process;
 	if (isCauseBar(bar)) return bar.source === key.source && bar.name === key.process;
-	return key.source === 'file' && bar.process === key.process;
+	return key.source === (bar.wakeSource ?? 'file') && bar.process === key.process;
 }

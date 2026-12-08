@@ -18,7 +18,8 @@ const EVIDENCE_NOTE =
 export function isSmbdAttribution(
 	a: Pick<WakeAttribution, 'source' | 'process_name' | 'raw_process_name' | 'container_id' | 'container_name'>,
 ): boolean {
-	if (a.source !== 'file' || a.container_id != null || a.container_name != null) return false;
+	if ((a.source !== 'file' && a.source !== 'disk_read') || a.container_id != null || a.container_name != null)
+		return false;
 	return [a.process_name, a.raw_process_name].some(n => n != null && /^smbd(\[|$)/.test(n));
 }
 

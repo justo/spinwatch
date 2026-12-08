@@ -123,6 +123,40 @@ describe('Events', () => {
 		expect(screen.queryByRole('link', { name: 'smbd' })).not.toBeInTheDocument();
 	});
 
+	test('renders eBPF disk misses and unavailable or unresolved causes', async () => {
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
+			pg([
+				event({ id: 1, waker_process: 'z_rd_int_0', attribution_source: 'disk_read', identity_id: 20 }),
+				event({ id: 2, waker_process: null, attribution_source: null, attribution_status: 'unavailable' }),
+				event({ id: 3, waker_process: null, attribution_source: null, attribution_status: 'unresolved' }),
+			]),
+		);
+		show();
+
+		expect(await screen.findByText('READ MISS')).toBeInTheDocument();
+		expect(screen.getByRole('link', { name: 'z_rd_int_0' })).toHaveAttribute('href', '/processes/20');
+		expect(screen.getByText('Attribution unavailable')).toBeInTheDocument();
+		expect(screen.getByText('Cause unresolved')).toBeInTheDocument();
+	});
+
+	test('refreshes expanded attribution rows when a late cause lands', async () => {
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
+			pg([event({ waker_process: null, attribution_source: null, attribution_status: 'unavailable' })]),
+		);
+		vi.spyOn(api, 'getEventAttributions')
+			.mockResolvedValueOnce([attribution({ id: 11, process_name: 'ZFS scrub', source: 'zfs' })])
+			.mockResolvedValueOnce([attribution({ id: 12, process_name: 'late-reader', source: 'disk_read' })]);
+		show();
+
+		await userEvent.click(await screen.findByText('Attribution unavailable'));
+		expect(await screen.findByText('ZFS scrub')).toBeInTheDocument();
+		act(() =>
+			useStore.getState().setLatestWakeEvent(event({ attribution_updated: true, attribution_status: 'confirmed' })),
+		);
+		expect(await screen.findByText('late-reader')).toBeInTheDocument();
+		expect(screen.queryByText('ZFS scrub')).not.toBeInTheDocument();
+	});
+
 	test('an attribution row links to its own process page', async () => {
 		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event({ waker_process: 'smbd', identity_id: null })]));
 		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([

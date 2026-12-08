@@ -1,0 +1,157 @@
+import { describe, expect, test } from 'bun:test';
+import type { IoCaptureResult, IoCaptureRow, TxgSample } from '../probe-client';
+import { buildCaptureAttribution, poolPowerBracket } from './ebpf';
+
+const bracket = { from: 10_000, to: 15_000 };
+const row = (kind: IoCaptureRow['kind'], at: number, extras: Partial<IoCaptureRow> = {}): IoCaptureRow => ({
+	kind,
+	pool: 'tank',
+	first_ms: at,
+	last_ms: at,
+	...extras,
+});
+const actor = (comm: string) => ({ pid: 2, start: '100', comm });
+const feed = (rows: IoCaptureRow[], extras: Partial<IoCaptureResult> = {}): IoCaptureResult => ({
+	rows,
+	next_seq: 42,
+	dropped: 0,
+	from_ms: bracket.from,
+	through_ms: bracket.to,
+	gaps: [],
+	...extras,
+});
+const kstat = (txg: number, pool = 'tank', nwritten = 512): TxgSample => ({
+	pool,
+	txg,
+	nwritten,
+	ndirty: 64,
+	at: new Date(20_000).toISOString(),
+});
+
+describe('eBPF wake evidence', () => {
+	test('brackets the earliest possible pool wake across all waking siblings', () => {
+		expect(
+			poolPowerBracket([
+				{ standby: 7_000, awake: 15_000 },
+				{ standby: 10_000, awake: 16_000 },
+			]),
+		).toEqual({ from: 7_000, to: 15_000 });
+		expect(poolPowerBracket([{ standby: 10_000 }, { standby: 8_000, awake: 15_000 }])).toBeNull();
+		expect(poolPowerBracket([{ awake: 15_000 }, { standby: 8_000, awake: 16_000 }])).toBeNull();
+		expect(poolPowerBracket([{ standby: 16_000, awake: 15_000 }])).toBeNull();
+	});
+
+	test('takes the earliest eligible miss in the right pool, regardless of row order', () => {
+		const result = buildCaptureAttribution(
+			feed([
+				row('disk_read', 14_900, { proc: actor('later') }),
+				row('disk_read', 10_001, { pool: 'pool2', proc: actor('other-pool') }),
+				row('activity', 10_100, { op: 'read', proc: actor('cached') }),
+				row('disk_read', 9_999, { proc: actor('before') }),
+				row('disk_read', 11_999, { proc: actor('reader') }),
+				row('disk_read', 15_001, { proc: actor('after') }),
+			]),
+			'tank',
+			bracket,
+			[],
+			false,
+			false,
+		);
+		expect(result).toMatchObject({
+			status: 'confirmed',
+			retry: false,
+			attrs: [
+				{ process_name: 'reader', source: 'disk_read', confidence: 'high', first_event_at: 11, is_primary: true },
+			],
+		});
+	});
+
+	test('cached activity by itself leaves the cause unresolved', () => {
+		expect(
+			buildCaptureAttribution(
+				feed([row('activity', 10_100, { op: 'read', proc: actor('cached') })]),
+				'tank',
+				bracket,
+				[],
+				false,
+				false,
+			),
+		).toEqual({ status: 'unresolved', attrs: [], retry: false });
+	});
+
+	test('joins only write-bearing kstats and verified writers by the exact pool and TXG', () => {
+		const rows = [
+			row('txg_sync', 12_601, { txg: 40 }),
+			row('txg_sync', 11_999, { txg: 41 }),
+			row('disk_read', 12_500, { proc: actor('reader') }),
+			row('txg_writer', 7_000, { txg: 41, proc: actor('writer'), verified: true }),
+			row('txg_writer', 8_000, { pool: 'pool2', txg: 41, proc: actor('other-pool'), verified: true }),
+			row('txg_writer', 8_100, { txg: 40, proc: actor('other-txg'), verified: true }),
+			row('txg_writer', 8_200, { txg: 41, proc: actor('unverified'), verified: false }),
+		];
+		const samples = [kstat(40, 'pool2'), kstat(40, 'tank', 0), kstat(41)];
+		const result = buildCaptureAttribution(feed(rows), 'tank', bracket, samples, true, false);
+		expect(result.attrs.map(a => [a.process_name, a.first_event_at, a.is_primary ?? false])).toEqual([
+			['ZFS txg sync', 11, true],
+			['writer', 11, false],
+		]);
+		expect(result.attrs[0]?.detail).toBe('txg 41 · 512 B flushed');
+		expect(buildCaptureAttribution(feed(rows.slice(0, 3)), 'tank', bracket, samples, true, false).attrs).toHaveLength(
+			1,
+		);
+	});
+
+	test('an earlier or tied unmatched TXG blocks a later read even after retry', () => {
+		const miss = row('disk_read', 13_000, { proc: actor('reader') });
+		for (const at of [12_000, 13_000]) {
+			const rows = [miss, row('txg_sync', at, { txg: 41 })];
+			const unrelated = [kstat(41, 'pool2'), kstat(40), kstat(42)];
+			expect(buildCaptureAttribution(feed(rows), 'tank', bracket, unrelated, false, false)).toEqual({
+				status: 'unavailable',
+				retry: true,
+				attrs: [],
+			});
+			expect(buildCaptureAttribution(feed(rows), 'tank', bracket, unrelated, true, false)).toEqual({
+				status: 'unavailable',
+				retry: false,
+				attrs: [],
+			});
+		}
+	});
+
+	test('rejects holes, expired coverage, and an aggregate spanning standby', () => {
+		const miss = row('disk_read', 11_000, { proc: actor('reader') });
+		for (const result of [
+			feed([miss], { from_ms: 10_001 }),
+			feed([miss], { dropped: 1, gaps: [{ from_ms: 9_900, to_ms: 10_000 }] }),
+			feed([miss, row('disk_read', 10_000, { proc: actor('boundary') })]),
+			feed([miss, row('txg_sync', 10_000, { txg: 41 })]),
+			feed([miss], { dropped: 2, gaps: [{ from_ms: 10_100, to_ms: 10_149 }] }),
+			feed([miss, row('disk_read', 9_900, { last_ms: 10_800, proc: actor('straddling') })]),
+		]) {
+			expect(buildCaptureAttribution(result, 'tank', bracket, [], false, false)).toEqual({
+				status: 'unavailable',
+				retry: false,
+				attrs: [],
+			});
+		}
+		expect(buildCaptureAttribution(feed([miss], { through_ms: 14_999 }), 'tank', bracket, [], false, false)).toEqual({
+			status: 'unavailable',
+			retry: true,
+			attrs: [],
+		});
+	});
+
+	test('qualifies worker, mixed-vdev and same-millisecond evidence', () => {
+		const worker = row('disk_read', 11_000, { proc: { ...actor('z_rd_int_7'), kernel_thread: true } });
+		const read = row('disk_read', 11_000, { proc: actor('reader') });
+		expect(buildCaptureAttribution(feed([worker, read]), 'tank', bracket, [], false, false).attrs).toMatchObject([
+			{ process_name: 'z_rd_int_7', confidence: 'medium', detail: expect.stringContaining('ZFS worker') },
+			{ process_name: 'reader', relation: 'tie', confidence: 'medium' },
+		]);
+		expect(buildCaptureAttribution(feed([read]), 'tank', bracket, [], false, true).attrs[0]).toMatchObject({
+			confidence: 'medium',
+			detail: expect.stringContaining('alternate vdevs'),
+		});
+	});
+});
