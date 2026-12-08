@@ -480,7 +480,9 @@ txg and exec checks, `UseEBPF`, and status reads racing unit stops and
 that the Go enums mirror the C, that map layouts match the generated types,
 that no program dereferences `bpf_get_current_task()`'s result (the verifier
 would reject it, and that needs privileges to see), and that the kernel BTF
-has every declared field.
+has every declared field. `fill_process` reads the task through
+`bpf_get_current_task_btf()` instead: the verifier knows that pointer's type,
+so plain loads through it are allowed and cost no helper call.
 
 `loader_linux_test.go` loads and attaches for real. Without `CAP_BPF` +
 `CAP_PERFMON` (or `CAP_SYS_ADMIN`) it skips, unless

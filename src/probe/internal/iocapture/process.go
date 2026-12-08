@@ -8,50 +8,106 @@ import (
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/ebpf"
+	"github.com/justo/spinwatch/src/probe/internal/events/attribution"
 )
+
+type InstanceAttributor interface {
+	ReadInstance(pid int, startTicks uint64, comm string, cgroupID uint64, command, container bool) attribution.InstanceMetadata
+	ContainerName(id string) string
+	ContainerCgroups() map[uint64]string
+}
+
+type processKey struct {
+	pid   uint32
+	start uint64
+}
 
 type execInfo struct {
 	first, last time.Time
 	cmdline     string
 }
 
-type processCache struct {
-	container func(int, uint64, string, uint64) string
-	execs     map[ebpf.Process]execInfo
+type procCommand struct {
+	readAt, execAt time.Time
+	comm, cmdline  string
 }
 
-const (
-	execCacheAge = 15 * time.Minute
-	execCacheCap = 16384
-)
+type commandInfo struct {
+	latest, previous execInfo
+	proc             procCommand
+}
+
+type containerInfo struct {
+	id, name string
+	retryAt  time.Time
+}
+
+type procRetry struct {
+	commandAt, containerAt time.Time
+	execAt                 time.Time
+}
+
+type processCache struct {
+	attributor    InstanceAttributor
+	commands      identityCache[processKey, commandInfo]
+	cgroups       identityCache[uint64, containerInfo]
+	procRetry     identityCache[ebpf.Process, procRetry]
+	groupScanAt   time.Time
+	groupScan     map[uint64]string
+	execLossUntil time.Time
+}
+
+const identityRetry = 15 * time.Second
 
 func (p *processCache) rows(snapshot ebpf.Snapshot) []Row {
-	execs := make(map[ebpf.Process]execInfo, len(snapshot.Execs))
-	for _, entry := range snapshot.Execs {
-		execs[entry.Process] = execInfo{entry.First, entry.Last, strings.Join(entry.Argv, " ")}
+	now := snapshot.At
+	execLoss := snapshot.Dropped[ebpf.StreamExecs] != 0
+	if execLoss {
+		p.commands = identityCache[processKey, commandInfo]{}
+		p.procRetry = identityCache[ebpf.Process, procRetry]{}
+		if snapshot.DroppedUntil.After(p.execLossUntil) {
+			p.execLossUntil = snapshot.DroppedUntil
+		}
 	}
-	containers := make(map[ebpf.Process]string)
-	process := func(event ebpf.Process, at time.Time) *Process {
+	p.commands.expire(now)
+	p.cgroups.expire(now)
+	p.procRetry.expire(now)
+	for _, entry := range snapshot.Execs {
+		if !entry.Last.After(p.execLossUntil) {
+			continue
+		}
+		key := processKey{entry.TGID, entry.StartBoot}
+		info := p.commands.get(key, now)
+		if info == nil {
+			info = p.commands.put(key, commandInfo{}, now)
+		}
+		if entry.Last.After(info.latest.last) {
+			info.previous = info.latest
+			info.latest = execInfo{entry.First, entry.Last, strings.Join(entry.Argv, " ")}
+		}
+	}
+
+	type pendingName struct {
+		proc   *Process
+		cgroup uint64
+	}
+	var pending []pendingName
+	execThrough := snapshot.Through[ebpf.StreamExecs]
+	process := func(event ebpf.Process, first, last time.Time) *Process {
 		info := &Process{
 			PID: event.TGID, Start: strconv.FormatUint(event.StartBoot, 10), Comm: event.Comm, KernelThread: event.KernelThread,
 		}
 		if event.CgroupID != 0 {
 			info.CgroupID = strconv.FormatUint(event.CgroupID, 10)
 		}
-		prior := p.execs[event]
-		if fresh, ok := execs[event]; ok && !at.Before(fresh.first) {
-			prior = fresh
-		}
-		if !prior.last.IsZero() && !at.Before(prior.last) {
-			info.Cmdline = prior.cmdline
-		}
-		if p.container != nil && !event.KernelThread {
-			name, seen := containers[event]
-			if !seen {
-				name = p.container(int(event.TGID), event.StartTicks(), event.Comm, event.CgroupID)
-				containers[event] = name
+		if !event.KernelThread && event.TGID != 0 && event.StartBoot != 0 {
+			// If the exec watermark lags this row, the process may already have re-execed.
+			commandUncertain := execLoss || first.Before(p.execLossUntil) || !execThrough.IsZero() && !last.Before(execThrough)
+			var known bool
+			info.Cmdline, info.Container, known = p.lookup(event, first, last, now, commandUncertain)
+			if !known && event.CgroupID != 0 {
+				pending = append(pending, pendingName{info, event.CgroupID})
 			}
-			info.Container = name
 		}
 		return info
 	}
@@ -60,12 +116,12 @@ func (p *processCache) rows(snapshot ebpf.Snapshot) []Row {
 	for _, entry := range snapshot.Activity {
 		rows = append(rows, Row{Kind: "activity", Pool: entry.Dataset.Pool(), Dataset: entry.Dataset.Name,
 			FirstMS: entry.First.UnixMilli(), LastMS: entry.Last.UnixMilli(),
-			Proc: process(entry.Process, entry.First), Op: entry.Op.String(), Count: entry.Events})
+			Proc: process(entry.Process, entry.First, entry.Last), Op: entry.Op.String(), Count: entry.Events})
 	}
 	for _, entry := range snapshot.DiskReads {
 		rows = append(rows, Row{Kind: "disk_read", Pool: entry.Pool, Op: "read",
 			FirstMS: entry.First.UnixMilli(), LastMS: entry.Last.UnixMilli(),
-			Proc: process(entry.Process, entry.First), Count: entry.Events})
+			Proc: process(entry.Process, entry.First, entry.Last), Count: entry.Events})
 	}
 	for _, entry := range snapshot.TxgSyncs {
 		rows = append(rows, Row{Kind: "txg_sync", Pool: entry.Pool, Txg: entry.Txg,
@@ -74,23 +130,107 @@ func (p *processCache) rows(snapshot ebpf.Snapshot) []Row {
 	for _, entry := range snapshot.TxgWriters {
 		rows = append(rows, Row{Kind: "txg_writer", Pool: entry.Dataset.Pool(), Dataset: entry.Dataset.Name,
 			FirstMS: entry.First.UnixMilli(), LastMS: entry.Last.UnixMilli(),
-			Proc: process(entry.Process, entry.First), Txg: entry.Txg, Verified: &entry.Verified, Count: entry.Commits})
+			Proc: process(entry.Process, entry.First, entry.Last), Txg: entry.Txg, Verified: &entry.Verified, Count: entry.Commits})
+	}
+	// A live sibling can establish the cgroup for a process that has already exited.
+	for _, entry := range pending {
+		group := p.cgroups.get(entry.cgroup, now)
+		if group == nil && p.attributor != nil {
+			if !now.Before(p.groupScanAt) {
+				p.groupScan = p.attributor.ContainerCgroups()
+				p.groupScanAt = now.Add(identityRetry)
+			}
+			if id := p.groupScan[entry.cgroup]; id != "" {
+				group = p.cgroups.put(entry.cgroup, containerInfo{id: id}, now)
+			}
+		}
+		entry.proc.Container = p.containerName(group, now)
 	}
 	slices.SortStableFunc(rows, func(a, b Row) int { return cmp.Compare(a.FirstMS, b.FirstMS) })
-
-	for id, info := range p.execs {
-		if snapshot.At.Sub(info.last) > execCacheAge {
-			delete(p.execs, id)
-		}
-	}
-	if len(p.execs)+len(execs) > execCacheCap {
-		clear(p.execs)
-	}
-	for id, info := range execs {
-		if len(p.execs) == execCacheCap {
-			break
-		}
-		p.execs[id] = info
-	}
 	return rows
+}
+
+func (p *processCache) lookup(event ebpf.Process, first, last, now time.Time, commandUncertain bool) (cmdline, container string, cgroupKnown bool) {
+	key := processKey{event.TGID, event.StartBoot}
+	cmd := p.commands.get(key, now)
+	var canRead bool
+	var execAt time.Time
+	if !commandUncertain {
+		cmdline, execAt, canRead = cmd.commandAt(first, last, event.Comm)
+	}
+	group := p.cgroups.get(event.CgroupID, now)
+	wantCommand := cmdline == "" && canRead
+	wantContainer := group == nil && event.CgroupID != 0
+	if p.attributor != nil && (wantCommand || wantContainer) {
+		retry := p.procRetry.get(event, now)
+		if retry != nil {
+			wantCommand = wantCommand && (!retry.execAt.Equal(execAt) || !now.Before(retry.commandAt))
+			wantContainer = wantContainer && !now.Before(retry.containerAt)
+		}
+		if wantCommand || wantContainer {
+			read := p.attributor.ReadInstance(int(event.TGID), event.StartTicks(), event.Comm, event.CgroupID, wantCommand, wantContainer)
+			if read.CommandLine != "" {
+				if cmd == nil {
+					cmd = p.commands.put(key, commandInfo{}, now)
+				}
+				cmd.proc = procCommand{read.CommandAt, execAt, event.Comm, read.CommandLine}
+				cmdline = read.CommandLine
+			}
+			if read.CgroupVerified {
+				group = p.cgroups.put(event.CgroupID, containerInfo{id: read.ContainerID}, now)
+			}
+			commandMiss := wantCommand && read.CommandLine == ""
+			containerMiss := wantContainer && !read.CgroupVerified
+			if commandMiss || containerMiss {
+				if retry == nil {
+					retry = p.procRetry.put(event, procRetry{}, now)
+				}
+				if commandMiss {
+					retry.execAt = execAt
+					retry.commandAt = now.Add(identityRetry)
+				}
+				if containerMiss {
+					retry.containerAt = now.Add(identityRetry)
+				}
+			}
+		}
+	}
+	return cmdline, p.containerName(group, now), group != nil
+}
+
+func (p *processCache) containerName(group *containerInfo, now time.Time) string {
+	if group == nil {
+		return ""
+	}
+	if group.id != "" && group.name == "" && !now.Before(group.retryAt) {
+		group.name = p.attributor.ContainerName(group.id)
+		group.retryAt = now.Add(identityRetry)
+	}
+	return group.name
+}
+
+func (c *commandInfo) commandAt(first, last time.Time, comm string) (string, time.Time, bool) {
+	if c == nil {
+		return "", time.Time{}, true
+	}
+	entry := c.latest
+	canRead := true
+	if !entry.first.IsZero() && first.Before(entry.first) {
+		if !last.Before(entry.first) {
+			return "", time.Time{}, false
+		}
+		entry = c.previous
+		canRead = false
+	}
+	// An exec row keeps only the last argv when several execs share a drain.
+	if first.Before(entry.last) {
+		return "", time.Time{}, false
+	}
+	if entry.cmdline != "" {
+		return entry.cmdline, entry.last, false
+	}
+	if c.proc.comm == comm && c.proc.execAt.Equal(entry.last) && (canRead || c.proc.readAt.Before(c.latest.first)) {
+		return c.proc.cmdline, entry.last, false
+	}
+	return "", entry.last, canRead
 }

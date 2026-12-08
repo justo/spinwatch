@@ -298,24 +298,19 @@ static __always_inline __u32 current_tid(void)
 }
 
 /*
- * The current task's group leader. bpf_get_current_task returns a plain
- * number to the verifier, so every field is read with a helper
- * (BPF_CORE_READ, bpf_core_read), never by dereferencing the pointer.
+ * Fills in the current process. bpf_get_current_task_btf returns a pointer
+ * the verifier knows the type of, so the group leader, its start time and
+ * its flags are plain loads (CO-RE-relocated; a faulting load reads 0), not
+ * one helper call each. comm is a 16-byte array, so it is still copied with
+ * one helper read.
  */
-static __always_inline struct task_struct *current_leader(void)
-{
-	struct task_struct *task = (struct task_struct *)bpf_get_current_task();
-
-	return BPF_CORE_READ(task, group_leader);
-}
-
 static __always_inline void fill_process(struct process *p)
 {
-	struct task_struct *leader = current_leader();
+	struct task_struct *leader = bpf_get_current_task_btf()->group_leader;
 
 	p->tgid = bpf_get_current_pid_tgid() >> 32;
-	p->start_ns = BPF_CORE_READ(leader, start_boottime);
-	p->kthread = (BPF_CORE_READ(leader, flags) & PF_KTHREAD) ? 1 : 0;
+	p->start_ns = leader->start_boottime;
+	p->kthread = (leader->flags & PF_KTHREAD) ? 1 : 0;
 	bpf_core_read(&p->comm, sizeof(p->comm), &leader->comm);
 }
 
@@ -748,6 +743,7 @@ static __always_inline int close_call(enum hook entry_hook, enum hook return_hoo
 	struct txg_writer_key wkey;
 	struct activity_key bkey;
 	struct zpl_call *open, call;
+	struct process proc;
 	__u32 tid = current_tid(), dataset_id;
 	void *buffer;
 
@@ -761,14 +757,18 @@ static __always_inline int close_call(enum hook entry_hook, enum hook return_hoo
 	else
 		call.txg_span = 0;
 	bpf_map_delete_elem(&zpl_calls, &tid);
-	if (!ok)
+	if (!ok || !((count_bytes && nbytes) || call.txg_span))
 		return 0;
+
+	/* One process read serves both units. */
+	__builtin_memset(&proc, 0, sizeof(proc));
+	fill_process(&proc);
 
 	if (count_bytes && nbytes) {
 		buffer = current_buffer(&bytes);
 		if (buffer) {
 			__builtin_memset(&bkey, 0, sizeof(bkey));
-			fill_process(&bkey.proc);
+			bkey.proc = proc;
 			bkey.dataset_id = dataset_id;
 			bkey.op = entry_hook == HOOK_READ ? OP_READ : OP_WRITE;
 			add_events(buffer, &bkey, 1, nbytes, DROP_BYTES_FULL);
@@ -782,7 +782,7 @@ static __always_inline int close_call(enum hook entry_hook, enum hook return_hoo
 	if (!buffer)
 		return 0;
 	__builtin_memset(&wkey, 0, sizeof(wkey));
-	fill_process(&wkey.proc);
+	wkey.proc = proc;
 	wkey.dataset_id = dataset_id;
 	/* Keep the verifier's bound independent of the span read from the map. */
 #pragma clang loop unroll(disable)

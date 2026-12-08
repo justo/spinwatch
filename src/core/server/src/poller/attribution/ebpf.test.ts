@@ -92,13 +92,51 @@ describe('eBPF wake evidence', () => {
 		const samples = [kstat(40, 'pool2'), kstat(40, 'tank', 0), kstat(41)];
 		const result = buildCaptureAttribution(feed(rows), 'tank', bracket, samples, true, false);
 		expect(result.attrs.map(a => [a.process_name, a.first_event_at, a.is_primary ?? false])).toEqual([
-			['ZFS txg sync', 11, true],
-			['writer', 11, false],
+			['writer', 11, true],
+			['ZFS txg sync', 11, false],
 		]);
-		expect(result.attrs[0]?.detail).toBe('txg 41 · 512 B flushed');
+		expect(result.attrs[1]).toMatchObject({ detail: 'txg 41 · 512 B flushed', relation: 'flush' });
 		expect(buildCaptureAttribution(feed(rows.slice(0, 3)), 'tank', bracket, samples, true, false).attrs).toHaveLength(
 			1,
 		);
+	});
+
+	test('names verified SMB and Plex writers in the summary for a shared flush', () => {
+		const rows = [
+			row('txg_sync', 12_000, { txg: 41 }),
+			row('txg_writer', 11_001, {
+				dataset: 'tank/share',
+				txg: 41,
+				verified: true,
+				proc: { ...actor('smbd'), cmdline: 'smbd --foreground' },
+			}),
+			row('txg_writer', 11_002, {
+				dataset: 'tank/media',
+				txg: 41,
+				verified: true,
+				proc: { ...actor('Plex Media Serv'), pid: 3, container: 'plex', cmdline: 'Plex Media Server --fixture' },
+			}),
+		];
+		const { attrs } = buildCaptureAttribution(feed(rows), 'tank', bracket, [kstat(41)], true, false);
+		expect(attrs).toHaveLength(3);
+		expect(attrs[0]?.is_primary).toBe(true);
+		expect(attrs[1]?.relation).toBe('tie');
+		expect(attrs.slice(0, 2)).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					raw_process_name: 'smbd',
+					dataset: 'tank/share',
+					identity: expect.objectContaining({ commandLine: 'smbd --foreground' }),
+				}),
+				expect.objectContaining({
+					raw_process_name: 'Plex Media Serv',
+					container_name: 'plex',
+					dataset: 'tank/media',
+					identity: expect.objectContaining({ commandLine: 'Plex Media Server --fixture' }),
+				}),
+			]),
+		);
+		expect(attrs[2]).toMatchObject({ process_name: 'ZFS txg sync', relation: 'flush' });
 	});
 
 	test('an earlier or tied unmatched TXG blocks a later read even after retry', () => {

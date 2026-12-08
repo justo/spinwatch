@@ -38,10 +38,10 @@ type Config struct {
 	TxgWriters      bool
 	PreflightFailed bool
 	// Topology lists imported pools and whether discovery is current.
-	Topology  func() (pools map[string]Rotation, current bool)
-	Container func(int, uint64, string, uint64) string
-	OnActive  func(bool)
-	Log       *slog.Logger
+	Topology   func() (pools map[string]Rotation, current bool)
+	Attributor InstanceAttributor
+	OnActive   func(bool)
+	Log        *slog.Logger
 }
 
 type Collector struct {
@@ -63,7 +63,7 @@ func New(cfg Config) *Collector {
 	}
 	c := &Collector{
 		cfg:        cfg,
-		processes:  processCache{container: cfg.Container, execs: make(map[ebpf.Process]execInfo)},
+		processes:  processCache{attributor: cfg.Attributor},
 		open:       func(cfg ebpf.Config) (kernelCapture, error) { return ebpf.Open(cfg) },
 		readMounts: func() ([]mounttable.Mount, error) { return mounttable.Read("/proc/1/mountinfo") },
 		now:        time.Now, interval: time.Second,
@@ -218,7 +218,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 			through = 0
 			reset = true
 			gaps = nil
-			clear(c.processes.execs)
+			c.processes = processCache{attributor: c.cfg.Attributor}
 			if !current {
 				lastTopology = snapshot.At
 			}

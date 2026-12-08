@@ -5,7 +5,27 @@ import (
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/ebpf"
+	"github.com/justo/spinwatch/src/probe/internal/events/attribution"
 )
+
+type instanceAttributor struct {
+	read   func(pid int, ticks uint64, comm string, cgroup uint64, command, container bool) attribution.InstanceMetadata
+	name   func(string) string
+	groups func() map[uint64]string
+}
+
+func (a instanceAttributor) ReadInstance(pid int, ticks uint64, comm string, cgroup uint64, command, container bool) attribution.InstanceMetadata {
+	return a.read(pid, ticks, comm, cgroup, command, container)
+}
+
+func (a instanceAttributor) ContainerName(id string) string { return a.name(id) }
+
+func (a instanceAttributor) ContainerCgroups() map[uint64]string {
+	if a.groups == nil {
+		return nil
+	}
+	return a.groups()
+}
 
 func TestProcessRowsUseEventIdentityAndExecLifetime(t *testing.T) {
 	at := time.UnixMilli(5000)
@@ -14,13 +34,13 @@ func TestProcessRowsUseEventIdentityAndExecLifetime(t *testing.T) {
 	other.StartBoot++
 	kernel := ebpf.Process{TGID: 22, Comm: "z_rd_int", KernelThread: true}
 	lookups := 0
-	p := processCache{execs: make(map[ebpf.Process]execInfo), container: func(pid int, ticks uint64, comm string, cgroupID uint64) string {
+	p := processCache{attributor: instanceAttributor{read: func(pid int, ticks uint64, comm string, cgroupID uint64, command, container bool) attribution.InstanceMetadata {
 		lookups++
 		if pid != int(id.TGID) || ticks != id.StartTicks() || comm != id.Comm || cgroupID != id.CgroupID {
 			t.Fatalf("unexpected process lookup %d, %d, %s", pid, ticks, comm)
 		}
-		return "app"
-	}}
+		return attribution.InstanceMetadata{ContainerID: "fictional-id", CgroupVerified: true}
+	}, name: func(string) string { return "app" }}}
 	rows := p.rows(ebpf.Snapshot{
 		At:    at.Add(time.Second),
 		Execs: []ebpf.Exec{{Process: id, Argv: []string{"worker", "--token", "[redacted]"}, First: at, Last: at}},
@@ -49,5 +69,191 @@ func TestProcessRowsUseEventIdentityAndExecLifetime(t *testing.T) {
 	if rows[4].Kind != "txg_sync" || rows[4].Proc != nil ||
 		rows[5].Kind != "txg_writer" || rows[5].Txg != rows[4].Txg || rows[5].Verified == nil || *rows[5].Verified {
 		t.Errorf("TXG sync/writer rows = %+v", rows[4:])
+	}
+}
+
+func activityAt(process ebpf.Process, first, last time.Time) ebpf.Activity {
+	return ebpf.Activity{Process: process, Dataset: ebpf.Dataset{Name: "tank/example"}, Op: ebpf.OpRead, First: first, Last: last, Events: 23}
+}
+
+func TestActiveSmbdRetainsProcCommandUntilIdleExpiry(t *testing.T) {
+	start := time.Unix(5000, 0)
+	actor := ebpf.Process{TGID: 21, StartBoot: 123456789, Comm: "smbd", CgroupID: 12}
+	reads := 0
+	p := processCache{attributor: instanceAttributor{
+		read: func(pid int, ticks uint64, comm string, group uint64, command, container bool) attribution.InstanceMetadata {
+			reads++
+			if pid != int(actor.TGID) || ticks != actor.StartTicks() || comm != "smbd" || group != 12 || !command || !container {
+				t.Fatalf("smbd read has wrong key or requested fields")
+			}
+			return attribution.InstanceMetadata{CommandLine: "smbd --foreground", CgroupVerified: true}
+		},
+	}}
+	observe := func(at time.Time) {
+		t.Helper()
+		rows := p.rows(ebpf.Snapshot{At: at.Add(time.Second), Activity: []ebpf.Activity{activityAt(actor, at, at)}})
+		if len(rows) != 1 || rows[0].Count != 23 || rows[0].Proc.Comm != "smbd" || rows[0].Proc.Cmdline != "smbd --foreground" || rows[0].Proc.Container != "" {
+			t.Fatal("smbd identity or activity count lost")
+		}
+	}
+	for i := range 6 {
+		observe(start.Add(time.Duration(i) * identityIdle / 2))
+	}
+	if reads != 1 {
+		t.Errorf("active smbd proc reads = %d, want 1", reads)
+	}
+	observe(start.Add(4 * identityIdle))
+	if reads != 2 {
+		t.Errorf("smbd proc reads after going idle = %d, want 2", reads)
+	}
+}
+
+func TestPlexExitAndRepeatedActivityKeepExecAndContainer(t *testing.T) {
+	start := time.Unix(5000, 0)
+	short := ebpf.Process{TGID: 71, StartBoot: 123456789, Comm: "Plex Transcoder", CgroupID: 81}
+	live := ebpf.Process{TGID: 72, StartBoot: 133456789, Comm: "Plex Media Serv", CgroupID: 81}
+	reads, names := 0, 0
+	ready := false
+	p := processCache{attributor: instanceAttributor{
+		read: func(pid int, _ uint64, _ string, _ uint64, wantCommand, wantContainer bool) attribution.InstanceMetadata {
+			reads++
+			if pid == int(short.TGID) {
+				if wantCommand || !wantContainer {
+					t.Error("expected only container lookup for the exited process")
+				}
+				return attribution.InstanceMetadata{}
+			}
+			return attribution.InstanceMetadata{CommandLine: "/fake/bin/Plex Media Server", CgroupVerified: true, ContainerID: "fictional-plex"}
+		},
+		name: func(id string) string {
+			names++
+			if id != "fictional-plex" {
+				t.Fatal("unverified container reached resolver")
+			}
+			if ready {
+				return "example-plex"
+			}
+			return ""
+		},
+	}}
+	obs := func(now time.Time, execs []ebpf.Exec) []Row {
+		return p.rows(ebpf.Snapshot{At: now.Add(time.Second), Execs: execs, Activity: []ebpf.Activity{
+			activityAt(short, now, now), activityAt(live, now, now),
+		}})
+	}
+	const invocation = "/fake/bin/Plex Transcoder --token [redacted]"
+	rows := obs(start, []ebpf.Exec{{Process: short, Argv: []string{"/fake/bin/Plex Transcoder", "--token", "[redacted]"}, First: start.Add(-time.Second), Last: start.Add(-time.Second)}})
+	if rows[0].Proc.Cmdline != invocation || rows[0].Proc.Container != "" || names != 1 || reads != 2 {
+		t.Fatal("short-lived command lost or unresolved container retried in the same drain")
+	}
+	ready = true
+	if rows := obs(start.Add(time.Second), nil); rows[0].Proc.Container != "" || names != 1 || reads != 2 {
+		t.Fatal("unresolved container bypassed retry delay")
+	}
+	for _, offset := range []time.Duration{identityRetry, identityIdle / 2, identityIdle, 3 * identityIdle / 2} {
+		rows = obs(start.Add(offset), nil)
+		if rows[0].Proc.Cmdline != invocation || rows[0].Proc.Container != "example-plex" || rows[1].Proc.Container != "example-plex" {
+			t.Fatal("Plex command or verified shared cgroup name was lost")
+		}
+	}
+	if reads != 2 || names != 2 {
+		t.Errorf("Plex proc reads = %d, registry calls = %d, want 2 each", reads, names)
+	}
+}
+
+func TestObservedExecSeparatesSameCommAndCgroupMigration(t *testing.T) {
+	start := time.Unix(5000, 0)
+	actor := ebpf.Process{TGID: 21, StartBoot: 123456789, Comm: "smbd", CgroupID: 12}
+	moved := actor
+	moved.CgroupID++
+	p := processCache{attributor: instanceAttributor{
+		read: func(_ int, _ uint64, _ string, group uint64, _, _ bool) attribution.InstanceMetadata {
+			id := "old-container"
+			if group == moved.CgroupID {
+				id = "new-container"
+			}
+			return attribution.InstanceMetadata{CgroupVerified: true, ContainerID: id}
+		},
+		name: func(id string) string { return id },
+	}}
+	prior := ebpf.Exec{Process: actor, Argv: []string{"smbd", "--old"}, First: start, Last: start}
+	p.rows(ebpf.Snapshot{At: start.Add(time.Second), Execs: []ebpf.Exec{prior}})
+	first, last := start.Add(2*time.Second), start.Add(3*time.Second)
+	fresh := ebpf.Exec{Process: actor, Argv: []string{"smbd", "--new"}, Execs: 2, First: first, Last: last}
+	rows := p.rows(ebpf.Snapshot{At: last.Add(time.Second), Execs: []ebpf.Exec{fresh}, Activity: []ebpf.Activity{
+		activityAt(actor, start.Add(time.Millisecond), start.Add(time.Millisecond)),
+		activityAt(actor, first.Add(-time.Millisecond), first),
+		activityAt(actor, first.Add(time.Millisecond), first.Add(time.Millisecond)),
+		activityAt(moved, last.Add(time.Millisecond), last.Add(time.Millisecond)),
+	}})
+	for i, want := range []struct{ command, container string }{
+		{"smbd --old", "old-container"}, {"", "old-container"}, {"", "old-container"}, {"smbd --new", "new-container"},
+	} {
+		if proc := rows[i].Proc; proc.Cmdline != want.command || proc.Container != want.container {
+			t.Errorf("row %d wrong command or cgroup", i)
+		}
+	}
+	p.rows(ebpf.Snapshot{At: last.Add(2 * time.Second), Dropped: map[ebpf.Stream]uint64{ebpf.StreamExecs: 1}})
+	rows = p.rows(ebpf.Snapshot{At: last.Add(3 * time.Second), Activity: []ebpf.Activity{activityAt(moved, last.Add(2*time.Second), last.Add(2*time.Second))}})
+	if rows[0].Proc.Cmdline != "" || rows[0].Proc.Container != "new-container" {
+		t.Fatal("exec loss retained unsafe argv or cleared verified cgroup")
+	}
+}
+
+func TestExitedProducerUsesCgroupEvenWithoutLiveSibling(t *testing.T) {
+	at := time.Unix(5000, 0)
+	actor := ebpf.Process{TGID: 21, StartBoot: 123456789, Comm: "Plex Transcoder", CgroupID: 42}
+	unknown := actor
+	unknown.CgroupID = 43
+	unknown.StartBoot++
+	reads, scans := 0, 0
+	p := processCache{attributor: instanceAttributor{
+		read: func(_ int, _ uint64, _ string, _ uint64, _, _ bool) attribution.InstanceMetadata {
+			reads++
+			return attribution.InstanceMetadata{}
+		},
+		groups: func() map[uint64]string {
+			scans++
+			return map[uint64]string{actor.CgroupID: "example-plex"}
+		},
+		name: func(id string) string { return id },
+	}}
+	for i := range 3 {
+		now := at.Add(time.Duration(i) * time.Second)
+		rows := p.rows(ebpf.Snapshot{At: now.Add(time.Second), Activity: []ebpf.Activity{
+			activityAt(actor, now, now), activityAt(unknown, now, now),
+		}})
+		if rows[0].Proc.Container != "example-plex" || rows[1].Proc.Container != "" {
+			t.Fatal("container cgroup missing or a different lifetime inherited it")
+		}
+	}
+	if reads != 2 || scans != 1 {
+		t.Errorf("proc reads = %d, cgroup scans = %d, want 2 and 1", reads, scans)
+	}
+}
+
+func TestProcCommandHistoryAndExecWatermark(t *testing.T) {
+	start := time.Unix(5000, 0)
+	actor := ebpf.Process{TGID: 21, StartBoot: 123456789, Comm: "smbd"}
+	p := processCache{attributor: instanceAttributor{
+		read: func(_ int, _ uint64, _ string, _ uint64, _, _ bool) attribution.InstanceMetadata {
+			return attribution.InstanceMetadata{CommandLine: "smbd --foreground", CommandAt: start.Add(time.Second)}
+		},
+	}}
+	p.rows(ebpf.Snapshot{At: start.Add(time.Second), Activity: []ebpf.Activity{activityAt(actor, start, start)}})
+	exec := start.Add(2 * time.Second)
+	cut := start.Add(3 * time.Second)
+	rows := p.rows(ebpf.Snapshot{
+		At:      cut,
+		Through: map[ebpf.Stream]time.Time{ebpf.StreamExecs: cut},
+		Execs:   []ebpf.Exec{{Process: actor, Argv: []string{"smbd", "--no-process-group"}, First: exec, Last: exec}},
+		Activity: []ebpf.Activity{
+			activityAt(actor, start, start),
+			activityAt(actor, exec, exec),
+		},
+		TxgWriters: []ebpf.TxgWriter{{Process: actor, First: cut.Add(time.Millisecond), Last: cut.Add(time.Millisecond), Commits: 5}},
+	})
+	if rows[0].Proc.Cmdline != "smbd --foreground" || rows[1].Proc.Cmdline != "smbd --no-process-group" || rows[2].Proc.Cmdline != "" || rows[2].Count != 5 {
+		t.Fatal("command crossed an exec boundary or writer count was lost")
 	}
 }
