@@ -109,12 +109,12 @@ Each stream is an aggregate keyed by who did what. A row means "this key had
 
 | Stream | Go field | Key | Value | From | Keys per drain |
 |---|---|---|---|---|---|
-| `activity` | `Activity` | process, dataset, op (`read`/`write`) | events, first, last, cgroup | ZPL entry hooks | 16384 |
-| `disk_reads` | `DiskReads` | process, pool | events, first, last, cgroup | `zio_read` | 8192 |
+| `activity` | `Activity` | process, cgroup, dataset, op (`read`/`write`) | events, first, last | ZPL entry hooks | 16384 |
+| `disk_reads` | `DiskReads` | process, cgroup, pool | events, first, last | `zio_read` | 8192 |
 | `txg_syncs` | `TxgSyncs` | pool, txg | `At` (sync start) | `spa_sync` | 1024 |
 | `execs` | `Execs` | tgid, process start | comm, argv (≤ 256 B), execs, first, last, cgroup | `sched_process_exec` | 8192 |
-| `bytes` *(optional unit)* | `Transfers` (`Transfer` rows) | process, dataset, op | calls, bytes, first, last, cgroup | read/write return probes | 16384 |
-| `txg_writers` *(optional unit)* | `TxgWriters` | process, dataset, txg | commits, first, last, cgroup, `Verified` | `dmu_tx_commit` + return probes | 8192 |
+| `bytes` *(optional unit)* | `Transfers` (`Transfer` rows) | process, cgroup, dataset, op | calls, bytes, first, last | read/write return probes | 16384 |
+| `txg_writers` *(optional unit)* | `TxgWriters` | process, cgroup, dataset, txg | commits, first, last, `Verified` | `dmu_tx_commit` + return probes | 8192 |
 
 "Keys per drain" is the size of one buffer. A drain takes about a second. An
 event for a new key past that size is a `*_full` drop.
@@ -124,8 +124,8 @@ A process is its thread-group id, the group leader's start time
 leader's comm, and whether it is a kernel thread. All of it is read in the
 kernel at the event, so a process that has already exited keeps its name.
 `tgid` plus start time identifies one process instance, even after its pid is
-reused. The cgroup id is a value, not part of the key. A key whose events came
-from more than one cgroup reports the cgroup of the latest event.
+reused. I/O aggregation keys include the cgroup ID so a process that changes
+cgroups during a drain emits a row per cgroup.
 
 Every op except a read counts as `write`, metadata changes included.
 `hook_calls` keeps the count per hook for diagnostics.

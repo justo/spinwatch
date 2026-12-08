@@ -157,12 +157,26 @@ func TestAFailedReadReportsLossAndCleansUp(t *testing.T) {
 func TestFoldReducesPerCPUCounts(t *testing.T) {
 	f := fold([]spinwatchCounts{
 		{},
-		{Events: 2, Bytes: 10, FirstNs: 500, LastNs: 900, CgroupId: 7},
-		{Events: 1, Bytes: 5, FirstNs: 300, LastNs: 300, CgroupId: 8},
+		{Events: 2, Bytes: 10, FirstNs: 500, LastNs: 900},
+		{Events: 1, Bytes: 5, FirstNs: 300, LastNs: 300},
 		{},
 	})
-	if f.events != 3 || f.bytes != 15 || f.first != 300 || f.last != 900 || f.cgroupID != 7 {
+	if f.events != 3 || f.bytes != 15 || f.first != 300 || f.last != 900 {
 		t.Errorf("%+v", f)
+	}
+}
+
+func TestCollectorSeparatesActivityByCgroup(t *testing.T) {
+	f := newFixture(t, false)
+	key := spinwatchActivityKey{Proc: spinwatchProcess{Tgid: 42, StartNs: 1}, DatasetId: f.tank, Op: uint32(OpRead)}
+	key.Proc.CgroupId = 3
+	f.activity.live.rows[key] = perCPU{{Events: 4, FirstNs: 10, LastNs: 20}}
+	key.Proc.CgroupId = 5
+	f.activity.live.rows[key] = perCPU{{Events: 7, FirstNs: 30, LastNs: 40}}
+
+	rows := f.c.drain().Activity
+	if len(rows) != 2 || rows[0].CgroupID != 3 || rows[0].Events != 4 || rows[1].CgroupID != 5 || rows[1].Events != 7 {
+		t.Fatalf("activity %+v", rows)
 	}
 }
 
@@ -248,8 +262,8 @@ func newFixtureOn(t *testing.T, c *collector, withBytes bool) *fixture {
 
 func TestCollectorDecodesAndAttributesLoss(t *testing.T) {
 	f := newFixture(t, true)
-	key := spinwatchActivityKey{Proc: spinwatchProcess{Tgid: 42, Comm: [16]int8{'c', 'p'}}, DatasetId: f.tank, Op: uint32(OpRead)}
-	f.activity.live.rows[key] = perCPU{{Events: 4, FirstNs: 9 * uint64(time.Second), LastNs: 9 * uint64(time.Second), CgroupId: 3}}
+	key := spinwatchActivityKey{Proc: spinwatchProcess{Tgid: 42, CgroupId: 3, Comm: [16]int8{'c', 'p'}}, DatasetId: f.tank, Op: uint32(OpRead)}
+	f.activity.live.rows[key] = perCPU{{Events: 4, FirstNs: 9 * uint64(time.Second), LastNs: 9 * uint64(time.Second)}}
 	f.activity.live.rows[spinwatchActivityKey{DatasetId: f.tank}] = perCPU{{}} // created, never counted
 	f.calls[HookRead] = 10
 	f.drops[DropActivityFull], f.drops[DropTxgWritersFull], f.drops[DropRWCallUnpaired] = 2, 5, 3
