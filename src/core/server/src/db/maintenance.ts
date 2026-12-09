@@ -17,6 +17,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } f
 import { dirname, join } from 'node:path';
 import { migrations, runMigrations, unknownMigrationIds } from './migrations';
 import { prepareDatabaseFile } from './files';
+import { forgetIdentityIds } from './identities';
 
 // Preserve live credentials: a backup must not plant a known token or revive a
 // revoked one (#490), and the restoring operator must stay signed in.
@@ -242,6 +243,7 @@ export function resetDatabase(db: Database): ResetResult {
 		runMigrations(db);
 	} finally {
 		db.exec('PRAGMA foreign_keys = ON');
+		forgetIdentityIds(db);
 	}
 
 	return { tablesCleared: tables.length };
@@ -301,5 +303,6 @@ export function importDatabase(db: Database, srcPath: string): ImportResult {
 		return { migrationId: inspection.migrationId, tablesCopied: tables.length, rowsCopied };
 	} finally {
 		db.exec('DETACH restore_src');
+		forgetIdentityIds(db);
 	}
 }

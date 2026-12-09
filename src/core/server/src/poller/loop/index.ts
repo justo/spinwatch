@@ -1199,6 +1199,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// longer exists, and after an import it belongs to restored history this
 	// process never observed. Dropping the reference is the whole point.
 	const renewSession = () => {
+		sampler?.reset();
 		pendingCaptureWakes.length = 0;
 		standbyChecks.clear();
 		reliablePower.clear();

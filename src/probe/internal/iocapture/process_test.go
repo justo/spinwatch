@@ -11,7 +11,7 @@ import (
 type instanceAttributor struct {
 	read   func(pid int, ticks uint64, comm string, cgroup uint64, command, container bool) attribution.InstanceMetadata
 	name   func(string) string
-	groups func() map[uint64]string
+	groups func() map[uint64]attribution.ContainerCgroup
 }
 
 func (a instanceAttributor) ReadInstance(pid int, ticks uint64, comm string, cgroup uint64, command, container bool) attribution.InstanceMetadata {
@@ -20,7 +20,7 @@ func (a instanceAttributor) ReadInstance(pid int, ticks uint64, comm string, cgr
 
 func (a instanceAttributor) ContainerName(id string) string { return a.name(id) }
 
-func (a instanceAttributor) ContainerCgroups() map[uint64]string {
+func (a instanceAttributor) ContainerCgroups() map[uint64]attribution.ContainerCgroup {
 	if a.groups == nil {
 		return nil
 	}
@@ -212,9 +212,9 @@ func TestExitedProducerUsesCgroupEvenWithoutLiveSibling(t *testing.T) {
 			reads++
 			return attribution.InstanceMetadata{}
 		},
-		groups: func() map[uint64]string {
+		groups: func() map[uint64]attribution.ContainerCgroup {
 			scans++
-			return map[uint64]string{actor.CgroupID: "example-backup"}
+			return map[uint64]attribution.ContainerCgroup{actor.CgroupID: {ID: "example-backup", Path: "/docker/example-backup"}}
 		},
 		name: func(id string) string { return id },
 	}}
@@ -223,7 +223,8 @@ func TestExitedProducerUsesCgroupEvenWithoutLiveSibling(t *testing.T) {
 		rows := p.rows(ebpf.Snapshot{At: now.Add(time.Second), Activity: []ebpf.Activity{
 			activityAt(actor, now, now), activityAt(unknown, now, now),
 		}})
-		if rows[0].Proc.Container != "example-backup" || rows[1].Proc.Container != "" {
+		if rows[0].Proc.Container != "example-backup" || rows[0].Proc.CgroupPath != "/docker/example-backup" ||
+			rows[1].Proc.Container != "" || rows[1].Proc.CgroupPath != "" {
 			t.Fatal("container cgroup missing or a different lifetime inherited it")
 		}
 	}
@@ -255,5 +256,42 @@ func TestProcCommandHistoryAndExecWatermark(t *testing.T) {
 	})
 	if rows[0].Proc.Cmdline != "smbd --foreground" || rows[1].Proc.Cmdline != "smbd --no-process-group" || rows[2].Proc.Cmdline != "" || rows[2].Count != 5 {
 		t.Fatal("command crossed an exec boundary or writer count was lost")
+	}
+}
+
+func TestCgroupPathSeparatesUnitsAndOutlivesFailedReads(t *testing.T) {
+	at := time.Unix(5000, 0)
+	cron := ebpf.Process{TGID: 21, StartBoot: 100, Comm: "rsync", CgroupID: 41}
+	backup := ebpf.Process{TGID: 22, StartBoot: 200, Comm: "rsync", CgroupID: 42}
+	exited := ebpf.Process{TGID: 23, StartBoot: 300, Comm: "rsync", CgroupID: 41}
+	paths := map[uint64]string{41: "/system.slice/cron.service", 42: "/system.slice/backup.service"}
+	const argv = "rsync -a /mnt/tank/src /mnt/tank/dst"
+	alive := true
+	p := processCache{attributor: instanceAttributor{
+		read: func(_ int, _ uint64, _ string, group uint64, _, _ bool) attribution.InstanceMetadata {
+			if !alive {
+				return attribution.InstanceMetadata{}
+			}
+			return attribution.InstanceMetadata{CommandLine: argv, CgroupVerified: true, CgroupPath: paths[group]}
+		},
+		name: func(string) string { return "" },
+	}}
+	rows := p.rows(ebpf.Snapshot{At: at.Add(time.Second), Activity: []ebpf.Activity{
+		activityAt(cron, at, at), activityAt(backup, at, at),
+	}})
+	if rows[0].Proc.CgroupPath != paths[41] || rows[1].Proc.CgroupPath != paths[42] {
+		t.Fatalf("units not told apart: %+v, %+v", rows[0].Proc, rows[1].Proc)
+	}
+	alive = false
+	later := at.Add(time.Second)
+	rows = p.rows(ebpf.Snapshot{
+		At:       later.Add(time.Second),
+		Execs:    []ebpf.Exec{{Process: exited, Argv: []string{"rsync", "-a", "/mnt/tank/src", "/mnt/tank/dst"}, First: later, Last: later}},
+		Activity: []ebpf.Activity{activityAt(cron, later, later), activityAt(exited, later.Add(time.Millisecond), later.Add(time.Millisecond))},
+	})
+	for _, row := range rows {
+		if row.Proc.CgroupPath != paths[41] || row.Proc.Cmdline != argv {
+			t.Errorf("a failed /proc read erased verified metadata: %+v", row.Proc)
+		}
 	}
 }

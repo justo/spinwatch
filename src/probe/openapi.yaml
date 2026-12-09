@@ -1695,6 +1695,7 @@ components:
             start: { type: string, pattern: '^[0-9]+$', description: Process leader start in nanoseconds since boot. }
             comm: { type: string }
             cgroup_id: { type: string, pattern: '^[0-9]+$' }
+            cgroup_path: { type: string, description: Host cgroup v2 path, once verified against cgroup_id. }
             container: { type: string }
             cmdline: { type: string, description: Captured exec arguments with secrets masked. }
             kernel_thread: { type: boolean }

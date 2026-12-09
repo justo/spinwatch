@@ -3,7 +3,8 @@ import { Database } from 'bun:sqlite';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDb, registerDisk } from '.';
+import { flushIoSessions, openDb, registerDisk, type IoSession } from '.';
+import { getIdentity, upsertIdentity, type IdentityFields } from './identities';
 import {
 	InvalidBackupError,
 	backupDatabase,
@@ -556,5 +557,67 @@ describe('browser sessions (#492)', () => {
 		const id = sessionStore(db).create(future());
 		resetDatabase(db);
 		expect(sessionStore(db).exists(id)).toBe(false);
+	});
+});
+
+describe('identity ids across a database replacement', () => {
+	const identity = (rawProcess: string): IdentityFields => ({
+		rawProcess,
+		commandLine: '',
+		parentProcess: '',
+		containerId: '',
+		containerName: '',
+		containerImage: '',
+		composeProject: '',
+		composeService: '',
+		cgroupPath: '',
+		runtime: '',
+		userId: null,
+		process: rawProcess,
+		samplePath: '',
+		knownCause: null,
+		kbFingerprint: '',
+	});
+	const session = (rawProcess: string): IoSession => ({
+		id: null,
+		pool: 'tank',
+		dataset: null,
+		process_name: rawProcess,
+		container_id: '',
+		container_name: '',
+		started_at: 100,
+		ended_at: 100,
+		active_seconds: 1,
+		read_count: 1,
+		write_count: 0,
+		sample_count: 1,
+		open: false,
+		capture_kind: 'ebpf_io',
+		identity: identity(rawProcess),
+	});
+	const sessionIdentity = (db: Database) =>
+		getIdentity(db, (db.prepare('SELECT identity_id FROM io_sessions').get() as { identity_id: number }).identity_id);
+
+	test('an import does not link new evidence to an id the backup gave to another identity', () => {
+		const backup = openAt('backup.db');
+		upsertIdentity(backup, identity('other'), 1);
+		backup.close();
+		const db = openAt();
+		upsertIdentity(db, identity('reader'), 1);
+
+		importDatabase(db, join(dir, 'backup.db'));
+		flushIoSessions(db, [session('reader')]);
+
+		expect(sessionIdentity(db)?.raw_process).toBe('reader');
+	});
+
+	test('a reset does not link new evidence to an identity it deleted', () => {
+		const db = openAt();
+		upsertIdentity(db, identity('reader'), 1);
+
+		resetDatabase(db);
+		flushIoSessions(db, [session('reader')]);
+
+		expect(sessionIdentity(db)?.raw_process).toBe('reader');
 	});
 });

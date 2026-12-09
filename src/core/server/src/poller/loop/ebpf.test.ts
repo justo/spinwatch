@@ -22,7 +22,7 @@ function replay(
 	const events: { type: string; data: unknown }[] = [];
 	stream.subscribe((type, data) => events.push({ type, data }));
 	const base = Math.floor(Date.now() / 1_000) * 1_000 - 10_000;
-	const calls = { query: [] as number[], legacy: 0, kstat: 0, drives: 0, ebpfDrains: 0 };
+	const calls = { query: [] as number[], legacy: 0, kstat: 0, drives: 0, ebpfDrains: 0, drainedSince: [] as number[] };
 	const process = { pid: 71, start: '1002', comm: 'reader' };
 	const rows: IoCaptureRow[] = [
 		{
@@ -106,9 +106,10 @@ function replay(
 				gaps: [],
 			};
 		},
-		ioDrain: async () => {
+		ioDrain: async (since: number) => {
 			calls.ebpfDrains++;
-			return { rows: [], from_ms: base, through_ms: base, next_seq: 0, dropped: 0, gaps: [] };
+			calls.drainedSince.push(since);
+			return { rows: [], from_ms: base, through_ms: base, next_seq: calls.ebpfDrains, dropped: 0, gaps: [] };
 		},
 	} as unknown as ProbeClient;
 	const poller = startPoller({ db, probe, stream, intervalOverrideSeconds: 0.03, log: silent });
@@ -135,6 +136,28 @@ test('a drive that disappears closes its awake observation before reappearing', 
 		fixture.db.close();
 	}
 });
+
+test('a replaced database restarts the continuous eBPF drain from the probe head', async () => {
+	const fixture = replay({ backend: 'ebpf' }, true);
+	fixture.db.run("UPDATE config SET value = '1' WHERE key = 'continuous_sample_interval_seconds'");
+	const drained = fixture.calls.drainedSince;
+	const waitLong = async (until: () => boolean) => {
+		const deadline = performance.now() + 5_000;
+		while (!until() && performance.now() < deadline) await Bun.sleep(5);
+		expect(until()).toBe(true);
+	};
+	try {
+		await fixture.poller.started;
+		await waitLong(() => drained.some(since => since > 0));
+		const renewedAt = drained.length;
+		fixture.poller.renewSession();
+		await waitLong(() => drained.length > renewedAt);
+		expect(drained[renewedAt]).toBe(0);
+	} finally {
+		await fixture.poller.stop();
+		fixture.db.close();
+	}
+}, 10_000);
 
 test('the active backend refreshes standby bounds, groups siblings, and dates each power state', async () => {
 	const fixture = replay({ backend: 'ebpf' }, true);
