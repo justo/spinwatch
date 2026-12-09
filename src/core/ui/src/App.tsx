@@ -44,9 +44,6 @@ import { Button } from './components/ui/Button';
 import { useRequest } from './hooks/useRequest';
 import { RequestError } from './components/ui/RequestError';
 
-// The banner is redundant wherever the full report is already on screen — the
-// dashboard (taken over) and System (its permanent home) — so it shows
-// everywhere else and nowhere there.
 // Only these pages draw data the live stream updates; elsewhere the notice is noise.
 const LIVE_ROUTES = ['/', '/drives', '/timeline', '/events'];
 
@@ -62,6 +59,9 @@ export function LiveInterruptedBanner() {
 	);
 }
 
+// The banner is redundant wherever the full report is already on screen — the
+// dashboard (taken over) and System (its permanent home) — so it shows
+// everywhere else and nowhere there.
 function RouteBanner() {
 	const { pathname } = useLocation();
 	return pathname === '/' || pathname === '/system' ? null : <ProbeDiagnosticsBanner />;

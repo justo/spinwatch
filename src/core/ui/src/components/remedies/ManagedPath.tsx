@@ -275,9 +275,12 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 				<>
 					{remedy.status.state === 'applied_by_spinwatch' ? (
 						<p className="sw-remedy__text sw-remedy__iconline" data-section="managed-active">
-							<span className="sw-remedy__icon sw-remedy__icon--ok">
-								<CheckIcon />
-							</span>
+							{/* Same condition as the badge's check, so the card never shows a check beside "Awaiting hourly run". */}
+							{remedy.status.in_effect !== false && remedy.status.confirmed && (
+								<span className="sw-remedy__icon sw-remedy__icon--ok">
+									<CheckIcon />
+								</span>
+							)}
 							<span>SpinWatch is managing this fix.</span>
 						</p>
 					) : (
