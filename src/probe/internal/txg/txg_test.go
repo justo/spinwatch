@@ -61,7 +61,7 @@ func TestStore_QueryWindowAndPool(t *testing.T) {
 
 func TestSensor_RecordsOnlyCommittedTxgsThatWroteOnce(t *testing.T) {
 	store := NewStore(10)
-	s := NewSensor(store, func() []string { return []string{"tank"} },
+	s := NewSensor(store, NewLedger(0), func() []string { return []string{"tank"} },
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	ring := `39 0 0x01 -1 0 0 0
 txg      birth                state ndirty       nread        nwritten     reads    writes
@@ -94,7 +94,7 @@ txg      birth                state ndirty       nread        nwritten     reads
 func TestSensor_APoolImportedLaterRecordsItsFirstRead(t *testing.T) {
 	store := NewStore(10)
 	pools := []string{}
-	s := NewSensor(store, func() []string { return pools }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s := NewSensor(store, NewLedger(0), func() []string { return pools }, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	s.readFn = func(pool string) (string, error) { return sampleKstat, nil }
 
 	pools = []string{"tank"}

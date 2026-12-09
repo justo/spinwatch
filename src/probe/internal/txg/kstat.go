@@ -15,6 +15,10 @@ type txgRow struct {
 	State    string
 	Ndirty   uint64
 	Nwritten uint64
+	Birth    uint64
+	// Complete is every column parsed. Only a complete row may prove a txg idle,
+	// since a missing nwritten reads as 0.
+	Complete bool
 }
 
 var requiredColumns = []string{"txg", "state", "ndirty", "nwritten"}
@@ -58,9 +62,13 @@ func parseTxgs(data string) []txgRow {
 		if !present {
 			continue
 		}
-		ndirty, _ := uintColumn(fields, columnIndex, "ndirty")
-		nwritten, _ := uintColumn(fields, columnIndex, "nwritten")
-		rows = append(rows, txgRow{Txg: txg, State: state, Ndirty: ndirty, Nwritten: nwritten})
+		ndirty, hasNdirty := uintColumn(fields, columnIndex, "ndirty")
+		nwritten, hasNwritten := uintColumn(fields, columnIndex, "nwritten")
+		birth, hasBirth := uintColumn(fields, columnIndex, "birth")
+		rows = append(rows, txgRow{
+			Txg: txg, State: state, Ndirty: ndirty, Nwritten: nwritten, Birth: birth,
+			Complete: hasNdirty && hasNwritten && hasBirth && birth > 0,
+		})
 	}
 	return rows
 }

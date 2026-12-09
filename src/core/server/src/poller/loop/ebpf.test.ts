@@ -22,7 +22,7 @@ function replay(
 	const events: { type: string; data: unknown }[] = [];
 	stream.subscribe((type, data) => events.push({ type, data }));
 	const base = Math.floor(Date.now() / 1_000) * 1_000 - 10_000;
-	const calls = { query: [] as number[], legacy: 0, kstat: 0, coverage: 0, drives: 0, ebpfDrains: 0 };
+	const calls = { query: [] as number[], legacy: 0, outcomes: [] as [string, number[]][], drives: 0, ebpfDrains: 0 };
 	const process = { pid: 71, start: '1002', comm: 'reader' };
 	const rows: IoCaptureRow[] = [
 		{
@@ -83,15 +83,18 @@ function replay(
 		zfsActivity: async () =>
 			backend?.backend === 'ebpf' ? [{ pool: 'tank', kind: 'scrub', at: new Date(base + 3_000).toISOString() }] : [],
 		zfsSnapshots: async () => [],
-		zfsTxgs: async () => {
-			calls.kstat++;
-			return mode === 'kstat' && calls.kstat > 1
-				? [{ pool: 'tank', txg: 41, ndirty: 32, nwritten: 64, at: new Date(base + 4_000).toISOString() }]
-				: [];
-		},
-		zfsTxgCoverage: async (pool: string) => {
-			calls.coverage++;
-			return mode === 'idle' ? { pool, after_txg: 30, through_txg: calls.coverage > 1 ? 41 : 40 } : null;
+		// The write is stamped 302s late, outside any window samples were once read in (#660 review).
+		zfsTxgs: async () => [],
+		zfsTxgOutcomes: async (pool: string, txgs: number[]) => {
+			calls.outcomes.push([pool, txgs]);
+			const answered = calls.outcomes.length > 1;
+			const late = { pool, txg: 41, ndirty: 32, nwritten: 64, at: new Date(base + 305_000).toISOString() };
+			return {
+				pool,
+				since_ms: base,
+				written: mode === 'kstat' && answered ? [late] : [],
+				idle: mode === 'idle' && answered ? [41] : [],
+			};
 		},
 		journalEntries: async () => [],
 		eventsDrain: async () => ({ events: [], next_seq: 0, dropped: 0 }),
@@ -181,10 +184,15 @@ for (const mode of ['drain', 'kstat', 'idle'] as const) {
 				attribution_status: 'confirmed',
 				attribution_source: mode === 'kstat' ? 'txg' : 'disk_read',
 			});
-			if (mode === 'idle') {
-				expect(fixture.wake()).toMatchObject({ waker_process: 'reader' });
-				expect(fixture.calls.coverage).toBe(2);
-			}
+			if (mode === 'idle') expect(fixture.wake()).toMatchObject({ waker_process: 'reader' });
+			expect(fixture.calls.outcomes).toEqual(
+				mode === 'drain'
+					? []
+					: [
+							['tank', [41]],
+							['tank', [41]],
+						],
+			);
 		} finally {
 			await fixture.poller.stop();
 			fixture.db.close();

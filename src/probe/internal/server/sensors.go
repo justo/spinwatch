@@ -1,8 +1,11 @@
 package server
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/justo/spinwatch/src/probe/internal/diskstats"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
@@ -60,18 +63,33 @@ func (s *Server) handleZFSTxgs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, samples)
 }
 
-// handleZFSTxgCoverage lets core tell a sync that wrote nothing from one not yet sampled.
-func (s *Server) handleZFSTxgCoverage(w http.ResponseWriter, r *http.Request) {
-	pool := r.URL.Query().Get("pool")
+// handleZFSTxgOutcomes lets core tell a sync that wrote nothing from one not
+// read yet, by exact txg rather than by time window.
+func (s *Server) handleZFSTxgOutcomes(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	pool := query.Get("pool")
 	if pool == "" {
 		http.Error(w, "missing pool", http.StatusBadRequest)
 		return
 	}
-	coverage := txg.Coverage{Pool: pool}
-	if s.txgCoverageFn != nil {
-		coverage = s.txgCoverageFn(pool)
+	var txgs []uint64
+	for _, raw := range strings.Split(query.Get("txgs"), ",") {
+		n, err := strconv.ParseUint(raw, 10, 64)
+		if err != nil || n == 0 {
+			http.Error(w, "txgs must be positive integers", http.StatusBadRequest)
+			return
+		}
+		txgs = append(txgs, n)
 	}
-	writeJSON(w, coverage)
+	if len(txgs) > txg.MaxOutcomeTxgs {
+		http.Error(w, fmt.Sprintf("at most %d txgs", txg.MaxOutcomeTxgs), http.StatusBadRequest)
+		return
+	}
+	outcomes := txg.Outcomes{Pool: pool, Written: []txg.Sample{}, Idle: []uint64{}}
+	if s.txgOutcomesFn != nil {
+		outcomes = s.txgOutcomesFn(pool, txgs)
+	}
+	writeJSON(w, outcomes)
 }
 
 // handleDiskStats reports completed I/O per device across the wake window — the

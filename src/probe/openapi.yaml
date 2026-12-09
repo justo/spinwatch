@@ -662,16 +662,18 @@ paths:
                   - $ref: "#/components/schemas/UnmetDependencies"
                   - $ref: "#/components/schemas/DiscoveryPending"
 
-  /zfs/txgs/coverage:
+  /zfs/txgs/outcomes:
     get:
-      operationId: getZFSTxgCoverage
-      summary: Which committed txgs the txg sensor has fully read for a pool
+      operationId: getZFSTxgOutcomes
+      summary: Whether specific committed txgs of a pool wrote or were idle
       description: |
-        Every committed txg in (after_txg, through_txg] was read off the pool's
-        txgs kstat. A txg in that range with no sample on GET /zfs/txgs wrote
-        nothing; one outside it is not known yet. Read this before GET /zfs/txgs:
-        a txg covered here already has its sample stored. An empty range
-        (after_txg equal to through_txg) means nothing is known.
+        Looks up each asked txg in the pool's recent committed txgs, idle ones
+        included. A txg in `written` wrote; one in `idle` was read committed in
+        a complete kstat row with nwritten 0; one in neither is not known (yet,
+        or any more). Answers come only from the pool instance tracked since
+        `since_ms`: tracking restarts when the kstat ring stops continuing the
+        last read (a pool imported under the same name, or an overflowed ring),
+        so an answer must not be applied to a sync that began before it.
       parameters:
         - name: pool
           in: query
@@ -679,15 +681,22 @@ paths:
           schema:
             type: string
           example: tank
+        - name: txgs
+          in: query
+          required: true
+          description: Comma-separated positive txg numbers, at most 1024.
+          schema:
+            type: string
+          example: "3680300,3680301"
       responses:
         "200":
-          description: The pool's coverage
+          description: The pool's outcomes for the asked txgs
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TxgCoverage"
+                $ref: "#/components/schemas/TxgOutcomes"
         "400":
-          description: Missing pool
+          description: Missing pool, or a missing, malformed or oversized txg list
           content:
             text/plain:
               schema:
@@ -2190,26 +2199,32 @@ components:
           description: RFC 3339 wall-clock time the sample was taken (not the txg's monotonic birth).
           example: "2024-05-05T03:14:02.123Z"
 
-    TxgCoverage:
+    TxgOutcomes:
       type: object
       required:
         - pool
-        - after_txg
-        - through_txg
+        - since_ms
+        - written
+        - idle
       properties:
         pool:
           type: string
           example: tank
-        after_txg:
+        since_ms:
           type: integer
           format: int64
-          description: Exclusive lower bound of the covered txgs.
-          example: 3680280
-        through_txg:
-          type: integer
-          format: int64
-          description: Newest committed txg read.
-          example: 3680301
+          description: Unix ms the probe began tracking this pool instance; 0 when it has not read the pool.
+          example: 1714878842123
+        written:
+          type: array
+          items:
+            $ref: "#/components/schemas/TxgSample"
+        idle:
+          type: array
+          items:
+            type: integer
+            format: int64
+          example: [3680300]
 
     SMBSession:
       type: object

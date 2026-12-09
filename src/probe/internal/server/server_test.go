@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1360,22 +1361,29 @@ func TestHandleZFSTxgs_NilFn_ReturnsEmptyArray(t *testing.T) {
 	}
 }
 
-func TestHandleZFSTxgCoverage(t *testing.T) {
+func TestHandleZFSTxgOutcomes(t *testing.T) {
 	opts := defaultOpts()
-	opts.TxgCoverage = func(pool string) txg.Coverage {
-		return txg.Coverage{Pool: pool, AfterTxg: 40, ThroughTxg: 52}
+	var asked []uint64
+	opts.TxgOutcomes = func(pool string, txgs []uint64) txg.Outcomes {
+		asked = txgs
+		return txg.Outcomes{Pool: pool, SinceMs: 1700000000000, Written: []txg.Sample{}, Idle: []uint64{41}}
 	}
 	h := buildServer(opts).Handler()
-	w := doGet(t, h, "/zfs/txgs/coverage?pool=tank")
-	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"pool":"tank","after_txg":40,"through_txg":52}` {
-		t.Fatalf("got %d %s, want tank covered (40, 52]", w.Code, w.Body)
+	w := doGet(t, h, "/zfs/txgs/outcomes?pool=tank&txgs=41,42")
+	if w.Code != http.StatusOK ||
+		strings.TrimSpace(w.Body.String()) != `{"pool":"tank","since_ms":1700000000000,"written":[],"idle":[41]}` ||
+		!slices.Equal(asked, []uint64{41, 42}) {
+		t.Fatalf("got %d %s for %v, want tank's 41 idle", w.Code, w.Body, asked)
 	}
-	if w := doGet(t, h, "/zfs/txgs/coverage"); w.Code != http.StatusBadRequest {
-		t.Errorf("missing pool: status = %d, want 400", w.Code)
+	tooMany := strings.Repeat("1,", txg.MaxOutcomeTxgs) + "1"
+	for _, query := range []string{"txgs=41", "pool=tank", "pool=tank&txgs=41,x", "pool=tank&txgs=0", "pool=tank&txgs=" + tooMany} {
+		if w := doGet(t, h, "/zfs/txgs/outcomes?"+query); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400", query, w.Code)
+		}
 	}
-	w = doGet(t, buildServer(defaultOpts()).Handler(), "/zfs/txgs/coverage?pool=tank")
-	if strings.TrimSpace(w.Body.String()) != `{"pool":"tank","after_txg":0,"through_txg":0}` {
-		t.Errorf("no sensor: got %s, want an empty range", w.Body)
+	w = doGet(t, buildServer(defaultOpts()).Handler(), "/zfs/txgs/outcomes?pool=tank&txgs=41")
+	if strings.TrimSpace(w.Body.String()) != `{"pool":"tank","since_ms":0,"written":[],"idle":[]}` {
+		t.Errorf("no sensor: got %s, want nothing known", w.Body)
 	}
 }
 
