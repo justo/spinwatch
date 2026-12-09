@@ -340,6 +340,11 @@ export type IoCaptureRow = {
 	count?: number;
 };
 
+export type CaptureStream = 'activity' | 'disk_reads' | 'txg_syncs' | 'execs' | 'txg_writers' | 'bytes';
+
+// A gap without a recognised `stream` lost every stream.
+export type IoCaptureGap = { from_ms: number; to_ms: number; stream?: CaptureStream | (string & {}) };
+
 export type IoCaptureResult = {
 	rows: IoCaptureRow[];
 	next_seq: number;
@@ -347,7 +352,7 @@ export type IoCaptureResult = {
 	dropped: number;
 	from_ms: number;
 	through_ms: number;
-	gaps: { from_ms: number; to_ms: number }[];
+	gaps: IoCaptureGap[];
 };
 
 // ZfsActivity is one observation of a ZFS maintenance task running on a pool.

@@ -1,9 +1,12 @@
 package iocapture
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/justo/spinwatch/src/probe/internal/ebpf"
 )
 
 func TestFeedCursorAndOverlap(t *testing.T) {
@@ -12,18 +15,18 @@ func TestFeedCursorAndOverlap(t *testing.T) {
 	b.record([]Row{
 		{Kind: "activity", FirstMS: 1010, LastMS: 1030},
 		{Kind: "disk_read", FirstMS: 1040, LastMS: 1050},
-	}, 1005, 1040, 0, []Gap{{1020, 1022}, {1023, 1028}}, 4, false)
+	}, 1005, 1040, 0, []Gap{{FromMS: 1020, ToMS: 1022}, {FromMS: 1023, ToMS: 1028}}, 4, false)
 
 	first := b.read(0, nil, 0, nil)
 	if first.FromMS != 1005 || first.ThroughMS != 1040 || first.Dropped != 4 ||
-		len(first.Rows) != 2 || first.NextSeq != seed+2 || !reflect.DeepEqual(first.Gaps, []Gap{{1020, 1028}}) {
+		len(first.Rows) != 2 || first.NextSeq != seed+2 || !reflect.DeepEqual(first.Gaps, []Gap{{FromMS: 1020, ToMS: 1028}}) {
 		t.Fatalf("first drain = %+v", first)
 	}
-	query := b.read(0, &Gap{1030, 1040}, 0, nil)
+	query := b.read(0, &Gap{FromMS: 1030, ToMS: 1040}, 0, nil)
 	if len(query.Rows) != 2 || query.FromMS != first.FromMS || query.ThroughMS != first.ThroughMS {
 		t.Fatalf("inclusive overlap query = %+v", query)
 	}
-	query = b.read(0, &Gap{1031, 1039}, 0, nil)
+	query = b.read(0, &Gap{FromMS: 1031, ToMS: 1039}, 0, nil)
 	if len(query.Rows) != 0 {
 		t.Fatalf("disjoint query = %+v", query)
 	}
@@ -54,9 +57,10 @@ func TestFeedEvictionAdvancesCoveragePastAggregateEnd(t *testing.T) {
 		{FirstMS: 1020, LastMS: 1020},
 		{FirstMS: 1040, LastMS: 1040},
 	}
-	b.record(rows, 1005, 1040, 0, []Gap{{1011, 1034}}, 1, false)
+	b.record(rows, 1005, 1040, 0, []Gap{{FromMS: 1011, ToMS: 1034, Stream: ebpf.StreamActivity}}, 1, false)
 	got := b.read(seed, nil, 0, nil)
-	if got.FromMS != 1031 || got.Dropped != 2 || len(got.Rows) != 2 || !reflect.DeepEqual(got.Gaps, []Gap{{1031, 1034}}) {
+	if got.FromMS != 1031 || got.Dropped != 2 || len(got.Rows) != 2 ||
+		!reflect.DeepEqual(got.Gaps, []Gap{{FromMS: 1031, ToMS: 1034, Stream: ebpf.StreamActivity}}) {
 		t.Fatalf("after eviction = %+v", got)
 	}
 
@@ -69,9 +73,10 @@ func TestFeedEvictionAdvancesCoveragePastAggregateEnd(t *testing.T) {
 		t.Fatalf("after time retention = %+v", got)
 	}
 
+	b.record(nil, 1005, 1080, 1050, []Gap{{FromMS: 1060, ToMS: 1070, Stream: ebpf.StreamDiskReads}}, 0, false)
 	b.record(nil, 901, 900, 0, nil, 0, true)
 	got = b.read(seed, nil, 0, nil)
-	if got.FromMS != 0 || got.ThroughMS != 0 || got.NextSeq != seed+4 {
+	if got.FromMS != 0 || got.ThroughMS != 0 || got.NextSeq != seed+4 || len(got.Gaps) != 0 {
 		t.Fatalf("after clock reset = %+v", got)
 	}
 }
@@ -81,11 +86,86 @@ func TestFeedBoundsGapHistory(t *testing.T) {
 	var gaps []Gap
 	for i := range gapCapacity + 1 {
 		at := int64(1005 + 2*i)
-		gaps = append(gaps, Gap{at, at})
+		gaps = append(gaps, Gap{FromMS: at, ToMS: at})
 	}
 	b.record(nil, 1005, gaps[len(gaps)-1].ToMS, 0, gaps, 0, false)
 	got := b.read(0, nil, 0, nil)
-	if len(got.Gaps) != gapCapacity || got.FromMS != 1006 || got.Gaps[0] != (Gap{1007, 1007}) {
+	if len(got.Gaps) != gapCapacity || got.FromMS != 1006 || got.Gaps[0] != (Gap{FromMS: 1007, ToMS: 1007}) {
 		t.Fatalf("gap count = %d, from = %d", len(got.Gaps), got.FromMS)
+	}
+}
+
+func TestFeedMergesAndClipsGapsByScope(t *testing.T) {
+	b := newFeed(2, time.UnixMilli(1000))
+	b.record(nil, 1005, 1030, 0, []Gap{
+		{FromMS: 1014, ToMS: 1027, Stream: ebpf.StreamDiskReads},
+		{FromMS: 1010, ToMS: 1018},
+		{FromMS: 1012, ToMS: 1020, Stream: ebpf.StreamActivity},
+	}, 0, false)
+	b.record(nil, 1005, 1040, 1013, []Gap{
+		{FromMS: 1019, ToMS: 1021},
+		{FromMS: 1020, ToMS: 1030, Stream: ebpf.StreamActivity},
+	}, 0, false)
+
+	want := []Gap{
+		{FromMS: 1015, ToMS: 1021},
+		{FromMS: 1015, ToMS: 1030, Stream: ebpf.StreamActivity},
+		{FromMS: 1015, ToMS: 1027, Stream: ebpf.StreamDiskReads},
+	}
+	for _, bounds := range []*Gap{nil, {FromMS: 1035, ToMS: 1040}} {
+		got := b.read(0, bounds, 1015, nil)
+		if got.FromMS != 1015 || got.ThroughMS != 1040 || !reflect.DeepEqual(got.Gaps, want) {
+			t.Fatalf("feed for bounds %v = %+v, want gaps %v", bounds, got, want)
+		}
+	}
+}
+
+func TestFeedGapCapForgetsTheEarliestEndingGaps(t *testing.T) {
+	b := newFeed(2, time.UnixMilli(1000))
+	gaps := []Gap{
+		{FromMS: 1005, ToMS: 1015, Stream: ebpf.StreamActivity},
+		{FromMS: 1007, ToMS: 1007},
+		{FromMS: 1009, ToMS: 1030, Stream: ebpf.StreamTxgSyncs},
+		{FromMS: 1012, ToMS: 1012, Stream: ebpf.StreamExecs},
+	}
+	for i := range gapCapacity - 2 {
+		at := int64(1040 + 2*i)
+		gaps = append(gaps, Gap{FromMS: at, ToMS: at, Stream: ebpf.StreamBytes})
+	}
+	through := gaps[len(gaps)-1].ToMS
+	b.record(nil, 1005, through, 0, gaps, 0, false)
+	got := b.read(0, nil, 0, nil)
+	if got.FromMS != 1013 || got.ThroughMS != through || got.Dropped != 0 || len(got.Gaps) != gapCapacity ||
+		got.Gaps[0] != (Gap{FromMS: 1013, ToMS: 1015, Stream: ebpf.StreamActivity}) {
+		t.Fatalf("retained bounds = %d..%d, drops = %d, gaps = %d, first = %+v",
+			got.FromMS, got.ThroughMS, got.Dropped, len(got.Gaps), got.Gaps[0])
+	}
+}
+
+func TestFeedGapCapKeepsCoverageBehindALongRunningGap(t *testing.T) {
+	b := newFeed(2, time.UnixMilli(1000))
+	gaps := []Gap{{FromMS: 1001, ToMS: 9000, Stream: ebpf.StreamTxgWriters}}
+	for i := range gapCapacity + 1 {
+		at := int64(1010 + 2*i)
+		gaps = append(gaps, Gap{FromMS: at, ToMS: at, Stream: ebpf.StreamBytes})
+	}
+	b.record(nil, 1001, 9000, 0, gaps, 0, false)
+	got := b.read(0, nil, 0, nil)
+	if got.FromMS != 1013 || len(got.Gaps) != gapCapacity ||
+		got.Gaps[0] != (Gap{FromMS: 1013, ToMS: 9000, Stream: ebpf.StreamTxgWriters}) {
+		t.Fatalf("retained from = %d, gaps = %d, first = %+v", got.FromMS, len(got.Gaps), got.Gaps[0])
+	}
+}
+
+func TestFeedGapJSONOmitsGlobalScope(t *testing.T) {
+	encoded, err := json.Marshal([]Gap{
+		{FromMS: 1010, ToMS: 1020},
+		{FromMS: 1011, ToMS: 1018, Stream: ebpf.StreamDiskReads},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(encoded), `[{"from_ms":1010,"to_ms":1020},{"from_ms":1011,"to_ms":1018,"stream":"disk_reads"}]`; got != want {
+		t.Errorf("gap JSON = %s, want %s", got, want)
 	}
 }

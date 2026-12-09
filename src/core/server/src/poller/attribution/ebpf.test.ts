@@ -180,6 +180,80 @@ describe('eBPF wake evidence', () => {
 		});
 	});
 
+	test('only read, sync and unscoped gaps in the bracket gate the wake', () => {
+		const miss = row('disk_read', 11_000, { proc: actor('reader') });
+		const gap = (stream?: string) => ({ from_ms: 10_500, to_ms: 10_600, ...(stream ? { stream } : {}) });
+		for (const stream of ['activity', 'execs', 'bytes', 'txg_writers']) {
+			expect(
+				buildCaptureAttribution(feed([miss], { gaps: [gap(stream)] }), 'tank', bracket, [], false, false),
+			).toMatchObject({ status: 'confirmed', attrs: [{ process_name: 'reader', is_primary: true }] });
+			expect(
+				buildCaptureAttribution(
+					feed([miss], { gaps: [gap(stream)], through_ms: 14_999 }),
+					'tank',
+					bracket,
+					[],
+					false,
+					false,
+				),
+			).toEqual({ status: 'unavailable', retry: true, attrs: [] });
+		}
+		for (const stream of ['disk_reads', 'txg_syncs', undefined, 'future_stream']) {
+			for (const through_ms of [bracket.to, 14_999]) {
+				expect(
+					buildCaptureAttribution(feed([miss], { gaps: [gap(stream)], through_ms }), 'tank', bracket, [], false, false),
+				).toEqual({ status: 'unavailable', retry: false, attrs: [] });
+			}
+		}
+	});
+
+	test('a writer gap keeps the flush but withholds writer promotion', () => {
+		const sync = row('txg_sync', 12_000, { last_ms: 12_400, txg: 41 });
+		const writer = row('txg_writer', 6_000, { last_ms: 6_500, txg: 41, proc: actor('writer'), verified: true });
+		const attribute = (gaps: IoCaptureResult['gaps']) =>
+			buildCaptureAttribution(feed([sync, writer], { gaps }), 'tank', bracket, [kstat(41)], true, false);
+		const withheld = [
+			{ process_name: 'ZFS txg sync', is_primary: true, detail: 'txg 41 · 512 B flushed · writer capture incomplete' },
+		];
+		for (const gaps of [
+			[{ from_ms: 13_000, to_ms: 13_100, stream: 'txg_writers' }],
+			[{ from_ms: 8_000, to_ms: 8_100, stream: 'txg_writers' }],
+			[{ from_ms: 12_300, to_ms: 12_300, stream: 'txg_writers' }],
+			[{ from_ms: 8_000, to_ms: 8_100 }],
+			[{ from_ms: 8_000, to_ms: 8_100, stream: 'future_stream' }],
+		]) {
+			const result = attribute(gaps);
+			expect(result.status).toBe('confirmed');
+			expect(result.attrs).toEqual([expect.objectContaining(withheld[0]!)]);
+			expect(result.attrs[0]?.relation).toBeUndefined();
+		}
+		for (const gaps of [
+			[],
+			[{ from_ms: 5_000, to_ms: 5_999, stream: 'txg_writers' }],
+			[{ from_ms: 8_000, to_ms: 8_100, stream: 'activity' }],
+			[{ from_ms: 8_000, to_ms: 8_100, stream: 'execs' }],
+			[{ from_ms: 8_000, to_ms: 8_100, stream: 'bytes' }],
+		]) {
+			expect(attribute(gaps).attrs.map(a => [a.process_name, a.is_primary ?? false, a.relation])).toEqual([
+				['writer', true, undefined],
+				['ZFS txg sync', false, 'flush'],
+			]);
+		}
+	});
+
+	test('a writer gap leaves an earlier read primary and never masks it', () => {
+		const rows = [
+			row('disk_read', 11_000, { proc: actor('reader') }),
+			row('txg_sync', 12_000, { txg: 41 }),
+			row('txg_writer', 9_000, { txg: 41, proc: actor('writer'), verified: true }),
+		];
+		const gaps = [{ from_ms: 10_100, to_ms: 14_000, stream: 'txg_writers' }];
+		expect(buildCaptureAttribution(feed(rows, { gaps }), 'tank', bracket, [kstat(41)], true, false)).toMatchObject({
+			status: 'confirmed',
+			attrs: [{ process_name: 'reader', is_primary: true }],
+		});
+	});
+
 	test('qualifies worker, mixed-vdev and same-millisecond evidence', () => {
 		const worker = row('disk_read', 11_000, { proc: { ...actor('z_rd_int_7'), kernel_thread: true } });
 		const read = row('disk_read', 11_000, { proc: actor('reader') });

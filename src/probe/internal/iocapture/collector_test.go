@@ -49,7 +49,7 @@ func TestCollectorScopesFiltersAndFallsBackOnDrainError(t *testing.T) {
 	clock := base
 	hdd := map[string]Rotation{"tank": Rotational, "pool2": Rotational, "ssd": SolidState}
 	var active []bool
-	c := New(Config{Requested: true, OnActive: func(on bool) { active = append(active, on) }})
+	c := New(Config{Requested: true, TxgWriters: true, OnActive: func(on bool) { active = append(active, on) }})
 	c.now = func() time.Time { return clock }
 	c.cfg.Topology = func() (map[string]Rotation, bool) {
 		if clock.After(base) {
@@ -80,14 +80,16 @@ func TestCollectorScopesFiltersAndFallsBackOnDrainError(t *testing.T) {
 			snap.Dropped = map[ebpf.Stream]uint64{ebpf.StreamDiskReads: 2}
 			snap.DroppedSince = clock.Add(-600 * time.Millisecond)
 			snap.DroppedUntil = clock.Add(-350 * time.Millisecond)
+			snap.Through[ebpf.StreamTxgWriters] = base.Add(time.Second)
+			snap.Errors = map[ebpf.Stream]error{ebpf.StreamTxgWriters: errors.New("optional swap deferred")}
 		case 4 * time.Second:
 			snap.Errors = map[ebpf.Stream]error{ebpf.StreamTxgSyncs: errors.New("map read failed")}
 		}
 		return snap
 	}}
 	c.open = func(cfg ebpf.Config) (kernelCapture, error) {
-		if cfg.Bytes || cfg.TxgWriters {
-			t.Fatalf("default return probe config = %+v", cfg)
+		if cfg.Bytes || !cfg.TxgWriters {
+			t.Fatalf("writer-only return probe config = %+v", cfg)
 		}
 		return fake, nil
 	}
@@ -115,9 +117,50 @@ func TestCollectorScopesFiltersAndFallsBackOnDrainError(t *testing.T) {
 	if feed.FromMS != 10001 || feed.ThroughMS != 11999 || feed.Dropped != 2 || len(feed.Rows) != 1 {
 		t.Fatalf("retained feed after failure = %+v", feed)
 	}
-	wantGaps := []Gap{{10001, 11000}, {11400, 11650}, {12000, 14000}}
+	wantGaps := []Gap{
+		{FromMS: 10001, ToMS: 11000},
+		{FromMS: 10001, ToMS: 12000, Stream: ebpf.StreamTxgWriters},
+		{FromMS: 11400, ToMS: 11650, Stream: ebpf.StreamDiskReads},
+		{FromMS: 12000, ToMS: 14000},
+	}
 	if !reflect.DeepEqual(feed.Gaps, wantGaps) {
 		t.Errorf("gaps = %v, want %v", feed.Gaps, wantGaps)
+	}
+}
+
+func TestSnapshotLossMapsDropsAndNonfatalErrors(t *testing.T) {
+	at := time.UnixMilli(1030)
+	snap := testSnapshot(at)
+	snap.Dropped = map[ebpf.Stream]uint64{
+		ebpf.StreamActivity:   2,
+		ebpf.StreamDiskReads:  0,
+		ebpf.StreamTxgSyncs:   3,
+		ebpf.StreamExecs:      4,
+		ebpf.StreamTxgWriters: 5,
+	}
+	snap.DroppedSince = time.UnixMilli(1010)
+	snap.DroppedUntil = time.UnixMilli(1032)
+	snap.Through[ebpf.StreamTxgWriters] = time.UnixMilli(1034)
+	snap.Errors = map[ebpf.Stream]error{
+		ebpf.StreamBytes:      errors.New("stash sweep failed"),
+		ebpf.StreamTxgWriters: errors.New("rows lost"),
+		ebpf.StreamDiskReads:  nil,
+	}
+	global := Gap{FromMS: 1008, ToMS: 1016}
+	gaps, dropped := snapshotLoss(snap, []Gap{global}, 1005)
+	b := newFeed(2, time.UnixMilli(1000))
+	b.record(nil, 1005, 1029, 0, gaps, dropped, false)
+	got := b.read(0, nil, 0, nil)
+	want := []Gap{
+		{FromMS: 1005, ToMS: 1032, Stream: ebpf.StreamBytes},
+		{FromMS: 1005, ToMS: 1034, Stream: ebpf.StreamTxgWriters},
+		global,
+		{FromMS: 1010, ToMS: 1032, Stream: ebpf.StreamActivity},
+		{FromMS: 1010, ToMS: 1032, Stream: ebpf.StreamExecs},
+		{FromMS: 1010, ToMS: 1032, Stream: ebpf.StreamTxgSyncs},
+	}
+	if got.Dropped != 14 || got.ThroughMS != 1029 || !reflect.DeepEqual(got.Gaps, want) {
+		t.Fatalf("feed = %+v, want gaps %v", got, want)
 	}
 }
 
@@ -196,7 +239,7 @@ func TestCollectorMarksUnknownRotationAsGapAndClosesOnShutdown(t *testing.T) {
 	}
 	feed := c.Query(0, 20000)
 	if feed.FromMS != 10001 || feed.ThroughMS != 10999 ||
-		!reflect.DeepEqual(feed.Gaps, []Gap{{10001, 12000}}) {
+		!reflect.DeepEqual(feed.Gaps, []Gap{{FromMS: 10001, ToMS: 12000}}) {
 		t.Errorf("feed with unclassified pool = %+v", feed)
 	}
 }

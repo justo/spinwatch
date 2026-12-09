@@ -148,7 +148,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 			now := c.now()
 			from := max(started.UnixMilli(), through+1)
 			c.feed.record(nil, started.UnixMilli()+1, through, now.Add(-feedAge).UnixMilli(),
-				[]Gap{{from, max(from, now.UnixMilli())}}, 0, false)
+				[]Gap{{FromMS: from, ToMS: max(from, now.UnixMilli())}}, 0, false)
 		}
 		c.publish(kernel.Report(), devResult, reason, false)
 		if ctx.Err() == nil {
@@ -190,11 +190,11 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 				if started.IsZero() {
 					started = now
 				} else {
-					gaps = append(gaps, Gap{lastTopology.UnixMilli(), now.UnixMilli()})
+					gaps = append(gaps, Gap{FromMS: lastTopology.UnixMilli(), ToMS: now.UnixMilli()})
 				}
 			}
 			if !lastTopology.IsZero() && (scopeUncertain || uncertain) {
-				gaps = append(gaps, Gap{lastTopology.UnixMilli(), sampledAt.UnixMilli()})
+				gaps = append(gaps, Gap{FromMS: lastTopology.UnixMilli(), ToMS: sampledAt.UnixMilli()})
 			}
 			lastTopology = sampledAt
 		}
@@ -224,7 +224,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 			}
 		}
 		if !current {
-			gaps = append(gaps, Gap{lastTopology.UnixMilli(), snapshot.At.UnixMilli()})
+			gaps = append(gaps, Gap{FromMS: lastTopology.UnixMilli(), ToMS: snapshot.At.UnixMilli()})
 		}
 		lastDrain = snapshot.At
 		uncertain = scopeUncertain
@@ -294,14 +294,19 @@ func commonThrough(snapshot ebpf.Snapshot, limit time.Time) int64 {
 
 func snapshotLoss(snapshot ebpf.Snapshot, gaps []Gap, from int64) ([]Gap, uint64) {
 	var dropped uint64
-	for _, n := range snapshot.Dropped {
+	for stream, n := range snapshot.Dropped {
+		if n == 0 {
+			continue
+		}
 		dropped += n
+		gaps = append(gaps, Gap{FromMS: snapshot.DroppedSince.UnixMilli(), ToMS: snapshot.DroppedUntil.UnixMilli(), Stream: stream})
 	}
-	if dropped != 0 {
-		gaps = append(gaps, Gap{snapshot.DroppedSince.UnixMilli(), snapshot.DroppedUntil.UnixMilli()})
-	}
-	if len(snapshot.Errors) > 0 {
-		gaps = append(gaps, Gap{from, snapshot.At.UnixMilli()})
+	for stream, err := range snapshot.Errors {
+		if err != nil {
+			// The swap and loss sampling can take place after the snapshot's wall-clock anchor.
+			to := max(snapshot.At.UnixMilli(), snapshot.Through[stream].UnixMilli(), snapshot.DroppedUntil.UnixMilli())
+			gaps = append(gaps, Gap{FromMS: from, ToMS: to, Stream: stream})
+		}
 	}
 	return gaps, dropped
 }

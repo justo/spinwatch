@@ -5,6 +5,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/justo/spinwatch/src/probe/internal/ebpf"
 )
 
 type Process struct {
@@ -31,8 +33,9 @@ type Row struct {
 }
 
 type Gap struct {
-	FromMS int64 `json:"from_ms"`
-	ToMS   int64 `json:"to_ms"`
+	FromMS int64       `json:"from_ms"`
+	ToMS   int64       `json:"to_ms"`
+	Stream ebpf.Stream `json:"stream,omitempty"`
 }
 
 type Feed struct {
@@ -101,21 +104,35 @@ func (b *feedBuffer) record(rows []Row, from, through, cutoff int64, gaps []Gap,
 	}
 
 	b.gaps = append(b.gaps, gaps...)
-	slices.SortFunc(b.gaps, func(a, b Gap) int { return cmp.Compare(a.FromMS, b.FromMS) })
+	slices.SortFunc(b.gaps, func(a, b Gap) int {
+		if order := cmp.Compare(a.FromMS, b.FromMS); order != 0 {
+			return order
+		}
+		return cmp.Compare(a.Stream, b.Stream)
+	})
 	merged := b.gaps[:0]
+	lastByStream := map[ebpf.Stream]int{}
 	for _, gap := range b.gaps {
 		if gap.ToMS < b.from {
 			continue
 		}
-		if last := len(merged) - 1; last >= 0 && gap.FromMS <= merged[last].ToMS+1 {
+		if last, ok := lastByStream[gap.Stream]; ok && gap.FromMS <= merged[last].ToMS+1 {
 			merged[last].ToMS = max(merged[last].ToMS, gap.ToMS)
 		} else {
+			lastByStream[gap.Stream] = len(merged)
 			merged = append(merged, gap)
 		}
 	}
 	if excess := len(merged) - gapCapacity; excess > 0 {
-		b.from = max(b.from, merged[excess-1].ToMS+1)
-		merged = slices.Delete(merged, 0, excess)
+		// Forget the gaps that end first, not those that start first: a long gap on one stream
+		// would otherwise move the boundary to its end and discard nearly all coverage.
+		ends := make([]int64, len(merged))
+		for i, gap := range merged {
+			ends[i] = gap.ToMS
+		}
+		slices.Sort(ends)
+		b.from = max(b.from, ends[excess-1]+1)
+		merged = slices.DeleteFunc(merged, func(gap Gap) bool { return gap.ToMS < b.from })
 	}
 	b.gaps = merged
 }
@@ -141,7 +158,8 @@ func (b *feedBuffer) read(since uint64, bounds *Gap, cutoff int64, excluded map[
 	}
 	for _, gap := range b.gaps {
 		if gap.ToMS >= from {
-			out.Gaps = append(out.Gaps, Gap{max(gap.FromMS, from), gap.ToMS})
+			gap.FromMS = max(gap.FromMS, from)
+			out.Gaps = append(out.Gaps, gap)
 		}
 	}
 	// Row sequences are implicit: the retained rows are a contiguous suffix.

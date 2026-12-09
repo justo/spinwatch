@@ -121,6 +121,12 @@ CHECK POWER MODE submission time for standby and reply time for awake. Report th
 backend, attach verdict, missing optional hooks and failure reason under
 `/info.capture`. [Probe API](../src/probe/openapi.yaml)
 
+Gaps are inclusive and can name the affected stream. An unscoped gap applies
+to the whole feed, such as during a pool filter change. The common watermark
+still bounds wake queries. A read-miss or sync gap can change which operation
+came first. An exec gap limits command enrichment. A writer gap can leave the
+flush observable while the contributor set remains incomplete.
+
 Load the C programs with cilium/ebpf and CO-RE. `file.f_inode` moved from byte
 40 to byte 32 on 27, so resolve kernel fields with BTF. Check ZFS hook arguments
 and raw layouts against the matching builds, including `spa_name` at offset 0,

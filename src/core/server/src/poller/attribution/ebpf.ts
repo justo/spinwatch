@@ -1,6 +1,13 @@
 import type { WakeAttribution, WakeAttributionStatus } from '../../db';
 import { identityHash } from '../../db/identities';
-import type { IoCaptureResult, IoCaptureRow, ProbeClient, TxgSample } from '../probe-client';
+import type {
+	CaptureStream,
+	IoCaptureGap,
+	IoCaptureResult,
+	IoCaptureRow,
+	ProbeClient,
+	TxgSample,
+} from '../probe-client';
 import type { AttributionGroup, PipelineContext } from './pipeline';
 import { enrich } from './stages/enrich';
 import { group } from './stages/group';
@@ -54,6 +61,16 @@ export function captureActor(row: IoCaptureRow, op: 'read' | 'write'): Attributi
 	return group([actor!], actorContext)[0] ?? null;
 }
 
+const CAPTURE_STREAMS = new Set<string>(['activity', 'disk_reads', 'txg_syncs', 'execs', 'txg_writers', 'bytes']);
+const WAKE_STREAMS: CaptureStream[] = ['disk_reads', 'txg_syncs'];
+
+export const gapAffects = (gap: IoCaptureGap, stream: CaptureStream) =>
+	typeof gap.stream !== 'string' || !CAPTURE_STREAMS.has(gap.stream) || gap.stream === stream;
+export const streamGaps = (gaps: IoCaptureGap[], ...streams: CaptureStream[]) =>
+	gaps.filter(gap => streams.some(stream => gapAffects(gap, stream)));
+const overlaps = (gaps: IoCaptureGap[], from: number, to: number) =>
+	gaps.some(gap => gap.from_ms <= to && gap.to_ms >= from);
+
 export const txgKey = (pool: string, txg: number) => JSON.stringify([pool, txg]);
 export const hasTxg = (r: IoCaptureRow): r is IoCaptureRow & { txg: number } =>
 	Number.isSafeInteger(r.txg) && r.txg! > 0;
@@ -71,8 +88,9 @@ export function captureCovers(feed: IoCaptureResult, bracket: PowerBracket): boo
 	);
 }
 
+// Read and sync gaps decide which came first; activity, exec, byte and writer gaps cannot.
 function intersectsGap(feed: IoCaptureResult, bracket: PowerBracket): boolean {
-	return feed.gaps.some(gap => gap.from_ms <= bracket.to && gap.to_ms >= bracket.from);
+	return overlaps(streamGaps(feed.gaps, ...WAKE_STREAMS), bracket.from, bracket.to);
 }
 
 export function writeBearingTxgs(samples: TxgSample[]): Map<string, TxgSample> {
@@ -218,6 +236,21 @@ export function buildCaptureAttribution(
 			confidence: ambiguous ? 'medium' : 'high',
 			detail: txgDetail(txg.txg, txg.nwritten, 1),
 		};
+		const writerGaps = streamGaps(feed.gaps, 'txg_writers');
+		const writersIncomplete =
+			overlaps(writerGaps, bracket.from, bracket.to) ||
+			feed.rows.some(
+				w =>
+					w.kind === 'txg_writer' &&
+					w.pool === pool &&
+					w.txg === txg.txg &&
+					validCaptureRow(w) &&
+					overlaps(writerGaps, w.first_ms, Math.max(w.last_ms, row.last_ms)),
+			);
+		if (writersIncomplete) {
+			attrs.push({ ...flush, detail: `${flush.detail} · writer capture incomplete` });
+			continue;
+		}
 		const writers = new Map<string, { attr: WakeAttribution; kernelThread: boolean }>();
 		for (const writer of feed.rows) {
 			if (
