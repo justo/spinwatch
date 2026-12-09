@@ -1,13 +1,28 @@
 import type { IoSession } from '../db';
 import { identityHash } from '../db/identities';
-import { captureActor, hasTxg, readCaptureTxgs, txgKey, validCaptureRow, writeBearingTxgs } from './attribution/ebpf';
-import type { IoCaptureResult, IoCaptureRow, ProbeClient } from './probe-client';
+import {
+	captureActor,
+	hasTxg,
+	readCaptureTxgs,
+	streamGaps,
+	txgKey,
+	validCaptureRow,
+	writeBearingTxgs,
+} from './attribution/ebpf';
+import type { CaptureStream, IoCaptureGap, IoCaptureResult, IoCaptureRow, ProbeClient } from './probe-client';
 import type { PoolGroup } from './sessions';
 
 const SECOND = 1_000;
 const TXG_JOIN_RETENTION_MS = 300 * SECOND;
 
-function observedSeconds(row: IoCaptureRow, gaps: IoCaptureResult['gaps']): number[] {
+const ROW_STREAM: Partial<Record<IoCaptureRow['kind'], CaptureStream>> = {
+	activity: 'activity',
+	disk_read: 'disk_reads',
+	txg_sync: 'txg_syncs',
+	txg_writer: 'txg_writers',
+};
+
+function observedSeconds(row: IoCaptureRow, gaps: IoCaptureGap[]): number[] {
 	return [
 		...new Set(
 			[row.first_ms, row.last_ms]
@@ -17,12 +32,15 @@ function observedSeconds(row: IoCaptureRow, gaps: IoCaptureResult['gaps']): numb
 	];
 }
 
-export function buildCaptureGroups(rows: IoCaptureRow[], gaps: IoCaptureResult['gaps']): PoolGroup[] {
+// A joined write is already gap-checked at its sync and writer times, so it keeps its flush second.
+export function buildCaptureGroups(rows: IoCaptureRow[], gaps: IoCaptureGap[]): PoolGroup[] {
 	const groups = new Map<string, PoolGroup>();
 	for (const row of rows) {
 		const op = row.op;
-		if ((op !== 'read' && op !== 'write') || !validCaptureRow(row)) continue;
-		const seconds = observedSeconds(row, gaps);
+		const stream = ROW_STREAM[row.kind];
+		if ((op !== 'read' && op !== 'write') || !stream || !validCaptureRow(row)) continue;
+		const seconds =
+			row.kind === 'txg_writer' ? [Math.floor(row.first_ms / SECOND)] : observedSeconds(row, streamGaps(gaps, stream));
 		if (seconds.length === 0) continue;
 		const actor = captureActor(row, op);
 		if (!actor) continue;
@@ -103,10 +121,18 @@ export class CaptureSessions {
 				const key = txgKey(row.pool, row.txg);
 				const pending = this.txgs.get(key) ?? { lastMs: 0, writers: [] };
 				pending.lastMs = Math.max(pending.lastMs, row.last_ms);
-				if (row.kind === 'txg_sync' && observedSeconds(row, feed.gaps).length > 0) pending.sync = row;
-				if (row.kind === 'txg_writer') pending.writers.push(row);
+				const observed = observedSeconds(row, streamGaps(feed.gaps, ROW_STREAM[row.kind]!)).length > 0;
+				if (row.kind === 'txg_sync' && observed) pending.sync = row;
+				if (row.kind === 'txg_writer' && observed) pending.writers.push(row);
 				this.txgs.set(key, pending);
 			}
+		}
+		// A drop is reported by the drain that notices it, which can be after the rows it overlaps.
+		const syncGaps = streamGaps(feed.gaps, 'txg_syncs');
+		const writerGaps = streamGaps(feed.gaps, 'txg_writers');
+		for (const pending of this.txgs.values()) {
+			if (pending.sync && observedSeconds(pending.sync, syncGaps).length === 0) pending.sync = undefined;
+			pending.writers = pending.writers.filter(row => observedSeconds(row, writerGaps).length > 0);
 		}
 		const syncs = [...this.txgs.values()].flatMap(p => (p.sync && p.writers.length > 0 && !p.wrote ? [p.sync] : []));
 		try {

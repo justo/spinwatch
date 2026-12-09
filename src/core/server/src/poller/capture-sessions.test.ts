@@ -72,6 +72,83 @@ test('joins verified writers across drains at sync time, retaining only physical
 	expect(await ingest([])).toEqual([]);
 });
 
+const gap = (second: number, stream?: string) => ({
+	from_ms: second * 1_000,
+	to_ms: second * 1_000 + 999,
+	...(stream ? { stream } : {}),
+});
+
+test('activity seconds drop only under an activity or unscoped gap', () => {
+	const seconds = (gaps: IoCaptureResult['gaps']) =>
+		buildCaptureGroups([row('activity', 100, { op: 'read', last_ms: 101_500 })], gaps)[0]?.seconds;
+	for (const stream of ['disk_reads', 'txg_syncs', 'execs', 'txg_writers', 'bytes']) {
+		expect(seconds([gap(100, stream)])).toEqual(new Set([100, 101]));
+	}
+	for (const stream of ['activity', undefined, 'future_stream']) {
+		expect(seconds([gap(100, stream)])).toEqual(new Set([101]));
+	}
+});
+
+test('physical sessions take each gap at the stream and time it was observed', async () => {
+	const probe = { zfsTxgs: async () => [{ pool: 'tank', txg: 41, nwritten: 512 }] } as unknown as ProbeClient;
+	const ingest = (gaps: IoCaptureResult['gaps']) =>
+		new CaptureSessions().ingest(
+			{
+				...feed([
+					row('disk_read', 101, { proc: { pid: 3, start: '9', comm: 'miss' } }),
+					row('txg_writer', 103, { txg: 41, verified: true, proc: { pid: 2, start: '9', comm: 'writer' } }),
+					row('txg_sync', 108, { txg: 41 }),
+				]),
+				gaps,
+			},
+			probe,
+			new AbortController().signal,
+			() => {},
+		);
+	const names = async (gaps: IoCaptureResult['gaps']) =>
+		(await ingest(gaps)).map(s => [s.process_name, s.started_at]).sort();
+	const all = [
+		['miss', 101],
+		['writer', 108],
+	];
+	expect(await names([])).toEqual(all);
+	for (const stream of ['activity', 'execs', 'bytes']) {
+		expect(await names([gap(101, stream), gap(103, stream), gap(108, stream)])).toEqual(all);
+	}
+	expect(await names([gap(108, 'txg_writers'), gap(108, 'disk_reads')])).toEqual(all);
+	expect(await names([gap(101, 'disk_reads')])).toEqual([['writer', 108]]);
+	expect(await names([gap(103, 'txg_writers')])).toEqual([['miss', 101]]);
+	expect(await names([gap(103, 'txg_syncs')])).toEqual(all);
+	expect(await names([gap(108, 'txg_syncs')])).toEqual([['miss', 101]]);
+	expect(await names([gap(103)])).toEqual([['miss', 101]]);
+	expect(await names([gap(108, 'future_stream')])).toEqual([['miss', 101]]);
+	expect(await names([gap(101), gap(103)])).toEqual([]);
+});
+
+test('a gap reported by a later drain still withholds a writer waiting for its txg sample', async () => {
+	const credited = async (gaps: IoCaptureResult['gaps']) => {
+		let sampled = false;
+		const probe = {
+			zfsTxgs: async () => (sampled ? [{ pool: 'tank', txg: 41, nwritten: 512 }] : []),
+		} as unknown as ProbeClient;
+		const capture = new CaptureSessions();
+		const signal = new AbortController().signal;
+		await capture.ingest(
+			feed([row('txg_writer', 103, { txg: 41, verified: true }), row('txg_sync', 108, { txg: 41 })]),
+			probe,
+			signal,
+			() => {},
+		);
+		sampled = true;
+		return (await capture.ingest({ ...feed([]), gaps }, probe, signal, () => {})).length;
+	};
+	expect(await credited([])).toBe(1);
+	expect(await credited([gap(103, 'activity')])).toBe(1);
+	expect(await credited([gap(103, 'txg_writers')])).toBe(0);
+	expect(await credited([gap(108, 'txg_syncs')])).toBe(0);
+	expect(await credited([gap(108)])).toBe(0);
+});
+
 test('initial awake state anchors one pool span across staggered siblings', () => {
 	const db = openMemoryDb();
 	for (const [device, awake, standby] of [

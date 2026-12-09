@@ -121,6 +121,12 @@ CHECK POWER MODE submission time for standby and reply time for awake. Report th
 backend, attach verdict, missing optional hooks and failure reason under
 `/info.capture`. [Probe API](../src/probe/openapi.yaml)
 
+Gaps are inclusive and can name the affected stream. An unscoped gap applies
+to the whole feed, such as during a pool filter change. The common watermark
+still bounds wake queries. A read-miss or sync gap can change which operation
+came first. An exec gap limits command enrichment. A writer gap can leave the
+flush observable while the contributor set remains incomplete.
+
 Load the C programs with cilium/ebpf and CO-RE. `file.f_inode` moved from byte
 40 to byte 32 on 27, so resolve kernel fields with BTF. Check ZFS hook arguments
 and raw layouts against the matching builds, including `spa_name` at offset 0,
@@ -179,6 +185,12 @@ time. Query their session overlap with the span from wake to next standby and
 count sibling drives once per pool. Keep the initial cause distinct from later
 contributors. The continuous-attribution setting controls session recording.
 Reuse existing tables. Completed bytes stay outside the default activity feed.
+
+Observed activity seconds count seconds with evidence of the stated kind.
+Read misses and verified writes that overlap an awake span describe I/O while
+the pool was awake. Establish any claim that the I/O prevented standby with
+independent power observations and a controlled workload. Compare old and new
+metrics on the same workload before choosing a threshold for either measure.
 
 Use one environment opt-in through P2 validation. An active eBPF collector
 feeds wake attribution and sessions on that install. While fanotify is still

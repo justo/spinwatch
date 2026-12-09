@@ -1650,7 +1650,7 @@ components:
           type: integer
           description: >-
             Start of retained coverage in Unix milliseconds, or 0 before
-            coverage is established. Row capacity and age can advance it.
+            coverage is established. Retention age and row or gap capacity can advance it.
         through_ms:
           type: integer
           description: >-
@@ -1659,13 +1659,19 @@ components:
             rows can be newer than this point. Fallback stops advancing it.
         gaps:
           type: array
-          description: Inclusive Unix millisecond intervals with incomplete capture, including reported stream loss.
+          description: >-
+            Inclusive Unix millisecond intervals with incomplete capture. Intervals for
+            different scopes can overlap. A gap with no stream applies to all streams.
           items:
             type: object
             required: [from_ms, to_ms]
             properties:
               from_ms: { type: integer }
               to_ms: { type: integer }
+              stream:
+                type: string
+                enum: [activity, disk_reads, txg_syncs, execs, txg_writers, bytes]
+                description: Stream affected by drops or a drain error. Omitted for collector-wide gaps.
 
     IOCaptureRow:
       type: object
