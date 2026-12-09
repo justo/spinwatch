@@ -47,8 +47,8 @@ function attachSession(db: ReturnType<typeof openMemoryDb>, identityId: number, 
 		dataset: null,
 		started_at: NOW - 600,
 		ended_at: NOW - 500,
-		read_count: 3,
-		write_count: 1,
+		read_seconds: 3,
+		write_seconds: 1,
 		sample_count: 2,
 		active_seconds: 100,
 		open: false,
@@ -79,7 +79,7 @@ describe('getIdentityDetail', () => {
 		const db = openMemoryDb();
 		const id = upsertIdentity(db, fields(), NOW);
 		const { activity } = getIdentityDetail(db, id)!;
-		expect(activity).toMatchObject({ sessions: 0, wakes: 0, reads: 0, writes: 0, pools: [] });
+		expect(activity).toMatchObject({ sessions: 0, wakes: 0, read_seconds: 0, write_seconds: 0, pools: [] });
 		expect(activity.firstActivityAt).toBeNull();
 		expect(activity.lastActivityAt).toBeNull();
 	});
@@ -89,13 +89,13 @@ describe('getIdentityActivity', () => {
 	test('totals sessions and their IO', () => {
 		const db = openMemoryDb();
 		const id = upsertIdentity(db, fields(), NOW);
-		attachSession(db, id, { started_at: NOW - 900, ended_at: NOW - 800, read_count: 3, write_count: 1 });
-		attachSession(db, id, { started_at: NOW - 300, ended_at: NOW - 200, read_count: 5, write_count: 2 });
+		attachSession(db, id, { started_at: NOW - 900, ended_at: NOW - 800, read_seconds: 3, write_seconds: 1 });
+		attachSession(db, id, { started_at: NOW - 300, ended_at: NOW - 200, read_seconds: 5, write_seconds: 2 });
 
 		const a = getIdentityActivity(db, id);
 		expect(a.sessions).toBe(2);
-		expect(a.reads).toBe(8);
-		expect(a.writes).toBe(3);
+		expect(a.read_seconds).toBe(8);
+		expect(a.write_seconds).toBe(3);
 		expect(a.firstActivityAt).toBe(NOW - 900);
 		expect(a.lastActivityAt).toBe(NOW - 200);
 	});
@@ -114,8 +114,8 @@ describe('getIdentityActivity', () => {
 			attributions: [
 				{
 					process_name: 'middlewared',
-					read_count: 1,
-					write_count: 0,
+					read_seconds: 1,
+					write_seconds: 0,
 					first_event_at: NOW - 101,
 					last_event_at: NOW - 101,
 					confidence: 'high',
@@ -124,8 +124,8 @@ describe('getIdentityActivity', () => {
 				},
 				{
 					process_name: 'middlewared',
-					read_count: 0,
-					write_count: 1,
+					read_seconds: 0,
+					write_seconds: 1,
 					first_event_at: NOW - 100,
 					last_event_at: NOW - 100,
 					confidence: 'high',
@@ -150,8 +150,8 @@ describe('getIdentityActivity', () => {
 			attributions: [
 				{
 					process_name: 'middlewared',
-					read_count: 0,
-					write_count: 1,
+					read_seconds: 0,
+					write_seconds: 1,
 					first_event_at: NOW - 60,
 					last_event_at: NOW - 40,
 					confidence: 'high',
@@ -187,9 +187,9 @@ describe('getIdentityActivity', () => {
 		const db = openMemoryDb();
 		const mine = upsertIdentity(db, fields(), NOW);
 		const theirs = upsertIdentity(db, fields({ rawProcess: 'smbd', commandLine: '/usr/sbin/smbd' }), NOW);
-		attachSession(db, theirs, { read_count: 99 });
+		attachSession(db, theirs, { read_seconds: 99 });
 
-		expect(getIdentityActivity(db, mine)).toMatchObject({ sessions: 0, reads: 0 });
+		expect(getIdentityActivity(db, mine)).toMatchObject({ sessions: 0, read_seconds: 0 });
 	});
 });
 
@@ -296,7 +296,7 @@ describe('listIdentities', () => {
 		const db = openMemoryDb();
 		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
 		const quiet = upsertIdentity(db, fields({ rawProcess: 'rsync', process: 'rsync', knownCause: null }), NOW);
-		attachSession(db, quiet, { pool: 'pool2', read_count: 4, write_count: 0 });
+		attachSession(db, quiet, { pool: 'pool2', read_seconds: 4, write_seconds: 0 });
 		const f = fields();
 		insertWake(db, {
 			device: '/dev/sda',
@@ -305,8 +305,8 @@ describe('listIdentities', () => {
 			attributions: [
 				{
 					process_name: 'middlewared',
-					read_count: 1,
-					write_count: 0,
+					read_seconds: 1,
+					write_seconds: 0,
 					first_event_at: NOW - 101,
 					last_event_at: NOW - 101,
 					confidence: 'high',
@@ -316,23 +316,23 @@ describe('listIdentities', () => {
 			],
 		});
 		const busy = upsertIdentity(db, f, NOW);
-		attachSession(db, busy, { read_count: 2, write_count: 3 });
+		attachSession(db, busy, { read_seconds: 2, write_seconds: 3 });
 		const idle = upsertIdentity(db, fields({ rawProcess: 'smbd', process: 'smbd' }), NOW);
 
 		const rows = listIdentities(db);
 		expect(rows.map(r => r.id)).toEqual([busy, quiet, idle]);
 		for (const r of rows) {
 			const a = getIdentityActivity(db, r.id);
-			expect([r.wakes, r.sessions, r.reads, r.writes, r.pools]).toEqual([
+			expect([r.wakes, r.sessions, r.read_seconds, r.write_seconds, r.pools]).toEqual([
 				a.wakes,
 				a.sessions,
-				a.reads,
-				a.writes,
+				a.read_seconds,
+				a.write_seconds,
 				a.pools,
 			]);
 		}
 		expect(rows[0]!.wakes).toBe(1);
-		expect(rows[2]).toMatchObject({ wakes: 0, sessions: 0, reads: 0, writes: 0, pools: [] });
+		expect(rows[2]).toMatchObject({ wakes: 0, sessions: 0, read_seconds: 0, write_seconds: 0, pools: [] });
 	});
 });
 
@@ -353,8 +353,8 @@ describe('process groups (#573)', () => {
 		const b = smb('10.0.0.6', 1001);
 		const attr = (identity: IdentityFields) => ({
 			process_name: 'smbd',
-			read_count: 1,
-			write_count: 0,
+			read_seconds: 1,
+			write_seconds: 0,
 			first_event_at: NOW - 101,
 			last_event_at: NOW - 101,
 			confidence: 'high' as const,
@@ -365,8 +365,8 @@ describe('process groups (#573)', () => {
 		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 50, attributions: [attr(a)] });
 		const ia = upsertIdentity(db, a, NOW);
 		const ib = upsertIdentity(db, b, NOW);
-		attachSession(db, ia, { read_count: 2, write_count: 1, dataset: 'tank/a' });
-		attachSession(db, ib, { read_count: 5, write_count: 0, dataset: 'tank/b', started_at: NOW - 400 });
+		attachSession(db, ia, { read_seconds: 2, write_seconds: 1, dataset: 'tank/a' });
+		attachSession(db, ib, { read_seconds: 5, write_seconds: 0, dataset: 'tank/b', started_at: NOW - 400 });
 		upsertIdentity(db, fields(), NOW);
 		return { db, ia, ib };
 	}
@@ -374,7 +374,14 @@ describe('process groups (#573)', () => {
 	test('the list has one row per name, and a wake both members caused counts once', () => {
 		const { db } = twoClients();
 		const smbd = listProcessGroups(db).find(g => g.name === 'smbd')!;
-		expect(smbd).toMatchObject({ members: 2, wakes: 2, sessions: 2, reads: 7, writes: 1, pools: ['tank'] });
+		expect(smbd).toMatchObject({
+			members: 2,
+			wakes: 2,
+			sessions: 2,
+			read_seconds: 7,
+			write_seconds: 1,
+			pools: ['tank'],
+		});
 		expect(smbd.raw_processes.sort()).toEqual(['smbd[10.0.0.5]', 'smbd[10.0.0.6]']);
 		expect(smbd.known_causes).toEqual(['samba-smbd']);
 		expect(listProcessGroups(db).map(g => g.name)).toEqual(['smbd', 'middlewared']);
@@ -385,7 +392,7 @@ describe('process groups (#573)', () => {
 		const d = getProcessGroupDetail(db, 'smbd')!;
 		expect(d.members.map(m => m.id).sort()).toEqual([ia, ib].sort());
 		expect(d.members.map(m => m.command_line).sort()).toEqual(['client [10.0.0.5]', 'client [10.0.0.6]']);
-		expect(d.activity).toMatchObject({ wakes: 2, sessions: 2, reads: 7, writes: 1 });
+		expect(d.activity).toMatchObject({ wakes: 2, sessions: 2, read_seconds: 7, write_seconds: 1 });
 		expect(getProcessGroupDetail(db, 'nope')).toBeNull();
 	});
 

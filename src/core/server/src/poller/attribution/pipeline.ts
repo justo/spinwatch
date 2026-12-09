@@ -85,8 +85,10 @@ export type AttributionGroup = {
 	container_name: string;
 	pid: number;
 	dataset: string | null;
-	readCount: number;
-	writeCount: number;
+	// Distinct wall-clock seconds with a read / a write (#646), so PID fan-out and
+	// syscall rate never add up past elapsed time.
+	readSeconds: number;
+	writeSeconds: number;
 	firstUnix: number;
 	lastUnix: number;
 	enrichmentSource: string | null;
@@ -97,6 +99,9 @@ export type AttributionGroup = {
 	// varies within one, and it is stored as a representative, not a claim.
 	identity: IdentityFields;
 };
+
+// The seconds behind readSeconds/writeSeconds, kept for the sessionizer's per-pool dedupe.
+export type TimedGroup = AttributionGroup & { readAt: Set<number>; writeAt: Set<number> };
 
 // The stage order is the contract; keep it in step with the module doc above.
 export function runPipeline(events: ProbeEvent[], ctx: PipelineContext): WakeAttribution[] {

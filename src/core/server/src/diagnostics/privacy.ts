@@ -84,6 +84,8 @@ const FIELD_KEYS = new Set([
 	'last_sample_age_minutes',
 	'duration_seconds',
 	'active_seconds',
+	'read_seconds',
+	'write_seconds',
 	'samples',
 	'open',
 	'total',

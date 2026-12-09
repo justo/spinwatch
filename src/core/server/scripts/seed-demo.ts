@@ -240,8 +240,8 @@ const backupWake = (at: number, process: string) =>
 			{
 				process_name: process,
 				pool: 'backup',
-				read_count: 4,
-				write_count: 0,
+				read_seconds: 3,
+				write_seconds: 0,
 				first_event_at: at - 3,
 				last_event_at: at - 1,
 				confidence: 'high',
@@ -380,8 +380,8 @@ const fileCause = (process_name: string, identity: IdentityFields, at: number, d
 		container_name: identity.containerName || null,
 		pool: 'tank',
 		dataset,
-		read_count: 2,
-		write_count: 3,
+		read_seconds: 2,
+		write_seconds: 3,
 		first_event_at: at - 4,
 		last_event_at: at - 1,
 		confidence: 'high',
@@ -399,8 +399,8 @@ const sourceCause = (
 	({
 		process_name,
 		pool: 'tank',
-		read_count: 0,
-		write_count: 0,
+		read_seconds: 0,
+		write_seconds: 0,
 		first_event_at: at - 2,
 		last_event_at: source === 'zfs' ? at + H : at - 2,
 		confidence,
@@ -803,6 +803,7 @@ const ses = (
 	identity?: Partial<IdentityFields>,
 ): IoSession => {
 	const ident = sesIdentity(process_name, container_name, dataset, identity);
+	const active = Math.max(1, Math.round(((ended_at ?? now) - started_at) * 0.4));
 	return {
 		id: null,
 		process_name,
@@ -812,10 +813,10 @@ const ses = (
 		dataset,
 		started_at,
 		ended_at: ended_at ?? now,
-		read_count: 12,
-		write_count: 4,
+		read_seconds: Math.round(active * 0.8),
+		write_seconds: Math.round(active * 0.3),
 		sample_count: 6,
-		active_seconds: Math.round(((ended_at ?? now) - started_at) * 0.4),
+		active_seconds: active,
 		open: ended_at === null,
 		identity: ident,
 	};
@@ -997,7 +998,7 @@ upsertJobs(
 
 // atime (#77): on for tank/shared and inherited by tank/shared/scans; the smbd wake there was all reads.
 db.prepare(
-	"UPDATE wake_attributions SET read_count = 48, write_count = 0 WHERE process_name = 'smbd' AND dataset = 'tank/shared'",
+	"UPDATE wake_attributions SET read_seconds = 4, write_seconds = 0 WHERE process_name = 'smbd' AND dataset = 'tank/shared'",
 ).run();
 upsertConfig(db, {
 	dataset_atime: JSON.stringify([

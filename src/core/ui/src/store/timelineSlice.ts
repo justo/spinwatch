@@ -128,8 +128,8 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 		startedAt: s.started_at * 1000,
 		endedAt: s.open === 1 ? null : s.ended_at * 1000,
 		activeSeconds: s.active_seconds,
-		readCount: s.read_count,
-		writeCount: s.write_count,
+		readSeconds: s.read_seconds,
+		writeSeconds: s.write_seconds,
 		open: s.open === 1,
 		wokeDisk: s.woke_disk === 1,
 		scheduled: toScheduledMatch(s.scheduled),
@@ -172,8 +172,8 @@ function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | TimelineC
 		composeService: w.compose_service || null,
 		dataset: w.dataset,
 		activeSeconds: w.last_event_at - w.first_event_at,
-		readCount: w.read_count,
-		writeCount: w.write_count,
+		readSeconds: w.read_seconds,
+		writeSeconds: w.write_seconds,
 		fromWake: true,
 	};
 }

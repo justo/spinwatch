@@ -52,8 +52,8 @@ function improvement(db: Database, diskId: number, at: number, days: number) {
 					{
 						process_name: before ? 'middlewared' : 'rclone',
 						pool: 'tank',
-						read_count: 1,
-						write_count: 0,
+						read_seconds: 1,
+						write_seconds: 0,
 						first_event_at: t - 5,
 						last_event_at: t - 1,
 						confidence: 'high',

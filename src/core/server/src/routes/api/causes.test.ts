@@ -28,7 +28,7 @@ function attribution(
 	const id = wake(db, o.at);
 	db.prepare(
 		`INSERT INTO wake_attributions
-       (wake_event_id, process_name, pool, source, read_count, write_count,
+       (wake_event_id, process_name, pool, source, read_seconds, write_seconds,
         first_event_at, last_event_at, confidence, is_primary, detail)
      VALUES (?, ?, 'pool2', ?, 0, 0, ?, ?, 'high', ?, ?)`,
 	).run(id, o.name, o.source, o.at, o.at + 30, o.primary === false ? 0 : 1, o.detail ?? null);

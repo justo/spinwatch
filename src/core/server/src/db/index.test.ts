@@ -207,8 +207,8 @@ describe('pruneRetention', () => {
 				{
 					process_name: 'smbd',
 					pool: 'tank',
-					read_count: 0,
-					write_count: 1,
+					read_seconds: 0,
+					write_seconds: 1,
 					first_event_at: NOW - 100 * DAY,
 					last_event_at: NOW - 100 * DAY,
 					confidence: 'high',
@@ -249,8 +249,8 @@ describe('io_sessions helpers (#84)', () => {
 			container_name: '',
 			pool: 'tank',
 			dataset: 'tank/shared',
-			read_count: 1,
-			write_count: 0,
+			read_seconds: 1,
+			write_seconds: 0,
 			sample_count: 1,
 			active_seconds: 1,
 			open: true,
@@ -277,18 +277,18 @@ describe('io_sessions helpers (#84)', () => {
 		const s = session({ started_at: 1000, ended_at: 1000 });
 		flushIoSessions(db, [s]);
 		s.ended_at = 1060;
-		s.read_count = 5;
+		s.read_seconds = 5;
 		s.open = false;
 		flushIoSessions(db, [s]);
 		const count = (db.prepare('SELECT COUNT(*) AS n FROM io_sessions').get() as { n: number }).n;
 		expect(count).toBe(1);
 		const row = db.prepare('SELECT * FROM io_sessions WHERE id=?').get(s.id) as {
 			ended_at: number;
-			read_count: number;
+			read_seconds: number;
 			open: number;
 		};
 		expect(row.ended_at).toBe(1060);
-		expect(row.read_count).toBe(5);
+		expect(row.read_seconds).toBe(5);
 		expect(row.open).toBe(0);
 	});
 
@@ -384,8 +384,8 @@ describe('io_sessions helpers (#84)', () => {
 						pool: 'tank',
 						dataset: 'tank/shared',
 						source: 'file',
-						read_count: 1,
-						write_count: 1,
+						read_seconds: 1,
+						write_seconds: 1,
 						first_event_at: at - 5,
 						last_event_at: at - 1,
 						confidence: 'high',

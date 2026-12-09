@@ -13,13 +13,21 @@
 // rows). Per dataset since #423: one session per pool named only the first
 // dataset it saw and credited every other dataset's IO to it.
 
-import type { AttributionGroup } from './attribution/pipeline';
+import type { TimedGroup } from './attribution/pipeline';
 import type { IoSession } from '../db';
 
 // PoolGroup is one identity's coalesced activity within a single drain tick,
-// scoped to the pool it touched. It is the AttributionGroup the reused
+// scoped to the pool it touched. It is the TimedGroup the reused
 // normalize→enrich→group core produces, plus the pool the dataset resolved to.
-export type PoolGroup = AttributionGroup & { pool: string };
+export type PoolGroup = TimedGroup & { pool: string };
+
+type Ops<T> = { read: T; write: T; any: T };
+
+type Credit = Ops<number>;
+
+function poolKey(g: { process_name: string; container_id: string; container_name: string; pool: string }): string {
+	return `${g.process_name}\x1f${g.container_id}\x1f${g.container_name}\x1f${g.pool}`;
+}
 
 function identityKey(g: {
 	process_name: string;
@@ -28,22 +36,20 @@ function identityKey(g: {
 	pool: string;
 	dataset: string | null;
 }): string {
-	return `${g.process_name}\x1f${g.container_id}\x1f${g.container_name}\x1f${g.pool}\x1f${g.dataset ?? ''}`;
+	return `${poolKey(g)}\x1f${g.dataset ?? ''}`;
 }
 
 export class SessionTable {
 	// key → the live (open) session for that identity. A key has at most one open
 	// session; finalized sessions leave the table.
 	private readonly live = new Map<string, IoSession>();
+	// poolKey → the newest second already counted per op, so a second split across
+	// two drains counts once. Dropped once no live session shares the key.
+	private readonly counted = new Map<string, Ops<number>>();
 
 	// gapSeconds: idle gap that closes a session. New IO within the gap extends
-	//   the open session; a larger gap finalizes it and starts a new one.
-	// maxActivePerSample: caps each active tick's active_seconds contribution so
-	//   the duty-cycle figure stays bounded (typically the sample interval).
-	constructor(
-		private readonly gapSeconds: number,
-		private readonly maxActivePerSample: number,
-	) {}
+	// the open session; a larger gap finalizes it and starts a new one.
+	constructor(private readonly gapSeconds: number) {}
 
 	// ingest folds this tick's per-identity activity into the table and returns
 	// the sessions that changed (extended, opened, or finalized) for flushing.
@@ -53,8 +59,10 @@ export class SessionTable {
 	ingest(groups: PoolGroup[], nowUnix: number): IoSession[] {
 		const dirty: IoSession[] = [];
 		const touched = new Set<string>();
+		const credits = this.credit(groups);
 
 		for (const g of groups) {
+			const c = credits.get(g)!;
 			const key = identityKey(g);
 			touched.add(key);
 			const existing = this.live.get(key);
@@ -62,10 +70,10 @@ export class SessionTable {
 			if (existing && g.firstUnix - existing.ended_at <= this.gapSeconds) {
 				// Extend the open session: same logical run of IO continues.
 				existing.ended_at = Math.max(existing.ended_at, g.lastUnix);
-				existing.read_count += g.readCount;
-				existing.write_count += g.writeCount;
+				existing.read_seconds += c.read;
+				existing.write_seconds += c.write;
 				existing.sample_count += 1;
-				existing.active_seconds += this.activeContribution(g);
+				existing.active_seconds += c.any;
 				dirty.push(existing);
 				continue;
 			}
@@ -77,7 +85,7 @@ export class SessionTable {
 				dirty.push(existing);
 				this.live.delete(key);
 			}
-			const opened = this.open(g);
+			const opened = this.open(g, c);
 			this.live.set(key, opened);
 			dirty.push(opened);
 		}
@@ -92,7 +100,45 @@ export class SessionTable {
 			}
 		}
 
+		const livePools = new Set([...this.live.values()].map(poolKey));
+		for (const key of this.counted.keys()) if (!livePools.has(key)) this.counted.delete(key);
+
 		return dirty;
+	}
+
+	// Each second is credited per op to the first of an identity's dataset groups on
+	// a pool that saw it, so a pool's sessions sum to its distinct seconds (#646).
+	private credit(groups: PoolGroup[]): Map<PoolGroup, Credit> {
+		const claimed = new Map<string, Ops<Set<number>>>();
+		const out = new Map<PoolGroup, Credit>();
+		for (const g of groups) {
+			const key = poolKey(g);
+			const mark = this.counted.get(key);
+			const seen = claimed.get(key) ?? { read: new Set(), write: new Set(), any: new Set() };
+			claimed.set(key, seen);
+			const take = (op: keyof Credit, seconds: Iterable<number>) => {
+				let n = 0;
+				for (const s of seconds) {
+					if ((mark && s <= mark[op]) || seen[op].has(s)) continue;
+					seen[op].add(s);
+					n++;
+				}
+				return n;
+			};
+			out.set(g, {
+				read: take('read', g.readAt),
+				write: take('write', g.writeAt),
+				any: take('any', [...g.readAt, ...g.writeAt]),
+			});
+		}
+		for (const [key, seen] of claimed) {
+			const mark = this.counted.get(key) ?? { read: -Infinity, write: -Infinity, any: -Infinity };
+			for (const op of ['read', 'write', 'any'] as const) {
+				for (const s of seen[op]) if (s > mark[op]) mark[op] = s;
+			}
+			this.counted.set(key, mark);
+		}
+		return out;
 	}
 
 	// finalizeAll closes every live session and clears the table, returning the
@@ -105,6 +151,7 @@ export class SessionTable {
 			closed.push(s);
 		}
 		this.live.clear();
+		this.counted.clear();
 		return closed;
 	}
 
@@ -114,7 +161,7 @@ export class SessionTable {
 		return this.live.size;
 	}
 
-	private open(g: PoolGroup): IoSession {
+	private open(g: PoolGroup, c: Credit): IoSession {
 		return {
 			id: null,
 			process_name: g.process_name,
@@ -124,22 +171,12 @@ export class SessionTable {
 			dataset: g.dataset,
 			started_at: g.firstUnix,
 			ended_at: g.lastUnix,
-			read_count: g.readCount,
-			write_count: g.writeCount,
+			read_seconds: c.read,
+			write_seconds: c.write,
 			sample_count: 1,
-			active_seconds: this.activeContribution(g),
+			active_seconds: c.any,
 			open: true,
 			identity: g.identity,
 		};
-	}
-
-	// activeContribution estimates the active time a single drain tick represents
-	// for an identity: the span of its events this tick, floored at 1s (any
-	// activity counts) and capped so a backlog drain can't inflate the duty cycle.
-	// Summed across ticks this distinguishes a 30s-ping trickle from a constant
-	// hammer without storing high-resolution data.
-	private activeContribution(g: PoolGroup): number {
-		const span = Math.max(0, g.lastUnix - g.firstUnix);
-		return Math.min(Math.max(span, 1), this.maxActivePerSample);
 	}
 }

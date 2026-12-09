@@ -21,8 +21,8 @@ function wake(db: DB, at: number, attr: Partial<WakeAttribution>) {
 				pool: 'tank',
 				dataset: 'tank/shared',
 				source: 'file',
-				read_count: 1,
-				write_count: 1,
+				read_seconds: 1,
+				write_seconds: 1,
 				first_event_at: at - 5,
 				last_event_at: at - 1,
 				confidence: 'high',
@@ -41,8 +41,8 @@ function session(p: Partial<IoSession> & { started_at: number; ended_at: number 
 		container_name: '',
 		pool: 'tank',
 		dataset: 'tank/shared',
-		read_count: 1,
-		write_count: 0,
+		read_seconds: 1,
+		write_seconds: 0,
 		sample_count: 1,
 		active_seconds: 1,
 		open: false,
@@ -69,7 +69,7 @@ describe('queryActivity', () => {
 			});
 			const older = event(olderDataset!, 1100);
 			const recent = event(wakingDataset!, 1189);
-			const table = new SessionTable(120, 10);
+			const table = new SessionTable(120);
 			flushIoSessions(db, table.ingest(buildPoolGroups([older], mountTable), 1100));
 			flushIoSessions(db, table.ingest(buildPoolGroups([recent], mountTable), 1189));
 			const attrs = buildAttributions([older, recent], new Date(1190 * 1000), 90, 'tank', { mountTable });
@@ -78,15 +78,15 @@ describe('queryActivity', () => {
 				dataset: wakingDataset,
 				first_event_at: 1189,
 				last_event_at: 1189,
-				read_count: 1,
+				read_seconds: 1,
 			});
 			registerDisk(db, { device: '/dev/sda', serial: 'W1', pool: 'tank' });
 			insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: 1190, attributions: attrs });
 			const items = queryActivity(db, window);
 			expect(items).toHaveLength(2);
 			expect(items).toMatchObject([
-				{ type: 'session', dataset: olderDataset, woke_disk: 0, read_count: 1 },
-				{ type: 'session', dataset: wakingDataset, woke_disk: 1, read_count: 1 },
+				{ type: 'session', dataset: olderDataset, woke_disk: 0, read_seconds: 1 },
+				{ type: 'session', dataset: wakingDataset, woke_disk: 1, read_seconds: 1 },
 			]);
 		});
 	}

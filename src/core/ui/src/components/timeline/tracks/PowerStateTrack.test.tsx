@@ -83,8 +83,8 @@ describe('PowerStateTrack', () => {
 			startedAt: 40,
 			endedAt: 60,
 			activeSeconds: 0,
-			readCount: 0,
-			writeCount: 0,
+			readSeconds: 0,
+			writeSeconds: 0,
 			open: false,
 		};
 		function Hover() {

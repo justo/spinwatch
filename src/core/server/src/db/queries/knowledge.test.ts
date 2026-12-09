@@ -163,7 +163,7 @@ describe('guidance updates', () => {
 		for (let i = 0; i < 4; i++) {
 			db.prepare(
 				`INSERT INTO io_sessions
-           (process_name, pool, dataset, started_at, ended_at, read_count, write_count,
+           (process_name, pool, dataset, started_at, ended_at, read_seconds, write_seconds,
             sample_count, active_seconds, open, identity_id)
          VALUES ('p', 'tank', 'tank/x', 1, 2, 1, 0, 1, 1, 0, ?)`,
 			).run(identityId);
@@ -187,7 +187,7 @@ describe('guidance updates', () => {
 		db.prepare("INSERT INTO wake_events (id, woken_at, pool) VALUES (1, 100, 'tank')").run();
 		const insert = db.prepare(
 			`INSERT INTO wake_attributions
-         (wake_event_id, process_name, pool, source, read_count, write_count,
+         (wake_event_id, process_name, pool, source, read_seconds, write_seconds,
           first_event_at, last_event_at, confidence, is_primary)
        VALUES (1, ?, 'tank', ?, 0, 0, 90, 95, 'high', 1)`,
 		);

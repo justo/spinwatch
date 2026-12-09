@@ -88,8 +88,8 @@ export interface SessionSpan {
 	endedAt: number | null;
 	/** Sum of per-session estimates; simultaneous activity on different datasets overlaps. */
 	activeSeconds: number;
-	readCount: number;
-	writeCount: number;
+	readSeconds: number;
+	writeSeconds: number;
 	wokeDisk: boolean;
 	pool: string;
 	/** Null when a cluster spans datasets — there is no one answer to give. */
@@ -110,8 +110,8 @@ export function sessionFromDatum(datum: unknown): SessionSpan | null {
 		startedAt: Math.min(...sessions.map(s => s.startedAt)),
 		endedAt: sessions.some(s => s.endedAt === null) ? null : Math.max(...sessions.map(s => s.endedAt as number)),
 		activeSeconds: sessions.reduce((n, s) => n + s.activeSeconds, 0),
-		readCount: sessions.reduce((n, s) => n + s.readCount, 0),
-		writeCount: sessions.reduce((n, s) => n + s.writeCount, 0),
+		readSeconds: sessions.reduce((n, s) => n + s.readSeconds, 0),
+		writeSeconds: sessions.reduce((n, s) => n + s.writeSeconds, 0),
 		wokeDisk: sessions.some(s => !!s.wokeDisk),
 		pool: sessions[0].pool,
 		dataset: datasets.size === 1 ? sessions[0].dataset : null,

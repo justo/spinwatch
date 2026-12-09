@@ -176,7 +176,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 				schedule(cfg.sampleIntervalSeconds * 1_000);
 				return;
 			}
-			table = new SessionTable(cfg.sessionGapSeconds, cfg.sampleIntervalSeconds);
+			table = new SessionTable(cfg.sessionGapSeconds);
 			log.info('continuous attribution enabled', {
 				cursor,
 				gap_seconds: cfg.sessionGapSeconds,

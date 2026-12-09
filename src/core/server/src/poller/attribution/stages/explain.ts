@@ -11,7 +11,7 @@ function writesTo(a: WakeAttribution, flush: WakeAttribution): boolean {
 	const writes =
 		flush.process_name === TXG_METADATA_LABEL
 			? source === 'zfs' && (a.dataset ?? a.pool)?.split('/')[0] === flush.pool
-			: source === 'file' && a.write_count > 0 && a.dataset?.split('/')[0] === flush.pool;
+			: source === 'file' && a.write_seconds > 0 && a.dataset?.split('/')[0] === flush.pool;
 	return writes && a.first_event_at <= flush.first_event_at;
 }
 

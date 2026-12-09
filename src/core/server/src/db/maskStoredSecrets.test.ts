@@ -35,24 +35,13 @@ test('migration 28 merges identities that differed only by a secret, keeping the
 	const second = upsertIdentity(db, fields('fictional-sync --password=two /mnt/a'), 300);
 	const plain = upsertIdentity(db, fields('fictional-sync /mnt/a'), 200);
 	registerDisk(db, { device: '/dev/sdb', pool: 'pool2', serial: 'SERIAL123' }, 100);
-	const { wakeEventId } = insertWake(db, {
-		device: '/dev/sdb',
-		pool: 'pool2',
-		woken_at: 300,
-		attributions: [
-			{
-				process_name: 'fictional-sync',
-				pool: 'pool2',
-				source: 'file',
-				is_primary: true,
-				confidence: 'high',
-				read_count: 0,
-				write_count: 1,
-				first_event_at: 299,
-				last_event_at: 299,
-			},
-		],
-	});
+	const { wakeEventId } = insertWake(db, { device: '/dev/sdb', pool: 'pool2', woken_at: 300, attributions: [] });
+	db.run(
+		`INSERT INTO wake_attributions
+		   (wake_event_id, process_name, pool, source, is_primary, confidence, read_count, write_count, first_event_at, last_event_at)
+		 VALUES (?, 'fictional-sync', 'pool2', 'file', 1, 'high', 0, 1, 299, 299)`,
+		[wakeEventId],
+	);
 	db.run('UPDATE wake_attributions SET identity_id = ? WHERE wake_event_id = ?', [second, wakeEventId]);
 	db.run(
 		`INSERT INTO io_sessions (process_name, pool, identity_id, started_at, ended_at) VALUES ('fictional-sync', 'pool2', ?, 0, 10)`,
@@ -66,7 +55,10 @@ test('migration 28 merges identities that differed only by a secret, keeping the
 	rollup.run(`i:${first}`, first, 5, 10);
 	rollup.run(`i:${second}`, second, 7, 20);
 
-	runMigrations(db);
+	runMigrations(
+		db,
+		migrations.filter(migration => migration.id <= 28),
+	);
 	expect(db.prepare('SELECT name FROM schema_migrations WHERE id = 28').get()).toEqual({
 		name: 'mask credentials in stored command lines (#608)',
 	});

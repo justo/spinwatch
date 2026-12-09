@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { containerIdentityLabel } from '@spinwatch/shared';
 import { api, type ProcessGroupItem } from '../api';
+import { ActivityInfo } from '../components/identity/ActivityInfo';
 import { processGroupPath } from '../components/identity/route';
+import { fmtDur } from '../components/timeline/lib/format';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { RequestError } from '../components/ui/RequestError';
 
@@ -21,8 +23,8 @@ type SortKey =
 	| 'app'
 	| 'wakes'
 	| 'sessions'
-	| 'reads'
-	| 'writes'
+	| 'read_seconds'
+	| 'write_seconds'
 	| 'pools'
 	| 'first_seen'
 	| 'last_seen';
@@ -31,6 +33,7 @@ interface Column {
 	key: SortKey;
 	label: string;
 	num?: boolean;
+	info?: 'read' | 'write';
 	value: (r: Row) => string | number | null;
 }
 
@@ -40,8 +43,8 @@ const COLUMNS: Column[] = [
 	{ key: 'app', label: 'App', value: r => r.app },
 	{ key: 'wakes', label: 'Wakes', num: true, value: r => r.wakes },
 	{ key: 'sessions', label: 'Events', num: true, value: r => r.sessions },
-	{ key: 'reads', label: 'Reads', num: true, value: r => r.reads },
-	{ key: 'writes', label: 'Writes', num: true, value: r => r.writes },
+	{ key: 'read_seconds', label: 'Read activity', num: true, info: 'read', value: r => r.read_seconds },
+	{ key: 'write_seconds', label: 'Write activity', num: true, info: 'write', value: r => r.write_seconds },
 	{ key: 'pools', label: 'Pools', value: r => (r.pools.length ? r.pools.join(', ') : null) },
 	{ key: 'first_seen', label: 'First seen', num: true, value: r => r.first_seen },
 	{ key: 'last_seen', label: 'Last seen', num: true, value: r => r.last_seen },
@@ -148,6 +151,7 @@ export default function Processes() {
 														{active ? (sort.dir === 1 ? '▲' : '▼') : ''}
 													</span>
 												</button>
+												{col.info && <ActivityInfo op={col.info} />}
 											</th>
 										);
 									})}
@@ -198,11 +202,11 @@ export default function Processes() {
 											<td data-label="Events" className="sw-table__num sw-mono">
 												{r.sessions.toLocaleString()}
 											</td>
-											<td data-label="Reads" className="sw-table__num sw-mono">
-												{r.reads.toLocaleString()}
+											<td data-label="Read activity" className="sw-table__num sw-mono">
+												{fmtDur(r.read_seconds * 1000)}
 											</td>
-											<td data-label="Writes" className="sw-table__num sw-mono">
-												{r.writes.toLocaleString()}
+											<td data-label="Write activity" className="sw-table__num sw-mono">
+												{fmtDur(r.write_seconds * 1000)}
 											</td>
 											<td data-label="Pools" className={r.pools.length ? 'sw-mono' : 'sw-fg-3'}>
 												{r.pools.length ? r.pools.join(', ') : '—'}

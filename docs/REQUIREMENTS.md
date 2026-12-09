@@ -46,7 +46,7 @@ The probe continuously captures all file read and write events on watched paths 
 
 - **Always recording** — not on demand; no events are missed between polls.
 - **Retrospective lookup** — the access that caused a spinup predates the detected wake; it's already in the buffer by the time the poller sees the transition.
-- **Eviction by count** — oldest event evicted when full. Capacity must retain ≥ `2 × poll_interval` seconds of history at typical access rates. Consecutive duplicate events (same process, path, and op within 1s) are coalesced at capture time so sequential streaming reads don't flood the buffer.
+- **Eviction by count** — oldest event evicted when full. Capacity must retain ≥ `2 × poll_interval` seconds of history at typical access rates. Events are coalesced at capture time to one per process, dataset and op per wall-clock second, since core records activity as distinct seconds (#646); a streaming read or a million-file walk costs about one event per second.
 
 ### Watch path auto-discovery
 

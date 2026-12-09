@@ -39,8 +39,8 @@ const proc = (over: Partial<TimelineProcessEvent> = {}): TimelineProcessEvent =>
 		startedAt: T + 100_000,
 		endedAt: T + 2_000_000,
 		activeSeconds: 60,
-		readCount: 1,
-		writeCount: 1,
+		readSeconds: 1,
+		writeSeconds: 1,
 		open: false,
 		...over,
 	}) as TimelineProcessEvent;

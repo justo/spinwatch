@@ -10,8 +10,8 @@ import { addGrowth, addSession, pruneRollup, storedSession } from '../ioRollup/r
 
 const pick = (s: IoSession) => ({
 	ended_at: s.ended_at,
-	read_count: s.read_count,
-	write_count: s.write_count,
+	read_seconds: s.read_seconds,
+	write_seconds: s.write_seconds,
 	active_seconds: s.active_seconds,
 });
 
@@ -23,8 +23,8 @@ export type WakeAttribution = {
 	container_name?: string | null;
 	pool?: string | null;
 	source?: 'file' | 'zfs' | 'txg' | 'journal'; // which sensor produced it; defaults to 'file'
-	read_count: number;
-	write_count: number;
+	read_seconds: number;
+	write_seconds: number;
 	first_event_at: number;
 	last_event_at: number;
 	confidence: 'high' | 'medium' | 'low' | 'unknown';
@@ -338,7 +338,7 @@ export function insertWake(
 			const stmt = db.prepare(`
         INSERT INTO wake_attributions
           (wake_event_id, process_name, pid, container_id, container_name, pool, source,
-           read_count, write_count, first_event_at, last_event_at, confidence,
+           read_seconds, write_seconds, first_event_at, last_event_at, confidence,
            raw_process_name, enrichment_source, dataset, detail, score, is_primary,
            relation, identity_id)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -355,8 +355,8 @@ export function insertWake(
 					a.container_name ?? null,
 					a.pool ?? null,
 					a.source ?? 'file',
-					a.read_count,
-					a.write_count,
+					a.read_seconds,
+					a.write_seconds,
 					a.first_event_at,
 					a.last_event_at,
 					a.confidence,
@@ -454,8 +454,8 @@ export type IoSession = {
 	dataset: string | null;
 	started_at: number;
 	ended_at: number;
-	read_count: number;
-	write_count: number;
+	read_seconds: number;
+	write_seconds: number;
 	sample_count: number;
 	active_seconds: number;
 	open: boolean;
@@ -496,13 +496,13 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
 		const insert = db.prepare(`
       INSERT INTO io_sessions
         (process_name, container_id, container_name, pool, dataset,
-         started_at, ended_at, read_count, write_count, sample_count, active_seconds, open,
+         started_at, ended_at, read_seconds, write_seconds, sample_count, active_seconds, open,
          identity_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 		const update = db.prepare(`
       UPDATE io_sessions SET
-        ended_at = ?, read_count = ?, write_count = ?,
+        ended_at = ?, read_seconds = ?, write_seconds = ?,
         sample_count = ?, active_seconds = ?, open = ?
       WHERE id = ?
     `);
@@ -518,8 +518,8 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
 					s.dataset,
 					s.started_at,
 					s.ended_at,
-					s.read_count,
-					s.write_count,
+					s.read_seconds,
+					s.write_seconds,
 					s.sample_count,
 					s.active_seconds,
 					s.open ? 1 : 0,
@@ -529,7 +529,7 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
 				addSession(db, { ...s, identity_id: identityId });
 			} else {
 				const before = storedSession(db, id);
-				update.run(s.ended_at, s.read_count, s.write_count, s.sample_count, s.active_seconds, s.open ? 1 : 0, id);
+				update.run(s.ended_at, s.read_seconds, s.write_seconds, s.sample_count, s.active_seconds, s.open ? 1 : 0, id);
 				if (before) addGrowth(db, before, { ...before, ...pick(s) });
 			}
 		}

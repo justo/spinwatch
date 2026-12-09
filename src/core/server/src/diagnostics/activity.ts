@@ -38,8 +38,8 @@ type CauseRow = {
 	score: number | null;
 	is_primary: number;
 	relation: string | null;
-	read_count: number;
-	write_count: number;
+	read_seconds: number;
+	write_seconds: number;
 	first_event_at: number;
 	last_event_at: number;
 };
@@ -49,8 +49,8 @@ type SessionRow = {
 	identity_id: number | null;
 	started_at: number;
 	ended_at: number;
-	read_count: number;
-	write_count: number;
+	read_seconds: number;
+	write_seconds: number;
 	sample_count: number;
 	active_seconds: number;
 	open: number;
@@ -93,12 +93,12 @@ export function collectDiagnosticActivity(db: Database, alias: DiagnosticAlias, 
 	);
 	const causes = db.query<CauseRow, [number, number]>(
 		`SELECT source, process_name, pool, dataset, identity_id, confidence, score,
-		        is_primary, relation, read_count, write_count, first_event_at, last_event_at
+		        is_primary, relation, read_seconds, write_seconds, first_event_at, last_event_at
 		 FROM wake_attributions WHERE wake_event_id = ? ORDER BY is_primary DESC, score DESC, id LIMIT ?`,
 	);
 	const sessions = db
 		.query<SessionRow, [number, number, number]>(
-			`SELECT pool, dataset, identity_id, started_at, ended_at, read_count, write_count,
+			`SELECT pool, dataset, identity_id, started_at, ended_at, read_seconds, write_seconds,
 			        sample_count, active_seconds, open
 			 FROM io_sessions WHERE ended_at BETWEEN ? AND ? ORDER BY ended_at DESC, id DESC LIMIT ?`,
 		)
@@ -149,8 +149,8 @@ export function collectDiagnosticActivity(db: Database, alias: DiagnosticAlias, 
 					score: numberOrNull(cause.score),
 					primary: cause.is_primary === 1,
 					relation: knownValue(RELATIONS, cause.relation) ?? null,
-					reads: numberOrNull(cause.read_count),
-					writes: numberOrNull(cause.write_count),
+					read_seconds: numberOrNull(cause.read_seconds),
+					write_seconds: numberOrNull(cause.write_seconds),
 					first_event_offset_seconds: relativeSeconds(cause.first_event_at, wake.woken_at),
 					last_event_offset_seconds: relativeSeconds(cause.last_event_at, wake.woken_at),
 				})),
@@ -165,8 +165,8 @@ export function collectDiagnosticActivity(db: Database, alias: DiagnosticAlias, 
 			duration_seconds: numberOrNull(Math.max(0, session.ended_at - session.started_at)),
 			active_seconds: numberOrNull(session.active_seconds),
 			samples: numberOrNull(session.sample_count),
-			reads: numberOrNull(session.read_count),
-			writes: numberOrNull(session.write_count),
+			read_seconds: numberOrNull(session.read_seconds),
+			write_seconds: numberOrNull(session.write_seconds),
 			open: session.open === 1,
 		})),
 	};

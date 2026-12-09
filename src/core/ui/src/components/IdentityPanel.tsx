@@ -7,6 +7,7 @@ import type { SessionSpan } from './timeline/lib/processSelection';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { maintenanceLabel, zfsCauseName } from '@spinwatch/shared';
 import { fmtDur } from './timeline/lib/format';
+import { ActivityInfo } from './identity/ActivityInfo';
 import { CommandLine, ContainerFields, EMPTY, Field, inContainer, Recognition, Section } from './identity/sections';
 import { causePath, processPath } from './identity/route';
 import { CAUSE_EXPLANATION, CauseGuidance, useCauseGuidance } from './identity/CauseSections';
@@ -41,19 +42,22 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 					<span>{session.count > 1 ? 'cumulative active' : 'active'}</span>
 				</div>
 				<div>
-					<b>{session.readCount.toLocaleString()}</b>
-					<span>read events</span>
+					<b>{fmtDur(session.readSeconds * 1000)}</b>
+					<span>
+						read activity <ActivityInfo op="read" />
+					</span>
 				</div>
 				<div>
-					<b>{session.writeCount.toLocaleString()}</b>
-					<span>write events</span>
+					<b>{fmtDur(session.writeSeconds * 1000)}</b>
+					<span>
+						write activity <ActivityInfo op="write" />
+					</span>
 				</div>
 			</div>
 			{session.count > 1 && (
 				<div className="sw-detail-field-note">
 					Events too close together to draw apart are merged into one bar; these figures cover all {session.count}. Zoom
-					in to separate them. Active time is summed across events; simultaneous activity on different datasets counts
-					once per dataset.
+					in to separate them. Times are summed across events.
 				</div>
 			)}
 			<Field label="started">{fmtDatetime(Math.floor(session.startedAt / 1000), hour12)}</Field>

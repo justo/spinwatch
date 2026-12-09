@@ -15,8 +15,8 @@ function attr(over: Partial<WakeAttribution>): WakeAttribution {
 		container_name: null,
 		pool: 'tank',
 		source: 'file',
-		read_count: 0,
-		write_count: 0,
+		read_seconds: 0,
+		write_seconds: 0,
 		first_event_at: WAKE_UNIX - 10,
 		last_event_at: WAKE_UNIX - 10,
 		confidence: 'medium',
@@ -99,9 +99,9 @@ const txg = (first: number, last = first, process_name = 'ZFS txg sync') =>
 		last_event_at: WAKE_UNIX - last,
 	});
 const write = (name: string, secondsBefore: number, over: Partial<WakeAttribution> = {}) =>
-	attr({ process_name: name, write_count: 2, dataset: 'tank/media', score: 0.6, ...at(secondsBefore), ...over });
+	attr({ process_name: name, write_seconds: 2, dataset: 'tank/media', score: 0.6, ...at(secondsBefore), ...over });
 const read = (name: string, secondsBefore: number, over: Partial<WakeAttribution> = {}) =>
-	attr({ process_name: name, read_count: 2, dataset: 'tank/media', score: 0.6, ...at(secondsBefore), ...over });
+	attr({ process_name: name, read_seconds: 2, dataset: 'tank/media', score: 0.6, ...at(secondsBefore), ...over });
 
 const META = 'ZFS metadata sync';
 const meta = (first: number, last = first) => txg(first, last, META);

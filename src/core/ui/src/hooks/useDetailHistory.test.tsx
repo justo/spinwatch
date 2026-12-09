@@ -11,8 +11,8 @@ const span = (): SessionSpan => ({
 	startedAt: 1_770_000_000_000,
 	endedAt: 1_770_000_600_000,
 	activeSeconds: 240,
-	readCount: 18,
-	writeCount: 2,
+	readSeconds: 18,
+	writeSeconds: 2,
 	wokeDisk: false,
 	pool: 'tank',
 	dataset: 'tank/apps',
@@ -76,7 +76,7 @@ describe('useDetailHistory', () => {
 		await userEvent.click(screen.getByTestId('forward'));
 		await waitFor(() => expect(detail()).toMatchObject({ kind: 'identity', id: 7 }));
 		const sel = detail();
-		expect(sel?.kind === 'identity' ? sel.session?.readCount : null).toBe(18);
+		expect(sel?.kind === 'identity' ? sel.session?.readSeconds : null).toBe(18);
 	});
 
 	test('Back steps through each event the panel showed', async () => {

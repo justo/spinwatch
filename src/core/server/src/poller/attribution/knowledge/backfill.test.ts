@@ -126,7 +126,7 @@ describe('rematchIdentities', () => {
 		for (let i = 0; i < 3; i++) {
 			db.prepare(
 				`INSERT INTO io_sessions
-           (process_name, pool, dataset, started_at, ended_at, read_count, write_count,
+           (process_name, pool, dataset, started_at, ended_at, read_seconds, write_seconds,
             sample_count, active_seconds, open, identity_id)
          VALUES ('asyncio_loop', 'tank', 'tank/x', 100, 200, 1, 0, 1, 100, 0, ?)`,
 			).run(id);

@@ -39,8 +39,8 @@ function attribution(p: Partial<WakeAttribution> = {}): WakeAttribution {
 		compose_service: null,
 		pool: 'tank',
 		source: 'file',
-		read_count: 1,
-		write_count: 0,
+		read_seconds: 1,
+		write_seconds: 0,
 		first_event_at: 1_770_000_000,
 		last_event_at: 1_770_000_001,
 		confidence: 'high',
@@ -174,7 +174,7 @@ describe('Events', () => {
 	test('the expanded rows say which tie with the primary and which is its flush', async () => {
 		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event({ waker_process: 'smbd', identity_id: null })]));
 		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([
-			attribution({ id: 11, process_name: 'smbd', write_count: 2 }),
+			attribution({ id: 11, process_name: 'smbd', write_seconds: 2 }),
 			attribution({ id: 12, process_name: 'cron', source: 'journal', is_primary: false, relation: 'tie' }),
 			attribution({ id: 13, process_name: 'ZFS txg sync', source: 'txg', is_primary: false, relation: 'flush' }),
 		]);
@@ -186,6 +186,23 @@ describe('Events', () => {
 		expect(await screen.findByTestId('relation-tie')).toHaveTextContent('As likely as the primary');
 		expect(screen.getByTestId('relation-flush')).toHaveTextContent('Committed the change above');
 		expect(screen.getAllByTestId(/^relation-/)).toHaveLength(2);
+	});
+
+	test('file activity reads as durations, with a dash for none', async () => {
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event({ waker_process: 'smbd', identity_id: null })]));
+		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([
+			attribution({ id: 11, process_name: 'smbd', read_seconds: 3, write_seconds: 60 }),
+			attribution({ id: 12, process_name: 'cron', read_seconds: 0, write_seconds: 0, is_primary: false }),
+		]);
+		show();
+
+		await userEvent.click(await screen.findByText('smbd'));
+		const cells = () => Array.from(document.querySelectorAll('.sw-attr-row td[data-label="File activity"]'));
+		await waitFor(() => expect(cells().map(c => c.textContent)).toEqual(['read 3s · write 1m', '—']));
+		expect(screen.getByRole('columnheader', { name: /File activity/ })).toBeInTheDocument();
+
+		await userEvent.click(screen.getByRole('button', { name: 'About file activity' }));
+		expect(screen.getByRole('dialog', { name: 'file activity' })).toHaveTextContent('seen reading and writing files');
 	});
 
 	test('a wake started by a scheduled task names the task (#236)', async () => {

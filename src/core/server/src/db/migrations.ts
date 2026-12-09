@@ -3,7 +3,6 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { matchSpec, resolveTier } from '@spinwatch/hdddb';
 import { recordMarker, standbyMarkerLabel } from './queries/changeMarkers';
-import { backfillRollup } from '../ioRollup/rollup';
 import { maskStoredSecrets } from './maskStoredSecrets';
 
 // Ordered, idempotent migrations applied on boot, each id recorded in
@@ -508,7 +507,7 @@ export const migrations: Migration[] = [
           PRIMARY KEY (pool, hour_start, proc_key)
         ) WITHOUT ROWID;
       `);
-			backfillRollup(db);
+			// No backfill from io_sessions: migration 30 deletes every row it would write.
 		},
 	},
 	{
@@ -541,6 +540,27 @@ export const migrations: Migration[] = [
 			db.exec(`
         CREATE INDEX IF NOT EXISTS idx_wake_events_woken_id ON wake_events(woken_at DESC, id DESC);
         CREATE INDEX IF NOT EXISTS idx_wake_events_pool_woken_id ON wake_events(pool, woken_at DESC, id DESC);
+      `);
+		},
+	},
+	{
+		id: 30,
+		name: 'activity in seconds, not event counts (#646)',
+		up(db) {
+			// Event counts cannot be converted to seconds, so session history and its
+			// rollup go, and wake causes keep their rows with the counts cleared.
+			for (const table of ['io_sessions', 'io_rollup_hourly', 'wake_attributions']) {
+				const columns = (db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(c => c.name);
+				for (const op of ['read', 'write']) {
+					if (columns.includes(`${op}_count`)) {
+						db.exec(`ALTER TABLE ${table} RENAME COLUMN ${op}_count TO ${op}_seconds`);
+					}
+				}
+			}
+			db.exec(`
+        DELETE FROM io_rollup_hourly;
+        DELETE FROM io_sessions;
+        UPDATE wake_attributions SET read_seconds = 0, write_seconds = 0;
       `);
 		},
 	},

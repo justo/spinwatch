@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { flushIoSessions, insertWake, type IoSession, openMemoryDb, pruneIoSessions, registerDisk } from '../db';
 import { driveIo } from './load';
-import { backfillRollup, hourShares } from './rollup';
+import { hourShares } from './rollup';
 
 const H = 3600;
 const T0 = 1_700_000_000 - (1_700_000_000 % H);
@@ -16,8 +16,8 @@ function session(p: Partial<IoSession> = {}): IoSession {
 		dataset: 'tank/media',
 		started_at: T0 + 1800,
 		ended_at: T0 + 1800,
-		read_count: 0,
-		write_count: 0,
+		read_seconds: 0,
+		write_seconds: 0,
 		sample_count: 1,
 		active_seconds: 0,
 		open: true,
@@ -28,9 +28,15 @@ function session(p: Partial<IoSession> = {}): IoSession {
 const rollup = (db: ReturnType<typeof openMemoryDb>) =>
 	db
 		.prepare(
-			'SELECT hour_start, proc_key, active_seconds, read_count, write_count, sessions FROM io_rollup_hourly ORDER BY hour_start',
+			'SELECT hour_start, proc_key, active_seconds, read_seconds, write_seconds, sessions FROM io_rollup_hourly ORDER BY hour_start',
 		)
-		.all() as { hour_start: number; proc_key: string; active_seconds: number; read_count: number; sessions: number }[];
+		.all() as {
+		hour_start: number;
+		proc_key: string;
+		active_seconds: number;
+		read_seconds: number;
+		sessions: number;
+	}[];
 
 describe('hourShares', () => {
 	test('spreads counts over the hours by time, the session counted once', () => {
@@ -46,13 +52,13 @@ describe('hourShares', () => {
 describe('the rollup', () => {
 	test('a growing session adds only its growth, to the hours it grew in', () => {
 		const db = openMemoryDb();
-		const s = session({ active_seconds: 10, read_count: 5 });
+		const s = session({ active_seconds: 10, read_seconds: 5 });
 		flushIoSessions(db, [s]);
-		Object.assign(s, { ended_at: T0 + H + 600, active_seconds: 70, read_count: 25 });
+		Object.assign(s, { ended_at: T0 + H + 600, active_seconds: 70, read_seconds: 25 });
 		flushIoSessions(db, [s]);
 		const rows = rollup(db);
 		expect(
-			rows.map(r => [r.hour_start - T0, Math.round(r.active_seconds), Math.round(r.read_count), r.sessions]),
+			rows.map(r => [r.hour_start - T0, Math.round(r.active_seconds), Math.round(r.read_seconds), r.sessions]),
 		).toEqual([
 			[0, 10 + 45, 5 + 15, 1],
 			[H, 15, 5, 0],
@@ -86,14 +92,6 @@ describe('the rollup', () => {
 		expect(db.prepare('SELECT COUNT(*) AS n FROM io_sessions').get()).toEqual({ n: 0 });
 		expect(rollup(db)).toHaveLength(1);
 	});
-
-	test('the migration backfills from the sessions still held', () => {
-		const db = openMemoryDb();
-		flushIoSessions(db, [session({ active_seconds: 30 })]);
-		db.exec('DELETE FROM io_rollup_hourly');
-		backfillRollup(db);
-		expect(rollup(db).map(r => [r.proc_key, Math.round(r.active_seconds)])).toEqual([['n:rsync', 30]]);
-	});
 });
 
 describe('driveIo', () => {
@@ -114,8 +112,8 @@ describe('driveIo', () => {
 				{
 					process_name: 'smbd',
 					pool: 'tank',
-					read_count: 1,
-					write_count: 0,
+					read_seconds: 1,
+					write_seconds: 0,
 					first_event_at: T0 + H,
 					last_event_at: T0 + H + 4,
 					confidence: 'high',

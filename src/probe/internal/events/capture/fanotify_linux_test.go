@@ -55,39 +55,31 @@ func TestProcessEventsOpAndCoalescing(t *testing.T) {
 	}
 
 	r := newTestRunner()
+	now := time.Now().Truncate(time.Second)
+	r.now = func() time.Time { return now }
 
-	// Three sequential reads of the same file collapse to one event.
-	for i := 0; i < 3; i++ {
+	// Interleaved reads of two files on one mount record only the first.
+	for range 3 {
 		r.processEvents(fakeEvent(t, fileA, unix.FAN_ACCESS))
+		r.processEvents(fakeEvent(t, fileB, unix.FAN_ACCESS))
 	}
-	if got := r.buf.Count(); got != 1 {
-		t.Fatalf("after 3 reads of one file: buffer count = %d, want 1", got)
-	}
-
-	// A write to the same file is a different op — not coalesced.
-	r.processEvents(fakeEvent(t, fileA, unix.FAN_MODIFY))
-	// A read of a different file is not coalesced either.
-	r.processEvents(fakeEvent(t, fileB, unix.FAN_ACCESS))
-	if got := r.buf.Count(); got != 3 {
-		t.Fatalf("after write + different-file read: buffer count = %d, want 3", got)
-	}
-
-	evts := r.buf.Query(time.Now(), time.Minute, []string{dir})
-	if len(evts) != 3 {
-		t.Fatalf("query returned %d events, want 3", len(evts))
-	}
-	// Query returns newest-first: fileB read, fileA write, fileA read.
-	wantOps := []string{"read", "write", "read"}
-	for i, want := range wantOps {
-		if evts[i].Op != want {
-			t.Errorf("event %d: op = %q, want %q (path %s)", i, evts[i].Op, want, evts[i].Path)
-		}
-	}
-	// A merged kernel record with both bits classifies as write.
+	// A merged kernel record carries both ops; only the unseen one is recorded.
 	r.processEvents(fakeEvent(t, fileB, unix.FAN_ACCESS|unix.FAN_MODIFY))
-	evts = r.buf.Query(time.Now(), time.Minute, []string{fileB})
-	if len(evts) != 2 || evts[0].Op != "write" {
-		t.Fatalf("merged-mask event: got %d events, first op %q; want 2 events, first op \"write\"", len(evts), evts[0].Op)
+	r.processEvents(fakeEvent(t, fileA, unix.FAN_MODIFY))
+
+	now = now.Add(time.Second)
+	r.processEvents(fakeEvent(t, fileB, unix.FAN_ACCESS|unix.FAN_MODIFY))
+	r.processEvents(fakeEvent(t, fileA, unix.FAN_ACCESS))
+
+	got, _ := r.buf.Drain(0, []string{dir})
+	want := []struct{ path, op string }{{fileA, "read"}, {fileB, "write"}, {fileB, "read"}, {fileB, "write"}}
+	if len(got) != len(want) {
+		t.Fatalf("recorded %d events, want %d: %+v", len(got), len(want), got)
+	}
+	for i, w := range want {
+		if got[i].Path != w.path || got[i].Op != w.op {
+			t.Errorf("event %d = %s %s, want %s %s", i, got[i].Op, got[i].Path, w.op, w.path)
+		}
 	}
 }
 

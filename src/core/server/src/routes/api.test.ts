@@ -33,8 +33,8 @@ function seed(db: ReturnType<typeof openMemoryDb>) {
 			{
 				process_name: 'php-fpm',
 				container_name: 'nextcloud',
-				read_count: 0,
-				write_count: 2,
+				read_seconds: 0,
+				write_seconds: 2,
 				first_event_at: now - 62,
 				last_event_at: now - 61,
 				confidence: 'high',
@@ -63,8 +63,8 @@ describe('GET /api/stats/causes', () => {
 			attributions: [
 				{
 					process_name: 'smbd',
-					read_count: 0,
-					write_count: 1,
+					read_seconds: 0,
+					write_seconds: 1,
 					first_event_at: now - 101,
 					last_event_at: now - 101,
 					confidence: 'high',
@@ -79,8 +79,8 @@ describe('GET /api/stats/causes', () => {
 			attributions: [
 				{
 					process_name: 'smbd',
-					read_count: 1,
-					write_count: 0,
+					read_seconds: 1,
+					write_seconds: 0,
 					first_event_at: now - 201,
 					last_event_at: now - 201,
 					confidence: 'high',
@@ -96,8 +96,8 @@ describe('GET /api/stats/causes', () => {
 				{
 					process_name: 'ZFS scrub',
 					source: 'zfs',
-					read_count: 0,
-					write_count: 0,
+					read_seconds: 0,
+					write_seconds: 0,
 					first_event_at: now - 301,
 					last_event_at: now - 301,
 					confidence: 'high',
@@ -136,8 +136,8 @@ describe('GET /api/stats/causes', () => {
 		const at = Math.floor(Date.now() / 1000) - 100;
 		const attribution = {
 			process_name: 'smbd',
-			read_count: 1,
-			write_count: 0,
+			read_seconds: 1,
+			write_seconds: 0,
 			first_event_at: at - 1,
 			last_event_at: at - 1,
 			confidence: 'high',
@@ -187,8 +187,8 @@ describe('GET /api/stats/causes', () => {
 			attributions: [
 				{
 					process_name: 'smbd',
-					read_count: 0,
-					write_count: 1,
+					read_seconds: 0,
+					write_seconds: 1,
 					first_event_at: old,
 					last_event_at: old,
 					confidence: 'high',
@@ -218,8 +218,8 @@ describe('GET /api/stats/causes', () => {
 				attributions: [
 					{
 						process_name: name,
-						read_count: 0,
-						write_count: 1,
+						read_seconds: 0,
+						write_seconds: 1,
 						first_event_at: at,
 						last_event_at: at,
 						confidence: 'high',
@@ -251,8 +251,8 @@ describe('GET /api/stats/causes', () => {
 				attributions: [
 					{
 						process_name: 'smbd',
-						read_count: 1,
-						write_count: 0,
+						read_seconds: 1,
+						write_seconds: 0,
 						first_event_at: at - 1,
 						last_event_at: at - 1,
 						confidence: 'high',
@@ -280,8 +280,8 @@ describe('GET /api/stats/causes', () => {
 			attributions: [
 				{
 					process_name: 'smbd',
-					read_count: 0,
-					write_count: 1,
+					read_seconds: 0,
+					write_seconds: 1,
 					first_event_at: at,
 					last_event_at: at,
 					confidence: 'high',
@@ -969,8 +969,8 @@ function wakeWithIdentity(
 		attributions: [
 			{
 				process_name: 'middlewared',
-				read_count: 0,
-				write_count: 1,
+				read_seconds: 0,
+				write_seconds: 1,
 				first_event_at: at - 1,
 				last_event_at: at,
 				confidence: 'high',
@@ -1069,8 +1069,8 @@ describe('identity_id on the read models (#171)', () => {
 				{
 					process_name: 'ZFS scrub',
 					source: 'zfs',
-					read_count: 0,
-					write_count: 0,
+					read_seconds: 0,
+					write_seconds: 0,
 					first_event_at: now - 61,
 					last_event_at: now - 60,
 					confidence: 'high',
@@ -1127,8 +1127,8 @@ describe('identity_id on the read models (#171)', () => {
 				{
 					process_name: 'ZFS scrub',
 					source: 'zfs',
-					read_count: 0,
-					write_count: 0,
+					read_seconds: 0,
+					write_seconds: 0,
 					first_event_at: now - 61,
 					last_event_at: now - 60,
 					confidence: 'high',

@@ -1,14 +1,15 @@
 // Stage 3 — group.
 //
-// Collapses events sharing one identity and dataset into an AttributionGroup, tallying
-// reads and writes and tracking the first/last time that identity was seen in
-// the window. Insertion order is preserved so the output is deterministic.
+// Collapses events sharing one identity and dataset into an AttributionGroup, counting
+// the distinct wall-clock seconds it read and wrote in (#646) and tracking the
+// first/last time that identity was seen in the window. Insertion order is
+// preserved so the output is deterministic.
 
-import type { EnrichedEvent, AttributionGroup, PipelineContext } from '../pipeline';
+import type { EnrichedEvent, PipelineContext, TimedGroup } from '../pipeline';
 import { signatureFingerprint } from '../knowledge/registry';
 
-export function group(events: EnrichedEvent[], _ctx: PipelineContext): AttributionGroup[] {
-	const groups = new Map<string, AttributionGroup>();
+export function group(events: EnrichedEvent[], _ctx: PipelineContext): TimedGroup[] {
+	const groups = new Map<string, TimedGroup>();
 
 	for (const e of events) {
 		const { process, containerId, containerName } = e.identity;
@@ -20,8 +21,7 @@ export function group(events: EnrichedEvent[], _ctx: PipelineContext): Attributi
 
 		const existing = groups.get(key);
 		if (existing) {
-			if (e.op === 'read') existing.readCount++;
-			else existing.writeCount++;
+			(e.op === 'read' ? existing.readAt : existing.writeAt).add(e.atUnix);
 			if (e.atUnix < existing.firstUnix) existing.firstUnix = e.atUnix;
 			if (e.atUnix > existing.lastUnix) existing.lastUnix = e.atUnix;
 		} else {
@@ -32,8 +32,10 @@ export function group(events: EnrichedEvent[], _ctx: PipelineContext): Attributi
 				container_name: containerName,
 				pid: e.pid,
 				dataset: e.dataset,
-				readCount: e.op === 'read' ? 1 : 0,
-				writeCount: e.op === 'read' ? 0 : 1,
+				readSeconds: 0,
+				writeSeconds: 0,
+				readAt: new Set(e.op === 'read' ? [e.atUnix] : []),
+				writeAt: new Set(e.op === 'read' ? [] : [e.atUnix]),
 				firstUnix: e.atUnix,
 				lastUnix: e.atUnix,
 				enrichmentSource: e.enrichmentSource,
@@ -59,5 +61,9 @@ export function group(events: EnrichedEvent[], _ctx: PipelineContext): Attributi
 		}
 	}
 
+	for (const g of groups.values()) {
+		g.readSeconds = g.readAt.size;
+		g.writeSeconds = g.writeAt.size;
+	}
 	return [...groups.values()];
 }

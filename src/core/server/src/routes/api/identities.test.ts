@@ -24,12 +24,12 @@ function identity(db: Database): number {
 function event(db: Database, id: number, startedAt: number, o: Partial<{ open: number; reads: number }> = {}) {
 	db.prepare(
 		`INSERT INTO io_sessions
-       (process_name, pool, dataset, started_at, ended_at, read_count, write_count, active_seconds, open, identity_id)
+       (process_name, pool, dataset, started_at, ended_at, read_seconds, write_seconds, active_seconds, open, identity_id)
      VALUES ('restic', 'tank', 'tank/backups', ?, ?, ?, 1, 60, ?, ?)`,
 	).run(startedAt, startedAt + 60, o.reads ?? 5, o.open ?? 0, id);
 }
 
-type EventRow = { id: number; startedAt: number; endedAt: number | null; readCount: number; wokeDisk: boolean };
+type EventRow = { id: number; startedAt: number; endedAt: number | null; readSeconds: number; wokeDisk: boolean };
 
 describe('GET /identities/:id/events', () => {
 	test('serves the detected events newest first', async () => {
@@ -40,7 +40,7 @@ describe('GET /identities/:id/events', () => {
 
 		const body = (await (await get(a, `/identities/${id}/events`)).json()) as EventRow[];
 		expect(body.map(i => i.startedAt)).toEqual([T + 3600, T]);
-		expect(body[0]!.readCount).toBe(9);
+		expect(body[0]!.readSeconds).toBe(9);
 		expect(body[0]!.endedAt).toBe(T + 3660);
 		expect(body[0]!.wokeDisk).toBe(false);
 	});

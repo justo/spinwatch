@@ -6,6 +6,8 @@ import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { Link } from 'react-router';
 import { useStore } from '../store';
 import { causePath, processPath } from '../components/identity/route';
+import { ActivityInfo } from '../components/identity/ActivityInfo';
+import { fmtDur } from '../components/timeline/lib/format';
 import { ClockIcon } from '../components/ui/ClockIcon';
 import { SmbClients, isSmbdAttribution } from '../components/SmbClients';
 import { ActionError, RequestError } from '../components/ui/RequestError';
@@ -213,11 +215,11 @@ function AttrRow({ a, smbWake }: { a: WakeAttribution; smbWake: WakeEvent | null
 			<td style={{ fontSize: 12 }} data-label="Pool">
 				{a.pool ?? '—'}
 			</td>
-			<td style={{ fontSize: 12 }} data-label="File events">
-				{a.read_count > 0 && <span>{a.read_count}r</span>}
-				{a.read_count > 0 && a.write_count > 0 && ' · '}
-				{a.write_count > 0 && <span>{a.write_count}w</span>}
-				{a.read_count === 0 && a.write_count === 0 && '—'}
+			<td style={{ fontSize: 12 }} data-label="File activity">
+				{a.read_seconds > 0 && <span>read {fmtDur(a.read_seconds * 1000)}</span>}
+				{a.read_seconds > 0 && a.write_seconds > 0 && ' · '}
+				{a.write_seconds > 0 && <span>write {fmtDur(a.write_seconds * 1000)}</span>}
+				{a.read_seconds === 0 && a.write_seconds === 0 && '—'}
 			</td>
 			<td style={{ fontSize: 12 }} data-label="Confidence">
 				<span style={{ color: CONF_COLOR[conf] }}>{conf}</span>
@@ -445,9 +447,9 @@ export default function Events() {
 									<th>Waker / Container</th>
 									<th>Container ID</th>
 									<th>Pool</th>
-									{/* "File events" rather than "I/O": the cell counts fanotify events
-									    (coalesced to one per pid/path/op per second), not bytes moved. */}
-									<th>File events</th>
+									<th>
+										File activity <ActivityInfo op="both" />
+									</th>
 									<th>Confidence</th>
 								</tr>
 							</thead>
@@ -522,7 +524,7 @@ export default function Events() {
 												<td data-label="Pool">
 													<span className="sw-pool-tag">{e.pool || '—'}</span>
 												</td>
-												<td data-label="File events">—</td>
+												<td data-label="File activity">—</td>
 												<td data-label="Confidence">
 													<span style={{ color: CONF_COLOR[conf] }}>{e.attribution_confidence ?? '—'}</span>{' '}
 													<span style={{ color: 'var(--color-muted)', fontSize: 11 }}>{isOpen ? '▲' : '▼'}</span>

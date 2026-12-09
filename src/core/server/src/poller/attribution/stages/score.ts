@@ -41,7 +41,7 @@ export function compositeScore(g: AttributionGroup, ctx: PipelineContext): numbe
 	if (delta < 0) return 0;
 
 	const timing = Math.max(0, 1 - delta / ctx.windowSeconds); // 1 at wake → 0 at window edge
-	const wrote = g.writeCount > 0 ? 1 : 0;
+	const wrote = g.writeSeconds > 0 ? 1 : 0;
 	const datasetMatch = g.dataset && ctx.pool && g.dataset.split('/')[0] === ctx.pool ? 1 : 0;
 
 	// Weighted blend; timing carries most of the signal.
@@ -59,8 +59,8 @@ export function score(groups: AttributionGroup[], ctx: PipelineContext): WakeAtt
 		container_name: g.container_name || null,
 		pool: ctx.pool,
 		source: 'file' as const,
-		read_count: g.readCount,
-		write_count: g.writeCount,
+		read_seconds: g.readSeconds,
+		write_seconds: g.writeSeconds,
 		first_event_at: g.firstUnix,
 		last_event_at: g.lastUnix,
 		confidence: attributionConfidence(g.lastUnix, wakeUnix, ctx.windowSeconds, high),

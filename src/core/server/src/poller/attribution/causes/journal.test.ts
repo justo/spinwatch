@@ -31,8 +31,8 @@ describe('buildJournalAttributions', () => {
 				container_name: null,
 				pool: 'tank',
 				source: 'journal',
-				read_count: 0,
-				write_count: 0,
+				read_seconds: 0,
+				write_seconds: 0,
 				first_event_at: WAKE_UNIX - 20,
 				last_event_at: WAKE_UNIX - 3,
 				confidence: 'medium', // circumstantial, never 'high'

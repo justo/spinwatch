@@ -31,8 +31,8 @@ describe('buildTxgAttributions', () => {
 				container_name: null,
 				pool: 'tank',
 				source: 'txg',
-				read_count: 0,
-				write_count: 0,
+				read_seconds: 0,
+				write_seconds: 0,
 				first_event_at: WAKE_UNIX - 20,
 				last_event_at: WAKE_UNIX - 2,
 				confidence: 'high', // a dirty flush observed before the wake

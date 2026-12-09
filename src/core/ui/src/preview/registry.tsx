@@ -88,8 +88,8 @@ const proc = (
 	startedAt: DTP_NOW - fromH * HOUR,
 	endedAt: toH === null ? null : DTP_NOW - toH * HOUR,
 	activeSeconds: Math.round((fromH - (toH ?? 0)) * 3600 * 0.4),
-	readCount: id * 137,
-	writeCount: id * 19,
+	readSeconds: id * 37,
+	writeSeconds: id * 9,
 	open: toH === null,
 	wokeDisk,
 });
@@ -179,8 +179,8 @@ const procB = (
 	startedAt: DTP_NOW - fromH * HOUR,
 	endedAt: toH === null ? null : DTP_NOW - toH * HOUR,
 	activeSeconds: Math.round((fromH - (toH ?? 0)) * 3600 * 0.4),
-	readCount: id * 53,
-	writeCount: id * 11,
+	readSeconds: id * 23,
+	writeSeconds: id * 5,
 	open: toH === null,
 	wokeDisk,
 });
@@ -331,8 +331,8 @@ const DTP_DENSE_ACTIVITY: TimelineProcessEvent[] = (() => {
 			startedAt,
 			endedAt: open ? null : startedAt + durMs,
 			activeSeconds: Math.round(durMs / 1000),
-			readCount: Math.round(rand() * 4000),
-			writeCount: Math.round(rand() * 900),
+			readSeconds: Math.round((rand() * durMs) / 1000),
+			writeSeconds: Math.round((rand() * durMs) / 4000),
 			open,
 		});
 	}
@@ -352,8 +352,8 @@ const DTP_DENSE_ACTIVITY: TimelineProcessEvent[] = (() => {
 		startedAt: DTP_NOW - 9 * HOUR,
 		endedAt: DTP_NOW - 6.2 * HOUR,
 		activeSeconds: 10080,
-		readCount: 812_000,
-		writeCount: 40,
+		readSeconds: 9_840,
+		writeSeconds: 40,
 		open: false,
 	});
 	return out;

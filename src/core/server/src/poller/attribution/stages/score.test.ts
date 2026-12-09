@@ -14,8 +14,8 @@ function group(over: Partial<AttributionGroup> = {}): AttributionGroup {
 		container_name: '',
 		pid: 1,
 		dataset: null,
-		readCount: 1,
-		writeCount: 0,
+		readSeconds: 1,
+		writeSeconds: 0,
 		firstUnix: WAKE_UNIX,
 		lastUnix: WAKE_UNIX,
 		enrichmentSource: null,
@@ -37,7 +37,7 @@ describe('compositeScore', () => {
 	});
 
 	test('the same timing scores higher for a write than a read', () => {
-		expect(at(10, { writeCount: 3 })).toBeGreaterThan(at(10, { writeCount: 0 }));
+		expect(at(10, { writeSeconds: 3 })).toBeGreaterThan(at(10, { writeSeconds: 0 }));
 	});
 
 	test('the same timing scores higher inside the woken pool', () => {
@@ -50,18 +50,18 @@ describe('compositeScore', () => {
 	});
 
 	test('timing outweighs a write and a dataset match combined', () => {
-		expect(at(5)).toBeGreaterThan(at(40, { writeCount: 9, dataset: 'tank/media' }));
+		expect(at(5)).toBeGreaterThan(at(40, { writeSeconds: 9, dataset: 'tank/media' }));
 	});
 
 	test('every signal together stays within 0..1', () => {
-		const best = at(0, { writeCount: 9, dataset: 'tank/media' });
+		const best = at(0, { writeSeconds: 9, dataset: 'tank/media' });
 		expect(best).toBeGreaterThan(at(0));
 		expect(best).toBeLessThanOrEqual(1);
 	});
 
 	test('a post-wake event scores 0 whatever else it has', () => {
 		expect(at(-5)).toBe(0);
-		expect(at(-5, { writeCount: 9, dataset: 'tank/media' })).toBe(0);
-		expect(at(-1, { writeCount: 9, dataset: 'tank/media' })).toBeLessThan(at(WINDOW - 1));
+		expect(at(-5, { writeSeconds: 9, dataset: 'tank/media' })).toBe(0);
+		expect(at(-1, { writeSeconds: 9, dataset: 'tank/media' })).toBeLessThan(at(WINDOW - 1));
 	});
 });

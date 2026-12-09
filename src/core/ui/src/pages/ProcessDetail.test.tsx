@@ -54,8 +54,8 @@ function detail(p: Partial<IdentityDetail> = {}): IdentityDetail {
 		activity: {
 			sessions: 12,
 			wakes: 3,
-			reads: 100,
-			writes: 4,
+			read_seconds: 100,
+			write_seconds: 4,
 			pools: ['tank'],
 			firstActivityAt: 1_770_000_000,
 			lastActivityAt: 1_770_003_600,
@@ -72,8 +72,8 @@ function event(p: Partial<IdentityEvent> = {}): IdentityEvent {
 		startedAt: 1_770_000_000,
 		endedAt: 1_770_000_600,
 		activeSeconds: 240,
-		readCount: 18,
-		writeCount: 2,
+		readSeconds: 18,
+		writeSeconds: 2,
 		wokeDisk: false,
 		identityId: 1,
 		...p,
@@ -133,6 +133,21 @@ describe('ProcessDetail', () => {
 		expect(screen.getByText('across all retained history')).toBeInTheDocument();
 		expect(screen.getByText('12')).toBeInTheDocument();
 		expect(screen.getByText('events')).toBeInTheDocument();
+	});
+
+	test('totals and event rows show read and write activity as durations', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		vi.spyOn(api, 'getIdentityEvents').mockResolvedValue([event({ readSeconds: 45, writeSeconds: 0 })]);
+		show();
+
+		expect(await screen.findByRole('columnheader', { name: 'Read activity' })).toBeInTheDocument();
+		expect(screen.getByRole('columnheader', { name: 'Write activity' })).toBeInTheDocument();
+		expect(screen.getByRole('cell', { name: '45s' })).toBeInTheDocument();
+		expect(screen.getByRole('cell', { name: '0s' })).toBeInTheDocument();
+		expect(screen.getByText('2m')).toBeInTheDocument(); // lifetime read, 100s
+		expect(screen.getByText('4s')).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'About read activity' })).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'About write activity' })).toBeInTheDocument();
 	});
 
 	test('renders the raw facts, including the full command line', async () => {
@@ -386,8 +401,8 @@ function member(p: Partial<ProcessGroupMember>): ProcessGroupMember {
 		last_seen: 1_770_000_000,
 		wakes: 1,
 		sessions: 2,
-		reads: 3,
-		writes: 4,
+		read_seconds: 3,
+		write_seconds: 4,
 		pools: ['tank'],
 		program: null,
 		...p,

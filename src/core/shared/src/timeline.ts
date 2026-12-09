@@ -44,8 +44,8 @@ export interface TimelineProcessEvent {
 	startedAt: number; // epoch ms
 	endedAt: number | null; // epoch ms; null = live (open)
 	activeSeconds: number;
-	readCount: number;
-	writeCount: number;
+	readSeconds: number;
+	writeSeconds: number;
 	open: boolean;
 	/**
 	 * This session is what spun the pool up: the wake's primary attribution shares

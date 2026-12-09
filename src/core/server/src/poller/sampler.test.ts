@@ -2,6 +2,7 @@ import { describe, test, expect } from 'bun:test';
 import { buildPoolGroups, readContinuousConfig, startSampler } from './sampler';
 import { openMemoryDb } from '../db';
 import { ProbeClient, type ProbeEvent } from './probe-client';
+import { SessionTable } from './sessions';
 import { CoreLogger } from '../log';
 
 const MOUNT_TABLE = {
@@ -9,6 +10,8 @@ const MOUNT_TABLE = {
 	'/mnt/tank/shared': 'tank/shared',
 	'/mnt/pool2': 'pool2',
 };
+
+const at = (sec: number) => new Date(sec * 1000).toISOString();
 
 function ev(p: Partial<ProbeEvent> & { path: string }): ProbeEvent {
 	return {
@@ -38,7 +41,7 @@ describe('buildPoolGroups', () => {
 		expect(groups.length).toBe(2);
 		const jelly = groups.find(g => g.process_name === 'jellyfin')!;
 		expect(jelly.pool).toBe('tank');
-		expect(jelly.readCount).toBe(2); // both reads collapse
+		expect(jelly.readSeconds).toBe(1); // two reads in one second
 		const rsync = groups.find(g => g.process_name === 'rsync')!;
 		expect(rsync.pool).toBe('pool2');
 	});
@@ -49,14 +52,53 @@ describe('buildPoolGroups', () => {
 			[
 				ev({ path: '/mnt/tank/shared/a.dat', process: 'smbd' }),
 				ev({ path: '/mnt/tank/file', process: 'smbd' }),
-				ev({ path: '/mnt/tank/shared/b.dat', process: 'smbd' }),
+				ev({ path: '/mnt/tank/shared/b.dat', process: 'smbd', at: at(1001) }),
 			],
 			MOUNT_TABLE,
 		);
-		expect(groups.map(g => [g.pool, g.dataset, g.readCount])).toEqual([
+		expect(groups.map(g => [g.pool, g.dataset, g.readSeconds])).toEqual([
 			['tank', 'tank/shared', 2],
 			['tank', 'tank', 1],
 		]);
+	});
+
+	test('PIDs of one identity count wall-clock seconds, not seconds per PID', () => {
+		const events: ProbeEvent[] = [];
+		for (let sec = 1000; sec < 1005; sec++) {
+			for (const pid of [100, 101, 102]) {
+				events.push(ev({ path: `/mnt/tank/shared/${pid}.dat`, process: 'rsync', pid, at: at(sec) }));
+			}
+		}
+		const [g] = buildPoolGroups(events, MOUNT_TABLE);
+		expect([g!.readSeconds, g!.writeSeconds]).toEqual([5, 0]);
+	});
+
+	test('interleaved reads and writes count each op by its own seconds', () => {
+		const ops: [number, 'read' | 'write'][] = [
+			[1000, 'read'],
+			[1000, 'write'],
+			[1001, 'read'],
+			[1002, 'write'],
+			[1002, 'read'],
+			[1002, 'write'],
+		];
+		const [g] = buildPoolGroups(
+			ops.map(([sec, op]) => ev({ path: '/mnt/tank/shared/a.dat', op, at: at(sec) })),
+			MOUNT_TABLE,
+		);
+		expect([g!.readSeconds, g!.writeSeconds]).toEqual([3, 2]);
+	});
+
+	test('sessions of one identity across a pool’s datasets sum to its distinct seconds', () => {
+		const events: ProbeEvent[] = [];
+		for (let sec = 1000; sec < 1005; sec++) {
+			events.push(ev({ path: '/mnt/tank/shared/a.dat', process: 'smbd', pid: 100, at: at(sec) }));
+			events.push(ev({ path: '/mnt/tank/b.dat', process: 'smbd', pid: 101, at: at(sec) }));
+			events.push(ev({ path: '/mnt/pool2/c.dat', process: 'smbd', pid: 101, at: at(sec) }));
+		}
+		const sessions = new SessionTable(120).ingest(buildPoolGroups(events, MOUNT_TABLE), 1005);
+		const perPool = (pool: string) => sessions.filter(s => s.pool === pool).reduce((n, s) => n + s.read_seconds, 0);
+		expect([perPool('tank'), perPool('pool2')]).toEqual([5, 5]);
 	});
 
 	test('events outside any ZFS mount are dropped (no pool)', () => {

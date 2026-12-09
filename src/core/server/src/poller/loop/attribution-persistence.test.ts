@@ -102,7 +102,7 @@ describe('wake attribution persistence round-trip', () => {
 			enrichment_source: 'knowledge',
 			dataset: 'tank/media',
 			pool: 'tank',
-			write_count: 1,
+			write_seconds: 1,
 			confidence: 'medium',
 		});
 		expect(row('file').identity_id).not.toBeNull();

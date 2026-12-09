@@ -118,8 +118,8 @@ export type WakeAttribution = {
 	compose_service: string | null;
 	pool: string | null;
 	source: AttributionSource;
-	read_count: number;
-	write_count: number;
+	read_seconds: number;
+	write_seconds: number;
 	first_event_at: number;
 	last_event_at: number;
 	confidence: 'high' | 'medium' | 'low' | 'unknown';
@@ -164,8 +164,8 @@ export type ActivitySession = {
 	dataset: string | null;
 	started_at: number;
 	ended_at: number;
-	read_count: number;
-	write_count: number;
+	read_seconds: number;
+	write_seconds: number;
 	sample_count: number;
 	active_seconds: number;
 	open: number; // 1 while live, 0 once finalized
@@ -202,8 +202,8 @@ export type WakeActivityDTO = {
 	dataset: string | null;
 	first_event_at: number;
 	last_event_at: number;
-	read_count: number;
-	write_count: number;
+	read_seconds: number;
+	write_seconds: number;
 	confidence: string;
 	detail: string | null;
 	known_cause: string | null;
@@ -514,8 +514,8 @@ export type IdentityListItem = {
 	last_seen: number;
 	wakes: number;
 	sessions: number;
-	reads: number;
-	writes: number;
+	read_seconds: number;
+	write_seconds: number;
 	pools: string[];
 	program: { id: string; label: string } | null;
 };
@@ -532,8 +532,8 @@ export type ProcessGroupItem = {
 	last_seen: number;
 	wakes: number;
 	sessions: number;
-	reads: number;
-	writes: number;
+	read_seconds: number;
+	write_seconds: number;
 	pools: string[];
 	programs: { id: string; label: string }[];
 };
@@ -555,8 +555,8 @@ export type ProcessGroupDetail = {
 export type IdentityActivity = {
 	sessions: number;
 	wakes: number;
-	reads: number;
-	writes: number;
+	read_seconds: number;
+	write_seconds: number;
 	pools: string[];
 	firstActivityAt: number | null;
 	lastActivityAt: number | null;
@@ -571,8 +571,8 @@ export type IdentityEvent = {
 	startedAt: number;
 	endedAt: number | null;
 	activeSeconds: number;
-	readCount: number;
-	writeCount: number;
+	readSeconds: number;
+	writeSeconds: number;
 	wokeDisk: boolean;
 	identityId: number;
 };

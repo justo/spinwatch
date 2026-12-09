@@ -135,8 +135,8 @@ export type DriveIoProcess = {
 	name: string;
 	identity_id: number | null;
 	active_seconds: number;
-	reads: number;
-	writes: number;
+	read_seconds: number;
+	write_seconds: number;
 	sessions: number;
 	wakes: number;
 	last_seen: number | null;

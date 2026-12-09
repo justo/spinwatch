@@ -25,8 +25,8 @@ describe('buildZfsAttributions', () => {
 				container_name: null,
 				pool: 'tank',
 				source: 'zfs',
-				read_count: 0,
-				write_count: 0,
+				read_seconds: 0,
+				write_seconds: 0,
 				first_event_at: WAKE_UNIX - 30,
 				last_event_at: WAKE_UNIX - 1,
 				confidence: 'high', // observed before the wake

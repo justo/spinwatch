@@ -205,8 +205,8 @@ describe('woke_disk on a maintenance span', () => {
 				{
 					process_name: opts.label ?? 'ZFS resilver',
 					pool: opts.pool ?? 'pool2',
-					read_count: 0,
-					write_count: 0,
+					read_seconds: 0,
+					write_seconds: 0,
 					first_event_at: opts.at ?? T,
 					last_event_at: opts.at ?? T,
 					confidence: 'high' as const,

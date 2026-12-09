@@ -76,8 +76,8 @@ function Events({ events, hour12 }: { events: IdentityEvent[]; hour12: boolean }
 					<th>Started</th>
 					<th>Duration</th>
 					<th>Active</th>
-					<th>Reads</th>
-					<th>Writes</th>
+					<th>Read activity</th>
+					<th>Write activity</th>
 					<th>Pool</th>
 					<th>Dataset</th>
 				</tr>
@@ -99,11 +99,11 @@ function Events({ events, hour12 }: { events: IdentityEvent[]; hour12: boolean }
 						<td className="sw-mono" data-label="Active">
 							{fmtDur(i.activeSeconds * 1000)}
 						</td>
-						<td className="sw-mono" data-label="Reads">
-							{i.readCount.toLocaleString()}
+						<td className="sw-mono" data-label="Read activity">
+							{fmtDur(i.readSeconds * 1000)}
 						</td>
-						<td className="sw-mono" data-label="Writes">
-							{i.writeCount.toLocaleString()}
+						<td className="sw-mono" data-label="Write activity">
+							{fmtDur(i.writeSeconds * 1000)}
 						</td>
 						<td className="sw-mono" data-label="Pool">
 							<PoolTag pool={i.pool} />

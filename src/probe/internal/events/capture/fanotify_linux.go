@@ -203,59 +203,95 @@ func (r *Runner) processEvents(data []byte) {
 			continue
 		}
 
-		path, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", eventFD))
-		if err == nil {
-			path = r.hostPath(eventFD, int(meta.Pid), path, byDataset)
-		}
-		unix.Close(eventFD)
-		if err != nil || strings.HasPrefix(path, "/proc/") {
-			continue
-		}
-
-		// A merged kernel event can carry both read and write bits; writes win
-		// because they are the stronger attribution signal.
-		op := "read"
-		if meta.Mask&(unix.FAN_MODIFY|unix.FAN_CLOSE_WRITE) != 0 {
-			op = "write"
-		}
-
 		pid := int(meta.Pid)
-		now := time.Now()
-		if r.isRepeat(pid, path, op, now) {
-			continue
+		now := r.now()
+		path, ops := r.coalescedPath(eventFD, pid, eventOps(meta.Mask), now, byDataset)
+		unix.Close(eventFD)
+		for _, op := range ops {
+			r.buf.Add(r.attributedEvent(pid, path, op, now))
 		}
-		r.buf.Add(r.attributedEvent(pid, path, op, now))
 	}
+}
+
+// eventOps keeps both ops of a merged kernel event: each op's seconds count on their own.
+func eventOps(mask uint64) []string {
+	var ops []string
+	if mask&unix.FAN_ACCESS != 0 {
+		ops = append(ops, "read")
+	}
+	if mask&(unix.FAN_MODIFY|unix.FAN_CLOSE_WRITE) != 0 {
+		ops = append(ops, "write")
+	}
+	return ops
+}
+
+// coalescedPath returns the host path and the ops not yet recorded this second.
+// Repeats are dropped before the readlink, which a mount id makes unnecessary.
+func (r *Runner) coalescedPath(eventFD, pid int, ops []string, now time.Time, byDataset map[string][]hostMount) (string, []string) {
+	mount, haveMount := mountOf(eventFD)
+	key := coalesceKey{pid: pid, mount: mount}
+	if haveMount {
+		if ops = r.unseen(key, ops, now); len(ops) == 0 {
+			return "", nil
+		}
+	}
+	path, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", eventFD))
+	if err != nil || strings.HasPrefix(path, "/proc/") {
+		return "", nil
+	}
+	// No mount id (pre-5.8 kernel): coalesce per file and leave the path raw.
+	if !haveMount {
+		key.path = path
+		if ops = r.unseen(key, ops, now); len(ops) == 0 {
+			return "", nil
+		}
+	} else {
+		path = r.hostPath(eventFD, pid, mount, path, byDataset)
+	}
+	for _, op := range ops {
+		key.op = op
+		r.coalesce.add(key)
+	}
+	return path, ops
+}
+
+func (r *Runner) unseen(key coalesceKey, ops []string, now time.Time) []string {
+	var fresh []string
+	for _, op := range ops {
+		key.op = op
+		if !r.coalesce.has(key, now) {
+			fresh = append(fresh, op)
+		}
+	}
+	return fresh
 }
 
 // hostPath places raw in the host's namespace (#454). The mount id comes from
 // the event fd, so a mount already seen still resolves after its writer exits.
-func (r *Runner) hostPath(eventFD, pid int, raw string, byDataset map[string][]hostMount) string {
+// It must run before eventFD is closed: the legacy id is read from it lazily.
+func (r *Runner) hostPath(eventFD, pid int, mount mountKey, raw string, byDataset map[string][]hostMount) string {
 	if len(byDataset) == 0 {
 		return raw
 	}
-	mnt, ok := mountOf(eventFD)
-	if !ok {
-		return raw
-	}
+	mnt := eventMount{key: mount, legacy: func() (uint64, bool) {
+		if !mount.unique {
+			return mount.id, true
+		}
+		return statxMountID(eventFD, unix.STATX_MNT_ID)
+	}}
 	path, ok := r.hostPaths.translate(pid, mnt, raw, byDataset, r.watchedFSType)
 	if !ok {
-		r.log.Debug("event path not placed on the host", "path", raw, "pid", pid, "mnt_id", mnt.key.id)
+		r.log.Debug("event path not placed on the host", "path", raw, "pid", pid, "mnt_id", mount.id)
 	}
 	return path
 }
 
-// mountOf must run before fd is closed: the legacy id is read from it lazily.
-func mountOf(fd int) (eventMount, bool) {
-	legacy := func() (uint64, bool) { return statxMountID(fd, unix.STATX_MNT_ID) }
+func mountOf(fd int) (mountKey, bool) {
 	if id, ok := statxMountID(fd, unix.STATX_MNT_ID_UNIQUE); ok {
-		return eventMount{key: mountKey{id: id, unique: true}, legacy: legacy}, true
+		return mountKey{id: id, unique: true}, true
 	}
-	id, ok := legacy()
-	if !ok {
-		return eventMount{}, false
-	}
-	return eventMount{key: mountKey{id: id}, legacy: func() (uint64, bool) { return id, true }}, true
+	id, ok := statxMountID(fd, unix.STATX_MNT_ID)
+	return mountKey{id: id}, ok
 }
 
 func statxMountID(fd, mask int) (uint64, bool) {
@@ -264,21 +300,6 @@ func statxMountID(fd, mask int) (uint64, bool) {
 		return 0, false
 	}
 	return stx.Mnt_id, true
-}
-
-// isRepeat coalesces consecutive duplicates before attribution: sequential
-// reads of one file emit a FAN_ACCESS event per read() syscall, which would
-// flood the buffer and hammer /proc during streaming. One event per
-// (pid, path, op) per second keeps the attribution value at a fraction of the
-// volume.
-func (r *Runner) isRepeat(pid int, path, op string, now time.Time) bool {
-	const coalesceWindow = time.Second
-
-	if pid == r.lastPID && path == r.lastPath && op == r.lastOp && now.Sub(r.lastAt) < coalesceWindow {
-		return true
-	}
-	r.lastPID, r.lastPath, r.lastOp, r.lastAt = pid, path, op, now
-	return false
 }
 
 // attributedEvent resolves the process identity behind an event. pid is 0 when

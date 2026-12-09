@@ -39,8 +39,8 @@ const ev = (
 	startedAt,
 	endedAt,
 	activeSeconds: 0,
-	readCount: 3,
-	writeCount: 1,
+	readSeconds: 3,
+	writeSeconds: 1,
 	open: endedAt === null,
 	...over,
 });

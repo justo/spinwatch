@@ -15,8 +15,8 @@ function row(p: Partial<ProcessGroupItem>): ProcessGroupItem {
 		last_seen: 1_700_000_000,
 		wakes: 0,
 		sessions: 0,
-		reads: 0,
-		writes: 0,
+		read_seconds: 0,
+		write_seconds: 0,
 		pools: [],
 		programs: [],
 		...p,
@@ -102,6 +102,46 @@ describe('Processes page', () => {
 		expect(names()[0]).toBe('middlewared');
 		await user.click(screen.getByRole('button', { name: /Recognised as/ }));
 		expect(names()[0]).toBe('middlewared');
+	});
+
+	test('shows read and write activity as durations, sortable and explained', async () => {
+		vi.spyOn(api, 'listProcessGroups').mockResolvedValue([
+			row({ name: 'rsync', read_seconds: 45, write_seconds: 11_100 }),
+			row({ name: 'smbd', read_seconds: 720 }),
+		]);
+		render(
+			<MemoryRouter>
+				<Processes />
+			</MemoryRouter>,
+		);
+		await screen.findByRole('link', { name: 'rsync' });
+		expect(screen.getByRole('cell', { name: '45s' })).toBeInTheDocument();
+		expect(screen.getByRole('cell', { name: '3h 05m' })).toBeInTheDocument();
+		const user = userEvent.setup();
+
+		await user.click(screen.getByRole('button', { name: /^Read activity/ }));
+		expect(names()).toEqual(['smbd', 'rsync']);
+		await user.click(screen.getByRole('button', { name: /^Write activity/ }));
+		expect(names()).toEqual(['rsync', 'smbd']);
+
+		await user.click(screen.getByRole('button', { name: 'About read activity' }));
+		expect(screen.getByRole('dialog', { name: 'read activity' })).toHaveTextContent(
+			"How long this process was seen reading files on a pool, in whole seconds; each pool counts separately. Several processes of the same program running at once count once. It's time, not data volume: reads served from the ZFS cache count too.",
+		);
+		expect(names()).toEqual(['rsync', 'smbd']);
+	});
+
+	test('the write explanation leaves out the cached-reads clause', async () => {
+		vi.spyOn(api, 'listProcessGroups').mockResolvedValue(ROWS);
+		render(
+			<MemoryRouter>
+				<Processes />
+			</MemoryRouter>,
+		);
+		await userEvent.click(await screen.findByRole('button', { name: 'About write activity' }));
+		const dialog = screen.getByRole('dialog', { name: 'write activity' });
+		expect(dialog).toHaveTextContent('seen writing files');
+		expect(dialog).not.toHaveTextContent('ZFS cache');
 	});
 });
 

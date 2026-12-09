@@ -76,6 +76,6 @@ describe('pool scoping', () => {
 		expect(attrs).toHaveLength(1);
 		expect(attrs[0]!.dataset).toBe('tank/shared');
 		expect(attrs[0]!.first_event_at).toBe(WAKE_UNIX - 2);
-		expect(attrs[0]!.write_count).toBe(1);
+		expect(attrs[0]!.write_seconds).toBe(1);
 	});
 });

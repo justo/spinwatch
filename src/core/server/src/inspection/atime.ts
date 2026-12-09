@@ -67,7 +67,7 @@ function readOnlyWakes(db: Database, from: number): Map<string, number> {
         FROM wake_events we
         JOIN wake_attributions wa ON wa.wake_event_id = we.id AND wa.is_primary = 1
        WHERE we.woken_at >= ? AND wa.source = 'file' AND wa.dataset IS NOT NULL
-         AND wa.read_count > 0 AND wa.write_count = 0
+         AND wa.read_seconds > 0 AND wa.write_seconds = 0
        GROUP BY wa.dataset
     `)
 		.all(from) as { dataset: string; n: number }[];

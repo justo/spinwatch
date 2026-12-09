@@ -43,8 +43,8 @@ export function driveIo(
 				name,
 				identity_id: identityId,
 				active_seconds: 0,
-				reads: 0,
-				writes: 0,
+				read_seconds: 0,
+				write_seconds: 0,
 				sessions: 0,
 				wakes: 0,
 				last_seen: null,
@@ -70,7 +70,7 @@ export function driveIo(
 		else memberships.push(row);
 	}
 	const hours = db.prepare(`
-      SELECT hour_start, proc_key, identity_id, process_name, active_seconds, read_count, write_count, sessions, last_at
+      SELECT hour_start, proc_key, identity_id, process_name, active_seconds, read_seconds, write_seconds, sessions, last_at
         FROM io_rollup_hourly WHERE pool = ? AND hour_start >= ? AND hour_start < ?`);
 	const spans = db.prepare(`
       SELECT kind, started_at, COALESCE(ended_at, last_seen_at) AS ended_at
@@ -84,8 +84,8 @@ export function driveIo(
 			identity_id: number | null;
 			process_name: string;
 			active_seconds: number;
-			read_count: number;
-			write_count: number;
+			read_seconds: number;
+			write_seconds: number;
 			sessions: number;
 			last_at: number;
 		}>;
@@ -102,8 +102,8 @@ export function driveIo(
 			}
 			const share = (stop - start) / span;
 			p.active_seconds += r.active_seconds * share;
-			p.reads += r.read_count * share;
-			p.writes += r.write_count * share;
+			p.read_seconds += r.read_seconds * share;
+			p.write_seconds += r.write_seconds * share;
 			if (r.hour_start >= membership.from) p.sessions += r.sessions;
 			p.last_seen = Math.max(p.last_seen ?? 0, Math.min(r.last_at, stop));
 			for (let b = binOf(edges, start); b < nBins && edges[b]! < stop; b++) {
@@ -151,8 +151,8 @@ export function driveIo(
 		.map(({ nameAt: _, ...p }) => ({
 			...p,
 			active_seconds: Math.round(p.active_seconds),
-			reads: Math.round(p.reads),
-			writes: Math.round(p.writes),
+			read_seconds: Math.round(p.read_seconds),
+			write_seconds: Math.round(p.write_seconds),
 			bins: p.bins.map(Math.round),
 		}))
 		.sort((a, b) => b.wakes - a.wakes || b.active_seconds - a.active_seconds || a.name.localeCompare(b.name));

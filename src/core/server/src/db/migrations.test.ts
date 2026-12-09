@@ -322,3 +322,53 @@ describe('migration 12: recompute tiers (#396)', () => {
 		]);
 	});
 });
+
+describe('migration 30: activity in seconds (#646)', () => {
+	test('renames the counts, drops session history and clears wake causes’ counts', () => {
+		const db = new Database(':memory:');
+		db.exec('PRAGMA foreign_keys = ON');
+		runMigrations(
+			db,
+			migrations.filter(m => m.id < 30),
+		);
+		db.prepare("INSERT INTO wake_events (id, pool, woken_at) VALUES (1, 'tank', 100)").run();
+		db.prepare(
+			`INSERT INTO wake_attributions (id, wake_event_id, process_name, pool, read_count, write_count, first_event_at, last_event_at, is_primary)
+       VALUES (7, 1, 'rsync', 'tank', 4000, 12, 90, 99, 1)`,
+		).run();
+		db.prepare(
+			`INSERT INTO io_sessions (process_name, pool, started_at, ended_at, read_count, write_count, active_seconds)
+       VALUES ('rsync', 'tank', 90, 99, 4000, 12, 9)`,
+		).run();
+		db.prepare(
+			`INSERT INTO io_rollup_hourly (pool, hour_start, proc_key, process_name, active_seconds, read_count, write_count)
+       VALUES ('tank', 0, 'n:rsync', 'rsync', 9, 4000, 12)`,
+		).run();
+
+		runMigrations(db);
+
+		for (const table of ['wake_attributions', 'io_sessions', 'io_rollup_hourly']) {
+			expect([table, hasColumn(db, table, 'read_seconds'), hasColumn(db, table, 'write_seconds')]).toEqual([
+				table,
+				true,
+				true,
+			]);
+			expect([table, hasColumn(db, table, 'read_count'), hasColumn(db, table, 'write_count')]).toEqual([
+				table,
+				false,
+				false,
+			]);
+		}
+		expect(db.prepare('SELECT COUNT(*) AS n FROM io_sessions').get()).toEqual({ n: 0 });
+		expect(db.prepare('SELECT COUNT(*) AS n FROM io_rollup_hourly').get()).toEqual({ n: 0 });
+		expect(
+			db.prepare('SELECT id, process_name, read_seconds, write_seconds, is_primary FROM wake_attributions').all(),
+		).toEqual([{ id: 7, process_name: 'rsync', read_seconds: 0, write_seconds: 0, is_primary: 1 }]);
+	});
+
+	test('is a no-op on columns already renamed', () => {
+		const db = openMemoryDb();
+		expect(() => migrations.find(m => m.id === 30)!.up(db)).not.toThrow();
+		expect(hasColumn(db, 'io_sessions', 'read_seconds')).toBe(true);
+	});
+});

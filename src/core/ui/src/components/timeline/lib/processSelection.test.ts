@@ -35,8 +35,8 @@ function ev(id: number, identityId: number | null): TimelineProcessEvent {
 		startedAt: 0,
 		endedAt: 100,
 		activeSeconds: 100,
-		readCount: 0,
-		writeCount: 0,
+		readSeconds: 0,
+		writeSeconds: 0,
 		open: false,
 	};
 }
@@ -85,21 +85,21 @@ describe('sessionFromDatum', () => {
 	}
 
 	test('carries one session verbatim', () => {
-		const span = sessionFromDatum(run(1, { startedAt: 1000, endedAt: 5000, readCount: 12, writeCount: 3 }));
-		expect(span).toMatchObject({ count: 1, startedAt: 1000, endedAt: 5000, readCount: 12, writeCount: 3 });
+		const span = sessionFromDatum(run(1, { startedAt: 1000, endedAt: 5000, readSeconds: 12, writeSeconds: 3 }));
+		expect(span).toMatchObject({ count: 1, startedAt: 1000, endedAt: 5000, readSeconds: 12, writeSeconds: 3 });
 	});
 
 	test('a cluster sums its runs and spans their extent', () => {
 		const span = sessionFromDatum([
-			run(1, { startedAt: 1000, endedAt: 2000, readCount: 5, writeCount: 1, activeSeconds: 1 }),
-			run(2, { startedAt: 3000, endedAt: 4000, readCount: 7, writeCount: 2, activeSeconds: 1 }),
+			run(1, { startedAt: 1000, endedAt: 2000, readSeconds: 5, writeSeconds: 1, activeSeconds: 1 }),
+			run(2, { startedAt: 3000, endedAt: 4000, readSeconds: 7, writeSeconds: 2, activeSeconds: 1 }),
 		]);
 		expect(span).toMatchObject({
 			count: 2,
 			startedAt: 1000,
 			endedAt: 4000,
-			readCount: 12,
-			writeCount: 3,
+			readSeconds: 12,
+			writeSeconds: 3,
 			activeSeconds: 2,
 		});
 	});

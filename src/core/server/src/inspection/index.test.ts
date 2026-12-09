@@ -119,7 +119,7 @@ describe('buildSleepInspection', () => {
 		const primary = (name: string, source: string, at: number) => {
 			const id = db.prepare("INSERT INTO wake_events (woken_at, pool) VALUES (?, 'tank')").run(at).lastInsertRowid;
 			db.prepare(
-				`INSERT INTO wake_attributions (wake_event_id, process_name, pool, write_count, read_count, first_event_at,
+				`INSERT INTO wake_attributions (wake_event_id, process_name, pool, write_seconds, read_seconds, first_event_at,
                                         last_event_at, source, is_primary)
          VALUES (?, ?, 'tank', 0, 0, ?, ?, ?, 1)`,
 			).run(id, name, at - 5, at - 1, source);
@@ -157,7 +157,7 @@ describe('buildSleepInspection', () => {
 		function wake(db: Db, dataset: string, reads: number, writes: number, at = NOW - H) {
 			const id = db.prepare("INSERT INTO wake_events (woken_at, pool) VALUES (?, 'tank')").run(at).lastInsertRowid;
 			db.prepare(
-				`INSERT INTO wake_attributions (wake_event_id, process_name, pool, write_count, read_count, first_event_at,
+				`INSERT INTO wake_attributions (wake_event_id, process_name, pool, write_seconds, read_seconds, first_event_at,
                                         last_event_at, source, dataset, is_primary)
          VALUES (?, 'plex', 'tank', ?, ?, ?, ?, 'file', ?, 1)`,
 			).run(id, writes, reads, at - 5, at - 1, dataset);

@@ -10,8 +10,8 @@ export type SessionFacts = {
 	identity_id: number | null;
 	started_at: number;
 	ended_at: number;
-	read_count: number;
-	write_count: number;
+	read_seconds: number;
+	write_seconds: number;
 	active_seconds: number;
 };
 
@@ -46,13 +46,13 @@ export function hourShares(from: number, to: number, c: Counts): HourShare[] {
 function add(db: Database, s: SessionFacts, shares: HourShare[], lastAt: number): void {
 	const stmt = db.query(`
     INSERT INTO io_rollup_hourly
-      (pool, hour_start, proc_key, identity_id, process_name, active_seconds, read_count, write_count, sessions, last_at)
+      (pool, hour_start, proc_key, identity_id, process_name, active_seconds, read_seconds, write_seconds, sessions, last_at)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
     ON CONFLICT (pool, hour_start, proc_key) DO UPDATE SET
       process_name   = excluded.process_name,
       active_seconds = active_seconds + excluded.active_seconds,
-      read_count     = read_count + excluded.read_count,
-      write_count    = write_count + excluded.write_count,
+      read_seconds     = read_seconds + excluded.read_seconds,
+      write_seconds    = write_seconds + excluded.write_seconds,
       sessions       = sessions + excluded.sessions,
       last_at        = MAX(last_at, excluded.last_at)`);
 	const key = procKey(s.identity_id, s.process_name);
@@ -74,8 +74,8 @@ function add(db: Database, s: SessionFacts, shares: HourShare[], lastAt: number)
 
 const counts = (s: SessionFacts, sessions: number): Counts => ({
 	active: s.active_seconds,
-	reads: s.read_count,
-	writes: s.write_count,
+	reads: s.read_seconds,
+	writes: s.write_seconds,
 	sessions,
 });
 
@@ -89,8 +89,8 @@ export function addSession(db: Database, s: SessionFacts): void {
 export function addGrowth(db: Database, before: SessionFacts, after: SessionFacts): void {
 	const delta: Counts = {
 		active: Math.max(0, after.active_seconds - before.active_seconds),
-		reads: Math.max(0, after.read_count - before.read_count),
-		writes: Math.max(0, after.write_count - before.write_count),
+		reads: Math.max(0, after.read_seconds - before.read_seconds),
+		writes: Math.max(0, after.write_seconds - before.write_seconds),
 		sessions: 0,
 	};
 	if (!delta.active && !delta.reads && !delta.writes && after.ended_at <= before.ended_at) return;
@@ -100,20 +100,10 @@ export function addGrowth(db: Database, before: SessionFacts, after: SessionFact
 export function storedSession(db: Database, id: number): SessionFacts | null {
 	return db
 		.query(
-			`SELECT pool, process_name, identity_id, started_at, ended_at, read_count, write_count, active_seconds
+			`SELECT pool, process_name, identity_id, started_at, ended_at, read_seconds, write_seconds, active_seconds
          FROM io_sessions WHERE id = ?`,
 		)
 		.get(id) as SessionFacts | null;
-}
-
-export function backfillRollup(db: Database): void {
-	const rows = db
-		.prepare(
-			`SELECT pool, process_name, identity_id, started_at, ended_at, read_count, write_count, active_seconds
-         FROM io_sessions`,
-		)
-		.iterate() as Iterable<SessionFacts>;
-	for (const s of rows) addSession(db, s);
 }
 
 export function pruneRollup(db: Database, cutoff: number): number {

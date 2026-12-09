@@ -27,7 +27,7 @@ describe('buildAttributions (golden)', () => {
 		expect(buildAttributions([], WAKE, 30, 'tank')).toEqual([]);
 	});
 
-	test('groups by identity, tallies reads/writes, stamps pool + confidence', () => {
+	test('groups by identity, counts read/write seconds, stamps pool + confidence', () => {
 		const events: ProbeEvent[] = [
 			ev({
 				process: 'smbd',
@@ -67,8 +67,8 @@ describe('buildAttributions (golden)', () => {
 				container_name: null,
 				pool: 'tank',
 				source: 'file',
-				read_count: 1,
-				write_count: 1,
+				read_seconds: 1,
+				write_seconds: 1,
 				first_event_at: WAKE_UNIX - 5,
 				last_event_at: WAKE_UNIX - 1,
 				confidence: 'high', // last event 1s before wake
@@ -87,8 +87,8 @@ describe('buildAttributions (golden)', () => {
 				container_name: 'jellyfin',
 				pool: 'tank',
 				source: 'file',
-				read_count: 1,
-				write_count: 0,
+				read_seconds: 1,
+				write_seconds: 0,
 				first_event_at: WAKE_UNIX - 20,
 				last_event_at: WAKE_UNIX - 20,
 				confidence: 'medium', // last event 20s before wake, within 30s window
@@ -113,9 +113,21 @@ describe('buildAttributions (golden)', () => {
 			30,
 			null,
 		);
-		expect(attrs[0]?.read_count).toBe(0);
-		expect(attrs[0]?.write_count).toBe(1);
+		expect(attrs[0]?.read_seconds).toBe(0);
+		expect(attrs[0]?.write_seconds).toBe(1);
 		expect(attrs[0]?.pool).toBeNull();
+	});
+
+	test('counts distinct seconds per op, however many PIDs and events fill them (#646)', () => {
+		const events: ProbeEvent[] = [];
+		for (const back of [1, 2, 3, 3, 3]) {
+			for (const pid of [100, 101]) {
+				events.push(ev({ pid, op: 'read', at: new Date((WAKE_UNIX - back) * 1000).toISOString() }));
+			}
+		}
+		events.push(ev({ op: 'write', at: new Date((WAKE_UNIX - 3) * 1000).toISOString() }));
+		const [a] = buildAttributions(events, WAKE, 30, 'tank');
+		expect([a?.read_seconds, a?.write_seconds]).toEqual([3, 1]);
 	});
 });
 

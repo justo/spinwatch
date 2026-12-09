@@ -91,7 +91,7 @@ export function InfoPopover({
 				pos &&
 				createPortal(
 					<div onPointerDown={stop} onPointerMove={stop} onPointerUp={stop} onWheel={stop} onKeyDown={stop}>
-						<div style={{ position: 'fixed', inset: 0, zIndex: 59 }} onClick={close} />
+						<div style={{ position: 'fixed', inset: 0, zIndex: 79 }} onClick={close} />
 						<div
 							ref={dialog}
 							role="dialog"
@@ -104,7 +104,7 @@ export function InfoPopover({
 								else if (e.key === 'Tab') e.preventDefault();
 							}}
 							className="sw-info-pop"
-							style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width, maxHeight: pos.maxHeight }}
+							style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width, maxHeight: pos.maxHeight, zIndex: 80 }}
 						>
 							{children}
 						</div>

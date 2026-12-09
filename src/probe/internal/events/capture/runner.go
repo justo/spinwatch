@@ -62,12 +62,9 @@ type Runner struct {
 	// hostPaths is only touched by processEvents on the Run goroutine.
 	hostPaths *hostPaths
 
-	// Coalescing state — only touched by processEvents on the Run goroutine,
-	// so no locking is needed.
-	lastPID  int
-	lastPath string
-	lastOp   string
-	lastAt   time.Time
+	// coalesce is only touched by processEvents on the Run goroutine.
+	coalesce coalescer
+	now      func() time.Time
 }
 
 // NewRunner creates a Runner. mountTable is the startup-discovered
@@ -91,6 +88,7 @@ func NewRunner(buf *events.Buffer, mountTable map[string]string, rediscover func
 		mountinfoPath:     defaultMountinfoPath,
 		resync:            make(chan struct{}, 1),
 		hostPaths:         newHostPaths(),
+		now:               time.Now,
 	}
 	r.setMountTable(mountTable)
 	return r

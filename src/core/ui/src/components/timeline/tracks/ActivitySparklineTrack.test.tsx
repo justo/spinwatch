@@ -22,8 +22,8 @@ const ev = (id: number, startedAt: number, endedAt: number | null): TimelineProc
 	startedAt,
 	endedAt,
 	activeSeconds: 0,
-	readCount: 0,
-	writeCount: 0,
+	readSeconds: 0,
+	writeSeconds: 0,
 	open: endedAt === null,
 });
 

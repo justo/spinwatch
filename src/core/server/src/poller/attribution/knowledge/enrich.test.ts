@@ -75,7 +75,7 @@ describe('grouping consequences', () => {
 		]);
 		expect(groups).toHaveLength(1);
 		expect(groups[0]!.process_name).toBe('middlewared');
-		expect(groups[0]!.readCount).toBe(2);
+		expect(groups[0]!.readSeconds).toBe(1);
 	});
 
 	test('a recognised program stays distinct from an unrecognised one', () => {

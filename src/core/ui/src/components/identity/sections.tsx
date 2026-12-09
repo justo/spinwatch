@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { IdentityDetail, KbGuidance } from '../../api';
 import { fmtDatetime } from '../../hooks/useTimeFormat';
 import { fmtDur } from '../timeline/lib/format';
+import { ActivityInfo } from './ActivityInfo';
 import { containerIdentityLabel, systemdUnitLabel } from '@spinwatch/shared';
 
 // What both identity surfaces render — the slide-in, which shows one detected
@@ -280,15 +281,16 @@ export function LifetimeActivity({
 					<span>wakes caused</span>
 				</div>
 				<div>
-					<b>{activity.reads.toLocaleString()}</b>
-					{/* "read events", not "reads": these count fanotify events, which the
-					    probe coalesces to one per (pid, path, op) per second. Naming the
-					    unit stops the figure being read as bytes or as a file count. */}
-					<span>read events</span>
+					<b>{fmtDur(activity.read_seconds * 1000)}</b>
+					<span>
+						read activity <ActivityInfo op="read" />
+					</span>
 				</div>
 				<div>
-					<b>{activity.writes.toLocaleString()}</b>
-					<span>write events</span>
+					<b>{fmtDur(activity.write_seconds * 1000)}</b>
+					<span>
+						write activity <ActivityInfo op="write" />
+					</span>
 				</div>
 			</div>
 			{/* Said out loud because a figure that silently meant "the last 24h"

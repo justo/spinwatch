@@ -29,8 +29,8 @@ const ev = (id: number, startedAt: number, endedAt: number | null, over: Partial
 		startedAt,
 		endedAt,
 		activeSeconds: 0,
-		readCount: 10,
-		writeCount: 2,
+		readSeconds: 10,
+		writeSeconds: 2,
 		open: endedAt === null,
 		...over,
 	}) satisfies TimelineProcessEvent;
@@ -164,8 +164,8 @@ describe('summarizeCluster', () => {
 			{ name: 'smbd', rawName: null, count: 2, woke: false },
 			{ name: 'restic', rawName: null, count: 1, woke: false },
 		]);
-		expect(s.reads).toBe(30);
-		expect(s.writes).toBe(6);
+		expect(s.readSeconds).toBe(30);
+		expect(s.writeSeconds).toBe(6);
 	});
 
 	it('carries the captured comm when the group agrees on it', () => {

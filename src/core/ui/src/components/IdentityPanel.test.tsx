@@ -50,8 +50,8 @@ function detail(p: Partial<IdentityDetail> = {}): IdentityDetail {
 		activity: {
 			sessions: 12,
 			wakes: 3,
-			reads: 100,
-			writes: 4,
+			read_seconds: 100,
+			write_seconds: 4,
 			pools: ['tank'],
 			firstActivityAt: 1_770_000_000,
 			lastActivityAt: 1_770_003_600,
@@ -79,8 +79,8 @@ function span(p: Partial<SessionSpan> = {}): SessionSpan {
 		startedAt: 1_770_000_000_000,
 		endedAt: 1_770_000_600_000,
 		activeSeconds: 240,
-		readCount: 18,
-		writeCount: 2,
+		readSeconds: 18,
+		writeSeconds: 2,
 		wokeDisk: false,
 		pool: 'tank',
 		dataset: 'tank/apps',
@@ -138,11 +138,27 @@ describe('IdentityPanel', () => {
 	test('leads with the event that was clicked', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
-		openBar(span({ readCount: 18, writeCount: 2 }));
+		openBar(span({ readSeconds: 18, writeSeconds: 2 }));
 
 		await waitFor(() => expect(screen.getByTestId('event-stats')).toBeInTheDocument());
-		expect(screen.getByText('18')).toBeInTheDocument();
+		expect(screen.getByText('18s')).toBeInTheDocument();
+		expect(screen.getByText('2s')).toBeInTheDocument();
+		expect(screen.getByText('read activity')).toBeInTheDocument();
+		expect(screen.getByText('write activity')).toBeInTheDocument();
 		expect(screen.getByTestId('detail-scope')).toHaveTextContent('EVENT');
+	});
+
+	test('Escape dismisses the activity explanation and leaves the panel open', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		openBar();
+
+		await userEvent.click(await screen.findByRole('button', { name: 'About read activity' }));
+		expect(await screen.findByRole('dialog', { name: 'read activity' })).toHaveFocus();
+		await userEvent.keyboard('{Escape}');
+
+		expect(screen.queryByRole('dialog', { name: 'read activity' })).toBeNull();
+		expect(screen.getByTestId('identity-panel')).toHaveClass('is-open');
 	});
 
 	test('labels a cluster’s activity as cumulative rather than elapsed active time', async () => {
@@ -152,7 +168,7 @@ describe('IdentityPanel', () => {
 
 		await waitFor(() => expect(screen.getByText('cumulative active')).toBeInTheDocument());
 		expect(screen.getByTestId('event-stats')).toHaveTextContent('18s');
-		expect(screen.getByText(/simultaneous activity on different datasets counts once per dataset/)).toBeInTheDocument();
+		expect(screen.getByText(/Times are summed across events/)).toBeInTheDocument();
 	});
 
 	test("carries none of the cumulative history — that is the page's job", async () => {

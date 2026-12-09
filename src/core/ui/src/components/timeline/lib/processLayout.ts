@@ -189,18 +189,18 @@ export interface ClusterSummary {
 	count: number;
 	/** Distinct process names, wakers first, then busiest. */
 	processes: { name: string; rawName: string | null; count: number; woke: boolean }[];
-	reads: number;
-	writes: number;
+	readSeconds: number;
+	writeSeconds: number;
 }
 
-// Roll a cluster up for its tooltip: what ran, how often, and the IO totals. The
+// Roll a cluster up for its tooltip: what ran, how often, and the activity totals. The
 // list is capped by the caller — this returns all of it, sorted. Maintenance is
 // pinned to its own lanes, but is filtered defensively all the same.
 export function summarizeCluster(bars: TimelineBar[]): ClusterSummary {
 	const items = bars.filter(b => !isMaintenanceBar(b)) as Exclude<TimelineBar, TimelineMaintenanceEvent>[];
 	const byName = new Map<string, { count: number; rawName: string | null; woke: boolean }>();
-	let reads = 0;
-	let writes = 0;
+	let readSeconds = 0;
+	let writeSeconds = 0;
 	for (const it of items) {
 		const name = isCauseBar(it) ? it.name : it.process;
 		const rawName = isProcessBar(it) ? it.rawProcess : null;
@@ -216,8 +216,8 @@ export function summarizeCluster(bars: TimelineBar[]): ClusterSummary {
 			byName.set(name, { count: 1, rawName, woke: !!it.wokeDisk });
 		}
 		if (isProcessBar(it)) {
-			reads += it.readCount;
-			writes += it.writeCount;
+			readSeconds += it.readSeconds;
+			writeSeconds += it.writeSeconds;
 		}
 	}
 	return {
@@ -225,8 +225,8 @@ export function summarizeCluster(bars: TimelineBar[]): ClusterSummary {
 		processes: [...byName.entries()]
 			.map(([name, v]) => ({ name, rawName: v.rawName, count: v.count, woke: v.woke }))
 			.sort((a, b) => Number(b.woke) - Number(a.woke) || b.count - a.count || a.name.localeCompare(b.name)),
-		reads,
-		writes,
+		readSeconds,
+		writeSeconds,
 	};
 }
 
