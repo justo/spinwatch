@@ -57,7 +57,7 @@ export function observeBusy(ctx: AlertContext, all = false): BusyObservations {
 	const monitored = monitoredPools(ctx.db);
 	const systemDataset = systemDatasetPools(ctx);
 	if (!all && !recording) return { recording, monitored, systemDataset, identities: [] };
-	const identities = busyIdentities(ctx.db, ctx.now - WINDOW_SECONDS, ctx.now)
+	const identities = busyIdentities(ctx.db, ctx.now - WINDOW_SECONDS, ctx.now, ctx.config.capture_backend === 'ebpf')
 		.filter(b => monitored.has(b.pool))
 		.map(b => {
 			const share = b.seconds / WINDOW_SECONDS;
@@ -145,18 +145,22 @@ export const poolAppDataRule: AlertRule = {
 export type BusyIdentity = { pool: string; identity: string; isContainer: boolean; seconds: number; end: number };
 
 // Each identity's io_sessions intervals, unioned and clipped to [from, to).
-export function busyIdentities(db: Database, from: number, to: number): BusyIdentity[] {
+export function busyIdentities(db: Database, from: number, to: number, ebpf = false): BusyIdentity[] {
 	const rows = db
-		.prepare(`
+		.prepare(
+			ebpf
+				? AWAKE_IO
+				: `
       SELECT pool,
              COALESCE(NULLIF(container_name, ''), process_name) AS identity,
              MAX(container_name != '') AS is_container,
              started_at, ended_at
       FROM io_sessions
-      WHERE ended_at > ? AND started_at < ? AND pool != ''
+      WHERE ended_at > ?1 AND started_at < ?2 AND pool != '' AND capture_kind = 'fanotify'
       GROUP BY pool, identity, started_at, ended_at
       ORDER BY pool, identity, started_at
-    `)
+    `,
+		)
 		.all(from, to) as {
 		pool: string;
 		identity: string;
@@ -188,3 +192,38 @@ export function busyIdentities(db: Database, from: number, to: number): BusyIden
 	}
 	return [...busy.values()];
 }
+
+// The awake second may also contain the wake cause. Start with the first
+// whole second after the observation and stop at standby or loss of power state.
+const AWAKE_IO = `
+  WITH starting_states AS (
+    SELECT s.* FROM disks d
+      JOIN disk_states s ON s.disk_id = d.id AND s.recorded_at >= ?1 AND s.recorded_at < ?2
+    UNION ALL
+    SELECT s.* FROM disks d JOIN disk_states s ON s.id = (
+      SELECT id FROM disk_states WHERE disk_id = d.id AND recorded_at < ?1
+       ORDER BY recorded_at DESC, id DESC LIMIT 1
+    )
+  ), awake AS (
+    SELECT p.pool, started.recorded_at + 1 AS lo,
+           MIN(?2, COALESCE(p.left_at, ?2), COALESCE(d.last_seen_at + 1, ?2), COALESCE(ended.recorded_at, ?2)) AS hi
+      FROM starting_states started
+      JOIN disks d ON d.id = started.disk_id
+      JOIN pool_memberships p ON p.disk_id = d.id AND p.pool != ''
+        AND p.joined_at <= started.recorded_at AND (p.left_at IS NULL OR p.left_at > started.recorded_at)
+      LEFT JOIN disk_states ended ON ended.id = (
+        SELECT id FROM disk_states
+         WHERE disk_id = d.id AND (recorded_at, id) > (started.recorded_at, started.id)
+           AND (tier NOT IN ('spinning', 'low_power') OR checked_at IS NULL)
+         ORDER BY recorded_at, id LIMIT 1
+      )
+     WHERE started.checked_at IS NOT NULL AND started.tier IN ('spinning', 'low_power')
+  )
+  SELECT s.pool, COALESCE(NULLIF(s.container_name, ''), s.process_name) AS identity,
+         s.container_name != '' AS is_container,
+         MAX(s.started_at, a.lo) AS started_at, MIN(s.ended_at + 1, a.hi) AS ended_at
+    FROM io_sessions s
+    JOIN awake a ON a.pool = s.pool AND s.started_at < a.hi AND s.ended_at >= a.lo
+   WHERE s.capture_kind = 'ebpf_io' AND s.ended_at >= ?1 AND s.started_at < ?2 AND a.hi > a.lo
+   ORDER BY s.pool, identity, started_at
+`;

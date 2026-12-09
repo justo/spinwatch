@@ -11,7 +11,7 @@ const MAX_WAKE_DISKS = 64;
 const MAX_CAUSES = 12;
 const MAX_SESSIONS = 100;
 const CONFIDENCE = ['high', 'medium', 'low', 'unknown'] as const;
-const SOURCES = ['file', ...CAUSE_SOURCES] as const;
+const SOURCES = ['file', 'disk_read', ...CAUSE_SOURCES] as const;
 const RELATIONS = ['tie', 'flush'] as const;
 export const ACTIVITY_ENUMS = [...CONFIDENCE, ...SOURCES, ...RELATIONS] as const;
 
@@ -100,7 +100,7 @@ export function collectDiagnosticActivity(db: Database, alias: DiagnosticAlias, 
 		.query<SessionRow, [number, number, number]>(
 			`SELECT pool, dataset, identity_id, started_at, ended_at, read_count, write_count,
 			        sample_count, active_seconds, open
-			 FROM io_sessions WHERE ended_at BETWEEN ? AND ? ORDER BY ended_at DESC, id DESC LIMIT ?`,
+			 FROM io_sessions WHERE capture_kind <> 'ebpf_io' AND ended_at BETWEEN ? AND ? ORDER BY ended_at DESC, id DESC LIMIT ?`,
 		)
 		.all(since, now, MAX_SESSIONS + 1);
 

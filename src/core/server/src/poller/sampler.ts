@@ -11,15 +11,16 @@
 // true); when switched off it does nothing but a cheap periodic config check.
 
 import type { Database } from 'bun:sqlite';
-import { ProbeHttpError, type ProbeClient, type ProbeEvent } from './probe-client';
+import { ProbeHttpError, type IoCaptureResult, type ProbeClient, type ProbeEvent } from './probe-client';
 import { errString, failureLatch, type Logger } from '../log';
 import type { PipelineContext, EnrichedEvent } from './attribution/pipeline';
 import { normalize } from './attribution/stages/normalize';
 import { enrich } from './attribution/stages/enrich';
 import { group } from './attribution/stages/group';
 import { SessionTable, type PoolGroup } from './sessions';
-import { flushIoSessions, getConfig } from '../db';
+import { flushIoSessions, getConfig, type IoSession } from '../db';
 import { disabledPools } from '../db/queries/poolMonitoring';
+import { buildCaptureGroups, CaptureSessions } from './capture-sessions';
 
 export type ContinuousConfig = {
 	enabled: boolean;
@@ -87,6 +88,7 @@ export type SamplerOptions = {
 	signal: AbortSignal;
 	watchPaths: () => string[];
 	mountTable: () => Record<string, string>;
+	backend?: () => 'ebpf' | 'fanotify';
 	log: Logger;
 };
 
@@ -100,6 +102,34 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 	let table: SessionTable | null = null;
 	let cursor = 0;
 	let dropped = 0;
+	let lastThroughMs = 0;
+	let backend: 'ebpf' | 'fanotify' | undefined;
+	let captureSessions = new CaptureSessions();
+	const pending = new Set<IoSession>();
+	const kstatFailure = failureLatch(log, {
+		failing: 'continuous TXG lookup failed; will retry',
+		recovered: 'continuous TXG lookup answering again',
+	});
+	const activeBackend = () => opts.backend?.() ?? 'fanotify';
+	const drain = async (mode: 'ebpf' | 'fanotify', since: number) => {
+		if (mode === 'fanotify') {
+			const result = await probe.eventsDrain(since, opts.watchPaths(), signal);
+			return { ...result, capture: null };
+		}
+		const result: IoCaptureResult = await probe.ioDrain(since, signal);
+		if (!Array.isArray(result.rows) || !Array.isArray(result.gaps) || !Number.isSafeInteger(result.next_seq)) {
+			throw new Error('Missing eBPF drain data');
+		}
+		return { ...result, events: [], capture: result };
+	};
+	const flushPending = (final = false) => {
+		try {
+			flushIoSessions(db, [...pending]);
+			pending.clear();
+		} catch (e) {
+			log.warn(final ? 'io_sessions final flush failed' : 'io_sessions flush failed', { err: errString(e) });
+		}
+	};
 	const drainFailure = failureLatch(log, {
 		failing: 'continuous drain failed; will retry',
 		recovered: 'continuous drain answering again',
@@ -120,15 +150,12 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 	// table. Used when the feature is toggled off and on graceful stop, so no
 	// session is left dangling open in memory.
 	const finalizeLive = () => {
-		if (!table) return;
-		const closed = table.finalizeAll();
-		try {
-			flushIoSessions(db, closed);
-		} catch (e) {
-			log.warn('io_sessions final flush failed', { err: errString(e) });
-		}
+		for (const row of table?.finalizeAll() ?? []) pending.add(row);
+		if (pending.size > 0) flushPending(true);
 		table = null;
 		cursor = 0;
+		lastThroughMs = 0;
+		captureSessions = new CaptureSessions();
 	};
 
 	const schedule = (ms: number) => {
@@ -150,14 +177,15 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 	const step = async () => {
 		if (stopped) return;
 		const cfg = readContinuousConfig(db);
+		const mode = activeBackend();
+		if (backend !== mode) {
+			finalizeLive();
+			backend = mode;
+		}
 
 		if (!cfg.enabled) {
-			if (table) {
-				log.info('continuous attribution disabled; finalizing sessions', {
-					open: table.openCount(),
-				});
-				finalizeLive();
-			}
+			if (table) log.info('continuous attribution disabled; finalizing sessions', { open: table.openCount() });
+			if (table || pending.size > 0) finalizeLive();
 			schedule(DISABLED_POLL_MS);
 			return;
 		}
@@ -167,10 +195,12 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		// from "on" forward rather than replaying the whole ring buffer at once.
 		if (!table) {
 			try {
-				const primed = await probe.eventsDrain(0, opts.watchPaths(), signal);
+				const primed = await drain(mode, 0);
+				if (stopped) return;
 				drainFailure.ok();
 				cursor = primed.next_seq;
 				dropped = primed.dropped;
+				lastThroughMs = primed.capture?.through_ms ?? 0;
 			} catch (e) {
 				drainFailed(e);
 				schedule(cfg.sampleIntervalSeconds * 1_000);
@@ -189,14 +219,28 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		// Steady state: drain new events, sessionize, flush only what changed.
 		let result;
 		try {
-			result = await probe.eventsDrain(cursor, opts.watchPaths(), signal);
+			result = await drain(mode, cursor);
 		} catch (e) {
 			drainFailed(e);
 			schedule(cfg.sampleIntervalSeconds * 1_000);
 			return;
 		}
+		if (stopped) return;
+		if (activeBackend() !== mode) {
+			schedule(cfg.sampleIntervalSeconds * 1_000);
+			return;
+		}
 		drainFailure.ok();
+		if (
+			result.capture?.cursor_reset ||
+			(result.capture && (result.next_seq < cursor || result.capture.through_ms < lastThroughMs))
+		) {
+			finalizeLive();
+			dropped = result.dropped;
+			table = new SessionTable(cfg.sessionGapSeconds, cfg.sampleIntervalSeconds);
+		}
 		cursor = result.next_seq;
+		lastThroughMs = result.capture?.through_ms ?? 0;
 		if (result.dropped > dropped) {
 			log.warn('probe event buffer overflowed; some continuous activity was lost', {
 				dropped: result.dropped,
@@ -207,15 +251,29 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 
 		const nowUnix = Math.floor(Date.now() / 1_000);
 		const disabled = disabledPools(db);
-		const groups = buildPoolGroups(result.events, opts.mountTable()).filter(g => !disabled.has(g.pool));
-		const dirty = table.ingest(groups, nowUnix);
-		if (dirty.length > 0) {
-			try {
-				flushIoSessions(db, dirty);
-			} catch (e) {
-				log.warn('io_sessions flush failed', { err: errString(e) });
-			}
+		const capture = result.capture;
+		const groups = capture
+			? buildCaptureGroups(
+					capture.rows.filter(r => r.kind === 'activity'),
+					capture.gaps,
+				)
+			: buildPoolGroups(result.events, opts.mountTable());
+		if (capture) {
+			const physical = await captureSessions.ingest(capture, probe, signal, e => {
+				if (signal.aborted) return;
+				if (e === undefined) kstatFailure.ok();
+				else kstatFailure.fail(e);
+			});
+			if (stopped) return;
+			for (const row of physical) if (!disabled.has(row.pool)) pending.add(row);
 		}
+		const dirty = table.ingest(
+			groups.filter(g => !disabled.has(g.pool)),
+			nowUnix,
+			capture ? Math.floor(capture.through_ms / 1_000) : 0,
+		);
+		for (const row of dirty) pending.add(row);
+		if (pending.size > 0) flushPending();
 
 		schedule(cfg.sampleIntervalSeconds * 1_000);
 	};

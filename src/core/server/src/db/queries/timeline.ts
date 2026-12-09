@@ -33,6 +33,8 @@ export const sessionCarries = (a: string, s: string) => `
       ${a}.is_primary = 1
       AND ${a}.process_name = ${s}.process_name
       AND ${a}.pool = ${s}.pool
+      AND ${a}.source <> 'disk_read'
+      AND ${s}.capture_kind <> 'ebpf_io'
       AND COALESCE(${a}.dataset, '') = COALESCE(${s}.dataset, '')
       AND COALESCE(${a}.container_id, '') = ${s}.container_id
       AND ${a}.last_event_at >= ${s}.started_at
@@ -67,7 +69,7 @@ export function queryIoSessions(
                     i.container_image, i.compose_project, i.compose_service, ${WOKE_DISK_SQL}
              FROM io_sessions s
              LEFT JOIN attribution_identities i ON i.id = s.identity_id
-            WHERE s.started_at <= ? AND s.ended_at >= ?`;
+            WHERE s.started_at <= ? AND s.ended_at >= ? AND s.capture_kind <> 'ebpf_io'`;
 	const params: (number | string)[] = [opts.to, opts.from];
 	if (opts.pool) {
 		q += ' AND s.pool = ?';

@@ -58,6 +58,7 @@ export interface TimelineProcessEvent {
 	scheduled?: ScheduledMatch | null;
 	/** Drawn from the wake's attribution, as no session carried it — `id` is then an attribution id. */
 	fromWake?: boolean;
+	wakeSource?: 'file' | 'disk_read';
 }
 
 // What every bar on the process track has in common, whatever produced it.

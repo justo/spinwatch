@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/attachments"
+	"github.com/justo/spinwatch/src/probe/internal/iocapture"
 	"github.com/justo/spinwatch/src/probe/internal/placement"
 	"github.com/justo/spinwatch/src/probe/internal/platform"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
@@ -37,7 +38,12 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	devices, _ := s.resolveDevices()
 	slices.Sort(devices)
 	watchPaths := s.watchPathsFn()
-	if watchPaths == nil {
+	var ioStatus iocapture.Status
+	if s.ioCapture != nil {
+		ioStatus = s.ioCapture.Status()
+	}
+	captureActive := ioStatus.Available
+	if watchPaths == nil || captureActive {
 		watchPaths = []string{}
 	}
 	mountTable := map[string]string{}
@@ -62,6 +68,9 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		"placement":         facts,
 		"power_poll":        PowerPollMethod,
 	}
+	if s.ioCapture != nil {
+		body["capture"] = ioStatus
+	}
 	// Core replays its stored level whenever this differs (#400), so a restart
 	// that came back on LOG_LEVEL is corrected on the next tick.
 	if s.logLevel != nil {
@@ -69,7 +78,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		body["log_level_boot"] = LevelName(s.logLevelBoot)
 	}
 	// Absent when this probe cannot compare, which is not "everything reached".
-	if s.poolAccessFn != nil {
+	if s.poolAccessFn != nil && !captureActive {
 		if access := s.poolAccessFn(); access != nil {
 			body["pool_access"] = access
 		}

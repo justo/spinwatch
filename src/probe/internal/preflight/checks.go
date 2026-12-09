@@ -37,9 +37,16 @@ func presenceCheck(spec presenceSpec) Check {
 // deploy.
 func fanotifyCheck(deps Deps) Check {
 	check := Check{Name: "fanotify", Required: "supported"}
+	if deps.FanotifyFallback {
+		check.Required = "for fallback"
+	}
+	failure := StatusFail
+	if deps.FanotifyFallback {
+		failure = StatusWarn
+	}
 	if deps.FanotifySupported == nil {
 		check.Found = "unknown"
-		check.Status = StatusFail
+		check.Status = failure
 		check.Detail = "fanotify support could not be probed"
 		return check
 	}
@@ -49,7 +56,12 @@ func fanotifyCheck(deps Deps) Check {
 		check.Status = StatusOK
 		return check
 	}
-	check.Status = StatusFail
+	check.Status = failure
+	if deps.FanotifyFallback {
+		check.Found = "unavailable"
+		check.Detail = fmt.Sprintf("fanotify_init failed (%v). The probe can use eBPF, but fanotify fallback is unavailable", err)
+		return check
+	}
 	switch {
 	case errors.Is(err, syscall.EPERM), errors.Is(err, syscall.EACCES):
 		check.Found = "denied"

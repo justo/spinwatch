@@ -58,7 +58,8 @@ CREATE TABLE IF NOT EXISTS disk_states (
   disk_id     INTEGER NOT NULL REFERENCES disks(id) ON DELETE CASCADE,
   raw_state   TEXT NOT NULL,  -- verbatim from smctl: "IDLE_A", "STANDBY_Z"
   tier        TEXT NOT NULL CHECK(tier IN ('spinning', 'low_power', 'sleep', 'unreadable')),
-  recorded_at INTEGER NOT NULL
+  recorded_at INTEGER NOT NULL,
+  checked_at  INTEGER  -- reliable eBPF power observation in Unix milliseconds
 );
 CREATE INDEX IF NOT EXISTS idx_disk_states_lookup
   ON disk_states(disk_id, recorded_at DESC);
@@ -88,7 +89,8 @@ CREATE INDEX IF NOT EXISTS idx_vdev_history_lookup
 CREATE TABLE IF NOT EXISTS wake_events (
   id       INTEGER PRIMARY KEY,
   woken_at INTEGER NOT NULL,
-  pool     TEXT NOT NULL DEFAULT ''
+  pool     TEXT NOT NULL DEFAULT '',
+  attribution_status TEXT CHECK(attribution_status IN ('confirmed', 'unavailable', 'unresolved'))
 );
 CREATE INDEX IF NOT EXISTS idx_wake_events_woken
   ON wake_events(woken_at DESC);
@@ -163,7 +165,7 @@ CREATE TABLE IF NOT EXISTS wake_attributions (
   confidence        TEXT NOT NULL DEFAULT 'unknown'
     CHECK(confidence IN ('high', 'medium', 'low', 'unknown')),
   read_count        INTEGER NOT NULL DEFAULT 0,
-  source            TEXT NOT NULL DEFAULT 'file',  -- file | zfs | txg | journal
+  source            TEXT NOT NULL DEFAULT 'file',  -- file | disk_read | zfs | txg | journal
   raw_process_name  TEXT,     -- comm as captured, before enrichment
   enrichment_source TEXT,
   dataset           TEXT,
@@ -198,7 +200,8 @@ CREATE TABLE IF NOT EXISTS io_sessions (
   sample_count   INTEGER NOT NULL DEFAULT 0,
   active_seconds INTEGER NOT NULL DEFAULT 0,
   open           INTEGER NOT NULL DEFAULT 1,
-  identity_id    INTEGER REFERENCES attribution_identities(id)
+  identity_id    INTEGER REFERENCES attribution_identities(id),
+  capture_kind   TEXT NOT NULL DEFAULT 'fanotify' CHECK(capture_kind IN ('fanotify', 'ebpf_activity', 'ebpf_io'))
 );
 CREATE INDEX IF NOT EXISTS idx_io_sessions_pool_started
   ON io_sessions(pool, started_at);

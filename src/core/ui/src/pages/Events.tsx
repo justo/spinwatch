@@ -35,6 +35,10 @@ const CONF_COLOR: Record<string, string> = {
 // Non-file wake sources get a badge so a cause that wasn't a userspace file
 // access is visually distinct. 'file' is the default and shows nothing.
 const SOURCE_BADGE: Record<Exclude<AttributionSource, 'file'>, { label: string; title: string }> = {
+	disk_read: {
+		label: 'READ MISS',
+		title: 'Observed a ZFS read miss on this pool',
+	},
 	zfs: {
 		label: 'ZFS',
 		title: 'Detected from ZFS pool maintenance (scrub/resilver/trim), not a file access',
@@ -90,7 +94,11 @@ function ProcessLink({
 	children: ReactNode;
 }) {
 	const to =
-		identityId != null ? processPath(identityId) : source && source !== 'file' && name ? causePath(source, name) : null;
+		identityId != null
+			? processPath(identityId)
+			: source && source !== 'file' && source !== 'disk_read' && name
+				? causePath(source, name)
+				: null;
 	if (to === null) return <>{children}</>;
 	return (
 		<Link
@@ -379,6 +387,16 @@ export default function Events() {
 		setKnownPools(prev => (prev.length === poolChoices.length ? prev : poolChoices));
 	}, [poolChoices]);
 
+	const loadAttributions = useCallback(async (id: number) => {
+		setAttrErrors(prev => ({ ...prev, [id]: false }));
+		try {
+			const rows = await api.getEventAttributions(id);
+			setAttrCache(prev => ({ ...prev, [id]: rows }));
+		} catch {
+			setAttrErrors(prev => ({ ...prev, [id]: true }));
+		}
+	}, []);
+
 	// The SSE payload lacks the process link and scheduled line, so the row is
 	// shown at once and then replaced by the full one (#528).
 	// A wake that arrived before this page mounted is in the initial fetch already.
@@ -386,9 +404,10 @@ export default function Events() {
 	useEffect(() => {
 		if (latestWake === null || latestWake === wakeAtMount.current) return;
 		if (poolRef.current && latestWake.pool !== poolRef.current) return;
+		if (latestWake.attribution_updated) void loadAttributions(latestWake.id);
 		setEvents(prev => (prev.some(w => w.id === latestWake.id) ? prev : [latestWake, ...prev]));
 		load();
-	}, [latestWake, load]);
+	}, [latestWake, load, loadAttributions]);
 
 	function toggle(id: number) {
 		setExpanded(prev => {
@@ -401,16 +420,6 @@ export default function Events() {
 			return next;
 		});
 		if (!expanded.has(id) && !attrCache[id]) void loadAttributions(id);
-	}
-
-	async function loadAttributions(id: number) {
-		setAttrErrors(prev => ({ ...prev, [id]: false }));
-		try {
-			const rows = await api.getEventAttributions(id);
-			setAttrCache(prev => ({ ...prev, [id]: rows }));
-		} catch {
-			setAttrErrors(prev => ({ ...prev, [id]: true }));
-		}
 	}
 
 	return (
@@ -506,7 +515,13 @@ export default function Events() {
 															{e.waker_process}
 														</ProcessLink>
 													) : (
-														<span style={{ color: 'var(--color-muted)' }}>—</span>
+														<span style={{ color: 'var(--color-muted)' }}>
+															{e.attribution_status === 'unavailable'
+																? 'Attribution unavailable'
+																: e.attribution_status === 'unresolved'
+																	? 'Cause unresolved'
+																	: '—'}
+														</span>
 													)}
 													{e.attribution_source && <SourceBadge source={e.attribution_source} />}
 													<TiedLine ties={e.waker_ties} />

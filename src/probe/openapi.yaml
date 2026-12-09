@@ -57,8 +57,9 @@ paths:
           required: false
           description: |
             Comma-separated pools the operator switched off in core (#143).
-            Their drives are omitted and sent nothing. Like `epc_max_age`, the
-            caller owns the setting and sends it per request.
+            Their drives are omitted and sent nothing, and their pools are
+            excluded from capture. Like `epc_max_age`, the caller owns the
+            setting and sends it per request.
           schema:
             type: string
             example: pool2,boot-pool
@@ -317,6 +318,54 @@ paths:
                 oneOf:
                   - $ref: "#/components/schemas/UnmetDependencies"
                   - $ref: "#/components/schemas/DiscoveryPending"
+
+  /io/query:
+    get:
+      operationId: queryIOCapture
+      summary: Query captured I/O rows by wall time
+      description: Returns retained rows whose intervals overlap the inclusive query range.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Start of the query window in Unix milliseconds.
+          schema: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        - name: to
+          in: query
+          required: true
+          description: End in Unix milliseconds, at or after from.
+          schema: { type: integer, minimum: 0, maximum: 9007199254740991 }
+      responses:
+        "200":
+          $ref: "#/components/responses/IOCaptureFeed"
+        "400":
+          description: Missing, invalid or reversed bounds.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          description: Probe diagnostics mode or initial pool discovery pending.
+
+  /io/drain:
+    get:
+      operationId: drainIOCapture
+      summary: Drain captured I/O rows since a cursor
+      parameters:
+        - name: since_seq
+          in: query
+          description: >-
+            Pass the previous response's next_seq. Omit or pass 0 to read
+            all retained rows. A cursor outside the current probe's range
+            also resumes from the retained rows.
+          schema: { type: integer, minimum: 0, maximum: 9007199254740991, default: 0 }
+      responses:
+        "200":
+          $ref: "#/components/responses/IOCaptureFeed"
+        "400":
+          description: Invalid since_seq.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          description: Probe diagnostics mode or initial pool discovery pending.
 
   /zfs/activity:
     get:
@@ -1199,6 +1248,12 @@ components:
       name: X-API-Key
       description: The configured probe API key.
   responses:
+    IOCaptureFeed:
+      description: Retained I/O rows and the probe's coverage across the required capture streams.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/IOCaptureFeed"
     Unauthorized:
       description: Missing or invalid probe API key on the TCP debug listener.
       content:
@@ -1574,6 +1629,85 @@ components:
         id: { type: integer }
         reason: { type: string }
 
+    IOCaptureFeed:
+      type: object
+      required: [rows, next_seq, dropped, from_ms, through_ms, gaps]
+      properties:
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/IOCaptureRow"
+        next_seq:
+          type: integer
+          description: Opaque cursor for the latest buffered row.
+        cursor_reset:
+          type: boolean
+          description: Present on a drain when the requested cursor fell outside retained coverage.
+        dropped:
+          type: integer
+          description: Cumulative known kernel-stream drops and buffer capacity evictions.
+        from_ms:
+          type: integer
+          description: >-
+            Start of retained coverage in Unix milliseconds, or 0 before
+            coverage is established. Row capacity and age can advance it.
+        through_ms:
+          type: integer
+          description: >-
+            Last fully drained wall-clock millisecond common to activity, read
+            misses and TXG syncs, or 0 before coverage is established. Retained
+            rows can be newer than this point. Fallback stops advancing it.
+        gaps:
+          type: array
+          description: Inclusive Unix millisecond intervals with incomplete capture, including reported stream loss.
+          items:
+            type: object
+            required: [from_ms, to_ms]
+            properties:
+              from_ms: { type: integer }
+              to_ms: { type: integer }
+
+    IOCaptureRow:
+      type: object
+      required: [kind, pool, first_ms, last_ms]
+      properties:
+        kind: { type: string, enum: [activity, disk_read, txg_sync, txg_writer] }
+        pool: { type: string }
+        dataset: { type: string }
+        first_ms: { type: integer, description: Unix milliseconds of the earliest event. }
+        last_ms: { type: integer, description: Unix milliseconds of the latest event. }
+        op: { type: string, enum: [read, write] }
+        txg: { type: integer, description: Pool-local transaction group ID. }
+        verified: { type: boolean, description: Whether the optional TXG writer passed its pool's verification. }
+        count: { type: integer, description: Captured event count for this row. }
+        bytes: { type: integer, description: Completed logical bytes when available. }
+        proc:
+          type: object
+          required: [pid, start, comm]
+          properties:
+            pid: { type: integer }
+            start: { type: string, pattern: '^[0-9]+$', description: Process leader start in nanoseconds since boot. }
+            comm: { type: string }
+            cgroup_id: { type: string, pattern: '^[0-9]+$' }
+            container: { type: string }
+            cmdline: { type: string, description: Captured exec arguments with secrets masked. }
+            kernel_thread: { type: boolean }
+
+    CaptureStatus:
+      type: object
+      required: [backend, available]
+      properties:
+        backend: { type: string, enum: [ebpf, fanotify] }
+        available: { type: boolean, description: Whether eBPF capture is active. }
+        reason: { type: string, description: Why eBPF fell back or which coverage is partial. }
+        verdict: { type: string, enum: [ok, partial, failed], description: The eBPF attach verdict. }
+        missing_hooks:
+          type: array
+          items: { type: string }
+        dev_check: { type: string, enum: [pending, confirmed, failed] }
+        txg_writers: { type: boolean, description: Whether the optional TXG writer unit is active. }
+        txg_writer_reason: { type: string }
+
     Drive:
       type: object
       required:
@@ -1639,6 +1773,13 @@ components:
             until #355 can be validated, so no claim is made about it either
             way.
           example: ACTIVE or IDLE
+        checked_at:
+          type: integer
+          description: >-
+            CHECK POWER MODE observation in Unix milliseconds. Standby uses
+            command submission, and other recognized states use completion.
+            Requests sharing a command share this value. Omitted when no
+            usable power observation is available.
         ata_status:
           type: object
           description: >-
@@ -2118,6 +2259,8 @@ components:
               pool_set:
                 description: For platform-sourced system_dataset findings, whether the pool was explicitly set.
                 type: boolean
+        capture:
+          $ref: "#/components/schemas/CaptureStatus"
         power_poll:
           description: The drive power command used per poll.
           type: string

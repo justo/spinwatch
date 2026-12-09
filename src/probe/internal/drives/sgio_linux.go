@@ -79,7 +79,9 @@ func checkPowerMode(device string) (SGIOResult, error) {
 		Sbp:            &sense[0],
 		Timeout:        uint32(sgTimeout.Milliseconds()),
 	}
+	submitted := time.Now()
 	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), sgIO, uintptr(unsafe.Pointer(&hdr)))
+	completed := time.Now()
 	runtime.KeepAlive(&cmd)
 	runtime.KeepAlive(sense)
 	if errno != 0 {
@@ -90,6 +92,8 @@ func checkPowerMode(device string) (SGIOResult, error) {
 		HostStatus:   hdr.HostStatus,
 		DriverStatus: hdr.DriverStatus,
 		Sense:        sense[:min(int(hdr.SbLenWr), len(sense))],
+		submittedAt:  submitted,
+		completedAt:  completed,
 	}, nil
 }
 

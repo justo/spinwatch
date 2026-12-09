@@ -16,6 +16,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/events"
 	"github.com/justo/spinwatch/src/probe/internal/events/attribution"
 	"github.com/justo/spinwatch/src/probe/internal/events/capture"
+	"github.com/justo/spinwatch/src/probe/internal/iocapture"
 	"github.com/justo/spinwatch/src/probe/internal/jobs"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
 	"github.com/justo/spinwatch/src/probe/internal/kmod"
@@ -52,7 +53,10 @@ func main() {
 	// missing the probe boots into diagnostic mode instead: no discovery, no
 	// sensors, functional endpoints 503. Half-running produces empty results
 	// indistinguishable from a genuinely idle NAS, which is what this prevents.
-	report := preflight.Run(preflight.HostDeps(capture.Supported))
+	ebpfRequested := os.Getenv("SPINWATCH_EBPF") == "1"
+	hostDeps := preflight.HostDeps(capture.Supported)
+	hostDeps.FanotifyFallback = ebpfRequested
+	report := preflight.Run(hostDeps)
 
 	buf := events.NewBuffer(bufferCapacity())
 
@@ -72,12 +76,41 @@ func main() {
 	})
 	// Assigned before the source starts refreshing, so OnChange never races it.
 	// Empty until then: the first refresh fires OnChange, and Run marks from it.
+	attributor := attribution.NewAttributor(containerResolver)
 	runner = capture.NewRunner(buf, nil,
 		func() map[string]string { return drives.DiscoverDatasets(discovered.Pools()) },
-		attribution.NewAttributor(containerResolver), log)
+		attributor, log)
 	runner.SetOwnMounts(capture.OwnZFSMounts)
 	runner.SetMonitorable(func() map[string]bool {
 		return drives.MonitorablePools(discovered.Pools(), drives.IsRotational)
+	})
+	ioCapture := iocapture.New(iocapture.Config{
+		Requested:       ebpfRequested,
+		TxgWriters:      os.Getenv("SPINWATCH_EBPF_TXG_WRITERS") == "1",
+		PreflightFailed: !report.OK,
+		Topology: func() (map[string]iocapture.Rotation, bool) {
+			pools, current := discovered.CurrentPools()
+			if !current {
+				return nil, false
+			}
+			rotation := make(map[string]iocapture.Rotation)
+			for device, pool := range pools {
+				spins, known := drives.Rotational(device)
+				prior, seen := rotation[pool]
+				switch {
+				case known && spins:
+					rotation[pool] = iocapture.Rotational
+				case !known && prior != iocapture.Rotational:
+					rotation[pool] = iocapture.UnknownRotation
+				case !seen:
+					rotation[pool] = iocapture.SolidState
+				}
+			}
+			return rotation, true
+		},
+		Container: attributor.ContainerForInstance,
+		OnActive:  runner.PauseCapture,
+		Log:       log,
 	})
 	if report.OK {
 		sensors.start(ctx, discovered)
@@ -99,6 +132,15 @@ func main() {
 	if report.OK {
 		kicker := zfs.NewStatusKicker(zpoolStatus, poolNames, log)
 		zevents.OnStateChange(kicker.Kick)
+		ioDone := make(chan struct{})
+		go func() {
+			defer close(ioDone)
+			ioCapture.Run(ctx)
+		}()
+		defer func() {
+			cancel()
+			<-ioDone
+		}()
 		sensors.start(ctx,
 			runner,
 			zfs.NewSensor(zfsStore, zpoolStatus, poolNames, log),
@@ -166,6 +208,7 @@ func main() {
 
 	srv := server.New(server.Config{
 		Buffer:      buf,
+		IOCapture:   ioCapture,
 		WatchPaths:  runner.WatchPaths,
 		MountTable:  runner.MountTable,
 		PoolAccess:  runner.Access,
@@ -175,17 +218,20 @@ func main() {
 		Journal: func(from, to time.Time) ([]journal.Entry, error) {
 			return journal.Query(selfPID, from, to)
 		},
-		SMB:           smb.Query,
-		ATA:           drives.NewATA(drives.ATAConfig{Log: log}),
-		Standby:       drives.Standby,
-		EPCTimers:     drives.ReadEPCTimers,
-		Pools:         discovered.Pools,
-		HDDStandby:    discovered.HDDStandby,
-		AdvPowerMgmt:  discovered.AdvPowerMgmt,
-		Identity:      discovered.Identity,
-		Transport:     drives.Classify,
-		ExcludedPools: runner.ExcludePools,
-		PoolNames:     poolNames,
+		SMB:          smb.Query,
+		ATA:          drives.NewATA(drives.ATAConfig{Log: log}),
+		Standby:      drives.Standby,
+		EPCTimers:    drives.ReadEPCTimers,
+		Pools:        discovered.Pools,
+		HDDStandby:   discovered.HDDStandby,
+		AdvPowerMgmt: discovered.AdvPowerMgmt,
+		Identity:     discovered.Identity,
+		Transport:    drives.Classify,
+		ExcludedPools: func(pools map[string]bool) {
+			runner.ExcludePools(pools)
+			ioCapture.ExcludePools(pools)
+		},
+		PoolNames: poolNames,
 		PoolStatus: func(pool string) (zfs.PoolStatus, error) {
 			status, err := zpoolStatus.PoolStatus(pool)
 			if err != nil {

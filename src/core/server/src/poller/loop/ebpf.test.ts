@@ -1,0 +1,206 @@
+import { expect, test } from 'bun:test';
+import { openMemoryDb } from '../../db';
+import { listAttributions, listWakeEvents } from '../../db/queries/events';
+import { EventStream } from '../../stream';
+import type { Drive, IoCaptureRow, ProbeClient, ProbeInfo } from '../probe-client';
+import { startPoller } from './index';
+
+const silent = { debug() {}, info() {}, warn() {}, error() {} };
+const wait = async (until: () => boolean) => {
+	const deadline = performance.now() + 2_000;
+	while (!until() && performance.now() < deadline) await Bun.sleep(5);
+	expect(until()).toBe(true);
+};
+
+function replay(
+	backend: ProbeInfo['capture'],
+	checked: boolean,
+	mode: 'immediate' | 'drain' | 'kstat' | 'missing' = 'immediate',
+) {
+	const db = openMemoryDb();
+	const stream = new EventStream();
+	const events: { type: string; data: unknown }[] = [];
+	stream.subscribe((type, data) => events.push({ type, data }));
+	const base = Math.floor(Date.now() / 1_000) * 1_000 - 10_000;
+	const calls = { query: [] as number[], legacy: 0, kstat: 0, drives: 0, ebpfDrains: 0 };
+	const process = { pid: 71, start: '1002', comm: 'reader' };
+	const rows: IoCaptureRow[] = [
+		{
+			kind: 'disk_read',
+			pool: 'tank',
+			first_ms: base + 1_100,
+			last_ms: base + 1_120,
+			proc: { ...process, comm: 'old-reader' },
+		},
+		{
+			kind: 'disk_read',
+			pool: 'pool2',
+			first_ms: base + 2_500,
+			last_ms: base + 2_500,
+			proc: { ...process, comm: 'other-pool' },
+		},
+		{
+			kind: 'activity',
+			pool: 'tank',
+			first_ms: base + 2_600,
+			last_ms: base + 2_700,
+			op: 'read',
+			proc: { ...process, comm: 'cached' },
+		},
+		{
+			kind: 'disk_read',
+			pool: 'tank',
+			first_ms: base + (mode === 'immediate' ? 2_300 : 3_050),
+			last_ms: base + (mode === 'immediate' ? 2_350 : 3_100),
+			proc: process,
+		},
+	];
+	if (mode === 'kstat')
+		rows.push({ kind: 'txg_sync', pool: 'tank', txg: 41, first_ms: base + 2_900, last_ms: base + 2_900 });
+	const df = (n: number, device: string, stagger: number): Drive => ({
+		device,
+		pool: 'tank',
+		model: 'WD',
+		serial: device === '/dev/sda' ? 'FAKE-A' : 'FAKE-B',
+		state: n < 3 ? 'STANDBY' : 'ACTIVE',
+		checked_at: checked ? base + n * 1_000 + stagger : undefined,
+	});
+	const probe = {
+		health: async () => {},
+		describe: () => 'replay',
+		info: async () => ({
+			capture: backend,
+			watch_paths: ['/mnt/tank'],
+			mount_table: { '/mnt/tank': 'tank' },
+			platform: { state: 'disabled' },
+		}),
+		drives: async () => {
+			const n = ++calls.drives;
+			if (mode === 'missing' && n === 4) return [df(n, '/dev/sdb', 400)];
+			return [df(n, '/dev/sda', 200), df(n, '/dev/sdb', 400)];
+		},
+		pools: async () => [],
+		zfsActivity: async () =>
+			backend?.backend === 'ebpf' ? [{ pool: 'tank', kind: 'scrub', at: new Date(base + 3_000).toISOString() }] : [],
+		zfsSnapshots: async () => [],
+		zfsTxgs: async () => {
+			calls.kstat++;
+			return mode === 'kstat' && calls.kstat > 1
+				? [{ pool: 'tank', txg: 41, ndirty: 32, nwritten: 64, at: new Date(base + 4_000).toISOString() }]
+				: [];
+		},
+		journalEntries: async () => [],
+		eventsDrain: async () => ({ events: [], next_seq: 0, dropped: 0 }),
+		eventsQuery: async () => {
+			calls.legacy++;
+			return [{ process: 'fanotify-reader', pid: 10, path: '/mnt/tank/a', at: new Date().toISOString(), op: 'read' }];
+		},
+		ioQuery: async (_from: number, to: number) => {
+			calls.query.push(to);
+			return {
+				rows,
+				from_ms: base,
+				through_ms: mode === 'drain' && calls.query.length === 1 ? base + 3_150 : base + 5_000,
+				next_seq: rows.length,
+				dropped: 0,
+				gaps: [],
+			};
+		},
+		ioDrain: async () => {
+			calls.ebpfDrains++;
+			return { rows: [], from_ms: base, through_ms: base, next_seq: 0, dropped: 0, gaps: [] };
+		},
+	} as unknown as ProbeClient;
+	const poller = startPoller({ db, probe, stream, intervalOverrideSeconds: 0.03, log: silent });
+	return { db, poller, events, base, calls, wake: () => listWakeEvents(db, {})[0] };
+}
+
+test('a drive that disappears closes its awake observation before reappearing', async () => {
+	const fixture = replay({ backend: 'ebpf' }, true, 'missing');
+	const checks = () =>
+		fixture.db
+			.query<{ checked_at: number | null }, []>(`
+		SELECT checked_at FROM disk_states
+		WHERE disk_id = (SELECT id FROM disks WHERE serial = 'FAKE-A') AND tier = 'spinning'
+		ORDER BY recorded_at, id
+	`)
+			.all()
+			.map(row => row.checked_at);
+	try {
+		await fixture.poller.started;
+		await wait(() => checks().includes(fixture.base + 5_200));
+		expect(checks()).toEqual([fixture.base + 3_200, null, fixture.base + 5_200]);
+	} finally {
+		await fixture.poller.stop();
+		fixture.db.close();
+	}
+});
+
+test('the active backend refreshes standby bounds, groups siblings, and dates each power state', async () => {
+	const fixture = replay({ backend: 'ebpf' }, true);
+	try {
+		await fixture.poller.started;
+		await wait(() => fixture.events.some(e => e.type === 'wake'));
+		expect(fixture.calls.query).toEqual([fixture.base + 3_200]);
+		expect(fixture.calls.legacy).toBe(0);
+		expect(fixture.calls.ebpfDrains).toBe(1);
+		expect(fixture.wake()).toMatchObject({
+			woken_at: (fixture.base + 3_000) / 1_000,
+			waker_process: 'reader',
+			attribution_source: 'disk_read',
+			attribution_status: 'confirmed',
+			disks: [{ device: '/dev/sda' }, { device: '/dev/sdb' }],
+		});
+		expect(listAttributions(fixture.db, 1)).toMatchObject([
+			{ process_name: 'reader', is_primary: 1, identity_id: expect.any(Number) },
+			{ process_name: 'ZFS scrub', is_primary: 0 },
+		]);
+	} finally {
+		await fixture.poller.stop();
+		fixture.db.close();
+	}
+});
+
+for (const mode of ['drain', 'kstat'] as const) {
+	test(`retries a late ${mode} exactly once on the same wake`, async () => {
+		const fixture = replay({ backend: 'ebpf' }, true, mode);
+		try {
+			await fixture.poller.started;
+			await wait(() => fixture.events.some(e => e.type === 'wake'));
+			expect(fixture.wake()).toMatchObject({ id: 1, waker_process: null, attribution_status: 'unavailable' });
+			await wait(() => fixture.events.some(e => e.type === 'wake-attribution'));
+			await wait(() => fixture.calls.drives >= 5);
+			expect(fixture.calls.query).toHaveLength(2);
+			expect(fixture.events.filter(e => e.type === 'wake')).toHaveLength(1);
+			expect(fixture.wake()).toMatchObject({
+				id: 1,
+				attribution_status: 'confirmed',
+				attribution_source: mode === 'drain' ? 'disk_read' : 'txg',
+			});
+		} finally {
+			await fixture.poller.stop();
+			fixture.db.close();
+		}
+	});
+}
+
+for (const backend of [undefined, { backend: 'fanotify' } as const, { backend: 'ebpf' } as const]) {
+	test(`${backend?.backend ?? 'legacy'} handles missing checked_at through its own entry point`, async () => {
+		const fixture = replay(backend, false);
+		try {
+			await fixture.poller.started;
+			await wait(() => fixture.events.some(e => e.type === 'wake'));
+			expect(fixture.calls.query).toHaveLength(0);
+			if (backend?.backend === 'ebpf') {
+				expect(fixture.wake()).toMatchObject({ waker_process: null, attribution_status: 'unavailable' });
+				expect(fixture.calls.legacy).toBe(0);
+			} else {
+				expect(fixture.wake()).toMatchObject({ waker_process: 'fanotify-reader', attribution_source: 'file' });
+				expect(fixture.calls.legacy).toBe(1);
+			}
+		} finally {
+			await fixture.poller.stop();
+			fixture.db.close();
+		}
+	});
+}

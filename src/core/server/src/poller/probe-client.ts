@@ -15,6 +15,7 @@ export type Drive = {
 	model: string;
 	serial: string;
 	state: string;
+	checked_at?: number; // Unix milliseconds of a reliable power observation
 	// Absent from a probe predating #356. Only `ata` drives have a power state.
 	transport?: Transport;
 	// TrueNAS' HDD Standby setting: "ALWAYS ON" or minutes as a string ("30").
@@ -268,6 +269,7 @@ export type ProbeDatasetAttachments = {
 // to ride on /health; it moved so that /health — the one auth-exempt route —
 // discloses nothing but "the process is up".
 export type ProbeInfo = {
+	capture?: { backend: 'ebpf' | 'fanotify'; txg_writers?: boolean };
 	watch_paths: string[];
 	mount_table?: Record<string, string>; // mountpoint → ZFS dataset
 	monitored_devices: string[];
@@ -313,6 +315,39 @@ export type DrainResult = {
 	events: ProbeEvent[];
 	next_seq: number;
 	dropped: number;
+};
+
+export type IoCaptureProcess = {
+	pid: number;
+	start: string;
+	comm: string;
+	cgroup_id?: string;
+	container?: string;
+	cmdline?: string;
+	kernel_thread?: boolean;
+};
+
+export type IoCaptureRow = {
+	kind: 'activity' | 'disk_read' | 'txg_sync' | 'txg_writer';
+	pool: string;
+	dataset?: string;
+	first_ms: number;
+	last_ms: number;
+	proc?: IoCaptureProcess;
+	op?: 'read' | 'write';
+	txg?: number;
+	verified?: boolean;
+	count?: number;
+};
+
+export type IoCaptureResult = {
+	rows: IoCaptureRow[];
+	next_seq: number;
+	cursor_reset?: boolean;
+	dropped: number;
+	from_ms: number;
+	through_ms: number;
+	gaps: { from_ms: number; to_ms: number }[];
 };
 
 // ZfsActivity is one observation of a ZFS maintenance task running on a pool.
@@ -515,6 +550,14 @@ export class ProbeClient {
 		params.set('since_seq', String(sinceSeq));
 		for (const p of paths) params.append('paths', p);
 		return this.get<DrainResult>('/events/drain', params, signal);
+	}
+
+	ioQuery(from: number, to: number, signal?: AbortSignal): Promise<IoCaptureResult> {
+		return this.get<IoCaptureResult>('/io/query', new URLSearchParams({ from: String(from), to: String(to) }), signal);
+	}
+
+	ioDrain(sinceSeq: number, signal?: AbortSignal): Promise<IoCaptureResult> {
+		return this.get<IoCaptureResult>('/io/drain', new URLSearchParams({ since_seq: String(sinceSeq) }), signal);
 	}
 
 	async zfsActivity(

@@ -11,8 +11,19 @@ import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../../stream';
 import { ProbeHttpError } from '../probe-client';
 import type { ProbeClient, Drive, ProbeInfo } from '../probe-client';
-import { StateTracker, type Transition } from '../state-machine';
+import { normalizePowerMode, StateTracker, type Transition } from '../state-machine';
 import { selectPrimary } from '../attribution';
+import {
+	buildCaptureAttribution,
+	captureCovers,
+	captureSyncs,
+	isWallMs,
+	poolPowerBracket,
+	readCaptureTxgs,
+	type CaptureAttribution,
+	type PowerBracket,
+	type PowerCheck,
+} from '../attribution/ebpf';
 import { startSampler, readContinuousConfig, type SamplerHandle } from '../sampler';
 import { applyVdevState, openPoolMembers, vdevReadingsByDisk } from '../vdevState';
 import { recordMaintenance, closeDanglingMaintenance } from '../maintenance';
@@ -23,6 +34,7 @@ import {
 	registerDisk,
 	insertState,
 	insertWake,
+	finishWakeAttribution,
 	joinWake,
 	recentPoolWake,
 	getDiskIdByDevice,
@@ -88,7 +100,15 @@ const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1_000;
 // A wake transition collected during a tick, before grouping. `pool` is carried
 // so the group can attribute once (attribution is pool-scoped) and record the
 // drive as a member of that pool's wake.
-type WakeMember = { device: string; pool: string | null; diskId: number };
+type WakeMember = { device: string; pool: string | null; diskId: number; check?: PowerCheck };
+type PendingCaptureWake = {
+	id: number;
+	pool: string;
+	wokenAt: number;
+	members: WakeMember[];
+	bracket: PowerBracket;
+	mixedVdevs: boolean;
+};
 
 export type PollerOptions = {
 	db: Database;
@@ -149,6 +169,14 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	let watchPaths: string[] = [];
 	let mountTable: Record<string, string> = {};
 	let sampler: SamplerHandle | null = null;
+	let captureBackend: 'ebpf' | 'fanotify' = 'fanotify';
+	let captureBackendStamped = false;
+	let captureWriters = false;
+	const standbyChecks = new Map<string, { at: number; pool: string | undefined }>();
+	const reliablePower = new Map<string, { raw: string; tier: ReturnType<typeof resolveTier>; at: number }>();
+	const pendingCaptureWakes: PendingCaptureWake[] = [];
+	const ioQuery = latch('/io/query', 'eBPF wake evidence unavailable');
+	const kstatQuery = latch('/zfs/txgs', 'eBPF TXG evidence unavailable');
 
 	// Pools abandoned after a topology change was detected mid-session (a drive
 	// swapped under a live device path). Once a pool is here we stop writing any
@@ -224,7 +252,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				// Effective fatrace state (null = disabled, [] = enabled but no pools,
 				// [...] = enabled with paths). Read by /api/daemon and by the
 				// attribution_no_paths rule (#124).
-				const effectivePaths: string[] | null = readConfig(db).fatraceEnabled ? watchPaths : null;
+				const effectivePaths: string[] | null =
+					captureBackend === 'fanotify' && readConfig(db).fatraceEnabled ? watchPaths : null;
 				upsertConfig(db, { daemon_fatrace_paths: JSON.stringify(effectivePaths) });
 
 				// Keeping last_seen_at fresh is what bounds a gap after a hard kill,
@@ -508,6 +537,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const abandonPool = (poolKey: string, drive: Drive) => {
 		abandonedPools.add(poolKey);
 		tracker.forget(drive.device);
+		standbyChecks.delete(drive.device);
+		reliablePower.delete(drive.device);
 		log.error('drive identity changed under a live device path; pool monitoring stopped until restart', {
 			device: drive.device,
 			pool: drive.pool ?? null,
@@ -535,6 +566,21 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	};
 
 	// Returns the drive's wake membership, or null when it did not wake.
+	const endPowerObservation = (device: string) => {
+		const previous = reliablePower.get(device);
+		if (!previous) return;
+		reliablePower.delete(device);
+		try {
+			insertState(db, device, previous.raw, previous.tier, Math.floor(previous.at / 1_000));
+		} catch (e) {
+			log.warn('insertState failed', { device, err: errString(e) });
+		}
+	};
+	const endPowerObservations = () => {
+		standbyChecks.clear();
+		for (const device of reliablePower.keys()) endPowerObservation(device);
+	};
+
 	const observeDrive = (drive: Drive, now: Date): WakeMember | null => {
 		const poolKey = poolKeyOf(drive.pool, drive.device);
 		if (abandonedPools.has(poolKey)) return null;
@@ -542,6 +588,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			abandonPool(poolKey, drive);
 			return null;
 		}
+
+		const raw = normalizePowerMode(drive.state);
+		const spec = matchSpec(drive.model);
+		const tier = resolveTier(raw, spec);
+		const checkedAt = captureBackend === 'ebpf' && isWallMs(drive.checked_at) ? drive.checked_at : undefined;
+		const observedAt = checkedAt === undefined ? now : new Date(checkedAt);
 
 		try {
 			registerDisk(
@@ -551,22 +603,43 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					pool: drive.pool ?? null,
 					model: drive.model || null,
 					serial: drive.serial || null,
-					spec_id: matchSpec(drive.model).match,
+					spec_id: spec.match,
 					hdd_standby: drive.hdd_standby || null,
 					adv_power_mgmt: drive.adv_power_mgmt || null,
 					epc: drive.epc ? JSON.stringify(drive.epc) : undefined,
 				},
-				unixSeconds(now),
+				unixSeconds(observedAt),
 			);
 		} catch (e) {
+			standbyChecks.delete(drive.device);
+			reliablePower.delete(drive.device);
 			log.warn('registerDisk failed', { device: drive.device, err: errString(e) });
 			return null;
 		}
 
-		const transition = tracker.observe(drive.device, drive.state, now);
-		if (!transition) return null;
+		const previous = standbyChecks.get(drive.device);
+		const standby = previous?.pool === drive.pool ? previous?.at : undefined;
+		if (tier === 'sleep' && checkedAt !== undefined) {
+			standbyChecks.set(drive.device, { at: checkedAt, pool: drive.pool });
+		} else {
+			standbyChecks.delete(drive.device);
+		}
+		const wasReliable = reliablePower.has(drive.device);
+		if (checkedAt === undefined) reliablePower.delete(drive.device);
+		else reliablePower.set(drive.device, { raw, tier, at: checkedAt });
+		const transition = tracker.observe(drive.device, drive.state, observedAt);
+		if (!transition) {
+			if (captureBackend === 'ebpf' && wasReliable !== (checkedAt !== undefined)) {
+				try {
+					insertState(db, drive.device, raw, tier, unixSeconds(observedAt), checkedAt);
+				} catch (e) {
+					log.warn('insertState failed', { device: drive.device, err: errString(e) });
+				}
+			}
+			return null;
+		}
 
-		const diskId = recordTransition(transition, drive);
+		const diskId = recordTransition(transition, drive, checkedAt);
 		if (diskId === null) return null;
 
 		// Wake only when the previous state was a sleep state AND the new one is
@@ -578,26 +651,22 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		// The cost is a genuinely missed wake when a drive sleeps, goes unreadable,
 		// and wakes while still unreadable. That is the right trade: a missing row
 		// is a gap, a fabricated one is a lie. UNSUPPORTED is refused the same way (#356).
-		const spec = matchSpec(drive.model);
-		if (
-			resolveTier(transition.from, spec) === 'sleep' &&
-			['spinning', 'low_power'].includes(resolveTier(transition.to, spec))
-		) {
-			return { device: transition.device, pool: drive.pool ?? null, diskId };
+		if (resolveTier(transition.from, spec) === 'sleep' && ['spinning', 'low_power'].includes(tier)) {
+			return { device: transition.device, pool: drive.pool ?? null, diskId, check: { standby, awake: checkedAt } };
 		}
 		return null;
 	};
 
 	// Returns the disk_id, or null if the write failed (the tick then skips this
 	// drive's wake).
-	const recordTransition = (transition: Transition, drive: Drive): number | null => {
+	const recordTransition = (transition: Transition, drive: Drive, checkedAt?: number): number | null => {
 		const spec = matchSpec(drive.model);
 		const tier = resolveTier(transition.to, spec);
 		const at = unixSeconds(transition.at);
 
 		let diskId: number;
 		try {
-			diskId = insertState(db, transition.device, transition.to, tier, at);
+			diskId = insertState(db, transition.device, transition.to, tier, at, checkedAt);
 		} catch (e) {
 			log.warn('insertState failed', { device: transition.device, err: errString(e) });
 			return null;
@@ -648,10 +717,25 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		try {
 			info = await probe.info(ac.signal);
 		} catch (e) {
-			if (!ac.signal.aborted) infoFetch.fail(e);
+			if (!ac.signal.aborted) {
+				infoFetch.fail(e);
+				endPowerObservations();
+			}
 			return;
 		}
 		infoFetch.ok();
+		captureWriters = info.capture?.txg_writers === true;
+		const backend = info.capture?.backend === 'ebpf' ? 'ebpf' : 'fanotify';
+		if (backend !== captureBackend) {
+			endPowerObservations();
+			pendingCaptureWakes.length = 0;
+			captureBackend = backend;
+			captureBackendStamped = false;
+		}
+		if (!captureBackendStamped) {
+			upsertConfig(db, { capture_backend: backend });
+			captureBackendStamped = true;
+		}
 
 		try {
 			stampProbeContact(db, unixSeconds(new Date()), info.sensor_failures);
@@ -681,7 +765,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		try {
 			drives = await probe.drives(ac.signal, cfg.epcRecheckHours * 3600, [...disabled]);
 		} catch (e) {
-			if (!ac.signal.aborted) drivesFetch.fail(e);
+			if (!ac.signal.aborted) {
+				drivesFetch.fail(e);
+				endPowerObservations();
+			}
 			return;
 		}
 		drivesFetch.ok();
@@ -709,7 +796,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		// fresh first-observation Transition rather than firing on stale state.
 		const currentDevices = new Set(drives.map(d => d.device));
 		for (const device of tracker.knownDevices()) {
-			if (!currentDevices.has(device)) tracker.forget(device);
+			if (!currentDevices.has(device)) {
+				tracker.forget(device);
+				standbyChecks.delete(device);
+				endPowerObservation(device);
+			}
 		}
 
 		const wakeMembers = drives.map(drive => observeDrive(drive, now)).filter(m => m !== null);
@@ -725,7 +816,23 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				if (!ac.signal.aborted) poolsFetch.fail(e);
 			}
 		}
-		if (wakeMembers.length > 0) await handleWakes(wakeMembers, drives, now, cfg);
+		if (pendingCaptureWakes.length > 0) await retryCaptureWakes(disabledNow);
+		if (wakeMembers.length > 0) {
+			const mixedPools = new Set(
+				poolState?.pools
+					.filter(p =>
+						p.vdevs?.some(
+							v =>
+								v.class === 'cache' ||
+								v.class === 'special' ||
+								v.class === 'dedup' ||
+								(v.class === 'data' && v.rotational === false),
+						),
+					)
+					.map(p => p.name),
+			);
+			await handleWakes(wakeMembers, drives, now, cfg, mixedPools);
+		}
 
 		await recordPlatterIo(drives);
 
@@ -768,8 +875,13 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	//
 	// A drive that wakes a tick or so behind a pool peer that is still awake joins
 	// that peer's event (see followedWake): one spin-up, one cause.
-	const handleWakes = async (members: WakeMember[], drives: Drive[], now: Date, cfg: Config) => {
-		const at = unixSeconds(now);
+	const handleWakes = async (
+		members: WakeMember[],
+		drives: Drive[],
+		now: Date,
+		cfg: Config,
+		mixedPools: Set<string>,
+	) => {
 		// Started first and never awaited here: the sample may only enrich a wake.
 		const smb = sampleSmbSessions({ probe, signal: ac.signal, log });
 
@@ -794,21 +906,30 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		for (const group of groups.values()) {
 			const pool = group[0]!.pool; // shared across the group by construction
+			const checked = group.flatMap(m => (m.check?.awake === undefined ? [] : [m.check.awake]));
+			const wakeAt = checked.length > 0 ? new Date(Math.min(...checked)) : now;
+			const at = unixSeconds(wakeAt);
+			const diskIoMembers = group.map(m => ({
+				device: m.device,
+				io: ioFor(m.device),
+			}));
 			const leader = followedWake(group, drives, at, cfg);
 			if (leader !== null) {
 				try {
-					joinWake(
-						db,
-						leader,
-						group.map(m => ({ device: m.device, io: ioFor(m.device) })),
-					);
+					joinWake(db, leader, diskIoMembers);
 					log.info('drive woke', { devices: group.map(m => m.device), joined: leader });
 				} catch (e) {
 					log.warn('joinWake failed', { devices: group.map(m => m.device), err: errString(e) });
 				}
 				continue;
 			}
-			const attrs = await attributeWake(pool, now, cfg);
+			const bracket = captureBackend === 'ebpf' && pool ? poolPowerBracket(group.map(m => m.check ?? {})) : null;
+			const mixedVdevs = pool !== null && mixedPools.has(pool);
+			const [capture, context] = await Promise.all([
+				captureBackend === 'ebpf' ? attributeCaptureWake(pool, bracket, mixedVdevs, false) : null,
+				attributeWake(pool, wakeAt, cfg),
+			]);
+			const attrs = [...(capture?.attrs ?? []), ...context];
 
 			let wokenAt: number;
 			let wakeEventId: number;
@@ -816,8 +937,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				const result = insertWake(db, {
 					pool,
 					woken_at: at,
-					disks: group.map(m => ({ device: m.device, io: ioFor(m.device) })),
+					disks: diskIoMembers,
 					attributions: attrs,
+					attributionStatus: capture?.status,
 				});
 				wokenAt = result.wokenAt;
 				wakeEventId = result.wakeEventId;
@@ -826,6 +948,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				continue;
 			}
 			void attachSmbSample(db, wakeEventId, smb, log);
+			if (capture?.retry && pool && bracket) {
+				pendingCaptureWakes.push({ id: wakeEventId, pool, wokenAt, members: group, bracket, mixedVdevs });
+			}
 
 			// `platter: idle` means a command woke it, not data (#229).
 			log.info('drive woke', {
@@ -833,7 +958,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				attributions: attrs.length,
 				platter: classifyPlatter(group.map(m => ioFor(m.device))),
 			});
-			stream.emit('wake', wakeStreamPayload(wakeEventId, pool, wokenAt, labelledMembers(group), attrs));
+			stream.emit(
+				'wake',
+				wakeStreamPayload(wakeEventId, pool, wokenAt, labelledMembers(group), attrs, capture?.status),
+			);
 		}
 	};
 
@@ -858,11 +986,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		return peerAwake ? leader.id : null;
 	};
 
-	// Independent cause sources, all pool-scoped so a group attributes once
-	// rather than once per member drive: file events (fanotify), ZFS maintenance
-	// (scrub/resilver/trim), txg flushes (pending writes), and host-daemon
-	// activity from the journal. selectPrimary picks the single primary cause
-	// across all of them.
+	// eBPF chooses its primary from the power bracket. These independent feeds
+	// remain as context, and still rank together on fanotify.
 	const attributeWake = async (pool: string | null, now: Date, cfg: Config): Promise<WakeAttribution[]> => {
 		const ctx: SourceContext = {
 			probe,
@@ -873,19 +998,84 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			log,
 			health: attributionHealth,
 		};
+		const legacy = captureBackend === 'fanotify';
 		const [fileAttrs, zfsAttrs, txgAttrs, journalAttrs, snapshotAttrs] = await Promise.all([
-			cfg.fatraceEnabled
+			legacy && cfg.fatraceEnabled
 				? fetchFileAttributions(ctx, watchPaths, {
 						highThresholdSeconds: cfg.attributionHighThresholdSeconds,
 						mountTable,
 					})
 				: Promise.resolve([] as WakeAttribution[]),
 			fetchZfsAttributions(ctx),
-			fetchTxgAttributions(ctx),
+			legacy ? fetchTxgAttributions(ctx) : [],
 			fetchJournalAttributions(ctx),
 			fetchSnapshotAttributions(ctx),
 		]);
-		return selectPrimary([...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs, ...snapshotAttrs], { wakeAt: now });
+		const attrs = [...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs, ...snapshotAttrs];
+		return legacy ? selectPrimary(attrs, { wakeAt: now }) : attrs;
+	};
+
+	const attributeCaptureWake = async (
+		pool: string | null,
+		bracket: PowerBracket | null,
+		mixedVdevs: boolean,
+		lastAttempt: boolean,
+	): Promise<CaptureAttribution> => {
+		if (!pool || !bracket) return { attrs: [], status: 'unavailable', retry: false };
+		let feed;
+		try {
+			feed = await probe.ioQuery(
+				captureWriters ? Math.max(1, bracket.from - 300_000) : bracket.from,
+				captureWriters && lastAttempt ? bracket.to + 300_000 : bracket.to,
+				ac.signal,
+			);
+			if (!Array.isArray(feed.rows)) throw new Error('Missing eBPF capture rows');
+			ioQuery.ok();
+		} catch (e) {
+			if (!ac.signal.aborted) ioQuery.fail(e);
+			return { attrs: [], status: 'unavailable', retry: !lastAttempt };
+		}
+
+		let txgs = null;
+		const syncs = captureCovers(feed, bracket) ? captureSyncs(feed, pool, bracket) : [];
+		try {
+			txgs = await readCaptureTxgs(probe, syncs, ac.signal);
+			if (syncs.length > 0) {
+				kstatQuery.ok();
+				attributionHealth.record('txg', true);
+			}
+		} catch (e) {
+			if (!ac.signal.aborted) {
+				kstatQuery.fail(e);
+				attributionHealth.record('txg', false);
+			}
+		}
+		return buildCaptureAttribution(feed, pool, bracket, txgs, lastAttempt, mixedVdevs);
+	};
+
+	const retryCaptureWakes = async (disabled: Set<string>) => {
+		for (const pending of pendingCaptureWakes.splice(0)) {
+			if (disabled.has(pending.pool) || abandonedPools.has(pending.pool) || stopped) continue;
+			try {
+				const { id, pool, wokenAt, bracket, mixedVdevs, members } = pending;
+				const { attrs, status } = await attributeCaptureWake(pool, bracket, mixedVdevs, true);
+				if (status === 'unavailable' || stopped) continue;
+				const persist = () => finishWakeAttribution(db, id, wokenAt, status, attrs);
+				let updated: boolean;
+				try {
+					updated = persist();
+				} catch (e) {
+					if (!(e instanceof Error) || !('code' in e) || (e.code !== 'SQLITE_BUSY' && e.code !== 'SQLITE_LOCKED'))
+						throw e;
+					await sleep(25, ac.signal);
+					updated = !stopped && persist();
+				}
+				if (!updated) continue;
+				stream.emit('wake-attribution', wakeStreamPayload(id, pool, wokenAt, labelledMembers(members), attrs, status));
+			} catch (e) {
+				log.warn('wake attribution retry failed', { wake_id: pending.id, err: errString(e) });
+			}
+		}
 	};
 
 	const labelledMembers = (group: WakeMember[]) => {
@@ -953,6 +1143,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				signal: ac.signal,
 				watchPaths: () => watchPaths,
 				mountTable: () => mountTable,
+				backend: () => captureBackend,
 				log,
 			});
 
@@ -1008,6 +1199,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// longer exists, and after an import it belongs to restored history this
 	// process never observed. Dropping the reference is the whole point.
 	const renewSession = () => {
+		pendingCaptureWakes.length = 0;
+		standbyChecks.clear();
+		reliablePower.clear();
+		captureBackendStamped = false;
 		if (sessionId === null) return; // loop hasn't opened one yet; it will
 		try {
 			sessionId = startSession(db);

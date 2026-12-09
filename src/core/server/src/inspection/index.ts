@@ -429,6 +429,7 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 		.sort((a, b) => b.seconds - a.seconds)
 		.slice(0, 6);
 	const top = busy[0];
+	const ebpf = ctx.config.capture_backend === 'ebpf';
 	const facts = busy.map(b => ({
 		label: `${b.identity}${b.isContainer ? ' (container)' : ''}`,
 		value: `${pct(b.share)} of ${hours(BUSY_WINDOW)}`,
@@ -447,7 +448,9 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 		c = check({
 			...base,
 			verdict: 'flag',
-			summary: `${top.identity} had IO ${pct(top.share)} of the last ${hours(BUSY_WINDOW)}. The pool cannot sleep while it does.`,
+			summary: ebpf
+				? `${top.identity} issued read misses or had writes flushed during ${pct(top.share)} of the last ${hours(BUSY_WINDOW)} while the pool was awake.`
+				: `${top.identity} had IO ${pct(top.share)} of the last ${hours(BUSY_WINDOW)}. The pool cannot sleep while it does.`,
 			facts,
 			cost: top.share,
 			remedy: { text: `Move this workload to an SSD pool, or stop it, to let ${pool} sleep.` },
@@ -458,7 +461,9 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 			verdict: top ? 'info' : 'none',
 			summary: top
 				? `Busiest identity was ${top.identity} at ${pct(top.share)}; the bar is ${pct(MIN_BUSY_SHARE)}.`
-				: `No IO sessions in the last ${hours(BUSY_WINDOW)} (none recorded, or continuous attribution is off).`,
+				: ebpf
+					? `No read misses or verified writers recorded during awake spans in the last ${hours(BUSY_WINDOW)}.`
+					: `No IO sessions in the last ${hours(BUSY_WINDOW)} (none recorded, or continuous attribution is off).`,
 			facts,
 		});
 	return withAlerts(c, ctx, ['!pool_appdata:placement:'], pool);

@@ -26,6 +26,7 @@ type Drive struct {
 	// ATAStatus is the raw CHECK POWER MODE reply behind State, absent when the
 	// drive did not answer one (#407).
 	ATAStatus *drives.ATAStatus `json:"ata_status,omitempty"`
+	CheckedAt int64             `json:"checked_at,omitempty"`
 	// Transport gates the state: a scsi drive is UNSUPPORTED and sent nothing (#356).
 	Transport drives.Transport `json:"transport"`
 	// TrueNAS' configured HDD Standby, verbatim from disk.query (#291).
@@ -239,6 +240,9 @@ func (s *Server) readDrive(device string, identity map[string]platform.DiskIdent
 		State:     reading.State,
 		ATAStatus: reading.Registers,
 		Transport: transport,
+	}
+	if !reading.CheckedAt.IsZero() {
+		drive.CheckedAt = reading.CheckedAt.UnixMilli()
 	}
 	epc := drives.EPCQuery{Device: device, Serial: drive.Serial, Awake: reading.Awake, Standby: standby, MaxAge: maxAge}
 	if reading, ok := s.epcCache.TimersFor(epc, s.epcTimersFn); ok {

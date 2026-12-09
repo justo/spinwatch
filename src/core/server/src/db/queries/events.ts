@@ -4,7 +4,7 @@ import type { Database } from 'bun:sqlite';
 // wake) and the set of member drives that woke together for this pool wake
 // (#23). The members are aggregated into a JSON array so each wake is one row.
 const WAKE_SELECT = `
-  SELECT we.id, we.woken_at, we.pool,
+  SELECT we.id, we.woken_at, we.pool, we.attribution_status,
     (SELECT json_group_array(json_object(
         'disk_id', wed.disk_id,
         'device',  CASE WHEN pm.joined_at <= we.woken_at THEN pm.device
@@ -46,7 +46,7 @@ const WAKE_SELECT = `
   FROM wake_events we
   LEFT JOIN wake_attributions wa ON wa.id = (
     SELECT id FROM wake_attributions
-    WHERE wake_event_id=we.id
+    WHERE wake_event_id=we.id AND (we.attribution_status IS NULL OR is_primary = 1)
     ORDER BY is_primary DESC,
              CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
              first_event_at ASC

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/events"
@@ -58,6 +59,7 @@ type Runner struct {
 	access       []PoolAccess
 
 	resync chan struct{}
+	paused atomic.Bool
 
 	// hostPaths is only touched by processEvents on the Run goroutine.
 	hostPaths *hostPaths
@@ -147,6 +149,13 @@ func (r *Runner) ExcludePools(pools map[string]bool) {
 	}
 	r.mu.Unlock()
 	if changed {
+		r.Resync()
+	}
+}
+
+// PauseCapture stops fanotify marks while keeping mount discovery live.
+func (r *Runner) PauseCapture(paused bool) {
+	if r.paused.Swap(paused) != paused {
 		r.Resync()
 	}
 }

@@ -16,13 +16,15 @@ const pick = (s: IoSession) => ({
 });
 
 // One process observed touching the pool around a wake event.
+export type WakeAttributionStatus = 'confirmed' | 'unavailable' | 'unresolved';
+
 export type WakeAttribution = {
 	process_name: string;
 	pid?: number | null;
 	container_id?: string | null;
 	container_name?: string | null;
 	pool?: string | null;
-	source?: 'file' | 'zfs' | 'txg' | 'journal'; // which sensor produced it; defaults to 'file'
+	source?: 'file' | 'zfs' | 'txg' | 'journal' | 'disk_read'; // which sensor produced it; defaults to 'file'
 	read_count: number;
 	write_count: number;
 	first_event_at: number;
@@ -215,14 +217,22 @@ export function getDiskIdByDevice(db: Database, device: string): number | null {
 	return row ? row.disk_id : null;
 }
 
-export function insertState(db: Database, device: string, rawState: string, tier: Tier, ts: number): number {
+export function insertState(
+	db: Database,
+	device: string,
+	rawState: string,
+	tier: Tier,
+	ts: number,
+	checkedAt?: number,
+): number {
 	const diskId = getDiskIdByDevice(db, device);
 	if (diskId === null) throw new Error(`unknown device: ${device}`);
-	db.prepare('INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at) VALUES (?, ?, ?, ?)').run(
+	db.prepare('INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at, checked_at) VALUES (?, ?, ?, ?, ?)').run(
 		diskId,
 		rawState,
 		tier,
 		ts,
+		checkedAt ?? null,
 	);
 	return diskId;
 }
@@ -317,6 +327,7 @@ export function insertWake(
 		woken_at?: number;
 		disks?: WakeMember[];
 		attributions?: WakeAttribution[];
+		attributionStatus?: WakeAttributionStatus;
 		// Single-drive convenience form (equivalent to disks: [{ device }]).
 		device?: string;
 	},
@@ -328,14 +339,20 @@ export function insertWake(
 	return db.transaction(() => {
 		const wokenAt = payload.woken_at ?? Math.floor(Date.now() / 1000);
 		const result = db
-			.prepare('INSERT INTO wake_events (woken_at, pool) VALUES (?, ?)')
-			.run(wokenAt, payload.pool ?? '');
+			.prepare('INSERT INTO wake_events (woken_at, pool, attribution_status) VALUES (?, ?, ?)')
+			.run(wokenAt, payload.pool ?? '', payload.attributionStatus ?? null);
 		const wakeEventId = Number(result.lastInsertRowid);
 
 		insertMembers(db, wakeEventId, resolved);
 
-		if (payload.attributions && payload.attributions.length > 0) {
-			const stmt = db.prepare(`
+		insertWakeAttributions(db, wakeEventId, wokenAt, payload.attributions ?? []);
+		return { diskIds: resolved.map(m => m.diskId), wokenAt, wakeEventId };
+	})();
+}
+
+function insertWakeAttributions(db: Database, wakeEventId: number, wokenAt: number, attrs: WakeAttribution[]): void {
+	if (attrs.length === 0) return;
+	const stmt = db.prepare(`
         INSERT INTO wake_attributions
           (wake_event_id, process_name, pid, container_id, container_name, pool, source,
            read_count, write_count, first_event_at, last_event_at, confidence,
@@ -343,35 +360,49 @@ export function insertWake(
            relation, identity_id)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
-			for (const a of payload.attributions) {
-				// File-derived attributions carry captured process facts; zfs/txg/journal
-				// causes do not, and stay identity-less.
-				const identityId = a.identity ? upsertIdentity(db, a.identity, wokenAt) : null;
-				stmt.run(
-					wakeEventId,
-					a.process_name,
-					a.pid ?? null,
-					a.container_id ?? null,
-					a.container_name ?? null,
-					a.pool ?? null,
-					a.source ?? 'file',
-					a.read_count,
-					a.write_count,
-					a.first_event_at,
-					a.last_event_at,
-					a.confidence,
-					a.raw_process_name ?? null,
-					a.enrichment_source ?? null,
-					a.dataset ?? null,
-					a.detail ?? null,
-					a.score ?? null,
-					a.is_primary ? 1 : 0,
-					a.relation ?? null,
-					identityId,
-				);
-			}
-		}
-		return { diskIds: resolved.map(m => m.diskId), wokenAt, wakeEventId };
+	for (const a of attrs) {
+		const identityId = a.identity ? upsertIdentity(db, a.identity, wokenAt) : null;
+		stmt.run(
+			wakeEventId,
+			a.process_name,
+			a.pid ?? null,
+			a.container_id ?? null,
+			a.container_name ?? null,
+			a.pool ?? null,
+			a.source ?? 'file',
+			a.read_count,
+			a.write_count,
+			a.first_event_at,
+			a.last_event_at,
+			a.confidence,
+			a.raw_process_name ?? null,
+			a.enrichment_source ?? null,
+			a.dataset ?? null,
+			a.detail ?? null,
+			a.score ?? null,
+			a.is_primary ? 1 : 0,
+			a.relation ?? null,
+			identityId,
+		);
+	}
+}
+
+export function finishWakeAttribution(
+	db: Database,
+	wakeEventId: number,
+	wokenAt: number,
+	status: WakeAttributionStatus,
+	attrs: WakeAttribution[],
+): boolean {
+	return db.transaction(() => {
+		const updated = db
+			.prepare(
+				"UPDATE wake_events SET attribution_status = ? WHERE id = ? AND woken_at = ? AND attribution_status = 'unavailable'",
+			)
+			.run(status, wakeEventId, wokenAt);
+		if (updated.changes === 0) return false;
+		insertWakeAttributions(db, wakeEventId, wokenAt, attrs);
+		return true;
 	})();
 }
 
@@ -459,6 +490,7 @@ export type IoSession = {
 	sample_count: number;
 	active_seconds: number;
 	open: boolean;
+	capture_kind?: 'fanotify' | 'ebpf_activity' | 'ebpf_io';
 	// Captured process facts behind this session, resolved to a row in
 	// attribution_identities on flush (#78).
 	identity?: IdentityFields;
@@ -497,8 +529,8 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
       INSERT INTO io_sessions
         (process_name, container_id, container_name, pool, dataset,
          started_at, ended_at, read_count, write_count, sample_count, active_seconds, open,
-         identity_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         identity_id, capture_kind)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 		const update = db.prepare(`
       UPDATE io_sessions SET
@@ -524,11 +556,12 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
 					s.active_seconds,
 					s.open ? 1 : 0,
 					identityId,
+					s.capture_kind ?? 'fanotify',
 				);
 				createdIds.set(s, Number(r.lastInsertRowid));
-				addSession(db, { ...s, identity_id: identityId });
+				if (s.capture_kind !== 'ebpf_io') addSession(db, { ...s, identity_id: identityId });
 			} else {
-				const before = storedSession(db, id);
+				const before = s.capture_kind === 'ebpf_io' ? null : storedSession(db, id);
 				update.run(s.ended_at, s.read_count, s.write_count, s.sample_count, s.active_seconds, s.open ? 1 : 0, id);
 				if (before) addGrowth(db, before, { ...before, ...pick(s) });
 			}

@@ -544,6 +544,28 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 30,
+		name: 'eBPF wake and activity provenance',
+		up(db) {
+			const wakes = db.query('PRAGMA table_info(wake_events)').all() as { name: string }[];
+			if (!wakes.some(c => c.name === 'attribution_status')) {
+				db.exec(
+					"ALTER TABLE wake_events ADD COLUMN attribution_status TEXT CHECK(attribution_status IN ('confirmed', 'unavailable', 'unresolved'))",
+				);
+			}
+			const states = db.query('PRAGMA table_info(disk_states)').all() as { name: string }[];
+			if (!states.some(c => c.name === 'checked_at')) {
+				db.exec('ALTER TABLE disk_states ADD COLUMN checked_at INTEGER');
+			}
+			const sessions = db.query('PRAGMA table_info(io_sessions)').all() as { name: string }[];
+			if (!sessions.some(c => c.name === 'capture_kind')) {
+				db.exec(
+					"ALTER TABLE io_sessions ADD COLUMN capture_kind TEXT NOT NULL DEFAULT 'fanotify' CHECK(capture_kind IN ('fanotify', 'ebpf_activity', 'ebpf_io'))",
+				);
+			}
+		},
+	},
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations

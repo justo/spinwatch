@@ -1,5 +1,5 @@
 import type { ProbeClient } from '../probe-client';
-import type { WakeAttribution } from '../../db';
+import type { WakeAttribution, WakeAttributionStatus } from '../../db';
 import { errString, type Logger } from '../../log';
 
 export function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -60,12 +60,14 @@ export function wakeStreamPayload(
 	wokenAt: number,
 	disks: Array<{ disk_id: number; device: string; label: string | null }>,
 	attrs: WakeAttribution[],
+	status?: WakeAttributionStatus,
 ) {
 	const primary = attrs.find(a => a.is_primary) ?? null;
 	return {
 		id,
 		pool,
 		woken_at: wokenAt,
+		attribution_status: status ?? null,
 		disks,
 		waker_process: primary?.process_name ?? null,
 		waker_pid: primary?.pid ?? null,

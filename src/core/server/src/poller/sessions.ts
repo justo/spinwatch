@@ -15,11 +15,15 @@
 
 import type { AttributionGroup } from './attribution/pipeline';
 import type { IoSession } from '../db';
+import { identityHash } from '../db/identities';
 
 // PoolGroup is one identity's coalesced activity within a single drain tick,
 // scoped to the pool it touched. It is the AttributionGroup the reused
 // normalize→enrich→group core produces, plus the pool the dataset resolved to.
-export type PoolGroup = AttributionGroup & { pool: string };
+export type PoolGroup = AttributionGroup & {
+	pool: string;
+	seconds?: Set<number>;
+};
 
 function identityKey(g: {
 	process_name: string;
@@ -35,6 +39,7 @@ export class SessionTable {
 	// key → the live (open) session for that identity. A key has at most one open
 	// session; finalized sessions leave the table.
 	private readonly live = new Map<string, IoSession>();
+	private readonly recentSeconds = new Map<string, Set<number>>();
 
 	// gapSeconds: idle gap that closes a session. New IO within the gap extends
 	//   the open session; a larger gap finalizes it and starts a new one.
@@ -50,12 +55,12 @@ export class SessionTable {
 	// `nowUnix` finalizes sessions that saw no activity this tick but whose idle
 	// gap has now elapsed. The returned objects are the table's own rows (live
 	// ones keep being updated in place); flushIoSessions stamps new ids onto them.
-	ingest(groups: PoolGroup[], nowUnix: number): IoSession[] {
+	ingest(groups: PoolGroup[], nowUnix: number, throughUnix = 0): IoSession[] {
 		const dirty: IoSession[] = [];
 		const touched = new Set<string>();
 
 		for (const g of groups) {
-			const key = identityKey(g);
+			const key = g.seconds ? JSON.stringify([g.pool, identityHash(g.identity)]) : identityKey(g);
 			touched.add(key);
 			const existing = this.live.get(key);
 
@@ -65,7 +70,7 @@ export class SessionTable {
 				existing.read_count += g.readCount;
 				existing.write_count += g.writeCount;
 				existing.sample_count += 1;
-				existing.active_seconds += this.activeContribution(g);
+				existing.active_seconds += this.activeContribution(g, key);
 				dirty.push(existing);
 				continue;
 			}
@@ -77,7 +82,8 @@ export class SessionTable {
 				dirty.push(existing);
 				this.live.delete(key);
 			}
-			const opened = this.open(g);
+			this.recentSeconds.delete(key);
+			const opened = this.open(g, key);
 			this.live.set(key, opened);
 			dirty.push(opened);
 		}
@@ -89,6 +95,12 @@ export class SessionTable {
 				s.open = false;
 				dirty.push(s);
 				this.live.delete(key);
+				this.recentSeconds.delete(key);
+			}
+		}
+		for (const seconds of this.recentSeconds.values()) {
+			for (const second of seconds) {
+				if (second < throughUnix) seconds.delete(second);
 			}
 		}
 
@@ -105,6 +117,7 @@ export class SessionTable {
 			closed.push(s);
 		}
 		this.live.clear();
+		this.recentSeconds.clear();
 		return closed;
 	}
 
@@ -114,7 +127,7 @@ export class SessionTable {
 		return this.live.size;
 	}
 
-	private open(g: PoolGroup): IoSession {
+	private open(g: PoolGroup, key: string): IoSession {
 		return {
 			id: null,
 			process_name: g.process_name,
@@ -127,9 +140,10 @@ export class SessionTable {
 			read_count: g.readCount,
 			write_count: g.writeCount,
 			sample_count: 1,
-			active_seconds: this.activeContribution(g),
+			active_seconds: this.activeContribution(g, key),
 			open: true,
 			identity: g.identity,
+			...(g.seconds && { capture_kind: 'ebpf_activity' }),
 		};
 	}
 
@@ -138,7 +152,14 @@ export class SessionTable {
 	// activity counts) and capped so a backlog drain can't inflate the duty cycle.
 	// Summed across ticks this distinguishes a 30s-ping trickle from a constant
 	// hammer without storing high-resolution data.
-	private activeContribution(g: PoolGroup): number {
+	private activeContribution(g: PoolGroup, key: string): number {
+		if (g.seconds) {
+			const seen = this.recentSeconds.get(key) ?? new Set<number>();
+			const size = seen.size;
+			for (const second of g.seconds) seen.add(second);
+			this.recentSeconds.set(key, seen);
+			return seen.size - size;
+		}
 		const span = Math.max(0, g.lastUnix - g.firstUnix);
 		return Math.min(Math.max(span, 1), this.maxActivePerSample);
 	}

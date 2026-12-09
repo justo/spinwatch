@@ -61,7 +61,7 @@ function collapse(samples: TxgSample[], label: string, wakeAt: Date, pool: strin
 
 // txgDetail summarizes the flush for display: the latest txg number, total bytes
 // written across the window's syncs, and the sync count when more than one.
-function txgDetail(latestTxg: number, totalWritten: number, count: number): string {
+export function txgDetail(latestTxg: number, totalWritten: number, count: number): string {
 	const base = `txg ${latestTxg} · ${humanBytes(totalWritten)} flushed`;
 	return count > 1 ? `${base} (${count} syncs)` : base;
 }

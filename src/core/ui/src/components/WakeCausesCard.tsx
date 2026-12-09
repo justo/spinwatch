@@ -12,6 +12,7 @@ import { RequestError } from './ui/RequestError';
 // Tooltip text for the badge shown beside non-file wake causes.
 const SOURCE_TITLE: Record<AttributionSource, string> = {
 	file: 'Userspace file access',
+	disk_read: 'Observed a ZFS read miss on this pool',
 	zfs: 'Detected from ZFS pool maintenance (scrub/resilver/trim)',
 	txg: 'Detected from a ZFS transaction-group flush (file writes or a ZFS operation)',
 	journal: 'Detected from host-daemon activity in the system journal',
@@ -144,7 +145,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 										    A non-file cause has no identity but has a page of its own
 										    (#210); only a pre-#78 wake, which has neither, stays text. */}
 										{row.identity_id === null ? (
-											row.source === 'file' ? (
+											row.source === 'file' || row.source === 'disk_read' ? (
 												<span className="sw-mono" style={{ fontSize: 11, color: 'var(--fg-1)' }}>
 													{row.process}
 												</span>
@@ -170,7 +171,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 										)}
 										{row.source !== 'file' && (
 											<span title={SOURCE_TITLE[row.source]} className="sw-wake-src">
-												{row.source.toUpperCase()}
+												{row.source === 'disk_read' ? 'READ MISS' : row.source.toUpperCase()}
 											</span>
 										)}
 									</td>

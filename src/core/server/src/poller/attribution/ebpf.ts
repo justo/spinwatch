@@ -1,0 +1,241 @@
+import type { WakeAttribution, WakeAttributionStatus } from '../../db';
+import { identityHash } from '../../db/identities';
+import type { IoCaptureResult, IoCaptureRow, ProbeClient, TxgSample } from '../probe-client';
+import type { AttributionGroup, PipelineContext } from './pipeline';
+import { enrich } from './stages/enrich';
+import { group } from './stages/group';
+import { normalize } from './stages/normalize';
+import { TXG_ATTRIBUTION_LABEL, TXG_METADATA_LABEL, txgDetail } from './causes/txg';
+
+export type PowerBracket = { from: number; to: number };
+export type PowerCheck = { standby?: number; awake?: number };
+export type CaptureAttribution = { attrs: WakeAttribution[]; status: WakeAttributionStatus; retry: boolean };
+
+const KSTAT_WINDOW_SECONDS = 300;
+const actorContext: PipelineContext = { wakeAt: new Date(0), windowSeconds: 0, pool: null, mountTable: {} };
+
+export const isWallMs = (ms: unknown): ms is number => typeof ms === 'number' && Number.isSafeInteger(ms) && ms > 0;
+
+export function poolPowerBracket(checks: PowerCheck[]): PowerBracket | null {
+	let from = Infinity;
+	let to = Infinity;
+	for (const { standby, awake } of checks) {
+		if (!isWallMs(standby) || !isWallMs(awake) || standby >= awake) return null;
+		from = Math.min(from, standby);
+		to = Math.min(to, awake);
+	}
+	return from < to ? { from, to } : null;
+}
+
+export function captureActor(row: IoCaptureRow, op: 'read' | 'write'): AttributionGroup | null {
+	const proc = row.proc;
+	if (!proc?.comm) return null;
+	const [event] = normalize(
+		[
+			{
+				process: proc.comm,
+				pid: proc.pid,
+				container_name: proc.container,
+				path: '',
+				op,
+				at: new Date(row.first_ms).toISOString(),
+				command_line: proc.cmdline,
+			},
+		],
+		actorContext,
+	);
+	event!.dataset = row.dataset || null;
+	const [actor] = enrich([event!], actorContext);
+	if (proc.kernel_thread) {
+		actor!.identity.process = proc.comm;
+		actor!.enrichmentSource = null;
+		actor!.knownCause = null;
+	}
+	return group([actor!], actorContext)[0] ?? null;
+}
+
+export const txgKey = (pool: string, txg: number) => JSON.stringify([pool, txg]);
+export const hasTxg = (r: IoCaptureRow): r is IoCaptureRow & { txg: number } =>
+	Number.isSafeInteger(r.txg) && r.txg! > 0;
+export const validCaptureRow = (r: IoCaptureRow) =>
+	Boolean(r.pool) && isWallMs(r.first_ms) && isWallMs(r.last_ms) && r.first_ms <= r.last_ms;
+
+export function captureCovers(feed: IoCaptureResult, bracket: PowerBracket): boolean {
+	return (
+		isWallMs(feed.from_ms) &&
+		isWallMs(feed.through_ms) &&
+		feed.from_ms <= bracket.from &&
+		feed.through_ms >= bracket.to &&
+		Array.isArray(feed.gaps) &&
+		!intersectsGap(feed, bracket)
+	);
+}
+
+function intersectsGap(feed: IoCaptureResult, bracket: PowerBracket): boolean {
+	return feed.gaps.some(gap => gap.from_ms <= bracket.to && gap.to_ms >= bracket.from);
+}
+
+export function writeBearingTxgs(samples: TxgSample[]): Map<string, TxgSample> {
+	return new Map(
+		samples
+			.filter(s => Number.isSafeInteger(s.txg) && s.txg > 0 && s.nwritten > 0)
+			.map(s => [txgKey(s.pool, s.txg), s]),
+	);
+}
+
+// The kstat timestamp is when the probe saw the completed TXG. Include time
+// after the sync start, then join by ID regardless of the sample timestamp.
+export async function readCaptureTxgs(
+	probe: ProbeClient,
+	syncs: IoCaptureRow[],
+	signal: AbortSignal,
+): Promise<TxgSample[]> {
+	const windows = new Map<string, { pool: string; center: number }>();
+	for (const sync of syncs) {
+		const center = (Math.floor(sync.first_ms / (KSTAT_WINDOW_SECONDS * 1_000)) + 1) * KSTAT_WINDOW_SECONDS;
+		windows.set(JSON.stringify([sync.pool, center]), { pool: sync.pool, center });
+	}
+	const batches = await Promise.all(
+		[...windows.values()].map(({ pool, center }) => probe.zfsTxgs(center, KSTAT_WINDOW_SECONDS, pool, signal)),
+	);
+	return batches.flat();
+}
+
+export function captureSyncs(feed: IoCaptureResult, pool: string, bracket: PowerBracket): IoCaptureRow[] {
+	return feed.rows.filter(
+		r =>
+			r.pool === pool &&
+			r.kind === 'txg_sync' &&
+			hasTxg(r) &&
+			validCaptureRow(r) &&
+			r.first_ms >= bracket.from &&
+			r.first_ms <= bracket.to,
+	);
+}
+
+const unavailable = (retry = false): CaptureAttribution => ({ attrs: [], status: 'unavailable', retry });
+
+function actorAttribution(
+	row: IoCaptureRow,
+	at: number,
+	op: 'read' | 'write',
+	confidence: WakeAttribution['confidence'],
+): WakeAttribution {
+	const actor = captureActor(row, op);
+	return {
+		process_name: actor?.process_name ?? 'ZFS read miss',
+		pid: actor?.pid ?? null,
+		container_id: actor?.container_id ?? null,
+		container_name: actor?.container_name ?? null,
+		pool: row.pool,
+		source: op === 'read' ? 'disk_read' : 'txg',
+		read_count: op === 'read' ? (row.count ?? 1) : 0,
+		write_count: op === 'write' ? (row.count ?? 1) : 0,
+		first_event_at: Math.floor(at / 1_000),
+		last_event_at: Math.floor(at / 1_000),
+		confidence,
+		raw_process_name: actor?.rawProcess ?? null,
+		enrichment_source: actor?.enrichmentSource ?? null,
+		dataset: actor?.dataset ?? null,
+		identity: actor?.identity,
+	};
+}
+
+// UNVALIDATED(#649): The first pool miss or write-bearing sync inside the power bracket can be incidental
+// to the physical HDD wake. An incorrect inference names the wrong pool cause.
+export function buildCaptureAttribution(
+	feed: IoCaptureResult,
+	pool: string,
+	bracket: PowerBracket,
+	samples: TxgSample[] | null,
+	lastAttempt: boolean,
+	mixedVdevs: boolean,
+): CaptureAttribution {
+	if (!captureCovers(feed, bracket)) {
+		const noGaps = Array.isArray(feed.gaps) && !intersectsGap(feed, bracket);
+		const late = isWallMs(feed.from_ms)
+			? feed.from_ms <= bracket.from && feed.through_ms < bracket.to
+			: feed.from_ms === 0 && feed.through_ms === 0;
+		return unavailable(!lastAttempt && noGaps && late);
+	}
+
+	const reads = feed.rows.filter(
+		r =>
+			r.kind === 'disk_read' &&
+			r.pool === pool &&
+			validCaptureRow(r) &&
+			r.last_ms >= bracket.from &&
+			r.first_ms <= bracket.to,
+	);
+	if (reads.some(r => r.first_ms <= bracket.from)) return unavailable();
+
+	const txgs = writeBearingTxgs(samples ?? []);
+	const syncs = captureSyncs(feed, pool, bracket);
+	if (syncs.some(r => r.first_ms === bracket.from)) return unavailable();
+	const candidates = [...reads, ...syncs.filter(r => txgs.has(txgKey(pool, r.txg!)))].sort(
+		(a, b) => a.first_ms - b.first_ms,
+	);
+	const first = candidates[0];
+	const lateSync = syncs.some(r => r.first_ms <= (first?.first_ms ?? bracket.to) && !txgs.has(txgKey(pool, r.txg!)));
+	if (lateSync) return unavailable(!lastAttempt);
+	if (!first) return { attrs: [], status: 'unresolved', retry: false };
+
+	const simultaneous = candidates.filter(r => r.first_ms === first.first_ms);
+	const attrs: WakeAttribution[] = [];
+	const actors = new Set<string>();
+	const writers = new Map<string, WakeAttribution>();
+	for (const row of simultaneous) {
+		const ambiguous = mixedVdevs || simultaneous.length > 1;
+		if (row.kind === 'disk_read') {
+			const worker = row.proc?.kernel_thread || /^z_rd_int(?:$|[_/])/.test(row.proc?.comm ?? '');
+			const attr = actorAttribution(
+				row,
+				row.first_ms,
+				'read',
+				ambiguous || worker || !row.proc?.comm ? 'medium' : 'high',
+			);
+			if (row.last_ms > bracket.to) attr.read_count = 1;
+			if (worker) attr.detail = 'Read miss observed in a ZFS worker. The original issuer is unknown.';
+			else if (!row.proc?.comm) attr.detail = 'The issuing process is unknown.';
+			else if (mixedVdevs) attr.detail = 'This pool has alternate vdevs. The read miss identifies the pool.';
+			const key = attr.identity ? identityHash(attr.identity) : attr.process_name;
+			if (actors.has(key)) continue;
+			actors.add(key);
+			attrs.push(attr);
+			continue;
+		}
+
+		const txg = txgs.get(txgKey(pool, row.txg!))!;
+		const at = Math.floor(row.first_ms / 1_000);
+		attrs.push({
+			process_name: txg.ndirty > 0 ? TXG_ATTRIBUTION_LABEL : TXG_METADATA_LABEL,
+			pool,
+			source: 'txg',
+			read_count: 0,
+			write_count: 0,
+			first_event_at: at,
+			last_event_at: at,
+			confidence: ambiguous ? 'medium' : 'high',
+			detail: txgDetail(txg.txg, txg.nwritten, 1),
+		});
+		for (const writer of feed.rows) {
+			if (
+				writer.kind !== 'txg_writer' ||
+				writer.pool !== pool ||
+				writer.txg !== txg.txg ||
+				writer.verified !== true ||
+				!writer.proc?.comm ||
+				!validCaptureRow(writer)
+			)
+				continue;
+			const attr = actorAttribution(writer, row.first_ms, 'write', 'high');
+			const key = JSON.stringify([txg.txg, identityHash(attr.identity!), attr.dataset]);
+			const existing = writers.get(key);
+			if (existing) existing.write_count += attr.write_count;
+			else writers.set(key, { ...attr, detail: `Verified writer in TXG ${txg.txg}` });
+		}
+	}
+	attrs[0]!.is_primary = true;
+	for (const attr of attrs.slice(1)) attr.relation = 'tie';
+	return { attrs: [...attrs, ...writers.values()], status: 'confirmed', retry: false };
+}

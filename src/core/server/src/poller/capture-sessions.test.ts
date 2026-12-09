@@ -1,0 +1,198 @@
+import { expect, test } from 'bun:test';
+import { flushIoSessions, insertState, openMemoryDb, registerDisk } from '../db';
+import { queryIoSessions } from '../db/queries/timeline';
+import { busyIdentities } from './alerts/rules/poolAppData';
+import { buildCaptureGroups, CaptureSessions, physicalSessions } from './capture-sessions';
+import type { IoCaptureResult, IoCaptureRow, ProbeClient } from './probe-client';
+import { SessionTable } from './sessions';
+import { startSampler } from './sampler';
+
+const row = (kind: IoCaptureRow['kind'], second: number, extras: Partial<IoCaptureRow> = {}): IoCaptureRow => ({
+	kind,
+	pool: 'tank',
+	first_ms: second * 1_000 + 100,
+	last_ms: second * 1_000 + 900,
+	proc: { pid: 1, start: '800', comm: 'reader' },
+	...extras,
+});
+const feed = (rows: IoCaptureRow[], through = 110): IoCaptureResult => ({
+	rows,
+	next_seq: 50,
+	dropped: 0,
+	gaps: [],
+	from_ms: 90_000,
+	through_ms: through * 1_000,
+});
+
+test('activity unions occupied endpoint seconds across datasets and process lifetimes', () => {
+	const table = new SessionTable(120, 10);
+	const rows = [
+		row('activity', 100, { op: 'read', dataset: 'tank/one', last_ms: 102_500, count: 7 }),
+		row('activity', 100, { op: 'read', dataset: 'tank/two', proc: { pid: 2, start: '900', comm: 'reader' } }),
+		row('activity', 102, { op: 'write', dataset: 'tank/two' }),
+	];
+	const groups = buildCaptureGroups(rows, []);
+	expect(groups).toHaveLength(1);
+	expect(groups[0]?.seconds).toEqual(new Set([100, 102]));
+	expect(table.ingest(groups, 103, 102)[0]).toMatchObject({
+		read_count: 8,
+		write_count: 1,
+		active_seconds: 2,
+		capture_kind: 'ebpf_activity',
+		dataset: null,
+	});
+	expect(table.ingest(buildCaptureGroups([row('activity', 102, { op: 'read' })], []), 104, 103)[0]).toMatchObject({
+		active_seconds: 2,
+		read_count: 9,
+	});
+});
+
+test('joins verified writers across drains at sync time, retaining only physical I/O for awake overlap', async () => {
+	const capture = new CaptureSessions();
+	let written = false;
+	const probe = {
+		zfsTxgs: async () => [
+			{ pool: 'pool2', txg: 41, nwritten: 512 },
+			{ pool: 'tank', txg: 42, nwritten: 512 },
+			...(written ? [{ pool: 'tank', txg: 41, nwritten: 512 }] : []),
+		],
+	} as unknown as ProbeClient;
+	const ingest = (rows: IoCaptureRow[]) => capture.ingest(feed(rows), probe, new AbortController().signal, () => {});
+	expect(
+		await ingest([
+			row('txg_writer', 103, { txg: 41, verified: true }),
+			row('txg_writer', 104, { txg: 41, verified: false, proc: { pid: 2, start: '18', comm: 'unverified' } }),
+		]),
+	).toEqual([]);
+	expect(await ingest([row('txg_sync', 108, { txg: 41 })])).toEqual([]);
+	written = true;
+	expect(await ingest([])).toMatchObject([
+		{ started_at: 108, ended_at: 108, capture_kind: 'ebpf_io', process_name: 'reader' },
+	]);
+	expect(await ingest([])).toEqual([]);
+});
+
+test('initial awake state anchors one pool span across staggered siblings', () => {
+	const db = openMemoryDb();
+	for (const [device, awake, standby] of [
+		['/dev/sda', 100, 106],
+		['/dev/sdb', 102, 110],
+	] as const) {
+		registerDisk(db, { device, pool: 'tank' }, 90);
+		insertState(db, device, 'ACTIVE', 'spinning', awake, awake * 1_000);
+		insertState(db, device, 'STANDBY', 'sleep', standby, standby * 1_000);
+		registerDisk(db, { device, pool: 'tank' }, 115);
+	}
+	const physical = [100, 101, 104, 105, 107, 110, 111].map(second => row('disk_read', second, { op: 'read' }));
+	const logical = [102, 103, 105, 106].map(second =>
+		row('activity', second, { op: 'read', proc: { pid: 2, start: '12', comm: 'cached' } }),
+	);
+	flushIoSessions(db, [
+		...physicalSessions(buildCaptureGroups(physical, [])),
+		...physicalSessions(buildCaptureGroups([row('disk_read', 105, { op: 'read' })], [])),
+		...new SessionTable(120, 10).ingest(buildCaptureGroups(logical, []), 111, 110),
+	]);
+	expect(busyIdentities(db, 95, 115, true)).toMatchObject([{ identity: 'reader', seconds: 4, end: 108 }]);
+	expect(busyIdentities(db, 95, 115)).toEqual([]);
+	expect(queryIoSessions(db, { pool: 'tank', from: 95, to: 115 })).toMatchObject([
+		{ process_name: 'cached', active_seconds: 4, capture_kind: 'ebpf_activity' },
+	]);
+	expect(db.query('SELECT process_name FROM io_rollup_hourly').all()).toEqual([{ process_name: 'cached' }]);
+	db.close();
+});
+
+test('the continuous sampler resets its sessions, joins and loss baseline on cursor reset', async () => {
+	const db = openMemoryDb();
+	db.run("UPDATE config SET value = '1' WHERE key = 'continuous_sample_interval_seconds'");
+	const at = Math.floor(Date.now() / 1_000);
+	const calls: number[] = [];
+	let kstatCalls = 0;
+	const probe = {
+		ioDrain: async (since: number) => {
+			calls.push(since);
+			switch (since) {
+				case 0:
+					return { ...feed([], at + 1), next_seq: 10, dropped: 5 };
+				case 10:
+					return {
+						...feed(
+							[
+								row('activity', at, { op: 'read', proc: { pid: 7, start: '100', comm: 'cached' } }),
+								row('disk_read', at),
+								row('txg_writer', at, { txg: 21, verified: true }),
+							],
+							at + 2,
+						),
+						next_seq: 14,
+						dropped: 5,
+					};
+				case 14:
+					return {
+						...feed(
+							[row('activity', at + 1, { op: 'read', proc: { pid: 8, start: '100', comm: 'retained-reader' } })],
+							at + 3,
+						),
+						cursor_reset: true,
+						next_seq: 16,
+						dropped: 0,
+					};
+				default:
+					return {
+						...feed(
+							[
+								row('activity', at + 3, { op: 'read', proc: { pid: 9, start: '100', comm: 'next-reader' } }),
+								row('txg_sync', at + 3, { txg: 21 }),
+							],
+							at + 4,
+						),
+						next_seq: 18,
+						dropped: 1,
+					};
+			}
+		},
+		zfsTxgs: async () => {
+			kstatCalls++;
+			return [];
+		},
+		eventsDrain: () => {
+			throw new Error('unexpected legacy drain');
+		},
+	} as unknown as ProbeClient;
+	const warnings: unknown[] = [];
+	const log = {
+		info() {},
+		warn(_msg: string, data?: Record<string, unknown>) {
+			warnings.push(data);
+		},
+		debug() {},
+		error() {},
+	};
+	const handle = startSampler({
+		db,
+		probe,
+		log,
+		signal: new AbortController().signal,
+		backend: () => 'ebpf',
+		watchPaths: () => [],
+		mountTable: () => ({}),
+	});
+	try {
+		const count = () => db.query('SELECT COUNT(*) AS n FROM io_sessions').get() as { n: number };
+		const deadline = performance.now() + 8_000;
+		while (count().n < 4 && performance.now() < deadline) await Bun.sleep(10);
+		expect(calls).toEqual([0, 10, 14, 16]);
+		expect(kstatCalls).toBe(0);
+		expect(warnings).toContainEqual({ dropped: 1, since_last: 1 });
+		expect(
+			db.query('SELECT process_name, capture_kind, active_seconds, open FROM io_sessions ORDER BY process_name').all(),
+		).toEqual([
+			{ process_name: 'cached', capture_kind: 'ebpf_activity', active_seconds: 1, open: 0 },
+			{ process_name: 'next-reader', capture_kind: 'ebpf_activity', active_seconds: 1, open: 1 },
+			{ process_name: 'reader', capture_kind: 'ebpf_io', active_seconds: 1, open: 0 },
+			{ process_name: 'retained-reader', capture_kind: 'ebpf_activity', active_seconds: 1, open: 1 },
+		]);
+	} finally {
+		handle.stop();
+		db.close();
+	}
+}, 10_000);

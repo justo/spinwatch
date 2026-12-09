@@ -116,7 +116,7 @@ function activityOf(db: Database, scope: Scope): IdentityActivity {
               COALESCE(SUM(write_count), 0) AS writes,
               MIN(started_at) AS first_at,
               MAX(ended_at)   AS last_at
-         FROM io_sessions WHERE ${scope.where}`,
+         FROM io_sessions WHERE ${scope.where} AND capture_kind <> 'ebpf_io'`,
 		)
 		.get(scope.arg) as Record<string, number | null>;
 
@@ -133,7 +133,7 @@ function activityOf(db: Database, scope: Scope): IdentityActivity {
 		db
 			.prepare(
 				`SELECT DISTINCT pool FROM (
-           SELECT pool FROM io_sessions       WHERE ${scope.where}
+           SELECT pool FROM io_sessions       WHERE ${scope.where} AND capture_kind <> 'ebpf_io'
            UNION
            SELECT pool FROM wake_attributions WHERE ${scope.where}
          ) WHERE pool IS NOT NULL AND pool <> '' ORDER BY pool`,
@@ -199,7 +199,7 @@ function eventsOf(db: Database, scope: Scope, limit: number): IdentityEvent[] {
 			`SELECT s.id, s.identity_id, s.pool, s.dataset, s.started_at, s.ended_at, s.open,
               s.active_seconds, s.read_count, s.write_count, ${WOKE_DISK_SQL}
          FROM io_sessions s
-        WHERE s.${scope.where}
+        WHERE s.${scope.where} AND s.capture_kind <> 'ebpf_io'
         ORDER BY s.started_at DESC
         LIMIT ?2`,
 		)
@@ -263,7 +263,7 @@ export function listIdentities(db: Database, name?: string): IdentityListRow[] {
          FROM attribution_identities i
          LEFT JOIN (SELECT identity_id, COUNT(*) AS sessions,
                            SUM(read_count) AS reads, SUM(write_count) AS writes
-                      FROM io_sessions WHERE ${historyFilter} GROUP BY identity_id) s
+                      FROM io_sessions WHERE ${historyFilter} AND capture_kind <> 'ebpf_io' GROUP BY identity_id) s
                 ON s.identity_id = i.id
          LEFT JOIN (SELECT identity_id, COUNT(DISTINCT wake_event_id) AS wakes
                       FROM wake_attributions WHERE ${historyFilter} GROUP BY identity_id) w
@@ -277,7 +277,7 @@ export function listIdentities(db: Database, name?: string): IdentityListRow[] {
 	for (const r of db
 		.prepare(
 			`SELECT identity_id, pool FROM (
-           SELECT identity_id, pool FROM io_sessions       WHERE ${historyFilter}
+           SELECT identity_id, pool FROM io_sessions       WHERE ${historyFilter} AND capture_kind <> 'ebpf_io'
            UNION
            SELECT identity_id, pool FROM wake_attributions WHERE ${historyFilter}
          ) WHERE pool IS NOT NULL AND pool <> '' ORDER BY identity_id, pool`,

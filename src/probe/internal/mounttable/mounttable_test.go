@@ -23,8 +23,8 @@ func TestParseUnescapesPathsAndSkipsGarbage(t *testing.T) {
 		"garbage\n"+
 		"x 25 0:34 / /dev rw - devtmpfs udev rw\n")
 	want := []Mount{
-		{ID: 36, Parent: 25, Root: "/", Mountpoint: "/mnt/pool1", FSType: "zfs", Source: "pool1"},
-		{ID: 37, Parent: 36, Root: "/", Mountpoint: "/mnt/pool1/my files", FSType: "zfs", Source: "pool1/my files"},
+		{ID: 36, Parent: 25, Device: "0:32", Root: "/", Mountpoint: "/mnt/pool1", FSType: "zfs", Source: "pool1"},
+		{ID: 37, Parent: 36, Device: "0:33", Root: "/", Mountpoint: "/mnt/pool1/my files", FSType: "zfs", Source: "pool1/my files"},
 	}
 	if !reflect.DeepEqual(mounts, want) {
 		t.Errorf("Parse = %+v, want %+v", mounts, want)
