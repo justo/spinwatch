@@ -101,7 +101,7 @@ describe('eBPF wake evidence', () => {
 		);
 	});
 
-	test('names verified SMB and Plex writers in the summary for a shared flush', () => {
+	test('names verified SMB and restic writers in the summary for a shared flush', () => {
 		const rows = [
 			row('txg_sync', 12_000, { txg: 41 }),
 			row('txg_writer', 11_001, {
@@ -111,10 +111,10 @@ describe('eBPF wake evidence', () => {
 				proc: { ...actor('smbd'), cmdline: 'smbd --foreground' },
 			}),
 			row('txg_writer', 11_002, {
-				dataset: 'tank/media',
+				dataset: 'tank/backups',
 				txg: 41,
 				verified: true,
-				proc: { ...actor('Plex Media Serv'), pid: 3, container: 'plex', cmdline: 'Plex Media Server --fixture' },
+				proc: { ...actor('restic'), pid: 3, container: 'backup', cmdline: 'restic --json -r ./repository backup .' },
 			}),
 		];
 		const { attrs } = buildCaptureAttribution(feed(rows), 'tank', bracket, [kstat(41)], true, false);
@@ -129,10 +129,10 @@ describe('eBPF wake evidence', () => {
 					identity: expect.objectContaining({ commandLine: 'smbd --foreground' }),
 				}),
 				expect.objectContaining({
-					raw_process_name: 'Plex Media Serv',
-					container_name: 'plex',
-					dataset: 'tank/media',
-					identity: expect.objectContaining({ commandLine: 'Plex Media Server --fixture' }),
+					raw_process_name: 'restic',
+					container_name: 'backup',
+					dataset: 'tank/backups',
+					identity: expect.objectContaining({ commandLine: 'restic --json -r ./repository backup .' }),
 				}),
 			]),
 		);

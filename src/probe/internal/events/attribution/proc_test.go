@@ -256,10 +256,10 @@ func TestAttribute_AnUnnamedContainerHitDoesNotExtendTheTTL(t *testing.T) {
 func TestReadInstanceChecksLifetimeCommAndCgroup(t *testing.T) {
 	root := t.TempDir()
 	writeProc(t, root, 77, map[string]string{
-		"comm":    "Plex Media Serv\n",
-		"stat":    "77 (Plex Media Serv) S 1 77 77 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 4242 100",
+		"comm":    "restic\n",
+		"stat":    "77 (restic) S 1 77 77 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 4242 100",
 		"cgroup":  "0::/system.slice/docker-abc123def456.scope\n",
-		"cmdline": "/fake/bin/Plex Media Server\x00--token\x00example-secret\x00--scan\x00",
+		"cmdline": "/fake/bin/restic\x00--password-file\x00example-secret\x00snapshots\x00",
 	})
 	a := newAttributor(instanceResolver{}, root)
 	cgroups := t.TempDir()
@@ -272,8 +272,8 @@ func TestReadInstanceChecksLifetimeCommAndCgroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := info.Sys().(*syscall.Stat_t).Ino
-	got := a.readInstance(77, 4242, "Plex Media Serv", id, true, true, cgroups)
-	if got.CommandLine != "/fake/bin/Plex Media Server --token [redacted] --scan" || !got.CgroupVerified || a.ContainerName(got.ContainerID) != "test-app" {
+	got := a.readInstance(77, 4242, "restic", id, true, true, cgroups)
+	if got.CommandLine != "/fake/bin/restic --password-file [redacted] snapshots" || !got.CgroupVerified || a.ContainerName(got.ContainerID) != "test-app" {
 		t.Fatal("matching process lost its masked argv or verified container")
 	}
 	for _, query := range []struct {
@@ -281,15 +281,15 @@ func TestReadInstanceChecksLifetimeCommAndCgroup(t *testing.T) {
 		comm  string
 		id    uint64
 	}{
-		{4241, "Plex Media Serv", id},
+		{4241, "restic", id},
 		{4242, "prior-comm", id},
-		{4242, "Plex Media Serv", id + 1},
+		{4242, "restic", id + 1},
 	} {
 		if got := a.readInstance(77, query.ticks, query.comm, query.id, true, true, cgroups); got != (InstanceMetadata{}) {
 			t.Error("identity from a different lifetime, comm or cgroup")
 		}
 	}
-	if got := a.readInstance(77, 4242, "Plex Media Serv", 0, true, true, cgroups); got.CommandLine == "" || got.CgroupVerified || got.ContainerID != "" {
+	if got := a.readInstance(77, 4242, "restic", 0, true, true, cgroups); got.CommandLine == "" || got.CgroupVerified || got.ContainerID != "" {
 		t.Fatal("missing cgroup ID blocked argv or furnished a container")
 	}
 }

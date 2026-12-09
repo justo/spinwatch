@@ -108,10 +108,10 @@ func TestActiveSmbdRetainsProcCommandUntilIdleExpiry(t *testing.T) {
 	}
 }
 
-func TestPlexExitAndRepeatedActivityKeepExecAndContainer(t *testing.T) {
+func TestResticExitAndRepeatedActivityKeepExecAndContainer(t *testing.T) {
 	start := time.Unix(5000, 0)
-	short := ebpf.Process{TGID: 71, StartBoot: 123456789, Comm: "Plex Transcoder", CgroupID: 81}
-	live := ebpf.Process{TGID: 72, StartBoot: 133456789, Comm: "Plex Media Serv", CgroupID: 81}
+	short := ebpf.Process{TGID: 71, StartBoot: 123456789, Comm: "restic", CgroupID: 81}
+	live := ebpf.Process{TGID: 72, StartBoot: 133456789, Comm: "restic", CgroupID: 81}
 	reads, names := 0, 0
 	ready := false
 	p := processCache{attributor: instanceAttributor{
@@ -123,15 +123,15 @@ func TestPlexExitAndRepeatedActivityKeepExecAndContainer(t *testing.T) {
 				}
 				return attribution.InstanceMetadata{}
 			}
-			return attribution.InstanceMetadata{CommandLine: "/fake/bin/Plex Media Server", CgroupVerified: true, ContainerID: "fictional-plex"}
+			return attribution.InstanceMetadata{CommandLine: "/fake/bin/restic --json snapshots", CgroupVerified: true, ContainerID: "fictional-backup"}
 		},
 		name: func(id string) string {
 			names++
-			if id != "fictional-plex" {
+			if id != "fictional-backup" {
 				t.Fatal("unverified container reached resolver")
 			}
 			if ready {
-				return "example-plex"
+				return "example-backup"
 			}
 			return ""
 		},
@@ -141,8 +141,8 @@ func TestPlexExitAndRepeatedActivityKeepExecAndContainer(t *testing.T) {
 			activityAt(short, now, now), activityAt(live, now, now),
 		}})
 	}
-	const invocation = "/fake/bin/Plex Transcoder --token [redacted]"
-	rows := obs(start, []ebpf.Exec{{Process: short, Argv: []string{"/fake/bin/Plex Transcoder", "--token", "[redacted]"}, First: start.Add(-time.Second), Last: start.Add(-time.Second)}})
+	const invocation = "/fake/bin/restic --password-file [redacted]"
+	rows := obs(start, []ebpf.Exec{{Process: short, Argv: []string{"/fake/bin/restic", "--password-file", "[redacted]"}, First: start.Add(-time.Second), Last: start.Add(-time.Second)}})
 	if rows[0].Proc.Cmdline != invocation || rows[0].Proc.Container != "" || names != 1 || reads != 2 {
 		t.Fatal("short-lived command lost or unresolved container retried in the same drain")
 	}
@@ -152,12 +152,12 @@ func TestPlexExitAndRepeatedActivityKeepExecAndContainer(t *testing.T) {
 	}
 	for _, offset := range []time.Duration{identityRetry, identityIdle / 2, identityIdle, 3 * identityIdle / 2} {
 		rows = obs(start.Add(offset), nil)
-		if rows[0].Proc.Cmdline != invocation || rows[0].Proc.Container != "example-plex" || rows[1].Proc.Container != "example-plex" {
-			t.Fatal("Plex command or verified shared cgroup name was lost")
+		if rows[0].Proc.Cmdline != invocation || rows[0].Proc.Container != "example-backup" || rows[1].Proc.Container != "example-backup" {
+			t.Fatal("restic command or verified shared cgroup name was lost")
 		}
 	}
 	if reads != 2 || names != 2 {
-		t.Errorf("Plex proc reads = %d, registry calls = %d, want 2 each", reads, names)
+		t.Errorf("restic proc reads = %d, registry calls = %d, want 2 each", reads, names)
 	}
 }
 
@@ -202,7 +202,7 @@ func TestObservedExecSeparatesSameCommAndCgroupMigration(t *testing.T) {
 
 func TestExitedProducerUsesCgroupEvenWithoutLiveSibling(t *testing.T) {
 	at := time.Unix(5000, 0)
-	actor := ebpf.Process{TGID: 21, StartBoot: 123456789, Comm: "Plex Transcoder", CgroupID: 42}
+	actor := ebpf.Process{TGID: 21, StartBoot: 123456789, Comm: "restic", CgroupID: 42}
 	unknown := actor
 	unknown.CgroupID = 43
 	unknown.StartBoot++
@@ -214,7 +214,7 @@ func TestExitedProducerUsesCgroupEvenWithoutLiveSibling(t *testing.T) {
 		},
 		groups: func() map[uint64]string {
 			scans++
-			return map[uint64]string{actor.CgroupID: "example-plex"}
+			return map[uint64]string{actor.CgroupID: "example-backup"}
 		},
 		name: func(id string) string { return id },
 	}}
@@ -223,7 +223,7 @@ func TestExitedProducerUsesCgroupEvenWithoutLiveSibling(t *testing.T) {
 		rows := p.rows(ebpf.Snapshot{At: now.Add(time.Second), Activity: []ebpf.Activity{
 			activityAt(actor, now, now), activityAt(unknown, now, now),
 		}})
-		if rows[0].Proc.Container != "example-plex" || rows[1].Proc.Container != "" {
+		if rows[0].Proc.Container != "example-backup" || rows[1].Proc.Container != "" {
 			t.Fatal("container cgroup missing or a different lifetime inherited it")
 		}
 	}
