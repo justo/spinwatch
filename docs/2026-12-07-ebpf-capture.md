@@ -186,12 +186,6 @@ count sibling drives once per pool. Keep the initial cause distinct from later
 contributors. The continuous-attribution setting controls session recording.
 Reuse existing tables. Completed bytes stay outside the default activity feed.
 
-Observed activity seconds count seconds with evidence of the stated kind.
-Read misses and verified writes that overlap an awake span describe I/O while
-the pool was awake. Establish any claim that the I/O prevented standby with
-independent power observations and a controlled workload. Compare old and new
-metrics on the same workload before choosing a threshold for either measure.
-
 Use one environment opt-in through P2 validation. An active eBPF collector
 feeds wake attribution and sessions on that install. While fanotify is still
 present, an eBPF attach failure closes partial links, reports its reason and

@@ -124,11 +124,14 @@ func (b *feedBuffer) record(rows []Row, from, through, cutoff int64, gaps []Gap,
 		}
 	}
 	if excess := len(merged) - gapCapacity; excess > 0 {
-		// Interleaved scopes can end out of order, so every discarded end bounds coverage.
-		for _, gap := range merged[:excess] {
-			b.from = max(b.from, gap.ToMS+1)
+		// Forget the gaps that end first, not those that start first: a long gap on one stream
+		// would otherwise move the boundary to its end and discard nearly all coverage.
+		ends := make([]int64, len(merged))
+		for i, gap := range merged {
+			ends[i] = gap.ToMS
 		}
-		merged = slices.Delete(merged, 0, excess)
+		slices.Sort(ends)
+		b.from = max(b.from, ends[excess-1]+1)
 		merged = slices.DeleteFunc(merged, func(gap Gap) bool { return gap.ToMS < b.from })
 	}
 	b.gaps = merged

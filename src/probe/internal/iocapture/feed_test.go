@@ -120,7 +120,7 @@ func TestFeedMergesAndClipsGapsByScope(t *testing.T) {
 	}
 }
 
-func TestFeedGapCapAdvancesPastEveryDiscardedEnd(t *testing.T) {
+func TestFeedGapCapForgetsTheEarliestEndingGaps(t *testing.T) {
 	b := newFeed(2, time.UnixMilli(1000))
 	gaps := []Gap{
 		{FromMS: 1005, ToMS: 1015, Stream: ebpf.StreamActivity},
@@ -135,9 +135,25 @@ func TestFeedGapCapAdvancesPastEveryDiscardedEnd(t *testing.T) {
 	through := gaps[len(gaps)-1].ToMS
 	b.record(nil, 1005, through, 0, gaps, 0, false)
 	got := b.read(0, nil, 0, nil)
-	if got.FromMS != 1016 || got.ThroughMS != through || got.Dropped != 0 || len(got.Gaps) != gapCapacity-1 ||
-		got.Gaps[0] != (Gap{FromMS: 1016, ToMS: 1030, Stream: ebpf.StreamTxgSyncs}) {
-		t.Fatalf("retained bounds = %d..%d, drops = %d, gaps = %d", got.FromMS, got.ThroughMS, got.Dropped, len(got.Gaps))
+	if got.FromMS != 1013 || got.ThroughMS != through || got.Dropped != 0 || len(got.Gaps) != gapCapacity ||
+		got.Gaps[0] != (Gap{FromMS: 1013, ToMS: 1015, Stream: ebpf.StreamActivity}) {
+		t.Fatalf("retained bounds = %d..%d, drops = %d, gaps = %d, first = %+v",
+			got.FromMS, got.ThroughMS, got.Dropped, len(got.Gaps), got.Gaps[0])
+	}
+}
+
+func TestFeedGapCapKeepsCoverageBehindALongRunningGap(t *testing.T) {
+	b := newFeed(2, time.UnixMilli(1000))
+	gaps := []Gap{{FromMS: 1001, ToMS: 9000, Stream: ebpf.StreamTxgWriters}}
+	for i := range gapCapacity + 1 {
+		at := int64(1010 + 2*i)
+		gaps = append(gaps, Gap{FromMS: at, ToMS: at, Stream: ebpf.StreamBytes})
+	}
+	b.record(nil, 1001, 9000, 0, gaps, 0, false)
+	got := b.read(0, nil, 0, nil)
+	if got.FromMS != 1013 || len(got.Gaps) != gapCapacity ||
+		got.Gaps[0] != (Gap{FromMS: 1013, ToMS: 9000, Stream: ebpf.StreamTxgWriters}) {
+		t.Fatalf("retained from = %d, gaps = %d, first = %+v", got.FromMS, len(got.Gaps), got.Gaps[0])
 	}
 }
 
