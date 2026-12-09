@@ -15,14 +15,14 @@ const wait = async (until: () => boolean) => {
 function replay(
 	backend: ProbeInfo['capture'],
 	checked: boolean,
-	mode: 'immediate' | 'drain' | 'kstat' | 'missing' = 'immediate',
+	mode: 'immediate' | 'drain' | 'kstat' | 'idle' | 'missing' = 'immediate',
 ) {
 	const db = openMemoryDb();
 	const stream = new EventStream();
 	const events: { type: string; data: unknown }[] = [];
 	stream.subscribe((type, data) => events.push({ type, data }));
 	const base = Math.floor(Date.now() / 1_000) * 1_000 - 10_000;
-	const calls = { query: [] as number[], legacy: 0, kstat: 0, drives: 0, ebpfDrains: 0 };
+	const calls = { query: [] as number[], legacy: 0, kstat: 0, coverage: 0, drives: 0, ebpfDrains: 0 };
 	const process = { pid: 71, start: '1002', comm: 'reader' };
 	const rows: IoCaptureRow[] = [
 		{
@@ -55,7 +55,7 @@ function replay(
 			proc: process,
 		},
 	];
-	if (mode === 'kstat')
+	if (mode === 'kstat' || mode === 'idle')
 		rows.push({ kind: 'txg_sync', pool: 'tank', txg: 41, first_ms: base + 2_900, last_ms: base + 2_900 });
 	const df = (n: number, device: string, stagger: number): Drive => ({
 		device,
@@ -88,6 +88,10 @@ function replay(
 			return mode === 'kstat' && calls.kstat > 1
 				? [{ pool: 'tank', txg: 41, ndirty: 32, nwritten: 64, at: new Date(base + 4_000).toISOString() }]
 				: [];
+		},
+		zfsTxgCoverage: async (pool: string) => {
+			calls.coverage++;
+			return mode === 'idle' ? { pool, after_txg: 30, through_txg: calls.coverage > 1 ? 41 : 40 } : null;
 		},
 		journalEntries: async () => [],
 		eventsDrain: async () => ({ events: [], next_seq: 0, dropped: 0 }),
@@ -161,7 +165,7 @@ test('the active backend refreshes standby bounds, groups siblings, and dates ea
 	}
 });
 
-for (const mode of ['drain', 'kstat'] as const) {
+for (const mode of ['drain', 'kstat', 'idle'] as const) {
 	test(`retries a late ${mode} exactly once on the same wake`, async () => {
 		const fixture = replay({ backend: 'ebpf' }, true, mode);
 		try {
@@ -175,8 +179,12 @@ for (const mode of ['drain', 'kstat'] as const) {
 			expect(fixture.wake()).toMatchObject({
 				id: 1,
 				attribution_status: 'confirmed',
-				attribution_source: mode === 'drain' ? 'disk_read' : 'txg',
+				attribution_source: mode === 'kstat' ? 'txg' : 'disk_read',
 			});
+			if (mode === 'idle') {
+				expect(fixture.wake()).toMatchObject({ waker_process: 'reader' });
+				expect(fixture.calls.coverage).toBe(2);
+			}
 		} finally {
 			await fixture.poller.stop();
 			fixture.db.close();

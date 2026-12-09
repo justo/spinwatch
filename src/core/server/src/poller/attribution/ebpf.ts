@@ -6,6 +6,7 @@ import type {
 	IoCaptureResult,
 	IoCaptureRow,
 	ProbeClient,
+	TxgCoverage,
 	TxgSample,
 } from '../probe-client';
 import type { AttributionGroup, PipelineContext } from './pipeline';
@@ -93,6 +94,23 @@ function intersectsGap(feed: IoCaptureResult, bracket: PowerBracket): boolean {
 	return overlaps(streamGaps(feed.gaps, ...WAKE_STREAMS), bracket.from, bracket.to);
 }
 
+export type TxgOutcome = 'pending' | 'idle' | 'written';
+
+// Coverage counts only beside a successful sample read: it was read first, so a write it covers is in `samples`.
+export function txgOutcome(
+	pool: string,
+	txg: number,
+	samples: TxgSample[] | null,
+	written: Map<string, TxgSample>,
+	coverage: TxgCoverage | null,
+): TxgOutcome {
+	if (written.has(txgKey(pool, txg))) return 'written';
+	if (!samples) return 'pending';
+	if (samples.some(s => s.pool === pool && s.txg === txg && s.nwritten === 0)) return 'idle';
+	const covered = coverage?.pool === pool && txg > coverage.after_txg && txg <= coverage.through_txg;
+	return covered ? 'idle' : 'pending';
+}
+
 export function writeBearingTxgs(samples: TxgSample[]): Map<string, TxgSample> {
 	return new Map(
 		samples
@@ -168,6 +186,7 @@ export function buildCaptureAttribution(
 	samples: TxgSample[] | null,
 	lastAttempt: boolean,
 	mixedVdevs: boolean,
+	coverage: TxgCoverage | null = null,
 ): CaptureAttribution {
 	if (!captureCovers(feed, bracket)) {
 		const noGaps = Array.isArray(feed.gaps) && !intersectsGap(feed, bracket);
@@ -190,11 +209,10 @@ export function buildCaptureAttribution(
 	const txgs = writeBearingTxgs(samples ?? []);
 	const syncs = captureSyncs(feed, pool, bracket);
 	if (syncs.some(r => r.first_ms === bracket.from)) return unavailable();
-	const candidates = [...reads, ...syncs.filter(r => txgs.has(txgKey(pool, r.txg!)))].sort(
-		(a, b) => a.first_ms - b.first_ms,
-	);
+	const outcome = (r: IoCaptureRow) => txgOutcome(pool, r.txg!, samples, txgs, coverage);
+	const candidates = [...reads, ...syncs.filter(r => outcome(r) === 'written')].sort((a, b) => a.first_ms - b.first_ms);
 	const first = candidates[0];
-	const lateSync = syncs.some(r => r.first_ms <= (first?.first_ms ?? bracket.to) && !txgs.has(txgKey(pool, r.txg!)));
+	const lateSync = syncs.some(r => r.first_ms <= (first?.first_ms ?? bracket.to) && outcome(r) === 'pending');
 	if (lateSync) return unavailable(!lastAttempt);
 	if (!first) return { attrs: [], status: 'unresolved', retry: false };
 

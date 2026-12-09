@@ -1037,8 +1037,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 
 		let txgs = null;
+		let coverage = null;
 		const syncs = captureCovers(feed, bracket) ? captureSyncs(feed, pool, bracket) : [];
 		try {
+			// Coverage first, so every txg it covers was sampled before the samples are read. A failure only costs idle proof.
+			if (syncs.length > 0) coverage = await probe.zfsTxgCoverage(pool, ac.signal).catch(() => null);
 			txgs = await readCaptureTxgs(probe, syncs, ac.signal);
 			if (syncs.length > 0) {
 				kstatQuery.ok();
@@ -1050,7 +1053,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				attributionHealth.record('txg', false);
 			}
 		}
-		return buildCaptureAttribution(feed, pool, bracket, txgs, lastAttempt, mixedVdevs);
+		return buildCaptureAttribution(feed, pool, bracket, txgs, lastAttempt, mixedVdevs, coverage);
 	};
 
 	const retryCaptureWakes = async (disabled: Set<string>) => {

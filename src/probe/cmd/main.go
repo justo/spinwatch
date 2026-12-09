@@ -214,6 +214,7 @@ func main() {
 		PoolAccess:  runner.Access,
 		ZFSActivity: zfsStore.Query,
 		TxgActivity: txgStore.Query,
+		TxgCoverage: txgStore.Coverage,
 		DiskStats:   diskStatsStore.Query,
 		Journal: func(from, to time.Time) ([]journal.Entry, error) {
 			return journal.Query(selfPID, from, to)

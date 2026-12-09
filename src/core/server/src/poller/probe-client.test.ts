@@ -205,6 +205,23 @@ describe('failures', () => {
 		expect(new ProbeClient({ tcpUrl: busy.url }).zfsSnapshots(1700000000, 30, 'tank')).rejects.toThrow('status 503');
 	});
 
+	test('reads TXG coverage for one pool, and a probe predating it knows nothing', async () => {
+		let asked = '';
+		const coverage = { pool: 'tank', after_txg: 40, through_txg: 52 };
+		const { url } = serve(req => {
+			asked = new URL(req.url).pathname + new URL(req.url).search;
+			return json(coverage);
+		});
+		expect(await new ProbeClient({ tcpUrl: url }).zfsTxgCoverage('tank')).toEqual(coverage);
+		expect(asked).toBe('/zfs/txgs/coverage?pool=tank');
+		server?.stop(true);
+		const old = serve(() => new Response('404 page not found', { status: 404 }));
+		expect(await new ProbeClient({ tcpUrl: old.url }).zfsTxgCoverage('tank')).toBeNull();
+		server?.stop(true);
+		const busy = serve(() => new Response('discovery pending', { status: 503 }));
+		expect(new ProbeClient({ tcpUrl: busy.url }).zfsTxgCoverage('tank')).rejects.toThrow('status 503');
+	});
+
 	test('a slow endpoint aborts on the client timeout', async () => {
 		const { url } = serve(async () => {
 			await Bun.sleep(200);

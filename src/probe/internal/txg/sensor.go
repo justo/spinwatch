@@ -17,6 +17,10 @@ import (
 // load is untested. Missed txgs leave a wake with no cause, never an error.
 const defaultPollInterval = 5 * time.Second
 
+// maxCoverageGap bounds how late a covered txg's sample can be stamped after
+// its commit, keeping it inside the window core reads around the sync.
+const maxCoverageGap = time.Minute
+
 // readFn returns the raw contents of a pool's txgs kstat. Injectable so the
 // sensor can be tested without a live pool.
 type readFn func(pool string) (string, error)
@@ -37,6 +41,8 @@ type Sensor struct {
 	// Pools on the first non-empty list, whose rings predate the probe. A pool
 	// listed later was imported since, so its ring is new.
 	atStart map[string]bool
+	// lastRead is each pool's last successful kstat read, for coverage.
+	lastRead map[string]time.Time
 }
 
 // NewSensor wires a sensor to the store. poolsFn lists the pool names to watch.
@@ -48,6 +54,7 @@ func NewSensor(store *Store, poolsFn func() []string, log *slog.Logger) *Sensor 
 		interval: defaultPollInterval,
 		log:      log,
 		lastTxg:  map[string]uint64{},
+		lastRead: map[string]time.Time{},
 	}
 }
 
@@ -84,10 +91,17 @@ func (s *Sensor) sample() {
 			continue
 		}
 		rows := parseTxgs(data)
+		newest := newestCommitted(rows)
 		last, seen := s.lastTxg[pool]
+		if seen && newest > 0 && newest < last {
+			// The pool's txgs went backwards (recreated under the same name): treat this ring as new.
+			last = newest
+			s.lastTxg[pool] = newest
+		}
 		if !seen && s.atStart[pool] {
 			// The ring holds ~100 historic txgs; stamping them `now` would draw a fake flush after every restart.
-			s.lastTxg[pool] = newestCommitted(rows)
+			s.lastTxg[pool] = newest
+			s.cover(pool, rows, newest, now)
 			continue
 		}
 		for _, row := range rows {
@@ -109,7 +123,30 @@ func (s *Sensor) sample() {
 			})
 			s.log.Debug("txg sync sampled", "pool", pool, "txg", row.Txg, "ndirty", row.Ndirty, "nwritten", row.Nwritten)
 		}
+		s.cover(pool, rows, newest, now)
 	}
+}
+
+// cover runs after the read's samples are stored, so covered txgs are never
+// served without theirs. Coverage only extends across consecutive, recent
+// reads whose rings overlap; anything else restarts it empty.
+func (s *Sensor) cover(pool string, rows []txgRow, newest uint64, now time.Time) {
+	if newest == 0 {
+		return
+	}
+	prev, read := s.lastRead[pool]
+	s.lastRead[pool] = now
+	through := s.store.Coverage(pool).ThroughTxg
+	contiguous := read && now.Sub(prev) <= maxCoverageGap && oldestTxg(rows) <= through+1 && newest >= through
+	s.store.Cover(pool, newest, contiguous)
+}
+
+func oldestTxg(rows []txgRow) uint64 {
+	oldest := rows[0].Txg
+	for _, row := range rows[1:] {
+		oldest = min(oldest, row.Txg)
+	}
+	return oldest
 }
 
 func newestCommitted(rows []txgRow) uint64 {

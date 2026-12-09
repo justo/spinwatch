@@ -60,6 +60,20 @@ func (s *Server) handleZFSTxgs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, samples)
 }
 
+// handleZFSTxgCoverage lets core tell a sync that wrote nothing from one not yet sampled.
+func (s *Server) handleZFSTxgCoverage(w http.ResponseWriter, r *http.Request) {
+	pool := r.URL.Query().Get("pool")
+	if pool == "" {
+		http.Error(w, "missing pool", http.StatusBadRequest)
+		return
+	}
+	coverage := txg.Coverage{Pool: pool}
+	if s.txgCoverageFn != nil {
+		coverage = s.txgCoverageFn(pool)
+	}
+	writeJSON(w, coverage)
+}
+
 // handleDiskStats reports completed I/O per device across the wake window — the
 // only sensor that witnesses the platter rather than the filesystem, so an empty
 // delta is positive evidence the wake came from below the VFS (#240).

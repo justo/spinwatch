@@ -1360,6 +1360,25 @@ func TestHandleZFSTxgs_NilFn_ReturnsEmptyArray(t *testing.T) {
 	}
 }
 
+func TestHandleZFSTxgCoverage(t *testing.T) {
+	opts := defaultOpts()
+	opts.TxgCoverage = func(pool string) txg.Coverage {
+		return txg.Coverage{Pool: pool, AfterTxg: 40, ThroughTxg: 52}
+	}
+	h := buildServer(opts).Handler()
+	w := doGet(t, h, "/zfs/txgs/coverage?pool=tank")
+	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"pool":"tank","after_txg":40,"through_txg":52}` {
+		t.Fatalf("got %d %s, want tank covered (40, 52]", w.Code, w.Body)
+	}
+	if w := doGet(t, h, "/zfs/txgs/coverage"); w.Code != http.StatusBadRequest {
+		t.Errorf("missing pool: status = %d, want 400", w.Code)
+	}
+	w = doGet(t, buildServer(defaultOpts()).Handler(), "/zfs/txgs/coverage?pool=tank")
+	if strings.TrimSpace(w.Body.String()) != `{"pool":"tank","after_txg":0,"through_txg":0}` {
+		t.Errorf("no sensor: got %s, want an empty range", w.Body)
+	}
+}
+
 // --- GET /journal/query ---
 
 func TestHandleJournal(t *testing.T) {

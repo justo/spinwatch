@@ -387,6 +387,10 @@ export type TxgSample = {
 	at: string; // RFC3339 (wall-clock sample time, not the txg's monotonic birth)
 };
 
+// Every committed txg in (after_txg, through_txg] has been read off the kstat:
+// one without a TxgSample wrote nothing. Absent on a probe older than the route.
+export type TxgCoverage = { pool: string; after_txg: number; through_txg: number };
+
 // One device's completed platter I/O across a wake window (#301). `device` is a
 // kernel name (`sdd`), whole disks only.
 export type DiskStatsWindow = {
@@ -591,6 +595,16 @@ export class ProbeClient {
 		params.set('window_seconds', String(windowSeconds));
 		if (pool) params.set('pool', pool);
 		return this.getList<TxgSample>('/zfs/txgs', params, signal);
+	}
+
+	// A probe that predates the route answers 404: nothing is known complete.
+	async zfsTxgCoverage(pool: string, signal?: AbortSignal): Promise<TxgCoverage | null> {
+		try {
+			return await this.get<TxgCoverage>('/zfs/txgs/coverage', new URLSearchParams({ pool }), signal);
+		} catch (e) {
+			if (e instanceof ProbeHttpError && e.status === 404) return null;
+			throw e;
+		}
 	}
 
 	// A probe that predates the route answers 404, which reads as no snapshots.

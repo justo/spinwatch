@@ -662,6 +662,42 @@ paths:
                   - $ref: "#/components/schemas/UnmetDependencies"
                   - $ref: "#/components/schemas/DiscoveryPending"
 
+  /zfs/txgs/coverage:
+    get:
+      operationId: getZFSTxgCoverage
+      summary: Which committed txgs the txg sensor has fully read for a pool
+      description: |
+        Every committed txg in (after_txg, through_txg] was read off the pool's
+        txgs kstat. A txg in that range with no sample on GET /zfs/txgs wrote
+        nothing; one outside it is not known yet. Read this before GET /zfs/txgs:
+        a txg covered here already has its sample stored. An empty range
+        (after_txg equal to through_txg) means nothing is known.
+      parameters:
+        - name: pool
+          in: query
+          required: true
+          schema:
+            type: string
+          example: tank
+      responses:
+        "200":
+          description: The pool's coverage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TxgCoverage"
+        "400":
+          description: Missing pool
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: "missing pool"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ProbeUnavailable"
+
   /smb/sessions:
     get:
       operationId: listSMBSessions
@@ -2153,6 +2189,27 @@ components:
           format: date-time
           description: RFC 3339 wall-clock time the sample was taken (not the txg's monotonic birth).
           example: "2024-05-05T03:14:02.123Z"
+
+    TxgCoverage:
+      type: object
+      required:
+        - pool
+        - after_txg
+        - through_txg
+      properties:
+        pool:
+          type: string
+          example: tank
+        after_txg:
+          type: integer
+          format: int64
+          description: Exclusive lower bound of the covered txgs.
+          example: 3680280
+        through_txg:
+          type: integer
+          format: int64
+          description: Newest committed txg read.
+          example: 3680301
 
     SMBSession:
       type: object

@@ -18,6 +18,14 @@ type Sample struct {
 	At       time.Time `json:"at"`
 }
 
+// Coverage says every committed txg in (AfterTxg, ThroughTxg] was read off the
+// kstat, so one in that range with no Sample wrote nothing.
+type Coverage struct {
+	Pool       string `json:"pool"`
+	AfterTxg   uint64 `json:"after_txg"`
+	ThroughTxg uint64 `json:"through_txg"`
+}
+
 // Store is a fixed-capacity circular buffer of Samples, safe for concurrent use:
 // the sensor writes, the HTTP handler reads. Mirrors zfs.ActivityStore.
 type Store struct {
@@ -26,6 +34,7 @@ type Store struct {
 	capacity int
 	head     int
 	count    int
+	covered  map[string]Coverage
 }
 
 const defaultCapacity = 4096
@@ -34,18 +43,54 @@ func NewStore(capacity int) *Store {
 	if capacity <= 0 {
 		capacity = defaultCapacity
 	}
-	return &Store{items: make([]Sample, capacity), capacity: capacity}
+	return &Store{items: make([]Sample, capacity), capacity: capacity, covered: map[string]Coverage{}}
 }
 
 // Add records a sample, overwriting the oldest when full.
 func (s *Store) Add(sample Sample) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.count == s.capacity {
+		s.uncover(s.items[s.head])
+	}
 	s.items[s.head] = sample
 	s.head = (s.head + 1) % s.capacity
 	if s.count < s.capacity {
 		s.count++
 	}
+}
+
+// An evicted sample can no longer be served, so its txg and those before it stop being covered.
+func (s *Store) uncover(evicted Sample) {
+	c, ok := s.covered[evicted.Pool]
+	if !ok || c.AfterTxg >= evicted.Txg {
+		return
+	}
+	c.AfterTxg = evicted.Txg
+	c.ThroughTxg = max(c.ThroughTxg, c.AfterTxg)
+	s.covered[evicted.Pool] = c
+}
+
+// Cover moves a pool's coverage through `through`. Unless extend, it restarts
+// empty there: nothing up to it is known.
+func (s *Store) Cover(pool string, through uint64, extend bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.covered[pool]
+	if !extend || !ok {
+		c = Coverage{Pool: pool, AfterTxg: through}
+	}
+	c.ThroughTxg = through
+	s.covered[pool] = c
+}
+
+func (s *Store) Coverage(pool string) Coverage {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if c, ok := s.covered[pool]; ok {
+		return c
+	}
+	return Coverage{Pool: pool}
 }
 
 // Query returns samples timestamped within [from, to], newest first. An empty

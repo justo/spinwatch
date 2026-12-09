@@ -157,6 +157,90 @@ describe('eBPF wake evidence', () => {
 		}
 	});
 
+	test('an idle TXG before a read miss does not hide the reader', () => {
+		const rows = [
+			row('txg_sync', 11_000, { txg: 40 }),
+			row('txg_sync', 12_000, { txg: 41 }),
+			row('disk_read', 13_000, { proc: actor('reader') }),
+		];
+		const coverage = { pool: 'tank', after_txg: 39, through_txg: 40 };
+		for (const lastAttempt of [false, true]) {
+			expect(
+				buildCaptureAttribution(feed(rows), 'tank', bracket, [kstat(41, 'tank', 0)], lastAttempt, false, coverage),
+			).toEqual({
+				status: 'confirmed',
+				retry: false,
+				attrs: [expect.objectContaining({ process_name: 'reader', source: 'disk_read', is_primary: true })],
+			});
+		}
+		const idleOnly = feed(rows.slice(0, 2));
+		expect(buildCaptureAttribution(idleOnly, 'tank', bracket, [kstat(41, 'tank', 0)], true, false, coverage)).toEqual({
+			status: 'unresolved',
+			retry: false,
+			attrs: [],
+		});
+	});
+
+	test('a sync the kstat cannot account for yet still defers the read', () => {
+		const rows = [row('txg_sync', 12_000, { txg: 41 }), row('disk_read', 13_000, { proc: actor('reader') })];
+		const covers41 = { pool: 'tank', after_txg: 40, through_txg: 41 };
+		for (const [samples, coverage] of [
+			[[], null],
+			[[], { pool: 'tank', after_txg: 39, through_txg: 40 }],
+			[[], { pool: 'tank', after_txg: 41, through_txg: 45 }],
+			[[], { pool: 'pool2', after_txg: 0, through_txg: 99 }],
+			[null, covers41],
+		] as const) {
+			for (const lastAttempt of [false, true]) {
+				expect(
+					buildCaptureAttribution(
+						feed(rows),
+						'tank',
+						bracket,
+						samples as TxgSample[] | null,
+						lastAttempt,
+						false,
+						coverage,
+					),
+				).toEqual({ status: 'unavailable', retry: !lastAttempt, attrs: [] });
+			}
+		}
+	});
+
+	test('a write-bearing TXG keeps its verified writer whatever the coverage says', () => {
+		const rows = [
+			row('txg_sync', 11_000, { txg: 41 }),
+			row('txg_writer', 9_000, { txg: 41, proc: actor('writer'), verified: true }),
+			row('disk_read', 13_000, { proc: actor('reader') }),
+		];
+		for (const coverage of [null, { pool: 'tank', after_txg: 40, through_txg: 41 }]) {
+			const result = buildCaptureAttribution(feed(rows), 'tank', bracket, [kstat(41)], true, false, coverage);
+			expect(result.attrs.map(a => [a.process_name, a.is_primary ?? false, a.relation])).toEqual([
+				['writer', true, undefined],
+				['ZFS txg sync', false, 'flush'],
+			]);
+		}
+	});
+
+	test('a retry reads only evidence inside the original bracket', () => {
+		const inside = [row('txg_sync', 12_000, { txg: 41 }), row('disk_read', 13_000, { proc: actor('reader') })];
+		const outside = [
+			row('txg_sync', 15_100, { txg: 42 }),
+			row('disk_read', 15_200, { proc: actor('later-reader') }),
+			row('txg_sync', 9_000, { txg: 40 }),
+		];
+		const extended = feed([...outside, ...inside], { through_ms: bracket.to + 300_000 });
+		const coverage = { pool: 'tank', after_txg: 40, through_txg: 41 };
+		expect(buildCaptureAttribution(extended, 'tank', bracket, [kstat(40), kstat(42)], true, false, coverage)).toEqual({
+			status: 'confirmed',
+			retry: false,
+			attrs: [expect.objectContaining({ process_name: 'reader', is_primary: true })],
+		});
+		expect(
+			buildCaptureAttribution(feed(outside, { through_ms: bracket.to + 300_000 }), 'tank', bracket, [], true, false),
+		).toEqual({ status: 'unresolved', retry: false, attrs: [] });
+	});
+
 	test('rejects holes, expired coverage, and an aggregate spanning standby', () => {
 		const miss = row('disk_read', 11_000, { proc: actor('reader') });
 		for (const result of [
