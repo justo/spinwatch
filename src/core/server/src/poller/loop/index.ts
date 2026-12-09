@@ -175,6 +175,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const standbyChecks = new Map<string, { at: number; pool: string | undefined }>();
 	const reliablePower = new Map<string, { raw: string; tier: ReturnType<typeof resolveTier>; at: number }>();
 	const pendingCaptureWakes: PendingCaptureWake[] = [];
+	// Bumped by renewSession. Work that awaits while holding row ids re-checks it before writing.
+	let dbGeneration = 0;
+	const sameDb = (generation: number) => () => generation === dbGeneration;
 	const ioQuery = latch('/io/query', 'eBPF wake evidence unavailable');
 	const kstatQuery = latch('/zfs/txgs', 'eBPF TXG evidence unavailable');
 
@@ -861,7 +864,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			if (diskId !== null) devices.set(name, diskId);
 		}
 		try {
-			await recordPlatter(devices, unixSeconds(new Date()));
+			await recordPlatter(devices, unixSeconds(new Date()), sameDb(dbGeneration));
 		} catch (e) {
 			log.warn('platter I/O write failed', { err: errString(e) });
 		}
@@ -947,7 +950,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				log.warn('insertWake failed', { devices: group.map(m => m.device), err: errString(e) });
 				continue;
 			}
-			void attachSmbSample(db, wakeEventId, smb, log);
+			void attachSmbSample(db, wakeEventId, smb, log, sameDb(dbGeneration));
 			if (capture?.retry && pool && bracket) {
 				pendingCaptureWakes.push({ id: wakeEventId, pool, wokenAt, members: group, bracket, mixedVdevs });
 			}
@@ -1054,12 +1057,14 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	};
 
 	const retryCaptureWakes = async (disabled: Set<string>) => {
+		const current = sameDb(dbGeneration);
 		for (const pending of pendingCaptureWakes.splice(0)) {
+			if (!current()) return;
 			if (disabled.has(pending.pool) || abandonedPools.has(pending.pool) || stopped) continue;
 			try {
 				const { id, pool, wokenAt, bracket, mixedVdevs, members } = pending;
 				const { attrs, status } = await attributeCaptureWake(pool, bracket, mixedVdevs, true);
-				if (status === 'unavailable' || stopped) continue;
+				if (status === 'unavailable' || stopped || !current()) continue;
 				const persist = () => finishWakeAttribution(db, id, wokenAt, status, attrs);
 				let updated: boolean;
 				try {
@@ -1068,7 +1073,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					if (!(e instanceof Error) || !('code' in e) || (e.code !== 'SQLITE_BUSY' && e.code !== 'SQLITE_LOCKED'))
 						throw e;
 					await sleep(25, ac.signal);
-					updated = !stopped && persist();
+					updated = !stopped && current() && persist();
 				}
 				if (!updated) continue;
 				stream.emit('wake-attribution', wakeStreamPayload(id, pool, wokenAt, labelledMembers(members), attrs, status));
@@ -1199,6 +1204,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// longer exists, and after an import it belongs to restored history this
 	// process never observed. Dropping the reference is the whole point.
 	const renewSession = () => {
+		dbGeneration++;
 		sampler?.reset();
 		pendingCaptureWakes.length = 0;
 		standbyChecks.clear();

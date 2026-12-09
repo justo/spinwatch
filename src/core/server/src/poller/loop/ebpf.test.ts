@@ -16,6 +16,7 @@ function replay(
 	backend: ProbeInfo['capture'],
 	checked: boolean,
 	mode: 'immediate' | 'drain' | 'kstat' | 'missing' = 'immediate',
+	beforeQuery?: (call: number) => Promise<void>,
 ) {
 	const db = openMemoryDb();
 	const stream = new EventStream();
@@ -97,6 +98,7 @@ function replay(
 		},
 		ioQuery: async (_from: number, to: number) => {
 			calls.query.push(to);
+			await beforeQuery?.(calls.query.length);
 			return {
 				rows,
 				from_ms: base,
@@ -206,6 +208,33 @@ for (const mode of ['drain', 'kstat'] as const) {
 		}
 	});
 }
+
+test('a wake retry dequeued before a restore never updates the restored wake', async () => {
+	let release = () => {};
+	const held = new Promise<void>(resolve => {
+		release = resolve;
+	});
+	const fixture = replay({ backend: 'ebpf' }, true, 'drain', async call => {
+		if (call === 2) await held;
+	});
+	try {
+		await fixture.poller.started;
+		await wait(() => fixture.calls.query.length === 2);
+		// The restored backup holds the same unavailable wake, id and timestamp alike.
+		const restored = fixture.wake();
+		expect(restored).toMatchObject({ id: 1, attribution_status: 'unavailable' });
+		fixture.poller.renewSession();
+		release();
+		const drives = fixture.calls.drives;
+		await wait(() => fixture.calls.drives >= drives + 3);
+		expect(fixture.wake()).toEqual(restored);
+		expect(fixture.events.filter(e => e.type === 'wake-attribution')).toEqual([]);
+	} finally {
+		release();
+		await fixture.poller.stop();
+		fixture.db.close();
+	}
+});
 
 for (const backend of [undefined, { backend: 'fanotify' } as const, { backend: 'ebpf' } as const]) {
 	test(`${backend?.backend ?? 'legacy'} handles missing checked_at through its own entry point`, async () => {

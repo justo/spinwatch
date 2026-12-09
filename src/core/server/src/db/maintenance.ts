@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path';
 import { migrations, runMigrations, unknownMigrationIds } from './migrations';
 import { prepareDatabaseFile } from './files';
 import { forgetIdentityIds } from './identities';
+import { reconcileOpenIoSessions } from './index';
 
 // Preserve live credentials: a backup must not plant a known token or revive a
 // revoked one (#490), and the restoring operator must stay signed in.
@@ -298,6 +299,8 @@ export function importDatabase(db: Database, srcPath: string): ImportResult {
 				db.exec(`INSERT INTO main."${name}" (${cols}) SELECT ${cols} FROM restore_src."${name}"`);
 				rowsCopied += (db.prepare(`SELECT COUNT(*) AS n FROM main."${name}"`).get() as { n: number }).n;
 			}
+			// A backup taken during activity holds sessions only its own sampler could close.
+			reconcileOpenIoSessions(db);
 		})();
 
 		return { migrationId: inspection.migrationId, tablesCopied: tables.length, rowsCopied };

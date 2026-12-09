@@ -259,6 +259,38 @@ describe('importDatabase', () => {
 		expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 		expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
 	});
+
+	test('closes sessions the backup caught open, which no live sampler owns', () => {
+		const db = openAt();
+		const out = join(dir, 'busy.db');
+		const busy = openAt('busy-source.db');
+		flushIoSessions(busy, [
+			{
+				id: null,
+				pool: 'tank',
+				dataset: null,
+				process_name: 'reader',
+				container_id: '',
+				container_name: '',
+				started_at: 50,
+				ended_at: 60,
+				active_seconds: 11,
+				read_count: 3,
+				write_count: 0,
+				sample_count: 1,
+				open: true,
+				capture_kind: 'ebpf_activity',
+			},
+		]);
+		snapshotTo(busy, out);
+		busy.close();
+
+		importDatabase(db, out);
+
+		expect(db.prepare('SELECT process_name, ended_at, open FROM io_sessions').all()).toEqual([
+			{ process_name: 'reader', ended_at: 60, open: 0 },
+		]);
+	});
 });
 
 describe('resetDatabase', () => {

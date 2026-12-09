@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { flushIoSessions, insertState, openDb, openMemoryDb, registerDisk } from '../db';
+import { forgetIdentityIds } from '../db/identities';
 import { importDatabase } from '../db/maintenance';
 import { queryIoSessions } from '../db/queries/timeline';
 import { busyIdentities } from './alerts/rules/poolAppData';
@@ -10,6 +11,7 @@ import { buildCaptureGroups, CaptureSessions, physicalSessions } from './capture
 import type { IoCaptureResult, IoCaptureRow, ProbeClient } from './probe-client';
 import { SessionTable } from './sessions';
 import { startSampler } from './sampler';
+import { maintenanceRoutes } from '../routes/api/maintenance';
 
 const row = (kind: IoCaptureRow['kind'], second: number, extras: Partial<IoCaptureRow> = {}): IoCaptureRow => ({
 	kind,
@@ -367,5 +369,90 @@ test('the continuous sampler does not write live sessions into a restored databa
 		handle.stop();
 		db.close();
 		rmSync(dir, { recursive: true, force: true });
+	}
+}, 10_000);
+
+test('a drain pending across a reset never writes into the fresh database', async () => {
+	const db = openMemoryDb();
+	db.run("UPDATE config SET value = '1' WHERE key = 'continuous_sample_interval_seconds'");
+	const at = Math.floor(Date.now() / 1_000);
+	const stale = { pid: 9, start: '900', comm: 'stale' };
+	let drains = 0;
+	let release: ((result: IoCaptureResult) => void) | null = null;
+	let holding = false;
+	const probe = {
+		ioDrain: async (since: number) => {
+			drains++;
+			if (since === 0) return { ...feed([], at), next_seq: 10 };
+			if (holding) {
+				holding = false;
+				return new Promise<IoCaptureResult>(resolve => {
+					release = resolve;
+				});
+			}
+			return { ...feed([row('activity', at + drains, { op: 'read' })], at + drains + 1), next_seq: 10 + drains };
+		},
+		zfsTxgs: async () => [],
+	} as unknown as ProbeClient;
+	const log = { info() {}, warn() {}, debug() {}, error() {} };
+	const handle = startSampler({
+		db,
+		probe,
+		log,
+		signal: new AbortController().signal,
+		backend: () => 'ebpf',
+		watchPaths: () => [],
+		mountTable: () => ({}),
+	});
+	let replacements = 0;
+	let invalidatedBeforeAnyContinuation = false;
+	// Hands the held drain its result inside resetDatabase, after the schema is rebuilt.
+	const swapped = new Proxy(db, {
+		get(target, prop) {
+			if (prop === 'exec') {
+				return (sql: string) => {
+					const out = target.exec(sql);
+					if (sql === 'PRAGMA foreign_keys = ON' && release) {
+						queueMicrotask(() => {
+							invalidatedBeforeAnyContinuation = replacements > 0;
+						});
+						release({ ...feed([row('activity', at + 50, { op: 'read', proc: stale })], at + 51), next_seq: 99 });
+						release = null;
+					}
+					return out;
+				};
+			}
+			const value = Reflect.get(target, prop, target);
+			return typeof value === 'function' ? value.bind(target) : value;
+		},
+	});
+	const app = maintenanceRoutes(swapped, () => {
+		replacements++;
+		// The route forgot the proxy's memo; the sampler writes through the real handle.
+		forgetIdentityIds(db);
+		db.run("UPDATE config SET value = '1' WHERE key = 'continuous_sample_interval_seconds'");
+		handle.reset();
+	});
+	const waitFor = async (ok: () => boolean) => {
+		const deadline = performance.now() + 8_000;
+		while (!ok() && performance.now() < deadline) await Bun.sleep(5);
+	};
+	try {
+		await waitFor(() => db.query('SELECT id FROM io_sessions').get() !== null);
+		holding = true;
+		await waitFor(() => release !== null);
+		const res = await app.request('/maintenance/reset', {
+			method: 'POST',
+			headers: { 'x-spinwatch-confirm': 'reset' },
+		});
+		expect(res.status).toBe(200);
+		expect(invalidatedBeforeAnyContinuation).toBe(true);
+		const resetAt = drains;
+		await waitFor(() => drains >= resetAt + 3);
+		expect(db.query("SELECT id FROM io_sessions WHERE process_name = 'stale'").all()).toEqual([]);
+		expect(db.query("SELECT process_name FROM io_sessions WHERE process_name = 'reader'").all()).toHaveLength(1);
+	} finally {
+		handle.stop();
+		db.close();
 	}
 }, 10_000);

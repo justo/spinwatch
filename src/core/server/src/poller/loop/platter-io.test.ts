@@ -117,6 +117,19 @@ describe('platter I/O recorder', () => {
 		expect(s.calls.at(-1)).toEqual({ from: T0 - B, to: T0 });
 	});
 
+	test('a restore during a query drops the bucket and keeps its place', async () => {
+		let sameDb = true;
+		const s = setup((from, to) => {
+			sameDb = false;
+			return [win('sda', from, to)];
+		});
+		await s.record(s.devices, T0 + 20, () => sameDb);
+		expect(s.rows()).toEqual([]);
+		expect(s.calls).toHaveLength(1);
+		await s.record(s.devices, T0 + 20, () => true);
+		expect(s.rows()).toHaveLength(PLATTER_BACKFILL_BUCKETS);
+	});
+
 	test('a failed query is retried next tick rather than skipped', async () => {
 		let fail = true;
 		const s = setup((from, to) => (fail ? new Error('socket closed') : [win('sda', from, to)]));

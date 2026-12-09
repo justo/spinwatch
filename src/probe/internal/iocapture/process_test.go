@@ -1,6 +1,7 @@
 package iocapture
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -264,12 +265,17 @@ func TestCgroupPathSeparatesUnitsAndOutlivesFailedReads(t *testing.T) {
 	cron := ebpf.Process{TGID: 21, StartBoot: 100, Comm: "rsync", CgroupID: 41}
 	backup := ebpf.Process{TGID: 22, StartBoot: 200, Comm: "rsync", CgroupID: 42}
 	exited := ebpf.Process{TGID: 23, StartBoot: 300, Comm: "rsync", CgroupID: 41}
+	stranger := ebpf.Process{TGID: 24, StartBoot: 400, Comm: "rsync", CgroupID: 43}
 	paths := map[uint64]string{41: "/system.slice/cron.service", 42: "/system.slice/backup.service"}
 	const argv = "rsync -a /mnt/tank/src /mnt/tank/dst"
 	alive := true
+	var failedGroups []uint64
 	p := processCache{attributor: instanceAttributor{
-		read: func(_ int, _ uint64, _ string, group uint64, _, _ bool) attribution.InstanceMetadata {
+		read: func(_ int, _ uint64, _ string, group uint64, _, container bool) attribution.InstanceMetadata {
 			if !alive {
+				if container {
+					failedGroups = append(failedGroups, group)
+				}
 				return attribution.InstanceMetadata{}
 			}
 			return attribution.InstanceMetadata{CommandLine: argv, CgroupVerified: true, CgroupPath: paths[group]}
@@ -285,13 +291,26 @@ func TestCgroupPathSeparatesUnitsAndOutlivesFailedReads(t *testing.T) {
 	alive = false
 	later := at.Add(time.Second)
 	rows = p.rows(ebpf.Snapshot{
-		At:       later.Add(time.Second),
-		Execs:    []ebpf.Exec{{Process: exited, Argv: []string{"rsync", "-a", "/mnt/tank/src", "/mnt/tank/dst"}, First: later, Last: later}},
-		Activity: []ebpf.Activity{activityAt(cron, later, later), activityAt(exited, later.Add(time.Millisecond), later.Add(time.Millisecond))},
+		At:    later.Add(time.Second),
+		Execs: []ebpf.Exec{{Process: exited, Argv: []string{"rsync", "-a", "/mnt/tank/src", "/mnt/tank/dst"}, First: later, Last: later}},
+		Activity: []ebpf.Activity{
+			activityAt(cron, later, later),
+			activityAt(exited, later.Add(time.Millisecond), later.Add(time.Millisecond)),
+			activityAt(stranger, later.Add(2*time.Millisecond), later.Add(2*time.Millisecond)),
+		},
 	})
-	for _, row := range rows {
+	if len(rows) != 3 {
+		t.Fatalf("rows = %d, want 3", len(rows))
+	}
+	for _, row := range rows[:2] {
 		if row.Proc.CgroupPath != paths[41] || row.Proc.Cmdline != argv {
 			t.Errorf("a failed /proc read erased verified metadata: %+v", row.Proc)
 		}
+	}
+	if !slices.Equal(failedGroups, []uint64{43}) {
+		t.Errorf("failed cgroup reads = %v, want only the uncached cgroup 43", failedGroups)
+	}
+	if rows[2].Proc.CgroupPath != "" {
+		t.Errorf("an unverified cgroup borrowed another unit's path: %+v", rows[2].Proc)
 	}
 }
