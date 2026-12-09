@@ -8,17 +8,20 @@ import (
 	_ "embed"
 	"fmt"
 	"io"
+	"structs"
 
 	"github.com/cilium/ebpf"
 )
 
 type spinwatchActivityKey struct {
+	_         structs.HostLayout
 	Proc      spinwatchProcess
 	DatasetId uint32
 	Op        uint32
 }
 
 type spinwatchCounts struct {
+	_       structs.HostLayout
 	Events  uint64
 	Bytes   uint64
 	FirstNs uint64
@@ -26,6 +29,7 @@ type spinwatchCounts struct {
 }
 
 type spinwatchDiskReadKey struct {
+	_      structs.HostLayout
 	Proc   spinwatchProcess
 	PoolId uint32
 	Pad    uint32
@@ -49,12 +53,14 @@ const (
 )
 
 type spinwatchExecKey struct {
+	_       structs.HostLayout
 	StartNs uint64
 	Tgid    uint32
 	Pad     uint32
 }
 
 type spinwatchExecRecord struct {
+	_        structs.HostLayout
 	Execs    uint64
 	FirstNs  uint64
 	LastNs   uint64
@@ -104,6 +110,7 @@ const (
 )
 
 type spinwatchProcess struct {
+	_        structs.HostLayout
 	StartNs  uint64
 	CgroupId uint64
 	Tgid     uint32
@@ -112,8 +119,11 @@ type spinwatchProcess struct {
 }
 
 type spinwatchRecordTypes struct {
+	_        structs.HostLayout
 	Activity struct {
+		_    structs.HostLayout
 		Proc struct {
+			_        structs.HostLayout
 			StartNs  uint64
 			CgroupId uint64
 			Tgid     uint32
@@ -124,7 +134,9 @@ type spinwatchRecordTypes struct {
 		Op        uint32
 	}
 	DiskRead struct {
+		_    structs.HostLayout
 		Proc struct {
+			_        structs.HostLayout
 			StartNs  uint64
 			CgroupId uint64
 			Tgid     uint32
@@ -135,12 +147,15 @@ type spinwatchRecordTypes struct {
 		Pad    uint32
 	}
 	Txg struct {
+		_      structs.HostLayout
 		Txg    uint64
 		PoolId uint32
 		Pad    uint32
 	}
 	TxgWriter struct {
+		_    structs.HostLayout
 		Proc struct {
+			_        structs.HostLayout
 			StartNs  uint64
 			CgroupId uint64
 			Tgid     uint32
@@ -152,11 +167,13 @@ type spinwatchRecordTypes struct {
 		Pad       uint32
 	}
 	ExecKey struct {
+		_       structs.HostLayout
 		StartNs uint64
 		Tgid    uint32
 		Pad     uint32
 	}
 	Exec struct {
+		_        structs.HostLayout
 		Execs    uint64
 		FirstNs  uint64
 		LastNs   uint64
@@ -167,12 +184,14 @@ type spinwatchRecordTypes struct {
 		Argv     [256]int8
 	}
 	Counts struct {
+		_       structs.HostLayout
 		Events  uint64
 		Bytes   uint64
 		FirstNs uint64
 		LastNs  uint64
 	}
 	ZplCall struct {
+		_           structs.HostLayout
 		StartNs     uint64
 		DatasetId   uint32
 		Hook        uint32
@@ -188,12 +207,14 @@ type spinwatchRecordTypes struct {
 }
 
 type spinwatchTxgKey struct {
+	_      structs.HostLayout
 	Txg    uint64
 	PoolId uint32
 	Pad    uint32
 }
 
 type spinwatchTxgWriterKey struct {
+	_         structs.HostLayout
 	Proc      spinwatchProcess
 	Txg       uint64
 	DatasetId uint32
@@ -201,6 +222,7 @@ type spinwatchTxgWriterKey struct {
 }
 
 type spinwatchZplCall struct {
+	_           structs.HostLayout
 	StartNs     uint64
 	DatasetId   uint32
 	Hook        uint32
@@ -209,6 +231,52 @@ type spinwatchZplCall struct {
 	TxgOverflow uint32
 	TxgCommits  [64]uint32
 }
+
+// Names of all BPF objects in the ELF.
+//
+// Used for safe lookups in a Collection or CollectionSpec.
+const (
+	spinwatchMapActivity            = "activity"
+	spinwatchMapBytes               = "bytes"
+	spinwatchMapDevSample           = "dev_sample"
+	spinwatchMapDiskReads           = "disk_reads"
+	spinwatchMapDrops               = "drops"
+	spinwatchMapExecs               = "execs"
+	spinwatchMapHookCalls           = "hook_calls"
+	spinwatchMapTxgSyncs            = "txg_syncs"
+	spinwatchMapTxgWriters          = "txg_writers"
+	spinwatchMapWatchedDatasets     = "watched_datasets"
+	spinwatchMapWatchedPools        = "watched_pools"
+	spinwatchMapZplCalls            = "zpl_calls"
+	spinwatchProgDmuTxCommit        = "dmu_tx_commit"
+	spinwatchProgSchedProcessExec   = "sched_process_exec"
+	spinwatchProgSpaSync            = "spa_sync"
+	spinwatchProgZioRead            = "zio_read"
+	spinwatchProgZplCreate          = "zpl_create"
+	spinwatchProgZplCreateReturn    = "zpl_create_return"
+	spinwatchProgZplIterRead        = "zpl_iter_read"
+	spinwatchProgZplIterReadReturn  = "zpl_iter_read_return"
+	spinwatchProgZplIterWrite       = "zpl_iter_write"
+	spinwatchProgZplIterWriteReturn = "zpl_iter_write_return"
+	spinwatchProgZplLink            = "zpl_link"
+	spinwatchProgZplLinkReturn      = "zpl_link_return"
+	spinwatchProgZplMkdir           = "zpl_mkdir"
+	spinwatchProgZplMkdirReturn     = "zpl_mkdir_return"
+	spinwatchProgZplPageMkwrite     = "zpl_page_mkwrite"
+	spinwatchProgZplRename          = "zpl_rename"
+	spinwatchProgZplRenameReturn    = "zpl_rename_return"
+	spinwatchProgZplRmdir           = "zpl_rmdir"
+	spinwatchProgZplRmdirReturn     = "zpl_rmdir_return"
+	spinwatchProgZplSetattr         = "zpl_setattr"
+	spinwatchProgZplSetattrReturn   = "zpl_setattr_return"
+	spinwatchProgZplSymlink         = "zpl_symlink"
+	spinwatchProgZplSymlinkReturn   = "zpl_symlink_return"
+	spinwatchProgZplUnlink          = "zpl_unlink"
+	spinwatchProgZplUnlinkReturn    = "zpl_unlink_return"
+	spinwatchVarCountBytes          = "count_bytes"
+	spinwatchVarCountTxgWriters     = "count_txg_writers"
+	spinwatchVarRecordTypes         = "record_types"
+)
 
 // loadSpinwatch returns the embedded CollectionSpec for spinwatch.
 func loadSpinwatch() (*ebpf.CollectionSpec, error) {
@@ -230,7 +298,7 @@ func loadSpinwatch() (*ebpf.CollectionSpec, error) {
 //	*spinwatchMaps
 //
 // See ebpf.CollectionSpec.LoadAndAssign documentation for details.
-func loadSpinwatchObjects(obj interface{}, opts *ebpf.CollectionOptions) error {
+func loadSpinwatchObjects(obj any, opts *ebpf.CollectionOptions) error {
 	spec, err := loadSpinwatch()
 	if err != nil {
 		return err
