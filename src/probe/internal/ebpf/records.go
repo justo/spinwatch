@@ -189,7 +189,7 @@ type Process struct {
 	StartBoot    uint64 // group leader's start, ns since boot (CLOCK_BOOTTIME)
 	KernelThread bool
 	Comm         string // group leader's name, as /proc/<tgid>/comm
-	CgroupID     uint64 // cgroup v2 id at the row's events; a value, not part of the identity
+	CgroupID     uint64 // cgroup v2 id of the task at the event
 }
 
 // userHZ is USER_HZ, the fixed unit of /proc/<pid>/stat times on every Linux ABI.

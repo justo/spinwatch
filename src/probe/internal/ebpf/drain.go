@@ -124,9 +124,10 @@ func (c *collector) drainLocked() Snapshot {
 	snap.Activity = drainInto(c.activity, &snap, at, dec.activity)
 	snap.DiskReads = drainInto(c.diskReads, &snap, at, dec.diskRead)
 	snap.TxgSyncs = drainInto(c.txgSyncs, &snap, at, dec.txgSync)
-	snap.Execs = drainInto(c.execs, &snap, at, dec.exec)
 	snap.Transfers = drainInto(c.transfers, &snap, at, dec.transfer)
 	snap.TxgWriters = drainInto(c.txgWriters, &snap, at, dec.txgWriter)
+	// Take the exec watermark after the I/O streams so their newest rows can be enriched.
+	snap.Execs = drainInto(c.execs, &snap, at, dec.exec)
 	sortBy(snap.Activity, func(r Activity) time.Time { return r.First })
 	sortBy(snap.DiskReads, func(r DiskRead) time.Time { return r.First })
 	sortBy(snap.TxgSyncs, func(r TxgSync) time.Time { return r.At })

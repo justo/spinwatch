@@ -108,9 +108,9 @@ func main() {
 			}
 			return rotation, true
 		},
-		Container: attributor.ContainerForInstance,
-		OnActive:  runner.PauseCapture,
-		Log:       log,
+		Attributor: attributor,
+		OnActive:   runner.PauseCapture,
+		Log:        log,
 	})
 	if report.OK {
 		sensors.start(ctx, discovered)

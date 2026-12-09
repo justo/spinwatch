@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -252,12 +253,13 @@ func TestAttribute_AnUnnamedContainerHitDoesNotExtendTheTTL(t *testing.T) {
 	}
 }
 
-func TestContainerForInstanceChecksLifetimeAndComm(t *testing.T) {
+func TestReadInstanceChecksLifetimeCommAndCgroup(t *testing.T) {
 	root := t.TempDir()
 	writeProc(t, root, 77, map[string]string{
-		"comm":   "worker\n",
-		"stat":   "77 (worker) S 1 77 77 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 4242 100",
-		"cgroup": "0::/system.slice/docker-abc123def456.scope\n",
+		"comm":    "restic\n",
+		"stat":    "77 (restic) S 1 77 77 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 4242 100",
+		"cgroup":  "0::/system.slice/docker-abc123def456.scope\n",
+		"cmdline": "/fake/bin/restic\x00--password-file\x00example-secret\x00snapshots\x00",
 	})
 	a := newAttributor(instanceResolver{}, root)
 	cgroups := t.TempDir()
@@ -270,21 +272,41 @@ func TestContainerForInstanceChecksLifetimeAndComm(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := info.Sys().(*syscall.Stat_t).Ino
-	if got := a.containerForInstance(77, 4242, "worker", id, cgroups); got != "test-app" {
-		t.Fatalf("matching process named %q", got)
+	got := a.readInstance(77, 4242, "restic", id, true, true, cgroups)
+	if got.CommandLine != "/fake/bin/restic --password-file [redacted] snapshots" || !got.CgroupVerified || a.ContainerName(got.ContainerID) != "test-app" {
+		t.Fatal("matching process lost its masked argv or verified container")
 	}
 	for _, query := range []struct {
 		ticks uint64
 		comm  string
 		id    uint64
 	}{
-		{4241, "worker", id},
+		{4241, "restic", id},
 		{4242, "prior-comm", id},
-		{4242, "worker", id + 1},
+		{4242, "restic", id + 1},
 	} {
-		if got := a.containerForInstance(77, query.ticks, query.comm, query.id, cgroups); got != "" {
-			t.Errorf("different process named %q", got)
+		if got := a.readInstance(77, query.ticks, query.comm, query.id, true, true, cgroups); got != (InstanceMetadata{}) {
+			t.Error("identity from a different lifetime, comm or cgroup")
 		}
+	}
+	if got := a.readInstance(77, 4242, "restic", 0, true, true, cgroups); got.CommandLine == "" || got.CgroupVerified || got.ContainerID != "" {
+		t.Fatal("missing cgroup ID blocked argv or furnished a container")
+	}
+}
+
+func TestReadInstanceDropsPartialArgv(t *testing.T) {
+	root := t.TempDir()
+	writeProc(t, root, 78, map[string]string{
+		"stat":    "78 (smbd (worker)) S 1 78 78 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 4242 100",
+		"cmdline": "smbd\x00--foreground\x00http://fictional-user:" + strings.Repeat("x", 16<<10) + "@example.invalid\x00",
+	})
+	a := newAttributor(nil, root)
+	if got := a.ReadInstance(78, 4242, "smbd (worker)", 0, true, false); got.CommandLine != "smbd --foreground" {
+		t.Fatal("partial argument escaped or a preceding complete argument was lost")
+	}
+	writeProc(t, root, 78, map[string]string{"cmdline": "smbd --password=fictional-example\x00"})
+	if got := a.ReadInstance(78, 4242, "smbd (worker)", 0, true, false); got.CommandLine != "smbd --password=[redacted]" {
+		t.Fatal("a rewritten process title escaped command masking")
 	}
 }
 
@@ -295,4 +317,23 @@ func (instanceResolver) Resolve(id string) ContainerInfo {
 		return ContainerInfo{Name: "test-app"}
 	}
 	return ContainerInfo{}
+}
+
+func TestContainerCgroupsFindsContainerWithoutLiveTask(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "system.slice/docker-abc123def456.scope")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "docker/abc123def456-suffix"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := containerCgroups(root)
+	if len(got) != 1 || got[info.Sys().(*syscall.Stat_t).Ino] != "abc123def456" {
+		t.Fatalf("wrong directory matched: %+v", got)
+	}
 }

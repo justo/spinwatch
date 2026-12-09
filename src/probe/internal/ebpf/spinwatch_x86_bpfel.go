@@ -19,11 +19,10 @@ type spinwatchActivityKey struct {
 }
 
 type spinwatchCounts struct {
-	Events   uint64
-	Bytes    uint64
-	FirstNs  uint64
-	LastNs   uint64
-	CgroupId uint64
+	Events  uint64
+	Bytes   uint64
+	FirstNs uint64
+	LastNs  uint64
 }
 
 type spinwatchDiskReadKey struct {
@@ -105,29 +104,32 @@ const (
 )
 
 type spinwatchProcess struct {
-	StartNs uint64
-	Tgid    uint32
-	Kthread uint32
-	Comm    [16]int8
+	StartNs  uint64
+	CgroupId uint64
+	Tgid     uint32
+	Kthread  uint32
+	Comm     [16]int8
 }
 
 type spinwatchRecordTypes struct {
 	Activity struct {
 		Proc struct {
-			StartNs uint64
-			Tgid    uint32
-			Kthread uint32
-			Comm    [16]int8
+			StartNs  uint64
+			CgroupId uint64
+			Tgid     uint32
+			Kthread  uint32
+			Comm     [16]int8
 		}
 		DatasetId uint32
 		Op        uint32
 	}
 	DiskRead struct {
 		Proc struct {
-			StartNs uint64
-			Tgid    uint32
-			Kthread uint32
-			Comm    [16]int8
+			StartNs  uint64
+			CgroupId uint64
+			Tgid     uint32
+			Kthread  uint32
+			Comm     [16]int8
 		}
 		PoolId uint32
 		Pad    uint32
@@ -139,10 +141,11 @@ type spinwatchRecordTypes struct {
 	}
 	TxgWriter struct {
 		Proc struct {
-			StartNs uint64
-			Tgid    uint32
-			Kthread uint32
-			Comm    [16]int8
+			StartNs  uint64
+			CgroupId uint64
+			Tgid     uint32
+			Kthread  uint32
+			Comm     [16]int8
 		}
 		Txg       uint64
 		DatasetId uint32
@@ -164,11 +167,10 @@ type spinwatchRecordTypes struct {
 		Argv     [256]int8
 	}
 	Counts struct {
-		Events   uint64
-		Bytes    uint64
-		FirstNs  uint64
-		LastNs   uint64
-		CgroupId uint64
+		Events  uint64
+		Bytes   uint64
+		FirstNs uint64
+		LastNs  uint64
 	}
 	ZplCall struct {
 		StartNs     uint64

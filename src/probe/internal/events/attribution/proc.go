@@ -47,6 +47,10 @@ func (p procReader) argv(pid int) []string {
 	if err != nil || len(data) == 0 {
 		return nil
 	}
+	return maskedArgv(data)
+}
+
+func maskedArgv(data []byte) []string {
 	parts := bytes.Split(bytes.TrimRight(data, "\x00"), []byte{0})
 	args := make([]string, 0, len(parts))
 	for _, arg := range parts {

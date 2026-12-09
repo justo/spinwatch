@@ -92,6 +92,7 @@ enum drop {
 /* The process an event ran in, as the kernel saw it at the event. */
 struct process {
 	__u64 start_ns; /* group leader's start_boottime: the instant /proc/<tgid>/stat field 22 reports */
+	__u64 cgroup_id; /* separate rows when the actor moves between cgroups */
 	__u32 tgid;
 	__u32 kthread;  /* 1 for a kernel thread (z_rd_int, txg_sync, ...) */
 	char comm[16];  /* group leader's name, = /proc/<tgid>/comm; not the thread's */
@@ -103,7 +104,6 @@ struct counts {
 	__u64 bytes;     /* bytes stream only */
 	__u64 first_ns;  /* CLOCK_MONOTONIC, this CPU's first event in this buffer */
 	__u64 last_ns;   /* CLOCK_MONOTONIC, this CPU's latest event in this buffer */
-	__u64 cgroup_id; /* cgroup v2 id at this CPU's latest event */
 };
 
 /* activity and bytes: a process used a watched dataset. */
@@ -298,24 +298,20 @@ static __always_inline __u32 current_tid(void)
 }
 
 /*
- * The current task's group leader. bpf_get_current_task returns a plain
- * number to the verifier, so every field is read with a helper
- * (BPF_CORE_READ, bpf_core_read), never by dereferencing the pointer.
+ * Fills in the current process. bpf_get_current_task_btf returns a pointer
+ * the verifier knows the type of, so the group leader, its start time and
+ * its flags are plain loads (CO-RE-relocated; a faulting load reads 0), not
+ * one helper call each. comm is a 16-byte array, so it is still copied with
+ * one helper read.
  */
-static __always_inline struct task_struct *current_leader(void)
-{
-	struct task_struct *task = (struct task_struct *)bpf_get_current_task();
-
-	return BPF_CORE_READ(task, group_leader);
-}
-
 static __always_inline void fill_process(struct process *p)
 {
-	struct task_struct *leader = current_leader();
+	struct task_struct *leader = bpf_get_current_task_btf()->group_leader;
 
 	p->tgid = bpf_get_current_pid_tgid() >> 32;
-	p->start_ns = BPF_CORE_READ(leader, start_boottime);
-	p->kthread = (BPF_CORE_READ(leader, flags) & PF_KTHREAD) ? 1 : 0;
+	p->start_ns = leader->start_boottime;
+	p->cgroup_id = bpf_get_current_cgroup_id();
+	p->kthread = (leader->flags & PF_KTHREAD) ? 1 : 0;
 	bpf_core_read(&p->comm, sizeof(p->comm), &leader->comm);
 }
 
@@ -345,7 +341,6 @@ static __always_inline void add_events(void *buffer, const void *key, __u64 even
 	c->events += events;
 	c->bytes += nbytes;
 	c->last_ns = now;
-	c->cgroup_id = bpf_get_current_cgroup_id();
 }
 
 /* Looks up spa->spa_name in watched_pools; returns the pool id, or 0 when unwatched. */
@@ -745,8 +740,10 @@ int BPF_KPROBE(dmu_tx_commit, const void *tx)
  */
 static __always_inline int close_call(enum hook entry_hook, enum hook return_hook, bool ok, __u64 nbytes)
 {
-	struct txg_writer_key wkey;
-	struct activity_key bkey;
+	union {
+		struct txg_writer_key writer;
+		struct activity_key activity;
+	} key;
 	struct zpl_call *open, call;
 	__u32 tid = current_tid(), dataset_id;
 	void *buffer;
@@ -761,17 +758,19 @@ static __always_inline int close_call(enum hook entry_hook, enum hook return_hoo
 	else
 		call.txg_span = 0;
 	bpf_map_delete_elem(&zpl_calls, &tid);
-	if (!ok)
+	if (!ok || !((count_bytes && nbytes) || call.txg_span))
 		return 0;
+
+	/* Both keys start with the same process, so they can share stack space. */
+	__builtin_memset(&key, 0, sizeof(key));
+	fill_process(&key.activity.proc);
 
 	if (count_bytes && nbytes) {
 		buffer = current_buffer(&bytes);
 		if (buffer) {
-			__builtin_memset(&bkey, 0, sizeof(bkey));
-			fill_process(&bkey.proc);
-			bkey.dataset_id = dataset_id;
-			bkey.op = entry_hook == HOOK_READ ? OP_READ : OP_WRITE;
-			add_events(buffer, &bkey, 1, nbytes, DROP_BYTES_FULL);
+			key.activity.dataset_id = dataset_id;
+			key.activity.op = entry_hook == HOOK_READ ? OP_READ : OP_WRITE;
+			add_events(buffer, &key.activity, 1, nbytes, DROP_BYTES_FULL);
 		}
 	}
 	if (!call.txg_span)
@@ -781,17 +780,15 @@ static __always_inline int close_call(enum hook entry_hook, enum hook return_hoo
 	buffer = current_buffer(&txg_writers);
 	if (!buffer)
 		return 0;
-	__builtin_memset(&wkey, 0, sizeof(wkey));
-	fill_process(&wkey.proc);
-	wkey.dataset_id = dataset_id;
+	key.writer.dataset_id = dataset_id;
 	/* Keep the verifier's bound independent of the span read from the map. */
 #pragma clang loop unroll(disable)
 	for (__u32 i = 0; i < CALL_TXG_WINDOW && i < call.txg_span; i++) {
 		__u32 commits = call.txg_commits[i];
 
 		if (commits) {
-			wkey.txg = call.first_txg + i;
-			add_events(buffer, &wkey, commits, 0, DROP_TXG_WRITERS_FULL);
+			key.writer.txg = call.first_txg + i;
+			add_events(buffer, &key.writer, commits, 0, DROP_TXG_WRITERS_FULL);
 		}
 	}
 	return 0;

@@ -2,11 +2,10 @@
 
 package ebpf
 
-// folded is one key's per-CPU counts reduced: sums, earliest first, latest last and its cgroup.
+// folded is one key's per-CPU counts reduced to sums and time bounds.
 type folded struct {
 	events, bytes uint64
 	first, last   uint64
-	cgroupID      uint64
 }
 
 func fold(perCPU []spinwatchCounts) folded {
@@ -20,21 +19,20 @@ func fold(perCPU []spinwatchCounts) folded {
 		if f.first == 0 || c.FirstNs < f.first {
 			f.first = c.FirstNs
 		}
-		if c.LastNs >= f.last {
+		if c.LastNs > f.last {
 			f.last = c.LastNs
-			f.cgroupID = c.CgroupId
 		}
 	}
 	return f
 }
 
-func decodeProcess(p spinwatchProcess, cgroupID uint64) Process {
+func decodeProcess(p spinwatchProcess) Process {
 	return Process{
 		TGID:         p.Tgid,
 		StartBoot:    p.StartNs,
 		KernelThread: p.Kthread != 0,
 		Comm:         cString(p.Comm[:]),
-		CgroupID:     cgroupID,
+		CgroupID:     p.CgroupId,
 	}
 }
 
@@ -69,7 +67,7 @@ func (d decoder) activity(k spinwatchActivityKey, v []spinwatchCounts) (Activity
 	f := fold(v)
 	dataset, _ := d.datasets.lookup(k.DatasetId)
 	return Activity{
-		Process:   decodeProcess(k.Proc, f.cgroupID),
+		Process:   decodeProcess(k.Proc),
 		Dataset:   dataset,
 		DatasetID: k.DatasetId,
 		Op:        Op(k.Op),
@@ -83,7 +81,7 @@ func (d decoder) diskRead(k spinwatchDiskReadKey, v []spinwatchCounts) (DiskRead
 	f := fold(v)
 	pool, _ := d.pools.lookup(k.PoolId)
 	return DiskRead{
-		Process: decodeProcess(k.Proc, f.cgroupID),
+		Process: decodeProcess(k.Proc),
 		Pool:    pool,
 		PoolID:  k.PoolId,
 		Events:  f.events,
@@ -102,7 +100,7 @@ func (d decoder) transfer(k spinwatchActivityKey, v []spinwatchCounts) (Transfer
 	f := fold(v)
 	dataset, _ := d.datasets.lookup(k.DatasetId)
 	return Transfer{
-		Process:   decodeProcess(k.Proc, f.cgroupID),
+		Process:   decodeProcess(k.Proc),
 		Dataset:   dataset,
 		DatasetID: k.DatasetId,
 		Op:        Op(k.Op),
@@ -117,7 +115,7 @@ func (d decoder) txgWriter(k spinwatchTxgWriterKey, v []spinwatchCounts) (TxgWri
 	f := fold(v)
 	dataset, _ := d.datasets.lookup(k.DatasetId)
 	return TxgWriter{
-		Process:   decodeProcess(k.Proc, f.cgroupID),
+		Process:   decodeProcess(k.Proc),
 		Dataset:   dataset,
 		DatasetID: k.DatasetId,
 		Txg:       k.Txg,

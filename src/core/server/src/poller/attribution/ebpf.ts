@@ -183,7 +183,7 @@ export function buildCaptureAttribution(
 	const simultaneous = candidates.filter(r => r.first_ms === first.first_ms);
 	const attrs: WakeAttribution[] = [];
 	const actors = new Set<string>();
-	const writers = new Map<string, WakeAttribution>();
+	const details: WakeAttribution[] = [];
 	for (const row of simultaneous) {
 		const ambiguous = mixedVdevs || simultaneous.length > 1;
 		if (row.kind === 'disk_read') {
@@ -207,7 +207,7 @@ export function buildCaptureAttribution(
 
 		const txg = txgs.get(txgKey(pool, row.txg!))!;
 		const at = Math.floor(row.first_ms / 1_000);
-		attrs.push({
+		const flush: WakeAttribution = {
 			process_name: txg.ndirty > 0 ? TXG_ATTRIBUTION_LABEL : TXG_METADATA_LABEL,
 			pool,
 			source: 'txg',
@@ -217,7 +217,8 @@ export function buildCaptureAttribution(
 			last_event_at: at,
 			confidence: ambiguous ? 'medium' : 'high',
 			detail: txgDetail(txg.txg, txg.nwritten, 1),
-		});
+		};
+		const writers = new Map<string, { attr: WakeAttribution; kernelThread: boolean }>();
 		for (const writer of feed.rows) {
 			if (
 				writer.kind !== 'txg_writer' ||
@@ -228,14 +229,30 @@ export function buildCaptureAttribution(
 				!validCaptureRow(writer)
 			)
 				continue;
-			const attr = actorAttribution(writer, row.first_ms, 'write', 'high');
-			const key = JSON.stringify([txg.txg, identityHash(attr.identity!), attr.dataset]);
+			const attr = actorAttribution(writer, row.first_ms, 'write', ambiguous ? 'medium' : 'high');
+			const key = JSON.stringify([identityHash(attr.identity!), attr.dataset]);
 			const existing = writers.get(key);
-			if (existing) existing.write_count += attr.write_count;
-			else writers.set(key, { ...attr, detail: `Verified writer in TXG ${txg.txg}` });
+			if (existing) existing.attr.write_count += attr.write_count;
+			else {
+				writers.set(key, {
+					attr: { ...attr, detail: `Verified writer in TXG ${txg.txg}` },
+					kernelThread: writer.proc.kernel_thread === true,
+				});
+			}
 		}
+		const seen = new Set<string>();
+		for (const [, { attr, kernelThread }] of [...writers.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+			const identity = identityHash(attr.identity!);
+			if (kernelThread || seen.has(identity)) details.push(attr);
+			else {
+				seen.add(identity);
+				attrs.push(attr);
+			}
+		}
+		if (seen.size > 0) details.push({ ...flush, relation: 'flush' });
+		else attrs.push(flush);
 	}
 	attrs[0]!.is_primary = true;
 	for (const attr of attrs.slice(1)) attr.relation = 'tie';
-	return { attrs: [...attrs, ...writers.values()], status: 'confirmed', retry: false };
+	return { attrs: [...attrs, ...details], status: 'confirmed', retry: false };
 }
