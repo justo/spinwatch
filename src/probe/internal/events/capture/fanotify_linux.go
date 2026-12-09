@@ -239,14 +239,17 @@ func (r *Runner) coalescedPath(eventFD, pid int, ops []string, now time.Time, by
 	if err != nil || strings.HasPrefix(path, "/proc/") {
 		return "", nil
 	}
-	// No mount id (pre-5.8 kernel): coalesce per file and leave the path raw.
-	if !haveMount {
+	placed := false
+	if haveMount {
+		path, placed = r.hostPath(eventFD, pid, mount, path, byDataset)
+	}
+	// No mount id (pre-5.8 kernel), or a path the mount's other files may still be
+	// placed beside: coalesce per file, so it cannot hide a placed event this second.
+	if !placed {
 		key.path = path
 		if ops = r.unseen(key, ops, now); len(ops) == 0 {
 			return "", nil
 		}
-	} else {
-		path = r.hostPath(eventFD, pid, mount, path, byDataset)
 	}
 	for _, op := range ops {
 		key.op = op
@@ -269,9 +272,9 @@ func (r *Runner) unseen(key coalesceKey, ops []string, now time.Time) []string {
 // hostPath places raw in the host's namespace (#454). The mount id comes from
 // the event fd, so a mount already seen still resolves after its writer exits.
 // It must run before eventFD is closed: the legacy id is read from it lazily.
-func (r *Runner) hostPath(eventFD, pid int, mount mountKey, raw string, byDataset map[string][]hostMount) string {
+func (r *Runner) hostPath(eventFD, pid int, mount mountKey, raw string, byDataset map[string][]hostMount) (string, bool) {
 	if len(byDataset) == 0 {
-		return raw
+		return raw, true
 	}
 	mnt := eventMount{key: mount, legacy: func() (uint64, bool) {
 		if !mount.unique {
@@ -283,7 +286,7 @@ func (r *Runner) hostPath(eventFD, pid int, mount mountKey, raw string, byDatase
 	if !ok {
 		r.log.Debug("event path not placed on the host", "path", raw, "pid", pid, "mnt_id", mount.id)
 	}
-	return path
+	return path, ok
 }
 
 func mountOf(fd int) (mountKey, bool) {

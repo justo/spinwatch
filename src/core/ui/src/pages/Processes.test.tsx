@@ -126,7 +126,7 @@ describe('Processes page', () => {
 
 		await user.click(screen.getByRole('button', { name: 'About read activity' }));
 		expect(screen.getByRole('dialog', { name: 'read activity' })).toHaveTextContent(
-			"How long this process was seen reading files on a pool, in whole seconds; each pool counts separately. Several processes of the same program running at once count once. It's time, not data volume: reads served from the ZFS cache count too.",
+			"How long this process was seen reading files on a pool, in whole seconds; each pool counts separately. Copies of a program running at once in one service count once, but a process name shared by several services adds up theirs, so its total can exceed the time elapsed. It's time, not data volume: reads served from the ZFS cache count too.",
 		);
 		expect(names()).toEqual(['rsync', 'smbd']);
 	});

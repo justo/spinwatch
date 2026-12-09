@@ -8,10 +8,10 @@
 // an idle one. Only the rows that changed are returned for flushing, so an idle
 // tick touches no DB.
 //
-// Identity is process_name + container + pool + dataset — deliberately not pid
-// (smbd forks / transcoder workers would shatter one logical service into many
-// rows). Per dataset since #423: one session per pool named only the first
-// dataset it saw and credited every other dataset's IO to it.
+// Identity is process_name + container + cgroup + pool + dataset, the group stage's
+// key — deliberately not pid (smbd forks / transcoder workers would shatter one
+// logical service into many rows). Per dataset since #423: one session per pool
+// named only the first dataset it saw and credited every other dataset's IO to it.
 
 import type { TimedGroup } from './attribution/pipeline';
 import type { IoSession } from '../db';
@@ -25,17 +25,23 @@ type Ops<T> = { read: T; write: T; any: T };
 
 type Credit = Ops<number>;
 
-function poolKey(g: { process_name: string; container_id: string; container_name: string; pool: string }): string {
-	return `${g.process_name}\x1f${g.container_id}\x1f${g.container_name}\x1f${g.pool}`;
-}
+// Seconds older than this behind the newest one counted are forgotten. Drains arrive
+// in sequence order, so only a second split across two drains, or a clock step, recurs.
+const COUNTED_WINDOW_SECONDS = 600;
 
-function identityKey(g: {
+type Keyed = {
 	process_name: string;
 	container_id: string;
 	container_name: string;
 	pool: string;
-	dataset: string | null;
-}): string {
+	identity?: { cgroupPath: string } | null;
+};
+
+function poolKey(g: Keyed): string {
+	return `${g.process_name}\x1f${g.container_id}\x1f${g.container_name}\x1f${g.identity?.cgroupPath ?? ''}\x1f${g.pool}`;
+}
+
+function identityKey(g: Keyed & { dataset: string | null }): string {
 	return `${poolKey(g)}\x1f${g.dataset ?? ''}`;
 }
 
@@ -43,9 +49,9 @@ export class SessionTable {
 	// key → the live (open) session for that identity. A key has at most one open
 	// session; finalized sessions leave the table.
 	private readonly live = new Map<string, IoSession>();
-	// poolKey → the newest second already counted per op, so a second split across
+	// poolKey → the recent seconds already counted per op, so a second split across
 	// two drains counts once. Dropped once no live session shares the key.
-	private readonly counted = new Map<string, Ops<number>>();
+	private readonly counted = new Map<string, Ops<Set<number>>>();
 
 	// gapSeconds: idle gap that closes a session. New IO within the gap extends
 	// the open session; a larger gap finalizes it and starts a new one.
@@ -109,18 +115,22 @@ export class SessionTable {
 	// Each second is credited per op to the first of an identity's dataset groups on
 	// a pool that saw it, so a pool's sessions sum to its distinct seconds (#646).
 	private credit(groups: PoolGroup[]): Map<PoolGroup, Credit> {
-		const claimed = new Map<string, Ops<Set<number>>>();
 		const out = new Map<PoolGroup, Credit>();
+		const touched = new Set<Ops<Set<number>>>();
 		for (const g of groups) {
 			const key = poolKey(g);
-			const mark = this.counted.get(key);
-			const seen = claimed.get(key) ?? { read: new Set(), write: new Set(), any: new Set() };
-			claimed.set(key, seen);
+			let seen = this.counted.get(key);
+			if (!seen) {
+				seen = { read: new Set(), write: new Set(), any: new Set() };
+				this.counted.set(key, seen);
+			}
+			touched.add(seen);
+			const counted = seen;
 			const take = (op: keyof Credit, seconds: Iterable<number>) => {
 				let n = 0;
 				for (const s of seconds) {
-					if ((mark && s <= mark[op]) || seen[op].has(s)) continue;
-					seen[op].add(s);
+					if (counted[op].has(s)) continue;
+					counted[op].add(s);
 					n++;
 				}
 				return n;
@@ -131,12 +141,11 @@ export class SessionTable {
 				any: take('any', [...g.readAt, ...g.writeAt]),
 			});
 		}
-		for (const [key, seen] of claimed) {
-			const mark = this.counted.get(key) ?? { read: -Infinity, write: -Infinity, any: -Infinity };
+		for (const seen of touched) {
 			for (const op of ['read', 'write', 'any'] as const) {
-				for (const s of seen[op]) if (s > mark[op]) mark[op] = s;
+				const newest = Math.max(...seen[op]);
+				for (const s of seen[op]) if (s < newest - COUNTED_WINDOW_SECONDS) seen[op].delete(s);
 			}
-			this.counted.set(key, mark);
 		}
 		return out;
 	}

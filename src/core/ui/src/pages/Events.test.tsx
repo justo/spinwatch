@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import Events from './Events';
@@ -201,7 +201,8 @@ describe('Events', () => {
 		await waitFor(() => expect(cells().map(c => c.textContent)).toEqual(['read 3s · write 1m', '—']));
 		expect(screen.getByRole('columnheader', { name: /File activity/ })).toBeInTheDocument();
 
-		await userEvent.click(screen.getByRole('button', { name: 'About file activity' }));
+		const header = screen.getByRole('columnheader', { name: /File activity/ });
+		await userEvent.click(within(header).getByRole('button', { name: 'About file activity' }));
 		expect(screen.getByRole('dialog', { name: 'file activity' })).toHaveTextContent('seen reading and writing files');
 	});
 

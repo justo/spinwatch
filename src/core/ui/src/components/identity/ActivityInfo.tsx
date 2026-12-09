@@ -11,8 +11,9 @@ export function ActivityInfo({ op }: { op: keyof typeof OPS }) {
 	return (
 		<InfoPopover icon="(?)" label={`About ${name}`} dialogLabel={name} width={280}>
 			<span>
-				How long this process was seen {verb} files on a pool, in whole seconds; each pool counts separately. Several
-				processes of the same program running at once count once. It's time, not data volume
+				How long this process was seen {verb} files on a pool, in whole seconds; each pool counts separately. Copies of
+				a program running at once in one service count once, but a process name shared by several services adds up
+				theirs, so its total can exceed the time elapsed. It's time, not data volume
 				{cached ? ': reads served from the ZFS cache count too.' : '.'}
 			</span>
 		</InfoPopover>

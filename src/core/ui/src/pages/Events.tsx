@@ -420,6 +420,9 @@ export default function Events() {
 			<section className="sw-card">
 				<header className="sw-card__head">
 					<span className="eyebrow">Wake events</span>
+					<span className="sw-stack-info">
+						File activity <ActivityInfo op="both" />
+					</span>
 					{(poolChoices.length > 1 || pool) && <PoolFilter pools={poolChoices} value={pool} onChange={choosePool} />}
 					<span className="sw-card__meta">
 						{events.length}

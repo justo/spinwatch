@@ -117,6 +117,9 @@ export default function Processes() {
 			<section className="sw-card">
 				<header className="sw-card__head">
 					<span className="eyebrow">Processes seen</span>
+					<span className="sw-stack-info">
+						Activity <ActivityInfo op="both" />
+					</span>
 					{rows && <span className="sw-card__meta">{rows.length} processes · all retained history</span>}
 				</header>
 				{error && (

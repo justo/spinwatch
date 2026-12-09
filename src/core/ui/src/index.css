@@ -3332,7 +3332,19 @@ a:focus-visible {
 /* 700px, not the ladder's 640: the widest table (wake events, at the five
    columns the rule below leaves it) needs ~610px and the box is ~595px at 641.
    This boundary is set by the table's own columns, not by the ladder. */
+/* Stacked tables hide their header, and with it the header's (?) controls. */
+.sw-stack-info {
+	display: none;
+	align-items: center;
+	gap: 4px;
+	font-size: 12px;
+	color: var(--fg-2);
+}
+
 @media (max-width: 700px) {
+	.sw-stack-info {
+		display: inline-flex;
+	}
 	/* Dense tables become one card per row. Seven columns of wake event in a
 	   340px box shows two of them and hides the rest behind a sideways scroll
 	   nobody discovers, so below this width the table stops being a table: each
