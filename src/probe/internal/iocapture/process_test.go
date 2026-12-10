@@ -147,6 +147,9 @@ func TestResticExitAndRepeatedActivityKeepExecAndContainer(t *testing.T) {
 	if rows[0].Proc.Cmdline != invocation || rows[0].Proc.Container != "" || names != 1 || reads != 2 {
 		t.Fatal("short-lived command lost or unresolved container retried in the same drain")
 	}
+	if rows[0].Proc.ContainerID != "fictional-backup" {
+		t.Fatal("a container whose name is unresolved must still carry its id")
+	}
 	ready = true
 	if rows := obs(start.Add(time.Second), nil); rows[0].Proc.Container != "" || names != 1 || reads != 2 {
 		t.Fatal("unresolved container bypassed retry delay")

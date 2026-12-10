@@ -228,15 +228,29 @@ function AttrRow({ a, smbWake }: { a: WakeAttribution; smbWake: WakeEvent | null
 				{a.pool ?? '—'}
 			</td>
 			<td style={{ fontSize: 12 }} data-label="File events">
-				{a.read_count > 0 && <span>{a.read_count}r</span>}
-				{a.read_count > 0 && a.write_count > 0 && ' · '}
-				{a.write_count > 0 && <span>{a.write_count}w</span>}
-				{a.read_count === 0 && a.write_count === 0 && '—'}
+				{a.source === 'txg_writer' ? (
+					<span title="Times the writer reached the TXG commit, not file operations">
+						{a.write_count} {a.write_count === 1 ? 'commit' : 'commits'}
+					</span>
+				) : (
+					<FileOps read={a.read_count} write={a.write_count} />
+				)}
 			</td>
 			<td style={{ fontSize: 12 }} data-label="Confidence">
 				<span style={{ color: CONF_COLOR[conf] }}>{conf}</span>
 			</td>
 		</tr>
+	);
+}
+
+function FileOps({ read, write }: { read: number; write: number }) {
+	return (
+		<>
+			{read > 0 && <span>{read}r</span>}
+			{read > 0 && write > 0 && ' · '}
+			{write > 0 && <span>{write}w</span>}
+			{read === 0 && write === 0 && '—'}
+		</>
 	);
 }
 

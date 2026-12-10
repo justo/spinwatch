@@ -15,6 +15,7 @@ type Process struct {
 	Comm         string `json:"comm"`
 	CgroupID     string `json:"cgroup_id,omitempty"`
 	CgroupPath   string `json:"cgroup_path,omitempty"`
+	ContainerID  string `json:"container_id,omitempty"`
 	Container    string `json:"container,omitempty"`
 	Cmdline      string `json:"cmdline,omitempty"`
 	KernelThread bool   `json:"kernel_thread,omitempty"`

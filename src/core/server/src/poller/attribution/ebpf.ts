@@ -42,6 +42,7 @@ export function captureActor(row: IoCaptureRow, op: 'read' | 'write'): Attributi
 			{
 				process: proc.comm,
 				pid: proc.pid,
+				container_id: proc.container_id,
 				container_name: proc.container,
 				path: '',
 				op,

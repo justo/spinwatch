@@ -325,6 +325,8 @@ describe('Events', () => {
 		await waitFor(() => expect(screen.getByTestId('smb-session')).toHaveTextContent('192.0.2.50 · alice · laptop1'));
 		expect(screen.getByTestId('smb-clients')).toHaveTextContent('SMB connection context');
 		expect(smb).toHaveBeenCalledWith(8, expect.anything());
+		expect(screen.getByText('2 commits')).toBeInTheDocument();
+		expect(screen.queryByText('2w')).toBeNull();
 		expect(screen.getAllByRole('link', { name: 'smbd' }).map(l => l.getAttribute('href'))).toEqual([
 			'/processes/51',
 			'/processes/51',

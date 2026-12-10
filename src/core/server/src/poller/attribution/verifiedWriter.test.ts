@@ -141,4 +141,12 @@ describe('a verified TXG writer is the actor; its flush is the evidence', () => 
 		const rows = await get<Row[]>(`/events/${wakeEventId}/attributions`);
 		expect(rows[0]!.scheduled).toMatchObject({ kind: 'snapshot' });
 	});
+
+	test('a containerised writer keeps its container id while the name is unresolved', () => {
+		const smbd = writer('smbd', 4120, 'tank/shared');
+		smbd.proc = { ...smbd.proc!, container_id: 'fictional-samba', cgroup_path: '/docker/fictional-samba' };
+		const primary = capture(smbd).attrs.find(a => a.is_primary);
+		expect(primary).toMatchObject({ source: 'txg_writer', container_id: 'fictional-samba' });
+		expect(primary!.container_name || null).toBeNull();
+	});
 });
