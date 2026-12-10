@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, openMemoryDb, registerDisk } from '../../db';
 import { importDatabase } from '../../db/maintenance';
+import { getCaptureCoverage } from '../../db/queries/captureCoverage';
 import { setRequestedTracing } from '../../db/queries/enhancedTracing';
 import { listAttributions, listWakeEvents } from '../../db/queries/events';
 import { EventStream } from '../../stream';
@@ -462,3 +463,19 @@ for (const backend of [undefined, { backend: 'fanotify' } as const, { backend: '
 		}
 	});
 }
+
+test('stamps the probe capture status for the System page', async () => {
+	const fixture = replay({ backend: 'ebpf', verdict: 'partial', missing_hooks: ['mmap_write'] }, true);
+	try {
+		await fixture.poller.started;
+		await wait(() => getCaptureCoverage(fixture.db, Math.floor(Date.now() / 1_000)).status !== null);
+		expect(getCaptureCoverage(fixture.db, Math.floor(Date.now() / 1_000)).status).toMatchObject({
+			backend: 'ebpf',
+			verdict: 'partial',
+			missing_hooks: ['mmap_write'],
+		});
+	} finally {
+		await fixture.poller.stop();
+		fixture.db.close();
+	}
+});

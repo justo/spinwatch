@@ -3716,6 +3716,22 @@ a:focus-visible {
 	gap: 8px;
 	word-break: break-word;
 }
+.sw-capture__streams {
+	gap: 4px 14px;
+}
+.sw-capture__stream {
+	display: inline-flex;
+	gap: 6px;
+}
+.sw-capture__state {
+	color: var(--fg-2);
+}
+.sw-capture__state--ok {
+	color: var(--ok);
+}
+.sw-capture__state--alert {
+	color: var(--alert);
+}
 /* The check list carries its own spacing when embedded in a card. */
 .sw-sysgrid .sw-compat__group + .sw-compat__group {
 	margin-top: 16px;

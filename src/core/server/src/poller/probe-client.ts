@@ -270,7 +270,13 @@ export type ProbeDatasetAttachments = {
 // to ride on /health; it moved so that /health — the one auth-exempt route —
 // discloses nothing but "the process is up".
 export type ProbeInfo = {
-	capture?: { backend: 'ebpf' | 'fanotify'; txg_writers?: boolean };
+	capture?: {
+		backend: 'ebpf' | 'fanotify';
+		txg_writers?: boolean;
+		reason?: string;
+		verdict?: 'ok' | 'partial' | 'failed';
+		missing_hooks?: string[];
+	};
 	enhanced_tracing?: EnhancedTracingEffective & { requested: boolean };
 	watch_paths: string[];
 	mount_table?: Record<string, string>; // mountpoint → ZFS dataset

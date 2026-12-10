@@ -29,6 +29,12 @@ function stubApi(
 		sensor_failures,
 	});
 	vi.spyOn(api, 'getProbeCompat').mockResolvedValue(compat);
+	vi.spyOn(api, 'getCaptureCoverage').mockResolvedValue({
+		status: { backend: 'ebpf', verdict: 'ok', missing_hooks: [], writer_tracing: 'off' },
+		recording: true,
+		window_seconds: 86_400,
+		pools: [],
+	});
 	vi.spyOn(api, 'getConfig').mockResolvedValue({ poll_interval_seconds: '45', ping_interval_seconds: '5' });
 }
 
@@ -213,4 +219,13 @@ test('shows a failed host read and retries it', async () => {
 	expect(await screen.findByRole('alert')).toHaveTextContent('Could not load host information');
 	fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 	expect(await screen.findByText('nas-01')).toBeInTheDocument();
+});
+
+describe('System capture', () => {
+	test('shows the capture backend on its card', async () => {
+		stubApi({ ok: true, checks: [] });
+		render(<System />);
+		expect(await screen.findByText('Capture')).toBeInTheDocument();
+		expect(await screen.findByText('eBPF')).toBeInTheDocument();
+	});
 });

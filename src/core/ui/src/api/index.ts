@@ -1,4 +1,5 @@
 import type {
+	CaptureCoverage,
 	ChangeComparison,
 	DiagnosticReportRequest,
 	EnhancedTracingSetting,
@@ -329,6 +330,7 @@ export const api = {
 	},
 	getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),
 	getProbeCompat: () => request<ProbeCompat>('/api/compat'),
+	getCaptureCoverage: () => request<CaptureCoverage>('/api/capture'),
 	getConfig: () => request<Record<string, string>>('/api/config'),
 	getPreference: (key: 'dashboard') => request<{ value: unknown }>(`/api/preferences/${key}`),
 	putPreference: (key: 'dashboard', value: object) =>

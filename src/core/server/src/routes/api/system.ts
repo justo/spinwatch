@@ -4,6 +4,7 @@ import os from 'os';
 import type { Database } from 'bun:sqlite';
 import { getDaemonStatus } from '../../db/queries/daemon';
 import { getProbeCompat } from '../../db/queries/compat';
+import { getCaptureCoverage } from '../../db/queries/captureCoverage';
 
 // Host identity, read from the mounted host filesystem when available, falling
 // back to the container's own view.
@@ -47,6 +48,8 @@ export function systemRoutes(db: Database) {
 	// answers "is the poll loop alive", this answers "can the probe do its job",
 	// and in diagnostic mode the first is yes while the second is no.
 	app.get('/compat', c => c.json(getProbeCompat(db)));
+
+	app.get('/capture', c => c.json(getCaptureCoverage(db, Math.floor(Date.now() / 1000))));
 
 	return app;
 }
