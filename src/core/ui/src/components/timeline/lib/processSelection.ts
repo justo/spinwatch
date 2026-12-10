@@ -1,4 +1,4 @@
-import { isCauseBar, isMaintenanceBar, isProcessBar } from '@spinwatch/shared';
+import { fileWrites, isCauseBar, isMaintenanceBar, isProcessBar, txgCommits } from '@spinwatch/shared';
 import type {
 	ScheduledMatch,
 	TimelineBar,
@@ -96,6 +96,8 @@ export interface SessionSpan {
 	activeSeconds: number;
 	readCount: number;
 	writeCount: number;
+	/** A verified writer's TXG commit-hook hits, kept apart from file writes. */
+	commitCount: number;
 	wokeDisk: boolean;
 	pool: string;
 	/** Null when a cluster spans datasets — there is no one answer to give. */
@@ -121,7 +123,8 @@ export function sessionFromDatum(datum: unknown): SessionSpan | null {
 		endedAt: sessions.some(s => s.endedAt === null) ? null : Math.max(...sessions.map(s => s.endedAt as number)),
 		activeSeconds: sessions.reduce((n, s) => n + s.activeSeconds, 0),
 		readCount: sessions.reduce((n, s) => n + s.readCount, 0),
-		writeCount: sessions.reduce((n, s) => n + s.writeCount, 0),
+		writeCount: sessions.reduce((n, s) => n + fileWrites(s), 0),
+		commitCount: sessions.reduce((n, s) => n + txgCommits(s), 0),
 		wokeDisk: sessions.some(s => !!s.wokeDisk),
 		pool: sessions[0].pool,
 		dataset: datasets.size === 1 ? sessions[0].dataset : null,

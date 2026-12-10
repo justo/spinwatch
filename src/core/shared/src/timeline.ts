@@ -121,6 +121,11 @@ export function isProcessBar(bar: TimelineBar): bar is TimelineProcessEvent {
 	return !isMaintenanceBar(bar) && !isCauseBar(bar);
 }
 
+// A verified writer's write_count is TXG commit-hook hits, not file writes.
+const isTxgCommitBar = (bar: TimelineProcessEvent) => !!bar.fromWake && bar.wakeSource === 'txg_writer';
+export const fileWrites = (bar: TimelineProcessEvent): number => (isTxgCommitBar(bar) ? 0 : bar.writeCount);
+export const txgCommits = (bar: TimelineProcessEvent): number => (isTxgCommitBar(bar) ? bar.writeCount : 0);
+
 // Human label for a maintenance operation. Falls back to the raw string so an
 // operation added upstream still renders as itself rather than as "unknown".
 const MAINTENANCE_LABELS: Record<string, string> = {

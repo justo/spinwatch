@@ -48,6 +48,12 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 					<b>{session.writeCount.toLocaleString()}</b>
 					<span>write events</span>
 				</div>
+				{session.commitCount > 0 && (
+					<div>
+						<b>{session.commitCount.toLocaleString()}</b>
+						<span>TXG commits</span>
+					</div>
+				)}
 			</div>
 			{session.count > 1 && (
 				<div className="sw-detail-field-note">
@@ -99,7 +105,9 @@ function Body({ detail, hour12, session }: { detail: IdentityDetail; hour12: boo
 					<span className="sw-detail-field-label">command line</span>
 					<CommandLine value={detail.identity.command_line} />
 				</div>
-				{inContainer(detail.identity) && <ContainerFields identity={detail.identity} showId={false} />}
+				{inContainer(detail.identity) && (
+					<ContainerFields identity={detail.identity} showId={!detail.identity.container_name} />
+				)}
 			</Section>
 		</>
 	);

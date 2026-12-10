@@ -227,7 +227,7 @@ function AttrRow({ a, smbWake }: { a: WakeAttribution; smbWake: WakeEvent | null
 			<td style={{ fontSize: 12 }} data-label="Pool">
 				{a.pool ?? '—'}
 			</td>
-			<td style={{ fontSize: 12 }} data-label="File events">
+			<td style={{ fontSize: 12 }} data-label="Events / commits">
 				{a.source === 'txg_writer' ? (
 					<span title="Times the writer reached the TXG commit, not file operations">
 						{a.write_count} {a.write_count === 1 ? 'commit' : 'commits'}
@@ -474,9 +474,8 @@ export default function Events() {
 									<th>Waker / Container</th>
 									<th>Container ID</th>
 									<th>Pool</th>
-									{/* "File events" rather than "I/O": the cell counts fanotify events
-									    (coalesced to one per pid/path/op per second), not bytes moved. */}
-									<th>File events</th>
+									{/* Counts, not bytes: coalesced file events, or a verified writer's TXG commits. */}
+									<th>Events / commits</th>
 									<th>Confidence</th>
 								</tr>
 							</thead>
@@ -557,7 +556,7 @@ export default function Events() {
 												<td data-label="Pool">
 													<span className="sw-pool-tag">{e.pool || '—'}</span>
 												</td>
-												<td data-label="File events">—</td>
+												<td data-label="Events / commits">—</td>
 												<td data-label="Confidence">
 													<span style={{ color: CONF_COLOR[conf] }}>{e.attribution_confidence ?? '—'}</span>{' '}
 													<span style={{ color: 'var(--color-muted)', fontSize: 11 }}>{isOpen ? '▲' : '▼'}</span>
