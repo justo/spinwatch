@@ -12,6 +12,7 @@ import (
 type instanceAttributor struct {
 	read   func(pid int, ticks uint64, comm string, cgroup uint64, command, container bool) attribution.InstanceMetadata
 	name   func(string) string
+	info   func(string) attribution.ContainerInfo
 	groups func() map[uint64]attribution.ContainerCgroup
 }
 
@@ -19,7 +20,12 @@ func (a instanceAttributor) ReadInstance(pid int, ticks uint64, comm string, cgr
 	return a.read(pid, ticks, comm, cgroup, command, container)
 }
 
-func (a instanceAttributor) ContainerName(id string) string { return a.name(id) }
+func (a instanceAttributor) Container(id string) attribution.ContainerInfo {
+	if a.info != nil {
+		return a.info(id)
+	}
+	return attribution.ContainerInfo{Name: a.name(id)}
+}
 
 func (a instanceAttributor) ContainerCgroups() map[uint64]attribution.ContainerCgroup {
 	if a.groups == nil {
@@ -315,5 +321,43 @@ func TestCgroupPathSeparatesUnitsAndOutlivesFailedReads(t *testing.T) {
 	}
 	if rows[2].Proc.CgroupPath != "" {
 		t.Errorf("an unverified cgroup borrowed another unit's path: %+v", rows[2].Proc)
+	}
+}
+
+func TestContainerAppContextFollowsVerifiedCgroup(t *testing.T) {
+	at := time.Unix(5000, 0)
+	live := ebpf.Process{TGID: 31, StartBoot: 123456789, Comm: "node", CgroupID: 55}
+	exited := ebpf.Process{TGID: 32, StartBoot: 123456790, Comm: "node", CgroupID: 55}
+	app := attribution.ContainerInfo{Name: "photos", Image: "example/photos:1.0", Project: "photos", Service: "server"}
+	lookups := 0
+	p := processCache{attributor: instanceAttributor{
+		read: func(pid int, _ uint64, _ string, _ uint64, _, _ bool) attribution.InstanceMetadata {
+			if pid != int(live.TGID) {
+				return attribution.InstanceMetadata{}
+			}
+			return attribution.InstanceMetadata{CgroupVerified: true, ContainerID: "fictional-photos", CgroupPath: "/docker/fictional-photos"}
+		},
+		info: func(id string) attribution.ContainerInfo {
+			lookups++
+			if id != "fictional-photos" {
+				t.Fatal("unverified container reached resolver")
+			}
+			return app
+		},
+	}}
+	for i := range 2 {
+		now := at.Add(time.Duration(i) * time.Second)
+		rows := p.rows(ebpf.Snapshot{At: now.Add(time.Second), Activity: []ebpf.Activity{
+			activityAt(live, now, now), activityAt(exited, now, now),
+		}})
+		for _, row := range rows {
+			proc := row.Proc
+			if proc.Container != app.Name || proc.ContainerImage != app.Image || proc.ComposeProject != app.Project || proc.ComposeService != app.Service {
+				t.Fatalf("pid %d lost app context: %+v", proc.PID, *proc)
+			}
+		}
+	}
+	if lookups != 1 {
+		t.Errorf("registry lookups = %d, want 1", lookups)
 	}
 }

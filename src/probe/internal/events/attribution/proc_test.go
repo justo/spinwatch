@@ -274,7 +274,7 @@ func TestReadInstanceChecksLifetimeCommAndCgroup(t *testing.T) {
 	id := info.Sys().(*syscall.Stat_t).Ino
 	got := a.readInstance(77, 4242, "restic", id, true, true, cgroups)
 	if got.CommandLine != "/fake/bin/restic --password-file [redacted] snapshots" || !got.CgroupVerified ||
-		got.CgroupPath != "/system.slice/docker-abc123def456.scope" || a.ContainerName(got.ContainerID) != "test-app" {
+		got.CgroupPath != "/system.slice/docker-abc123def456.scope" || a.Container(got.ContainerID).Name != "test-app" {
 		t.Fatal("matching process lost its masked argv or verified container")
 	}
 	for _, query := range []struct {

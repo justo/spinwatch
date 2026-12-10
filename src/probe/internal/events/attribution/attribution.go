@@ -20,7 +20,7 @@ type ProcessAttribution struct {
 	// project, so ComposeProject is the app instance and ComposeService the
 	// role within it.
 	ContainerImage string // image reference the container was created from
-	ComposeProject string // com.docker.compose.project (TrueNAS: ix-<app_name>)
+	ComposeProject string // TrueNAS app name from the app registry
 	ComposeService string // com.docker.compose.service
 
 	// Richer enrichment signals (#53) — captured here because the process often

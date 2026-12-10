@@ -176,6 +176,30 @@ describe('ProcessDetail', () => {
 		expect(screen.queryByTitle('/')).not.toBeInTheDocument();
 	});
 
+	test.each([
+		[{ captured_by: ['ebpf'] }, {}, /exited before eBPF capture could read it/, 'eBPF'],
+		[{ captured_by: ['file_events'] }, {}, /predates command-line capture/, 'file events'],
+		[
+			{ captured_by: ['file_events', 'ebpf'] },
+			{},
+			/exited before either capture could read it/,
+			'file events and eBPF',
+		],
+		[{ captured_by: ['ebpf'] }, { parent_process: 'kthreadd' }, /kernel threads have no command line/, 'eBPF'],
+		[{ captured_by: [] }, {}, /^not captured$/, null],
+	] as const)('a missing command line says why (%o %o)', async (extra, facts, reason, capture) => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(
+			detail({ ...extra, captured_by: [...extra.captured_by], identity: identity({ command_line: '', ...facts }) }),
+		);
+		show();
+
+		expect(await screen.findByText(reason)).toBeInTheDocument();
+		if (reason.source !== 'predates command-line capture')
+			expect(screen.queryByText(/predates command-line capture/)).not.toBeInTheDocument();
+		const field = screen.getByText('captured by').nextElementSibling!;
+		expect(field.textContent).toBe(capture ?? '—');
+	});
+
 	test('a cause the registry no longer defines says so', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ program: null, stale_cause: 'removed-program' }));
 		show();
@@ -415,6 +439,23 @@ describe('ProcessGroupDetail (#573)', () => {
 		expect(screen.getByRole('link', { name: 'smbd[192.0.2.1]' })).toHaveAttribute('href', '/processes/1');
 		expect(screen.getByRole('link', { name: 'smbd[192.0.2.2]' })).toHaveAttribute('href', '/processes/2');
 		expect(screen.getByText('2 under this name')).toBeInTheDocument();
+	});
+
+	test('labels which capture recorded each member', async () => {
+		vi.spyOn(api, 'getProcessGroup').mockResolvedValue(
+			group({
+				members: [
+					member({ id: 1, captured_by: ['file_events'] }),
+					member({ id: 2, raw_process: 'smbd[192.0.2.2]', command_line: '', captured_by: ['ebpf'] }),
+				],
+			}),
+		);
+		vi.spyOn(api, 'getProcessGroupEvents').mockResolvedValue([]);
+		show('/processes/name/smbd');
+
+		const rows = await screen.findAllByRole('row');
+		const capture = rows.slice(1).map(r => r.querySelector('[data-label="Capture"]')?.textContent);
+		expect(capture).toEqual(['file events', 'eBPF']);
 	});
 
 	test('a name with one process is that process page', async () => {

@@ -30,8 +30,8 @@ func (a *Attributor) ReadInstance(pid int, startTicks uint64, comm string, cgrou
 	return a.readInstance(pid, startTicks, comm, cgroupID, command, container, hostCgroupRoot)
 }
 
-func (a *Attributor) ContainerName(id string) string {
-	return a.resolver.Resolve(id).Name
+func (a *Attributor) Container(id string) ContainerInfo {
+	return a.resolver.Resolve(id)
 }
 
 func (a *Attributor) ContainerCgroups() map[uint64]ContainerCgroup {

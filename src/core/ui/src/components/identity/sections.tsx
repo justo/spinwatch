@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { IdentityDetail, KbGuidance } from '../../api';
+import type { CaptureBackend, IdentityDetail, KbGuidance } from '../../api';
 import { fmtDatetime } from '../../hooks/useTimeFormat';
 import { fmtDur } from '../timeline/lib/format';
 import { containerIdentityLabel, systemdUnitLabel } from '@spinwatch/shared';
@@ -43,11 +43,34 @@ export function UnitField({ cgroupPath }: { cgroupPath: string }): ReactNode {
 	return <span title={cgroupPath}>{unit}</span>;
 }
 
-export function CommandLine({ value }: { value: string }) {
+const CAPTURE_LABEL: Record<CaptureBackend, string> = { file_events: 'file events', ebpf: 'eBPF' };
+
+export function captureLabel(capturedBy: CaptureBackend[] | undefined): string | null {
+	return capturedBy?.length ? capturedBy.map(c => CAPTURE_LABEL[c]).join(' and ') : null;
+}
+
+function missingCommand(parent: string, capturedBy: CaptureBackend[] = []): string {
+	if (parent === 'kthreadd') return 'none: kernel threads have no command line';
+	const ebpf = capturedBy.includes('ebpf');
+	const fileEvents = capturedBy.includes('file_events');
+	if (ebpf && fileEvents) return 'not captured: the process exited before either capture could read it';
+	if (ebpf) return 'not captured: the process exited before eBPF capture could read it, or its exec event was lost';
+	if (fileEvents)
+		return 'not captured: the process exited before file-event capture read it, or the record predates command-line capture';
+	return 'not captured';
+}
+
+export function CommandLine({
+	value,
+	parent = '',
+	capturedBy,
+}: {
+	value: string;
+	parent?: string;
+	capturedBy?: CaptureBackend[];
+}) {
 	if (!value) {
-		return (
-			<div className="sw-detail-cmdline sw-detail-empty">not captured: this identity predates command-line capture</div>
-		);
+		return <div className="sw-detail-cmdline sw-detail-empty">{missingCommand(parent, capturedBy)}</div>;
 	}
 	return <code className="sw-detail-cmdline">{value}</code>;
 }
@@ -322,7 +345,7 @@ export function Facts({
 			<Section title={heading}>
 				<div className="sw-detail-field sw-detail-field--stack">
 					<span className="sw-detail-field-label">command line</span>
-					<CommandLine value={i.command_line} />
+					<CommandLine value={i.command_line} parent={i.parent_process} capturedBy={detail.captured_by} />
 				</div>
 				<Field label="captured comm" mono>
 					{orDash(i.raw_process)}
@@ -351,6 +374,7 @@ export function Facts({
 				</Field>
 				<Field label="first seen">{fmtDatetime(i.first_seen, hour12)}</Field>
 				<Field label="last seen">{fmtDatetime(i.last_seen, hour12)}</Field>
+				<Field label="captured by">{orDash(captureLabel(detail.captured_by))}</Field>
 			</Section>
 		</>
 	);

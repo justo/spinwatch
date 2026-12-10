@@ -104,7 +104,11 @@ function Body({ detail, hour12, session }: { detail: IdentityDetail; hour12: boo
 			<Section title="FACTS">
 				<div className="sw-detail-field sw-detail-field--stack">
 					<span className="sw-detail-field-label">command line</span>
-					<CommandLine value={detail.identity.command_line} />
+					<CommandLine
+						value={detail.identity.command_line}
+						parent={detail.identity.parent_process}
+						capturedBy={detail.captured_by}
+					/>
 				</div>
 				{inContainer(detail.identity) && (
 					<ContainerFields identity={detail.identity} showId={!detail.identity.container_name} />
