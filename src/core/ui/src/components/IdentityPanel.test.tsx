@@ -232,6 +232,15 @@ describe('IdentityPanel', () => {
 		expect(screen.getByTestId('event-woke')).toBeInTheDocument();
 	});
 
+	test('a verified writer bar names the flush that carried its write to the disk', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		openBar(span({ wokeDisk: true, wakeEvidence: { via: 'ZFS txg flush', detail: 'Verified writer in TXG 41' } }));
+
+		await waitFor(() => expect(screen.getByTestId('event-woke')).toHaveTextContent('yes · via ZFS txg flush'));
+		expect(screen.getByTestId('event-woke')).toHaveAttribute('title', 'Verified writer in TXG 41');
+	});
+
 	test('a clustered bar says how many events it covers', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();

@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { CAUSE_SOURCES, DIAGNOSTIC_HISTORY_DAYS } from '@spinwatch/shared';
+import { ACTOR_SOURCES, CAUSE_SOURCES, DIAGNOSTIC_HISTORY_DAYS } from '@spinwatch/shared';
 import { getConfig } from '../db';
 import { ATTRIBUTION_FAILURES_KEY, readAttributionFailures } from '../poller/attribution-health';
 import { causeGuidanceId } from '../poller/attribution/causes/guidance';
@@ -11,7 +11,7 @@ const MAX_WAKE_DISKS = 64;
 const MAX_CAUSES = 12;
 const MAX_SESSIONS = 100;
 const CONFIDENCE = ['high', 'medium', 'low', 'unknown'] as const;
-const SOURCES = ['file', 'disk_read', ...CAUSE_SOURCES] as const;
+const SOURCES = [...ACTOR_SOURCES, ...CAUSE_SOURCES] as const;
 const RELATIONS = ['tie', 'flush'] as const;
 export const ACTIVITY_ENUMS = [...CONFIDENCE, ...SOURCES, ...RELATIONS] as const;
 

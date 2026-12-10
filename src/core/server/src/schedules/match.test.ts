@@ -202,6 +202,20 @@ describe('ScheduleMatcher', () => {
 		expect(new ScheduleMatcher([replication]).match(a)).toBeNull();
 	});
 
+	test('a snapshot or replication task cannot claim a verified named writer through its flush', () => {
+		const hourly = { minute: '00', hour: '*', dom: '*', month: '*', dow: '*' };
+		const tasks = [
+			task({ kind: 'snapshot', thresholdDays: null, schedule: hourly }),
+			task({ kind: 'replication', taskId: 2, thresholdDays: null, schedule: hourly }),
+		];
+		const writer = (process: string) =>
+			activity({ source: 'txg_writer', process, rawProcess: process, operation: undefined });
+		expect(new ScheduleMatcher(tasks).match(writer('smbd'))).toBeNull();
+		expect(new ScheduleMatcher(tasks).match(writer('zettarepl'))).not.toBeNull();
+		const flush = activity({ source: 'txg', process: 'ZFS txg sync', operation: undefined });
+		expect(new ScheduleMatcher(tasks).match(flush)).not.toBeNull();
+	});
+
 	test('a task retired before the activity cannot have started it', () => {
 		const retired = task({ retiredAt: SUNDAY_MIDNIGHT_LA - 60 });
 		expect(new ScheduleMatcher([retired]).match(activity({}))).toBeNull();

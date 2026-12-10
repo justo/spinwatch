@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import type { WakeEvent, WakeAttribution, WakeTie, AttributionSource, ScheduledMatchDTO } from '../api';
-import { containerIdentityLabel } from '@spinwatch/shared';
+import { containerIdentityLabel, isActorSource } from '@spinwatch/shared';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { Link } from 'react-router';
 import { useStore } from '../store';
@@ -38,6 +38,10 @@ const SOURCE_BADGE: Record<Exclude<AttributionSource, 'file'>, { label: string; 
 	disk_read: {
 		label: 'READ MISS',
 		title: 'Observed a ZFS read miss on this pool',
+	},
+	txg_writer: {
+		label: 'TXG WRITER',
+		title: 'Verified writing data in the ZFS transaction-group flush that reached the disk',
 	},
 	zfs: {
 		label: 'ZFS',
@@ -96,7 +100,7 @@ function ProcessLink({
 	const to =
 		identityId != null
 			? processPath(identityId)
-			: source && source !== 'file' && source !== 'disk_read' && name
+			: source && !isActorSource(source) && name
 				? causePath(source, name)
 				: null;
 	if (to === null) return <>{children}</>;
@@ -205,7 +209,9 @@ function AttrRow({ a, smbWake }: { a: WakeAttribution; smbWake: WakeEvent | null
 						{a.detail}
 					</div>
 				)}
-				{smbWake && <SmbClients eventId={smbWake.id} wokenAt={smbWake.woken_at} />}
+				{smbWake && (
+					<SmbClients eventId={smbWake.id} wokenAt={smbWake.woken_at} verifiedWriter={a.source === 'txg_writer'} />
+				)}
 			</td>
 			<td style={{ fontSize: 12 }} data-label="Container" title={a.container_name ?? undefined}>
 				{containerIdentityLabel(containerFields(a)) ?? <span style={{ color: 'var(--color-muted)' }}>—</span>}

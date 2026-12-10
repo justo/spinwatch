@@ -17,7 +17,7 @@ import type {
 	PlatterIoResponse,
 	ChangeMarker,
 } from '@spinwatch/shared';
-import { CAUSE_SOURCES, rawToTimelineState } from '@spinwatch/shared';
+import { CAUSE_SOURCES, isActorSource, rawToTimelineState } from '@spinwatch/shared';
 import type { StateSeries } from '../components/timeline/lib/stateSeries';
 import { TileCache } from './stateTiles';
 import type { TimeWindow } from '../components/timeline/lib/timeWindow';
@@ -138,7 +138,7 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 
 const CONFIDENCES = new Set(['high', 'medium', 'low']);
 
-// A wake no session or span carries. File IO keeps its process, so it opens the
+// A wake no session or span carries. An actor keeps its process, so it opens the
 // process panel like any session; anything else is a cause with no process.
 function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | TimelineCauseEvent {
 	const base = {
@@ -175,7 +175,8 @@ function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | TimelineC
 		readCount: w.read_count,
 		writeCount: w.write_count,
 		fromWake: true,
-		wakeSource: w.source === 'disk_read' ? 'disk_read' : 'file',
+		wakeSource: isActorSource(w.source) ? w.source : 'file',
+		wakeDetail: w.detail,
 	};
 }
 

@@ -147,7 +147,7 @@ function actorAttribution(
 		container_id: actor?.container_id ?? null,
 		container_name: actor?.container_name ?? null,
 		pool: row.pool,
-		source: op === 'read' ? 'disk_read' : 'txg',
+		source: op === 'read' ? 'disk_read' : 'txg_writer',
 		read_count: op === 'read' ? (row.count ?? 1) : 0,
 		write_count: op === 'write' ? (row.count ?? 1) : 0,
 		first_event_at: Math.floor(at / 1_000),

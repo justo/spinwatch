@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isActorSource } from '@spinwatch/shared';
 import { api } from '../api';
 import type { WakeCauses, AttributionSource } from '../api';
 import { Link } from 'react-router';
@@ -13,9 +14,15 @@ import { RequestError } from './ui/RequestError';
 const SOURCE_TITLE: Record<AttributionSource, string> = {
 	file: 'Userspace file access',
 	disk_read: 'Observed a ZFS read miss on this pool',
+	txg_writer: 'Verified writing data in the ZFS transaction-group flush that reached the disk',
 	zfs: 'Detected from ZFS pool maintenance (scrub/resilver/trim)',
 	txg: 'Detected from a ZFS transaction-group flush (file writes or a ZFS operation)',
 	journal: 'Detected from host-daemon activity in the system journal',
+};
+
+const SOURCE_LABEL: Partial<Record<AttributionSource, string>> = {
+	disk_read: 'READ MISS',
+	txg_writer: 'TXG WRITER',
 };
 
 // A wheel-zoom commits a window per step; wait for it to settle before asking.
@@ -145,7 +152,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 										    A non-file cause has no identity but has a page of its own
 										    (#210); only a pre-#78 wake, which has neither, stays text. */}
 										{row.identity_id === null ? (
-											row.source === 'file' || row.source === 'disk_read' ? (
+											isActorSource(row.source) ? (
 												<span className="sw-mono" style={{ fontSize: 11, color: 'var(--fg-1)' }}>
 													{row.process}
 												</span>
@@ -171,7 +178,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 										)}
 										{row.source !== 'file' && (
 											<span title={SOURCE_TITLE[row.source]} className="sw-wake-src">
-												{row.source === 'disk_read' ? 'READ MISS' : row.source.toUpperCase()}
+												{SOURCE_LABEL[row.source] ?? row.source.toUpperCase()}
 											</span>
 										)}
 									</td>

@@ -1,4 +1,4 @@
-import type { CauseSource, DriveProfile, PoolAccess, ProbeSensorFailure } from '@spinwatch/shared';
+import type { ActorSource, CauseSource, DriveProfile, PoolAccess, ProbeSensorFailure } from '@spinwatch/shared';
 
 // Wire types for the browser API. Mirrors what src/core/server/src/routes/api
 // serves; the request layer that fetches them is in ./index.ts.
@@ -8,10 +8,9 @@ import type { CauseSource, DriveProfile, PoolAccess, ProbeSensorFailure } from '
 // Record<Tier, …> lookup table typecheck while a real tier fell through it.
 export type Tier = 'spinning' | 'low_power' | 'sleep' | 'unreadable' | 'unsupported';
 
-// Which sensor produced a wake attribution. 'file' is a userspace file op
-// (fanotify); the rest are non-file causes — ZFS maintenance, a ZFS txg flush,
-// or host-daemon activity from the journal.
-export type AttributionSource = 'file' | 'disk_read' | CauseSource;
+// Which sensor produced a wake attribution: a process (`ActorSource`) or a cause
+// with no process behind it — ZFS maintenance, a ZFS txg flush, or the journal.
+export type AttributionSource = ActorSource | CauseSource;
 
 export type Disk = {
 	id: number;
@@ -194,7 +193,7 @@ export type ActivitySession = {
 export type WakeActivityDTO = {
 	type: 'wake';
 	id: number;
-	source: string; // file | zfs | txg | journal
+	source: string; // an ActorSource or a CauseSource
 	process_name: string;
 	raw_process_name: string | null;
 	identity_id: number | null;

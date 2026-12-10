@@ -85,6 +85,21 @@ describe('WakeCausesCard', () => {
 		expect(screen.queryByRole('link', { name: 'smbd' })).not.toBeInTheDocument();
 	});
 
+	test('a verified TXG writer links to its process page, badged as the writer', async () => {
+		vi.spyOn(api, 'getWakeCauses').mockResolvedValue(
+			summary(
+				cause({ process: 'smbd', source: 'txg_writer', identity_id: 51 }),
+				cause({ process: 'nfsd', source: 'txg_writer', identity_id: null, identity_count: 0 }),
+			),
+		);
+		show();
+
+		await waitFor(() => expect(screen.getByText('smbd')).toBeInTheDocument());
+		expect(screen.getByRole('link', { name: 'smbd' })).toHaveAttribute('href', '/processes/51');
+		expect(screen.queryByRole('link', { name: 'nfsd' })).not.toBeInTheDocument();
+		expect(screen.getAllByText('TXG WRITER')).toHaveLength(2);
+	});
+
 	test("asks for the timeline's visible window, and follows it", async () => {
 		const spy = vi.spyOn(api, 'getWakeCauses').mockResolvedValue(summary(cause()));
 		show();

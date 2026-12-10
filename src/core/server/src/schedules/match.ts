@@ -28,7 +28,7 @@ export type Activity = {
 	dataset: string | null;
 	process: string | null;
 	rawProcess: string | null;
-	source: string; // file | zfs | txg | journal | maintenance
+	source: string; // file | disk_read | txg_writer | zfs | txg | journal | maintenance
 	operation?: string; // maintenance kind, for source 'maintenance'
 };
 
