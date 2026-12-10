@@ -289,6 +289,9 @@ func TestCollectorDecodesAndAttributesLoss(t *testing.T) {
 	if _, ok := snap.Dropped[StreamTxgWriters]; ok {
 		t.Error("loss reported for a stream that is off")
 	}
+	if want := map[Drop]uint64{DropActivityFull: 2, DropTxgWritersFull: 5, DropRWCallUnpaired: 3}; !maps.Equal(snap.Drops, want) {
+		t.Errorf("drops by reason %v, want %v", snap.Drops, want)
+	}
 	if _, ok := snap.Through[StreamTxgWriters]; ok || snap.TxgWriters != nil {
 		t.Error("an off unit appears in the snapshot")
 	}

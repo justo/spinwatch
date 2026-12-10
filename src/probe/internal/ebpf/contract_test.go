@@ -91,6 +91,9 @@ func TestObjectMatchesTheGoTwins(t *testing.T) {
 			t.Errorf("%s inner: key %d value %d, Go twins %d %d",
 				s.name, in.KeySize, in.ValueSize, binary.Size(s.key), binary.Size(s.elem))
 		}
+		if got := StreamCapacity[Stream(s.name)]; int(in.MaxEntries) != got {
+			t.Errorf("%s inner holds %d keys, StreamCapacity says %d", s.name, in.MaxEntries, got)
+		}
 	}
 	for _, name := range []string{"watched_datasets", "watched_pools"} {
 		if m := spec.Maps[name]; m == nil || m.Flags&unix.BPF_F_RDONLY_PROG == 0 {

@@ -23,6 +23,7 @@ import { disabledPools } from '../db/queries/poolMonitoring';
 import { buildCaptureGroups, CaptureSessions } from './capture-sessions';
 import { recordCaptureDrain } from '../db/queries/captureSpans';
 import { monitoredPools } from './alerts/monitoredPools';
+import type { CaptureFeedStats } from '../captureHealth';
 
 export type ContinuousConfig = {
 	enabled: boolean;
@@ -91,6 +92,7 @@ export type SamplerOptions = {
 	watchPaths: () => string[];
 	mountTable: () => Record<string, string>;
 	backend?: () => 'ebpf' | 'fanotify';
+	captureFeed?: CaptureFeedStats;
 	log: Logger;
 };
 
@@ -159,6 +161,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		cursor = 0;
 		lastThroughMs = 0;
 		captureSessions = new CaptureSessions();
+		opts.captureFeed?.reset();
 	};
 
 	const schedule = (ms: number) => {
@@ -204,6 +207,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 				if (epoch !== started) return schedule(0);
 				drainFailure.ok();
 				cursor = primed.next_seq;
+				if (primed.capture) opts.captureFeed?.record(cursor, 0);
 				dropped = primed.dropped;
 				lastThroughMs = primed.capture?.through_ms ?? 0;
 			} catch (e) {
@@ -247,6 +251,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		}
 		const previousThroughMs = lastThroughMs;
 		cursor = result.next_seq;
+		if (result.capture) opts.captureFeed?.record(cursor, result.capture.rows.length);
 		lastThroughMs = result.capture?.through_ms ?? 0;
 		if (result.dropped > dropped) {
 			log.warn('probe event buffer overflowed; some continuous activity was lost', {

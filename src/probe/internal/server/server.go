@@ -320,6 +320,7 @@ func (s *Server) registerRoutes(register func(string, func(http.ResponseWriter, 
 	register("GET /events/drain", s.gated(s.handleEventsDrain))
 	register("GET /io/query", s.gated(s.handleIOQuery))
 	register("GET /io/drain", s.gated(s.handleIODrain))
+	register("GET /io/health", s.handleIOHealth)
 	register("GET /zfs/activity", s.gated(s.handleZFSActivity))
 	register("GET /zfs/txgs", s.gated(s.handleZFSTxgs))
 	register("GET /zfs/txgs/outcomes", s.gated(s.handleZFSTxgOutcomes))

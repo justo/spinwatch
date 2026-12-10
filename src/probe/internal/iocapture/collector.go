@@ -22,6 +22,7 @@ type Status struct {
 	MissingHooks []string         `json:"missing_hooks,omitempty"`
 	DevCheck     ebpf.CheckResult `json:"dev_check,omitempty"`
 	Enhanced     EnhancedTracing  `json:"-"`
+	hooks        []HookHealth
 }
 
 type EnhancedTracing struct {
@@ -53,6 +54,8 @@ type Config struct {
 type Collector struct {
 	cfg         Config
 	feed        *feedBuffer
+	health      *healthRing
+	served      atomic.Uint64
 	status      atomic.Pointer[Status]
 	excluded    atomic.Pointer[map[string]bool]
 	wantWriters atomic.Bool
@@ -82,6 +85,7 @@ func New(cfg Config) *Collector {
 			reason = "probe preflight failed"
 		} else {
 			c.feed = newFeed(feedCapacity, time.Now())
+			c.health = newHealthRing(healthCapacity, time.Now())
 		}
 	}
 	state := ebpf.WriterUnsupported
@@ -120,7 +124,9 @@ func (c *Collector) Query(from, to int64, writerBounds ...Gap) Feed {
 }
 
 func (c *Collector) Drain(since uint64) Feed {
-	return c.feed.read(since, nil, c.now().Add(-feedAge).UnixMilli(), c.exclusions())
+	feed := c.feed.read(since, nil, c.now().Add(-feedAge).UnixMilli(), c.exclusions())
+	c.served.Store(feed.NextSeq)
+	return feed
 }
 
 func (c *Collector) Run(ctx context.Context) {
@@ -227,16 +233,22 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 			kernel.SetTxgWriters(target)
 			requested = target
 		}
+		drainStart := c.now()
 		snapshot := kernel.Drain()
+		report := kernel.Report()
+		summary := summarize(snapshot, report.WriterState, c.now().Sub(drainStart))
 		if err := mandatoryFailure(snapshot); err != nil {
+			summary.Feed = c.feed.backlog(c.served.Load())
+			c.health.add(summary)
 			reason = err.Error()
 			return
 		}
 		if len(devs) != 0 {
 			devResult = devCheck.Observe(snapshot, devs)
 		}
-		report := kernel.Report()
 		if ok, why := ebpf.UseEBPF(report, devResult); !ok {
+			summary.Feed = c.feed.backlog(c.served.Load())
+			c.health.add(summary)
 			reason = why
 			return
 		}
@@ -291,6 +303,9 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 			settled = snapshot.WritersSettled.UnixMilli() - 1 // a sync in the same millisecond may be later
 		}
 		c.feed.settleWriters(settled)
+		summary.Writers.SettledMS = settled
+		summary.Feed = c.feed.backlog(c.served.Load())
+		c.health.add(summary)
 		c.publish(report, devResult, "", true)
 		select {
 		case <-ctx.Done():
@@ -378,6 +393,10 @@ func (c *Collector) publish(report ebpf.Report, dev ebpf.CheckResult, reason str
 		reason = report.Reason
 	}
 	status := &Status{Backend: backend, Available: active, Reason: reason, Verdict: report.Verdict, DevCheck: dev}
+	status.hooks = hookHealth(ebpf.Report{})
+	if active {
+		status.hooks = hookHealth(report)
+	}
 	for _, hook := range report.Missing {
 		status.MissingHooks = append(status.MissingHooks, hook.String())
 	}

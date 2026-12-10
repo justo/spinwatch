@@ -49,6 +49,25 @@ func (s *Server) handleIODrain(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.ioCapture.Drain(since))
 }
 
+// handleIOHealth is ungated: in diagnostic mode nothing captures, and the response says eBPF is off and why.
+func (s *Server) handleIOHealth(w http.ResponseWriter, r *http.Request) {
+	var since uint64
+	if raw := r.URL.Query().Get("since"); raw != "" {
+		parsed, err := strconv.ParseUint(raw, 10, 53)
+		if err != nil {
+			http.Error(w, "invalid since", http.StatusBadRequest)
+			return
+		}
+		since = parsed
+	}
+	if s.ioCapture == nil {
+		writeJSON(w, iocapture.Health{Backend: "fanotify", Reason: "eBPF capture is not configured",
+			Hooks: []iocapture.HookHealth{}, Summaries: []iocapture.DrainSummary{}})
+		return
+	}
+	writeJSON(w, s.ioCapture.Health(since))
+}
+
 func emptyIOFeed() iocapture.Feed {
 	return iocapture.Feed{Rows: []iocapture.Row{}, Gaps: []iocapture.Gap{}}
 }

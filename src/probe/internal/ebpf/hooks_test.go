@@ -228,3 +228,25 @@ func TestZPLHooksAreEveryEntryOnAZPLFunction(t *testing.T) {
 		t.Errorf("zplHooks %v, want %v: a ZPL hook missing there escapes DevCheck's busy count", zplHooks, want)
 	}
 }
+
+func TestHookStatesFollowAttachmentAndUnits(t *testing.T) {
+	r := Report{
+		Hooks:       []HookResult{{Hook: HookRead, Symbol: "zpl_iter_read", Required: true}, {Hook: HookMmapWrite}},
+		WriterState: WriterOff,
+	}
+	states := r.HookStates()
+	if len(states) != int(hookCount)-1 {
+		t.Fatalf("%d states, want every hook", len(states))
+	}
+	if states[HookRead] != HookAttached || states[HookMmapWrite] != HookMissing || states[HookTxCommit] != HookOff || states[HookReadReturn] != HookOff {
+		t.Errorf("writers off: %v", states)
+	}
+	r.WriterState = WriterPartial
+	if states := r.HookStates(); states[HookTxCommit] != HookAttached || states[HookReadReturn] != HookAttached {
+		t.Errorf("writers verifying: %v", states)
+	}
+	r.WriterState, r.Units = WriterOff, []UnitStatus{{Unit: UnitBytes, On: true}}
+	if states := r.HookStates(); states[HookReadReturn] != HookAttached || states[HookTxCommit] != HookOff {
+		t.Errorf("bytes on: %v", states)
+	}
+}

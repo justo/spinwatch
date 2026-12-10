@@ -276,6 +276,44 @@ type Report struct {
 	WriterReason string
 }
 
+// HookState is whether a hook is counting: attached, a core hook that failed to attach, or in a unit that is off.
+type HookState string
+
+const (
+	HookAttached HookState = "attached"
+	HookMissing  HookState = "missing"
+	HookOff      HookState = "off"
+)
+
+// HookStates reports every hook. A unit's hooks are attached while it is on; writers count as on while verifying.
+func (r Report) HookStates() map[Hook]HookState {
+	states := map[Hook]HookState{}
+	for h := Hook(1); h < hookCount; h++ {
+		states[h] = HookOff
+	}
+	for _, result := range r.Hooks {
+		states[result.Hook] = HookMissing
+		if result.Symbol != "" {
+			states[result.Hook] = HookAttached
+		}
+	}
+	var on []Unit
+	for _, u := range r.Units {
+		if u.On {
+			on = append(on, u.Unit)
+		}
+	}
+	if r.WriterState == WriterOn || r.WriterState == WriterPartial {
+		on = append(on, UnitTxgWriters)
+	}
+	for _, p := range partsFor(on) {
+		for _, spec := range partHooks[p] {
+			states[spec.hook] = HookAttached
+		}
+	}
+	return states
+}
+
 // clone copies r so a Report handed out never changes under its holder.
 func (r Report) clone() Report {
 	r.Hooks = slices.Clone(r.Hooks)

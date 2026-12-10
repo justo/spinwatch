@@ -4,6 +4,7 @@ import { openDb } from './db';
 import { NewerSchemaError, PreMigrateBackupError } from './db/premigrate';
 import { apiRoutes } from './routes/api';
 import { EnhancedTracingSync } from './enhancedTracing';
+import { CaptureFeedStats, CaptureHealthHub } from './captureHealth';
 import { apiErrorHandler } from './routes/middleware/errors';
 import { apiBodyLimit, originGuard, securityHeaders } from './routes/middleware/hardening';
 import { authRoutes } from './routes/auth';
@@ -51,6 +52,7 @@ rederiveTiersIfStale(db, log);
 
 const probe = probeClientFromEnv();
 const enhancedTracing = new EnhancedTracingSync(db, probe);
+const captureFeed = new CaptureFeedStats();
 // Hoisted so the API can notify the loop when database maintenance replaces the
 // database underneath it; null when there's no probe and no loop to notify.
 let poller: PollerHandle | null = null;
@@ -62,6 +64,7 @@ if (probe) {
 		stream,
 		probe,
 		enhancedTracing,
+		captureFeed,
 		intervalOverrideSeconds: Number.isFinite(override) && override > 0 ? override : undefined,
 	});
 	const shutdown = async () => {
@@ -120,6 +123,7 @@ app.route(
 		}),
 		() => poller?.pollIntervalSeconds() ?? readConfig(db).pollIntervalSeconds,
 		enhancedTracing,
+		new CaptureHealthHub(probe, captureFeed),
 	),
 );
 // Static SPA assets stay public so the login page itself can load; the app

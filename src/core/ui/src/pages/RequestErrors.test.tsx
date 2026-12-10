@@ -67,6 +67,14 @@ test('a failed dashboard poll reports the action and retains the last statistics
 });
 
 test('debug offers retry after the tables fail to load', async () => {
+	vi.stubGlobal(
+		'EventSource',
+		class {
+			addEventListener() {}
+			removeEventListener() {}
+			close() {}
+		},
+	);
 	vi.spyOn(api, 'getDebug').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({});
 	render(<Debug />);
 	expect(await screen.findByRole('alert')).toHaveTextContent('Could not load debug data');

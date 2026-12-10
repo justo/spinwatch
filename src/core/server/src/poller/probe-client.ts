@@ -1,4 +1,4 @@
-import type { EnhancedTracingEffective } from '@spinwatch/shared';
+import type { CaptureDrainSummary, CaptureHookState, EnhancedTracingEffective } from '@spinwatch/shared';
 // HTTP client for the spinwatch-probe.
 //
 // Two transports are supported:
@@ -377,6 +377,15 @@ export type IoCaptureResult = {
 	gaps: IoCaptureGap[];
 };
 
+export type IoHealth = {
+	backend: 'ebpf' | 'fanotify';
+	reason?: string;
+	hooks: { hook: string; state: CaptureHookState }[];
+	summaries: CaptureDrainSummary[];
+	next_seq: number;
+	reset?: boolean;
+};
+
 // ZfsActivity is one observation of a ZFS maintenance task running on a pool.
 export type ZfsActivity = {
 	pool: string;
@@ -603,6 +612,10 @@ export class ProbeClient {
 		return this.get<IoCaptureResult>('/io/drain', new URLSearchParams({ since_seq: String(sinceSeq) }), signal);
 	}
 
+	ioHealth(since: number, signal?: AbortSignal): Promise<IoHealth> {
+		return this.get<IoHealth>('/io/health', new URLSearchParams({ since: String(since) }), signal);
+	}
+
 	async zfsActivity(
 		wokenAtUnix: number,
 		windowSeconds: number,
@@ -807,7 +820,8 @@ export class ProbeClient {
 
 		const ac = new AbortController();
 		const timer = setTimeout(() => ac.abort(), opts.timeoutMs ?? this.timeoutMs);
-		opts.signal?.addEventListener('abort', () => ac.abort(), { once: true });
+		const onAbort = () => ac.abort();
+		opts.signal?.addEventListener('abort', onAbort, { once: true });
 
 		try {
 			const headers: Record<string, string> = { ...opts.headers };
@@ -833,6 +847,7 @@ export class ProbeClient {
 			return new Response(await resp.arrayBuffer(), { status: resp.status, headers: resp.headers });
 		} finally {
 			clearTimeout(timer);
+			opts.signal?.removeEventListener('abort', onAbort);
 		}
 	}
 }

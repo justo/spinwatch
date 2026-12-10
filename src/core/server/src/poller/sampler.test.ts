@@ -3,6 +3,7 @@ import { buildPoolGroups, readContinuousConfig, startSampler } from './sampler';
 import { openMemoryDb } from '../db';
 import { ProbeClient, type ProbeEvent } from './probe-client';
 import { CoreLogger } from '../log';
+import { CaptureFeedStats } from '../captureHealth';
 
 const MOUNT_TABLE = {
 	'/mnt/tank': 'tank',
@@ -138,4 +139,44 @@ describe('sampler drain retries', () => {
 			}
 		}, 12_000);
 	}
+});
+
+describe('sampler capture feed stats', () => {
+	test('switching continuous attribution off clears the cursor the Debug page measures lag from', async () => {
+		const db = openMemoryDb();
+		db.prepare("UPDATE config SET value='1' WHERE key='continuous_sample_interval_seconds'").run();
+		let seq = 100;
+		const server = Bun.serve({
+			port: 0,
+			fetch: () =>
+				Response.json({ rows: [], gaps: [], next_seq: ++seq, dropped: 0, from_ms: 0, through_ms: Date.now() }),
+		});
+		const feed = new CaptureFeedStats();
+		const sampler = startSampler({
+			db,
+			probe: new ProbeClient({ tcpUrl: `http://localhost:${server.port}` }),
+			signal: new AbortController().signal,
+			watchPaths: () => ['/mnt/tank'],
+			mountTable: () => MOUNT_TABLE,
+			backend: () => 'ebpf',
+			captureFeed: feed,
+			log: new CoreLogger('error', []),
+		});
+		const waitFor = async (done: () => boolean) => {
+			const deadline = Date.now() + 4_000;
+			while (!done() && Date.now() < deadline) await Bun.sleep(10);
+		};
+		try {
+			await waitFor(() => feed.consumer(null).cursor !== null);
+			expect(feed.consumer(seq + 50).lag).toBeGreaterThan(0);
+
+			db.prepare("UPDATE config SET value='false' WHERE key='continuous_attribution_enabled'").run();
+			await waitFor(() => feed.consumer(null).cursor === null);
+			expect(feed.consumer(9_000_000_000)).toEqual({ drained_at_ms: null, cursor: null, rows: null, lag: null });
+		} finally {
+			sampler.stop();
+			server.stop(true);
+			db.close();
+		}
+	}, 8_000);
 });
