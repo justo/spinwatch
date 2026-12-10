@@ -424,6 +424,13 @@ check that a stamp moved outside the slack gets no outcome. That settles whether
 idle syncs can stop deferring the read that woke the pool. Free, wakes nothing:
 compare `/io/query` with `/proc/spl/kstat/zfs/<pool>/txgs`.
 
+The busy alert's eBPF bar (`MIN_ACTIVITY_SHARE` in `poolAppData.ts`) also needs
+a controlled workload on that dataset: a continuous writer
+(`while :; do date >> <test-file>; sleep 1; done`), an intermittent one (the
+same loop for 20 minutes in every 2 hours), and a writer every 5 s. Run each for
+12 hours with continuous attribution on, then compare the logical active seconds
+with the drive's standby observations. These writers keep the drive awake.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

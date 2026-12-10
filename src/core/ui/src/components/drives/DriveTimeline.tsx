@@ -69,7 +69,7 @@ function Readout({
 		s.standby > 0 && b.no_standby_avg_w !== null ? `${b.no_standby_avg_w.toFixed(2)} W without standby` : null,
 		`standby ${fmtPct(s.standby / span)}`,
 		s.low_power > 0 ? `low power ${fmtPct(s.low_power / span)}` : null,
-		`busy ${fmtDur(s.busy * 1000)}`,
+		`disk busy ${fmtDur(s.busy * 1000)}`,
 		s.unobserved > 0 ? `unobserved ${fmtPct(s.unobserved / span)}` : null,
 		b.wakes ? `${b.wakes} wake${b.wakes === 1 ? '' : 's'}` : null,
 	].filter(Boolean);
@@ -322,7 +322,7 @@ export function DriveTimeline({
 					</span>
 				</div>
 
-				<span className="sw-dd__label">ACTIVITY</span>
+				<span className="sw-dd__label">DISK I/O</span>
 				<svg
 					className="sw-dd__track"
 					viewBox={`0 0 ${span} ${ACTIVITY_H}`}
@@ -338,10 +338,10 @@ export function DriveTimeline({
 
 				{day && (
 					<>
-						<span className="sw-dd__label sw-dd__label--top">PROCESS</span>
+						<span className="sw-dd__label sw-dd__label--top">POOL</span>
 						<div className="sw-dd__lanes">
 							{lanes.length === 0 ? (
-								<span className="sw-dd__none">{activity === null ? 'loading…' : 'no attributed IO'}</span>
+								<span className="sw-dd__none">{activity === null ? 'loading…' : 'no pool activity recorded'}</span>
 							) : (
 								lanes.map((l, i) => (
 									<div key={l.name} className="sw-dd__lane" style={{ height: LANE_H }}>
@@ -360,7 +360,7 @@ export function DriveTimeline({
 								))
 							)}
 						</div>
-						<span className="sw-dd__note sw-dd__label--top">pool IO</span>
+						<span className="sw-dd__note sw-dd__label--top">activity / causes</span>
 					</>
 				)}
 

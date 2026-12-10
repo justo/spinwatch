@@ -38,6 +38,11 @@ import { probeIsRecording } from './probeUnreachable';
 // for a pool where nothing else matters until the dataset moves.
 export const WINDOW_SECONDS = 12 * 3600;
 export const MIN_BUSY_SHARE = 0.8;
+// UNVALIDATED(#649): the bar for eBPF logical active seconds, set to keep the file-event release's verdicts on
+// the controlled continuous and intermittent writers. A writer active every few seconds keeps a pool awake below it.
+export const MIN_ACTIVITY_SHARE = 0.8;
+
+export const busyBar = (measure: BusyMeasure) => (measure === 'activity_seconds' ? MIN_ACTIVITY_SHARE : MIN_BUSY_SHARE);
 
 export type BusyObservation = BusyIdentity & { share: number; standsAside: boolean; raises: boolean };
 
@@ -57,13 +62,14 @@ export function observeBusy(ctx: AlertContext, all = false): BusyObservations {
 	const monitored = monitoredPools(ctx.db);
 	const systemDataset = systemDatasetPools(ctx);
 	if (!all && !recording) return { recording, monitored, systemDataset, identities: [] };
-	const identities = busyIdentities(ctx.db, ctx.now - WINDOW_SECONDS, ctx.now, ctx.config.capture_backend === 'ebpf')
+	const identities = busyIdentities(ctx.db, ctx.now - WINDOW_SECONDS, ctx.now)
 		.filter(b => monitored.has(b.pool))
 		.map(b => {
 			const share = b.seconds / WINDOW_SECONDS;
 			const standsAside = systemDataset.has(b.pool);
-			return { ...b, share, standsAside, raises: recording && !standsAside && share >= MIN_BUSY_SHARE };
-		});
+			return { ...b, share, standsAside, raises: recording && !standsAside && share >= busyBar(b.measure) };
+		})
+		.sort((a, b) => b.share - a.share || a.measure.localeCompare(b.measure));
 	return { recording, monitored, systemDataset, identities };
 }
 
@@ -88,8 +94,10 @@ export const poolAppDataRule: AlertRule = {
 		const drafts: RuleDraft[] = [];
 		const observedPools = new Set<string>();
 
+		const raised = new Set<string>();
 		for (const b of identities) {
-			if (!b.raises) continue;
+			if (!b.raises || raised.has(`${b.pool}:${b.identity}`)) continue;
+			raised.add(`${b.pool}:${b.identity}`);
 			const share = b.share;
 			observedPools.add(b.pool);
 			const hours = Math.round(WINDOW_SECONDS / 3600);
@@ -105,12 +113,17 @@ export const poolAppDataRule: AlertRule = {
 				key: `${b.pool}:${b.identity}`,
 				severity: 'warn',
 				title: `${b.identity} is keeping ${b.pool} awake`,
-				detail: `${b.identity}${b.isContainer ? ' (container)' : ''} was busy on ${b.pool} ~${Math.round(share * 100)}% of the last ${hours}h. ${cause ? `${cause} ` : ''}${remedy}`,
+				detail: `${b.identity}${b.isContainer ? ' (container)' : ''} ${
+					b.measure === 'activity_seconds'
+						? `had logical file activity in ~${Math.round(share * 100)}% of the last ${hours}h on ${b.pool}.`
+						: `was busy on ${b.pool} ~${Math.round(share * 100)}% of the last ${hours}h.`
+				} ${cause ? `${cause} ` : ''}${remedy}`,
 				pool: b.pool,
 				context: {
 					pool: b.pool,
 					identity: b.identity,
 					busy_share: share,
+					measure: b.measure,
 					...(poolFacts.length > 0 ? { placement: poolFacts } : {}),
 				},
 			});
@@ -142,15 +155,46 @@ export const poolAppDataRule: AlertRule = {
 	},
 };
 
-export type BusyIdentity = { pool: string; identity: string; isContainer: boolean; seconds: number; end: number };
+// file_event_span: the union of file-event session spans, the measure released builds used.
+// activity_seconds: eBPF seconds with a logical read or write, spread evenly over each session.
+export type BusyMeasure = 'activity_seconds' | 'file_event_span';
 
-// Each identity's io_sessions intervals, unioned and clipped to [from, to).
-export function busyIdentities(db: Database, from: number, to: number, ebpf = false): BusyIdentity[] {
+export type BusyIdentity = {
+	pool: string;
+	identity: string;
+	isContainer: boolean;
+	measure: BusyMeasure;
+	seconds: number;
+};
+
+export function busyIdentities(db: Database, from: number, to: number): BusyIdentity[] {
+	return [...fileEventSpans(db, from, to), ...activitySeconds(db, from, to)];
+}
+
+function activitySeconds(db: Database, from: number, to: number): BusyIdentity[] {
 	const rows = db
-		.prepare(
-			ebpf
-				? AWAKE_IO
-				: `
+		.query<{ pool: string; identity: string; is_container: number; seconds: number }, [number, number]>(`
+      SELECT pool, COALESCE(NULLIF(container_name, ''), process_name) AS identity,
+             MAX(container_name != '') AS is_container,
+             SUM(active_seconds * (MIN(ended_at + 1, ?2) - MAX(started_at, ?1)) * 1.0 / (ended_at + 1 - started_at)) AS seconds
+        FROM io_sessions
+       WHERE capture_kind = 'ebpf_activity' AND pool != '' AND ended_at >= ?1 AND started_at < ?2
+       GROUP BY pool, identity
+    `)
+		.all(from, to);
+	return rows.map(r => ({
+		pool: r.pool,
+		identity: r.identity,
+		isContainer: r.is_container === 1,
+		measure: 'activity_seconds' as const,
+		seconds: Math.min(to - from, Math.round(r.seconds)),
+	}));
+}
+
+// Each identity's file-event session spans, unioned and clipped to [from, to).
+function fileEventSpans(db: Database, from: number, to: number): BusyIdentity[] {
+	const rows = db
+		.prepare(`
       SELECT pool,
              COALESCE(NULLIF(container_name, ''), process_name) AS identity,
              MAX(container_name != '') AS is_container,
@@ -159,8 +203,7 @@ export function busyIdentities(db: Database, from: number, to: number, ebpf = fa
       WHERE ended_at > ?1 AND started_at < ?2 AND pool != '' AND capture_kind = 'fanotify'
       GROUP BY pool, identity, started_at, ended_at
       ORDER BY pool, identity, started_at
-    `,
-		)
+    `)
 		.all(from, to) as {
 		pool: string;
 		identity: string;
@@ -169,7 +212,7 @@ export function busyIdentities(db: Database, from: number, to: number, ebpf = fa
 		ended_at: number;
 	}[];
 
-	const busy = new Map<string, BusyIdentity>();
+	const busy = new Map<string, BusyIdentity & { end: number }>();
 	for (const r of rows) {
 		const key = `${r.pool} ${r.identity}`;
 		const lo = Math.max(r.started_at, from);
@@ -181,6 +224,7 @@ export function busyIdentities(db: Database, from: number, to: number, ebpf = fa
 				pool: r.pool,
 				identity: r.identity,
 				isContainer: r.is_container === 1,
+				measure: 'file_event_span',
 				seconds: hi - lo,
 				end: hi,
 			});
@@ -190,40 +234,5 @@ export function busyIdentities(db: Database, from: number, to: number, ebpf = fa
 			cur.end = Math.max(cur.end, hi);
 		}
 	}
-	return [...busy.values()];
+	return [...busy.values()].map(({ end: _, ...b }) => b);
 }
-
-// The awake second may also contain the wake cause. Start with the first
-// whole second after the observation and stop at standby or loss of power state.
-const AWAKE_IO = `
-  WITH starting_states AS (
-    SELECT s.* FROM disks d
-      JOIN disk_states s ON s.disk_id = d.id AND s.recorded_at >= ?1 AND s.recorded_at < ?2
-    UNION ALL
-    SELECT s.* FROM disks d JOIN disk_states s ON s.id = (
-      SELECT id FROM disk_states WHERE disk_id = d.id AND recorded_at < ?1
-       ORDER BY recorded_at DESC, id DESC LIMIT 1
-    )
-  ), awake AS (
-    SELECT p.pool, started.recorded_at + 1 AS lo,
-           MIN(?2, COALESCE(p.left_at, ?2), COALESCE(d.last_seen_at + 1, ?2), COALESCE(ended.recorded_at, ?2)) AS hi
-      FROM starting_states started
-      JOIN disks d ON d.id = started.disk_id
-      JOIN pool_memberships p ON p.disk_id = d.id AND p.pool != ''
-        AND p.joined_at <= started.recorded_at AND (p.left_at IS NULL OR p.left_at > started.recorded_at)
-      LEFT JOIN disk_states ended ON ended.id = (
-        SELECT id FROM disk_states
-         WHERE disk_id = d.id AND (recorded_at, id) > (started.recorded_at, started.id)
-           AND (tier NOT IN ('spinning', 'low_power') OR checked_at IS NULL)
-         ORDER BY recorded_at, id LIMIT 1
-      )
-     WHERE started.checked_at IS NOT NULL AND started.tier IN ('spinning', 'low_power')
-  )
-  SELECT s.pool, COALESCE(NULLIF(s.container_name, ''), s.process_name) AS identity,
-         s.container_name != '' AS is_container,
-         MAX(s.started_at, a.lo) AS started_at, MIN(s.ended_at + 1, a.hi) AS ended_at
-    FROM io_sessions s
-    JOIN awake a ON a.pool = s.pool AND s.started_at < a.hi AND s.ended_at >= a.lo
-   WHERE s.capture_kind = 'ebpf_io' AND s.ended_at >= ?1 AND s.started_at < ?2 AND a.hi > a.lo
-   ORDER BY s.pool, identity, started_at
-`;

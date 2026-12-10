@@ -345,8 +345,14 @@ export type IoCaptureRow = {
 
 export type CaptureStream = 'activity' | 'disk_reads' | 'txg_syncs' | 'execs' | 'txg_writers' | 'bytes';
 
-// A gap without a recognised `stream` lost every stream.
-export type IoCaptureGap = { from_ms: number; to_ms: number; stream?: CaptureStream | (string & {}) };
+// A gap without a recognised `stream` lost every stream; one without `pool`, every pool.
+export type IoCaptureGap = {
+	from_ms: number;
+	to_ms: number;
+	stream?: CaptureStream | (string & {});
+	pool?: string;
+	reason?: string;
+};
 
 export type IoCaptureResult = {
 	rows: IoCaptureRow[];

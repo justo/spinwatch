@@ -83,6 +83,26 @@ describe('ChangeComparisonView', () => {
 		expect(screen.getByRole('button', { name: 'backup-1' })).toHaveAttribute('aria-pressed', 'true');
 	});
 
+	test('shows wake and sleep figures while the cause comparison is unavailable', () => {
+		render(<ChangeComparisonView comparison={{ ...improvementComparison(), capture_changed: true }} />);
+		expect(screen.getByRole('columnheader', { name: 'Wakes / day' })).toBeInTheDocument();
+		expect(screen.getByText(/activity capture changed during this window/i)).toBeInTheDocument();
+		expect(screen.queryByRole('table', { name: 'Wake causes for backup' })).not.toBeInTheDocument();
+	});
+
+	test('a cause attribution could have hidden on one side shows no zero there', () => {
+		const c = improvementComparison();
+		const s = c.subjects[0]!;
+		const causes = [{ process: 'writer', source: 'txg_writer', before: null, after: 3 }];
+		render(<ChangeComparisonView comparison={{ ...c, subjects: [{ ...s, causes }] }} />);
+		const row = screen.getByRole('row', { name: /writer/ });
+		expect(
+			within(row).getByTitle('None named here, but attribution on this side could have hidden it'),
+		).toHaveTextContent('—');
+		expect(within(row).getByText('3')).toBeInTheDocument();
+		expect(screen.getByText(/attribution there could have hidden this cause/)).toBeInTheDocument();
+	});
+
 	test('a short comparison warns, and an empty one says why', () => {
 		const c = improvementComparison();
 		const { rerender } = render(

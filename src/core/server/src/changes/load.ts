@@ -99,7 +99,7 @@ function loadWakes(db: Database, from: number, to: number): WakeRecord[] {
 		.prepare(
 			`SELECT we.woken_at AS at, we.pool AS pool,
               (SELECT GROUP_CONCAT(disk_id) FROM wake_event_disks WHERE wake_event_id = we.id) AS disks,
-              wa.process_name AS process, wa.source AS source
+              wa.process_name AS process, wa.source AS source, we.attribution_status AS status
          FROM wake_events we
          LEFT JOIN wake_attributions wa ON wa.id = (
            SELECT id FROM wake_attributions WHERE wake_event_id = we.id AND is_primary = 1 ORDER BY id LIMIT 1)
@@ -112,6 +112,7 @@ function loadWakes(db: Database, from: number, to: number): WakeRecord[] {
 		disks: string | null;
 		process: string | null;
 		source: string | null;
+		status: string | null;
 	}[];
 	return rows.map(r => ({
 		at: r.at,
@@ -119,6 +120,7 @@ function loadWakes(db: Database, from: number, to: number): WakeRecord[] {
 		diskIds: r.disks ? r.disks.split(',').map(Number) : [],
 		process: r.process,
 		source: r.source,
+		status: r.status,
 	}));
 }
 
@@ -170,6 +172,9 @@ export function compareAroundMarker(
 	if (plan.seconds === 0) return { ...base, coverage: 'none', subjects: [] };
 
 	const range = { from: marker.at - plan.seconds, to: marker.at + plan.seconds };
+	const captureChanged = [marker, ...others].some(
+		m => m.kind === 'capture_changed' && m.at > range.from && m.at < range.to,
+	);
 	const coverage = observedCoverage(db, range.from, range.to);
 	const wakes = loadWakes(db, range.from, range.to);
 	const states = new Map(drives.map(d => [d.diskId, tierHistory(db, d.diskId, range.from, range.to)]));
@@ -177,7 +182,15 @@ export function compareAroundMarker(
 		{ diskId: d.diskId, states: states.get(d.diskId)!, member: [{ from: range.from, to: FOREVER }] },
 	];
 	const compare = (subject: Pick<ComparisonSubject, 'kind' | 'pool' | 'disk_id' | 'name'>, members: MemberHistory[]) =>
-		compareSubject({ subject, at: marker.at, seconds: plan.seconds, covered: coverage.intervals, members, wakes });
+		compareSubject({
+			subject,
+			at: marker.at,
+			seconds: plan.seconds,
+			covered: coverage.intervals,
+			members,
+			wakes,
+			topN: captureChanged ? 0 : undefined,
+		});
 	const driveRow = (d: Drive) => compare({ kind: 'drive', pool: d.pool, disk_id: d.diskId, name: d.name }, alone(d));
 
 	const subjects: ComparisonSubject[] = [];
@@ -191,5 +204,5 @@ export function compareAroundMarker(
 		for (const d of focus.filter(f => f.pool === pool)) subjects.push(driveRow(d));
 	}
 	for (const d of focus.filter(f => f.pool === null || !pools.has(f.pool))) subjects.push(driveRow(d));
-	return { ...base, coverage: coverage.source, subjects };
+	return { ...base, coverage: coverage.source, subjects, ...(captureChanged ? { capture_changed: true } : {}) };
 }

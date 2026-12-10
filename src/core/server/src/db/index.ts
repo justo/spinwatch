@@ -516,13 +516,12 @@ export type IoSessionRow = Omit<IoSession, 'id' | 'open' | 'identity'> & {
 	compose_service: string | null;
 };
 
-// flushIoSessions persists the given sessions in a single transaction: new
-// sessions (id === null) are INSERTed and their assigned id written back onto
-// the passed object; existing sessions are UPDATEd in place. Callers pass only
-// the sessions that changed this tick — an empty list does zero DB work, which
-// is the common idle case. Returns the number of rows written.
-export function flushIoSessions(db: Database, sessions: IoSession[]): number {
-	if (sessions.length === 0) return 0;
+// Assign inserted session IDs only after sessions and any capture coverage commit together.
+export function flushIoSessions(db: Database, sessions: IoSession[], writeCoverage?: () => void): number {
+	if (sessions.length === 0) {
+		writeCoverage?.();
+		return 0;
+	}
 	const createdIds = new Map<IoSession, number>();
 	db.transaction(() => {
 		const insert = db.prepare(`
@@ -566,6 +565,7 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
 				if (before) addGrowth(db, before, { ...before, ...pick(s) });
 			}
 		}
+		writeCoverage?.();
 	})();
 	for (const [session, id] of createdIds) session.id = id;
 	return sessions.length;

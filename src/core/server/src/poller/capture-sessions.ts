@@ -68,14 +68,17 @@ export function buildCaptureGroups(rows: IoCaptureRow[], gaps: IoCaptureGap[]): 
 
 // Closed contiguous runs make overlap queries count only seconds actually
 // observed. Late writer joins may overlap an earlier drain and are unioned at read time.
-export function physicalSessions(groups: PoolGroup[]): IoSession[] {
+// A run's read or write count is its seconds, which keeps reads and writer flushes apart for coverage.
+export function physicalSessions(groups: PoolGroup[], op: 'read' | 'write' = 'read'): IoSession[] {
 	const out: IoSession[] = [];
+	const count = op === 'read' ? 'read_count' : 'write_count';
 	for (const g of groups) {
 		let run: IoSession | undefined;
 		for (const second of [...(g.seconds ?? [])].sort((a, b) => a - b)) {
 			if (run && second === run.ended_at + 1) {
 				run.ended_at = second;
 				run.active_seconds++;
+				run[count]++;
 			} else {
 				run = {
 					id: null,
@@ -87,8 +90,8 @@ export function physicalSessions(groups: PoolGroup[]): IoSession[] {
 					started_at: second,
 					ended_at: second,
 					active_seconds: 1,
-					read_count: 0,
-					write_count: 0,
+					read_count: op === 'read' ? 1 : 0,
+					write_count: op === 'write' ? 1 : 0,
 					sample_count: 1,
 					open: false,
 					capture_kind: 'ebpf_io',
@@ -153,6 +156,14 @@ export class CaptureSessions {
 			}
 			if (pending.lastMs < feed.through_ms - TXG_JOIN_RETENTION_MS) this.txgs.delete(key);
 		}
-		return physicalSessions(buildCaptureGroups(rows, feed.gaps));
+		return (['read', 'write'] as const).flatMap(op =>
+			physicalSessions(
+				buildCaptureGroups(
+					rows.filter(row => row.op === op),
+					feed.gaps,
+				),
+				op,
+			),
+		);
 	}
 }

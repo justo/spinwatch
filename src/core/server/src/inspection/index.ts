@@ -21,9 +21,10 @@ import {
 	placementCopy,
 	readPlacementFacts,
 } from '../poller/alerts/rules/placementFacts';
+import { captureCoverage, observedPoolIo, spanSeconds } from '../db/queries/captureSpans';
 import {
 	type BusyObservation,
-	MIN_BUSY_SHARE,
+	busyBar,
 	observeBusy,
 	WINDOW_SECONDS as BUSY_WINDOW,
 } from '../poller/alerts/rules/poolAppData';
@@ -65,6 +66,7 @@ import { affectsDrive } from '../changes/comparison';
 // so a verdict here is the rule's, including why it stayed silent.
 
 const DAY = 86_400;
+const POOL_IO_WINDOW = 12 * 3600;
 const WAKE_WINDOW = 7 * DAY;
 const CHANGES_WINDOW = 30 * DAY;
 
@@ -110,6 +112,14 @@ type DiskData = { lastSleep: number | null; tier: string | null };
 
 const pct = (share: number) => `${Math.round(share * 100)}%`;
 const hours = (s: number) => (s >= DAY * 2 ? `${Math.round(s / DAY)}d` : `${Math.round(s / 3600)}h`);
+function recordedSpan(seconds: number): string {
+	if (seconds < 60) return `${seconds} s`;
+	const minutes = Math.floor(seconds / 60);
+	const hours = Math.floor(minutes / 60);
+	const rest = minutes % 60;
+	if (hours === 0) return `${minutes} min`;
+	return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
 const times = (n: number) => `${n} time${n === 1 ? '' : 's'}`;
 const naps = (n: number) => `${n} standby period${n === 1 ? '' : 's'}`;
 const ago = (now: number, t: number | null) => (t === null ? 'never observed' : `${hours(now - t)} ago`);
@@ -334,6 +344,7 @@ function poolChecks(ctx: Ctx, pool: string, members: Member[], data: PoolData): 
 		poolSleepShare(ctx, pool),
 		poolRestart(ctx, pool, members),
 		poolBusy(ctx, pool),
+		poolAwakeIo(ctx, pool),
 		poolPlacement(ctx, pool),
 		poolConfigured(ctx, pool, data),
 		unexplainedWakes(data),
@@ -423,17 +434,21 @@ function poolRestart(ctx: Ctx, pool: string, members: Member[]): InspectionCheck
 	return withAlerts(c, ctx, ['drive_never_sleeps'], pool);
 }
 
+function busyFact(b: BusyObservation): InspectionFact {
+	const label = `${b.identity}${b.isContainer ? ' (container)' : ''}`;
+	return b.measure === 'activity_seconds'
+		? { label, value: `${pct(b.share)} active seconds` }
+		: { label, value: `${pct(b.share)} of ${hours(BUSY_WINDOW)} (file-event span, older measure)` };
+}
+
 function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
-	const busy = ctx.busy
-		.filter(b => b.pool === pool)
-		.sort((a, b) => b.seconds - a.seconds)
-		.slice(0, 6);
-	const top = busy[0];
-	const ebpf = ctx.config.capture_backend === 'ebpf';
-	const facts = busy.map(b => ({
-		label: `${b.identity}${b.isContainer ? ' (container)' : ''}`,
-		value: `${pct(b.share)} of ${hours(BUSY_WINDOW)}`,
-	}));
+	const busy = ctx.busy.filter(b => b.pool === pool).slice(0, 6);
+	const top = busy.find(b => b.raises) ?? busy[0];
+	const activity = spanSeconds(captureCoverage(ctx.db, pool, { from: ctx.now - BUSY_WINDOW, to: ctx.now }).activity);
+	const facts = [
+		...(activity > 0 ? [{ label: 'eBPF activity capture', value: `${recordedSpan(activity)} of 12 h` }] : []),
+		...busy.map(busyFact),
+	];
 	const base = { id: 'io_busy', input: "What's keeping it busy, over time", issues: [84], status: 'shipped' as const };
 	let c: InspectionCheck;
 	if (!ctx.recording) c = check({ ...base, verdict: 'unknown', summary: PAUSED, facts });
@@ -448,9 +463,10 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 		c = check({
 			...base,
 			verdict: 'flag',
-			summary: ebpf
-				? `${top.identity} issued read misses or had writes flushed during ${pct(top.share)} of the last ${hours(BUSY_WINDOW)} while the pool was awake.`
-				: `${top.identity} had IO ${pct(top.share)} of the last ${hours(BUSY_WINDOW)}. The pool cannot sleep while it does.`,
+			summary:
+				top.measure === 'activity_seconds'
+					? `${top.identity} had logical file activity in ${pct(top.share)} of the last ${hours(BUSY_WINDOW)}. The pool cannot sleep while it does.`
+					: `${top.identity} had IO ${pct(top.share)} of the last ${hours(BUSY_WINDOW)}. The pool cannot sleep while it does.`,
 			facts,
 			cost: top.share,
 			remedy: { text: `Move this workload to an SSD pool, or stop it, to let ${pool} sleep.` },
@@ -460,13 +476,46 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 			...base,
 			verdict: top ? 'info' : 'none',
 			summary: top
-				? `Busiest identity was ${top.identity} at ${pct(top.share)}; the bar is ${pct(MIN_BUSY_SHARE)}.`
-				: ebpf
-					? `No read misses or verified writers recorded during awake spans in the last ${hours(BUSY_WINDOW)}.`
-					: `No IO sessions in the last ${hours(BUSY_WINDOW)} (none recorded, or continuous attribution is off).`,
+				? `Busiest identity was ${top.identity} at ${pct(top.share)}; the bar is ${pct(busyBar(top.measure))}.`
+				: `No IO sessions in the last ${hours(BUSY_WINDOW)} (none recorded, or continuous attribution is off).`,
 			facts,
 		});
 	return withAlerts(c, ctx, ['!pool_appdata:placement:'], pool);
+}
+
+function poolAwakeIo(ctx: Ctx, pool: string): InspectionCheck {
+	const base = { id: 'io_awake', input: 'Named disk I/O while awake', issues: [647], status: 'shipped' as const };
+	const window = { from: ctx.now - POOL_IO_WINDOW, to: ctx.now };
+	const coverage = captureCoverage(ctx.db, pool, window);
+	const reads = spanSeconds(coverage.reads);
+	const writers = spanSeconds(coverage.writers);
+	const facts = [
+		{ label: 'Read-miss capture', value: `${recordedSpan(reads)} of 12 h` },
+		{ label: 'Writer capture', value: `${recordedSpan(writers)} of 12 h` },
+	];
+	if (reads === 0 && writers === 0) {
+		return check({
+			...base,
+			verdict: 'unknown',
+			summary: 'No eBPF read-miss or writer capture for this pool in the last 12h.',
+		});
+	}
+	const identities = observedPoolIo(ctx.db, pool, window).slice(0, 6);
+	return check({
+		...base,
+		verdict: identities.length > 0 ? 'info' : 'unknown',
+		summary:
+			identities.length > 0
+				? 'Seconds with a named read miss or a verified writer’s flush while the pool was awake. The I/O that woke it is wake evidence, not counted here.'
+				: 'No named read misses or verified writer flushes while the pool was awake in the captured time.',
+		facts: [
+			...facts,
+			...identities.map(({ name, isContainer, seconds }) => ({
+				label: isContainer ? `${name} (container)` : name,
+				value: `${seconds.toLocaleString('en-US')} s`,
+			})),
+		],
+	});
 }
 
 function poolPlacement(ctx: Ctx, pool: string): InspectionCheck {

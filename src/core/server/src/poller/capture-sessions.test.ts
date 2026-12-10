@@ -6,7 +6,7 @@ import { flushIoSessions, insertState, openDb, openMemoryDb, registerDisk } from
 import { forgetIdentityIds } from '../db/identities';
 import { importDatabase } from '../db/maintenance';
 import { queryIoSessions } from '../db/queries/timeline';
-import { busyIdentities } from './alerts/rules/poolAppData';
+import { observedPoolIo, recordCaptureDrain } from '../db/queries/captureSpans';
 import { buildCaptureGroups, CaptureSessions, physicalSessions } from './capture-sessions';
 import type { IoCaptureResult, IoCaptureRow, ProbeClient } from './probe-client';
 import { SessionTable } from './sessions';
@@ -177,7 +177,7 @@ test('a gap reported by a later drain still withholds a writer waiting for its t
 	expect(await credited([gap(108)])).toBe(0);
 });
 
-test('initial awake state anchors one pool span across staggered siblings', () => {
+test('keep-awake reads count only inside the pool’s observed awake span, not at the wake or after standby', () => {
 	const db = openMemoryDb();
 	for (const [device, awake, standby] of [
 		['/dev/sda', 100, 106],
@@ -197,8 +197,10 @@ test('initial awake state anchors one pool span across staggered siblings', () =
 		...physicalSessions(buildCaptureGroups([row('disk_read', 105, { op: 'read' })], [])),
 		...new SessionTable(120, 10).ingest(buildCaptureGroups(logical, []), 111, 110),
 	]);
-	expect(busyIdentities(db, 95, 115, true)).toMatchObject([{ identity: 'reader', seconds: 4, end: 108 }]);
-	expect(busyIdentities(db, 95, 115)).toEqual([]);
+	recordCaptureDrain(db, ['tank'], 90, 115, []);
+	expect(observedPoolIo(db, 'tank', { from: 95, to: 115 })).toEqual([
+		{ name: 'reader', isContainer: false, seconds: 4 },
+	]);
 	expect(queryIoSessions(db, { pool: 'tank', from: 95, to: 115 })).toMatchObject([
 		{ process_name: 'cached', active_seconds: 4, capture_kind: 'ebpf_activity' },
 	]);
@@ -210,6 +212,7 @@ test('the continuous sampler resets its sessions, joins and loss baseline on cur
 	const db = openMemoryDb();
 	db.run("UPDATE config SET value = '1' WHERE key = 'continuous_sample_interval_seconds'");
 	const at = Math.floor(Date.now() / 1_000);
+	registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' }, at - 60);
 	const calls: number[] = [];
 	let kstatCalls = 0;
 	const probe = {
@@ -252,6 +255,7 @@ test('the continuous sampler resets its sessions, joins and loss baseline on cur
 						),
 						next_seq: 18,
 						dropped: 1,
+						gaps: [{ from_ms: (at + 3) * 1_000, to_ms: (at + 4) * 1_000, stream: 'disk_reads' }],
 					};
 			}
 		},
@@ -295,6 +299,17 @@ test('the continuous sampler resets its sessions, joins and loss baseline on cur
 			{ process_name: 'next-reader', capture_kind: 'ebpf_activity', active_seconds: 1, open: 1 },
 			{ process_name: 'reader', capture_kind: 'ebpf_io', active_seconds: 1, open: 0 },
 			{ process_name: 'retained-reader', capture_kind: 'ebpf_activity', active_seconds: 1, open: 1 },
+		]);
+		// A cursor reset loses its interval; a read gap loses only read coverage.
+		const spans = db.query(
+			"SELECT stream, started_at - ?1 AS 'from', last_at - ?1 AS 'to' FROM capture_spans WHERE pool = 'tank' ORDER BY stream, started_at",
+		);
+		expect(spans.all(at)).toEqual([
+			{ stream: 'activity', from: 1, to: 2 },
+			{ stream: 'activity', from: 3, to: 4 },
+			{ stream: 'reads', from: 1, to: 2 },
+			{ stream: 'writers', from: 1, to: 2 },
+			{ stream: 'writers', from: 3, to: 4 },
 		]);
 	} finally {
 		handle.stop();

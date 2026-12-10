@@ -292,6 +292,20 @@ describe('io_sessions helpers (#84)', () => {
 		expect(row.open).toBe(0);
 	});
 
+	test('a failed coverage write rolls back new session rows before assigning their IDs', () => {
+		const db = openMemoryDb();
+		const s = session({ started_at: 1000, ended_at: 1000 });
+		expect(() =>
+			flushIoSessions(db, [s], () => {
+				throw new Error('coverage write failed');
+			}),
+		).toThrow('coverage write failed');
+		expect(s.id).toBeNull();
+		expect(db.query('SELECT id FROM io_sessions').all()).toEqual([]);
+		expect(flushIoSessions(db, [s])).toBe(1);
+		expect(s.id).not.toBeNull();
+	});
+
 	test('empty flush does no DB work', () => {
 		const db = openMemoryDb();
 		expect(flushIoSessions(db, [])).toBe(0);

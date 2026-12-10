@@ -49,6 +49,8 @@ import {
 	type WakeAttribution,
 } from '../../db';
 import { upsertConfig } from '../../db/queries/config';
+import { pruneCaptureSpans } from '../../db/queries/captureSpans';
+import { recordCaptureBackend } from '../../db/queries/changeMarkers';
 import { stampProbeContact } from '../../db/queries/probeSensors';
 import { disabledPools } from '../../db/queries/poolMonitoring';
 import {
@@ -308,6 +310,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			try {
 				const { retentionDays: sessionDays } = readContinuousConfig(db);
 				const sessions = pruneIoSessions(db, sessionDays);
+				if (sessionDays > 0) pruneCaptureSpans(db, unixSeconds(new Date()) - sessionDays * 86_400);
 				if (sessions > 0) {
 					log.info('pruned expired io_sessions', { retention_days: sessionDays, io_sessions: sessions });
 				}
@@ -736,7 +739,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			captureBackendStamped = false;
 		}
 		if (!captureBackendStamped) {
-			upsertConfig(db, { capture_backend: backend });
+			recordCaptureBackend(db, backend, unixSeconds(new Date()));
 			captureBackendStamped = true;
 		}
 
