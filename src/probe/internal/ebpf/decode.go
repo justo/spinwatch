@@ -93,7 +93,7 @@ func (d decoder) diskRead(k spinwatchDiskReadKey, v []spinwatchCounts) (DiskRead
 func (d decoder) txgSync(k spinwatchTxgKey, v []spinwatchCounts) (TxgSync, bool) {
 	f := fold(v)
 	pool, _ := d.pools.lookup(k.PoolId)
-	return TxgSync{Pool: pool, PoolID: k.PoolId, Txg: k.Txg, At: d.at.wallOf(f.first)}, f.events > 0
+	return TxgSync{Pool: pool, PoolID: k.PoolId, Txg: k.Txg, At: d.at.wallOf(f.first), Mono: f.first}, f.events > 0
 }
 
 func (d decoder) transfer(k spinwatchActivityKey, v []spinwatchCounts) (Transfer, bool) {

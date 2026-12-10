@@ -98,25 +98,38 @@ export type TxgOutcome = 'pending' | 'idle' | 'written';
 
 const TXG_OUTCOME_LIMIT = 1_024;
 
-// A sync before `since_ms` may belong to an earlier pool of the same name, which this answer cannot speak for.
-export function txgOutcome(pool: string, sync: IoCaptureRow, outcomes: TxgOutcomes | null): TxgOutcome {
-	if (!outcomes || outcomes.pool !== pool || !isWallMs(outcomes.since_ms) || sync.first_ms < outcomes.since_ms)
-		return 'pending';
+// An answer names only a txg, so a txg synced twice in the bracket (a same-name pool) stays unasked.
+// Bounded to the lowest txgs, which decide the cause; any past the limit stay pending.
+export function outcomeSyncs(syncs: IoCaptureRow[]): IoCaptureRow[] {
+	const seen = new Map<number, number>();
+	for (const r of syncs) seen.set(r.txg!, (seen.get(r.txg!) ?? 0) + 1);
+	return syncs
+		.filter(r => seen.get(r.txg!) === 1 && Number.isSafeInteger(r.mono_us) && r.mono_us! > 0)
+		.sort((a, b) => a.txg! - b.txg!)
+		.slice(0, TXG_OUTCOME_LIMIT);
+}
+
+export function txgOutcome(
+	pool: string,
+	sync: IoCaptureRow,
+	outcomes: TxgOutcomes | null,
+	asked: IoCaptureRow[],
+): TxgOutcome {
+	if (!outcomes || outcomes.pool !== pool || !asked.includes(sync)) return 'pending';
 	const idle = Array.isArray(outcomes.idle) && outcomes.idle.includes(sync.txg!);
 	const written = Array.isArray(outcomes.written) ? outcomes.written.filter(s => s?.txg === sync.txg) : [];
 	if (written.length === 0) return idle ? 'idle' : 'pending';
 	return !idle && written.every(s => s.pool === pool && s.nwritten > 0) ? 'written' : 'pending';
 }
 
-// Bounded to the earliest syncs, which decide the cause; any past the limit stay pending.
 export async function readTxgOutcomes(
 	probe: ProbeClient,
 	pool: string,
 	syncs: IoCaptureRow[],
 	signal: AbortSignal,
 ): Promise<TxgOutcomes | null> {
-	const txgs = [...new Set(syncs.map(r => r.txg!))].sort((a, b) => a - b).slice(0, TXG_OUTCOME_LIMIT);
-	return txgs.length > 0 ? probe.zfsTxgOutcomes(pool, txgs, signal) : null;
+	const asked = outcomeSyncs(syncs).map(r => ({ txg: r.txg!, mono_us: r.mono_us! }));
+	return asked.length > 0 ? probe.zfsTxgOutcomes(pool, asked, signal) : null;
 }
 
 export function writeBearingTxgs(samples: TxgSample[]): Map<string, TxgSample> {
@@ -215,7 +228,8 @@ export function buildCaptureAttribution(
 
 	const syncs = captureSyncs(feed, pool, bracket);
 	if (syncs.some(r => r.first_ms === bracket.from)) return unavailable();
-	const outcome = (r: IoCaptureRow) => txgOutcome(pool, r, outcomes);
+	const asked = outcomeSyncs(syncs);
+	const outcome = (r: IoCaptureRow) => txgOutcome(pool, r, outcomes, asked);
 	const candidates = [...reads, ...syncs.filter(r => outcome(r) === 'written')].sort((a, b) => a.first_ms - b.first_ms);
 	const first = candidates[0];
 	const lateSync = syncs.some(r => r.first_ms <= (first?.first_ms ?? bracket.to) && outcome(r) === 'pending');

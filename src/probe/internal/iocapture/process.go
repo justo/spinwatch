@@ -124,7 +124,7 @@ func (p *processCache) rows(snapshot ebpf.Snapshot) []Row {
 			Proc: process(entry.Process, entry.First, entry.Last), Count: entry.Events})
 	}
 	for _, entry := range snapshot.TxgSyncs {
-		rows = append(rows, Row{Kind: "txg_sync", Pool: entry.Pool, Txg: entry.Txg,
+		rows = append(rows, Row{Kind: "txg_sync", Pool: entry.Pool, Txg: entry.Txg, MonoUS: entry.Mono / 1000,
 			FirstMS: entry.At.UnixMilli(), LastMS: entry.At.UnixMilli()})
 	}
 	for _, entry := range snapshot.TxgWriters {

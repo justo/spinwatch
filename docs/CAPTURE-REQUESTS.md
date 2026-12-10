@@ -418,6 +418,11 @@ I/O feed, TXG samples and core wake rows for each trial. The cold read and write
 flush can wake the test drive. Compare the recorded cause with the known
 operation before enabling eBPF by default.
 
+In the same trials, confirm each `txg_sync` row's `mono_us` falls inside its
+txg's kstat sync window (`GET /zfs/txgs/outcomes` answers it), including idle
+txgs, so idle syncs stop deferring the read that woke the pool. Free, wakes
+nothing: compare `/io/query` with `/proc/spl/kstat/zfs/<pool>/txgs`.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

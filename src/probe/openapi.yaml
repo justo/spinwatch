@@ -665,15 +665,14 @@ paths:
   /zfs/txgs/outcomes:
     get:
       operationId: getZFSTxgOutcomes
-      summary: Whether specific committed txgs of a pool wrote or were idle
+      summary: Whether specific eBPF-seen txg syncs of a pool wrote or were idle
       description: |
-        Looks up each asked txg in the pool's recent committed txgs, idle ones
+        Looks up each asked sync in the pool's recent committed txgs, idle ones
         included. A txg in `written` wrote; one in `idle` was read committed in
         a complete kstat row with nwritten 0; one in neither is not known (yet,
-        or any more). Answers come only from the pool instance tracked since
-        `since_ms`: tracking restarts when the kstat ring stops continuing the
-        last read (a pool imported under the same name, or an overflowed ring),
-        so an answer must not be applied to a sync that began before it.
+        or any more). A sync is answered only by the kstat row whose sync
+        window holds its CLOCK_MONOTONIC stamp, so a pool imported under the
+        same name, or a wall-clock step, never lends it another txg's outcome.
       parameters:
         - name: pool
           in: query
@@ -681,13 +680,15 @@ paths:
           schema:
             type: string
           example: tank
-        - name: txgs
+        - name: syncs
           in: query
           required: true
-          description: Comma-separated positive txg numbers, at most 1024.
+          description: |
+            Comma-separated `txg:mono_us` pairs, at most 1024: each sync's txg and
+            the `mono_us` of its `txg_sync` I/O capture row.
           schema:
             type: string
-          example: "3680300,3680301"
+          example: "3680300:974512345678,3680301:979632345678"
       responses:
         "200":
           description: The pool's outcomes for the asked txgs
@@ -696,7 +697,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/TxgOutcomes"
         "400":
-          description: Missing pool, or a missing, malformed or oversized txg list
+          description: Missing pool, or a missing, malformed or oversized sync list
           content:
             text/plain:
               schema:
@@ -1729,6 +1730,7 @@ components:
         last_ms: { type: integer, description: Unix milliseconds of the latest event. }
         op: { type: string, enum: [read, write] }
         txg: { type: integer, description: Pool-local transaction group ID. }
+        mono_us: { type: integer, description: "txg_sync only: CLOCK_MONOTONIC microseconds of spa_sync's entry, for /zfs/txgs/outcomes." }
         verified: { type: boolean, description: Whether the optional TXG writer passed its pool's verification. }
         count: { type: integer, description: Captured event count for this row. }
         bytes: { type: integer, description: Completed logical bytes when available. }
@@ -2203,18 +2205,12 @@ components:
       type: object
       required:
         - pool
-        - since_ms
         - written
         - idle
       properties:
         pool:
           type: string
           example: tank
-        since_ms:
-          type: integer
-          format: int64
-          description: Unix ms the probe began tracking this pool instance; 0 when it has not read the pool.
-          example: 1714878842123
         written:
           type: array
           items:

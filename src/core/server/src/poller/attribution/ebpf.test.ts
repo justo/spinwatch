@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import type { IoCaptureResult, IoCaptureRow, TxgOutcomes, TxgSample } from '../probe-client';
-import { buildCaptureAttribution, poolPowerBracket } from './ebpf';
+import type { IoCaptureResult, IoCaptureRow, ProbeClient, TxgOutcomes, TxgSample } from '../probe-client';
+import { buildCaptureAttribution, poolPowerBracket, readTxgOutcomes } from './ebpf';
 
 const bracket = { from: 10_000, to: 15_000 };
 const row = (kind: IoCaptureRow['kind'], at: number, extras: Partial<IoCaptureRow> = {}): IoCaptureRow => ({
@@ -8,6 +8,7 @@ const row = (kind: IoCaptureRow['kind'], at: number, extras: Partial<IoCaptureRo
 	pool: 'tank',
 	first_ms: at,
 	last_ms: at,
+	...(kind === 'txg_sync' ? { mono_us: at * 1_000 } : {}),
 	...extras,
 });
 const actor = (comm: string) => ({ pid: 2, start: '100', comm });
@@ -27,12 +28,7 @@ const kstat = (txg: number, pool = 'tank', nwritten = 512): TxgSample => ({
 	ndirty: 64,
 	at: new Date(20_000).toISOString(),
 });
-const known = (written: TxgSample[], idle: number[] = [], since_ms = 1): TxgOutcomes => ({
-	pool: 'tank',
-	since_ms,
-	written,
-	idle,
-});
+const known = (written: TxgSample[], idle: number[] = []): TxgOutcomes => ({ pool: 'tank', written, idle });
 
 describe('eBPF wake evidence', () => {
 	test('brackets the earliest possible pool wake across all waking siblings', () => {
@@ -196,7 +192,6 @@ describe('eBPF wake evidence', () => {
 			known([]),
 			known([], [40, 42]),
 			{ ...known([], [41]), pool: 'pool2' },
-			known([], [41], 0),
 			known([kstat(41, 'tank', 0)]),
 			known([kstat(41, 'pool2')]),
 			known([kstat(41)], [41]),
@@ -211,18 +206,53 @@ describe('eBPF wake evidence', () => {
 		}
 	});
 
-	// #660 review: the same-name import's idle 492 answered for a sync of the pool before it.
-	test('an answer tracked only since after the sync belongs to another pool of that name', () => {
-		const rows = [row('txg_sync', 12_000, { txg: 41 }), row('disk_read', 13_000, { proc: actor('reader') })];
-		expect(buildCaptureAttribution(feed(rows), 'tank', bracket, known([], [41], 12_001), true, false)).toEqual({
-			status: 'unavailable',
-			retry: false,
-			attrs: [],
-		});
-		expect(buildCaptureAttribution(feed(rows), 'tank', bracket, known([], [41], 12_000), true, false)).toMatchObject({
+	// #660 review: a same-name pool's idle answer reached a sync it could not be matched to.
+	test('an answer applies only to a sync asked by its own stamp', () => {
+		const reader = row('disk_read', 13_000, { proc: actor('reader') });
+		const idle = known([], [41]);
+		for (const sync of [
+			row('txg_sync', 12_000, { txg: 41, mono_us: undefined }),
+			row('txg_sync', 12_000, { txg: 41, mono_us: 0 }),
+		]) {
+			expect(buildCaptureAttribution(feed([sync, reader]), 'tank', bracket, idle, true, false).status).toBe(
+				'unavailable',
+			);
+		}
+		const twice = [row('txg_sync', 11_000, { txg: 41 }), row('txg_sync', 12_000, { txg: 41 }), reader];
+		expect(buildCaptureAttribution(feed(twice), 'tank', bracket, idle, true, false).status).toBe('unavailable');
+		expect(buildCaptureAttribution(feed(twice.slice(1)), 'tank', bracket, idle, true, false)).toMatchObject({
 			status: 'confirmed',
 			attrs: [{ process_name: 'reader', is_primary: true }],
 		});
+	});
+
+	test('asks the probe for each stamped sync of a txg seen once', async () => {
+		const asked: unknown[] = [];
+		const probe = {
+			zfsTxgOutcomes: async (pool: string, syncs: unknown) => {
+				asked.push([pool, syncs]);
+				return known([], [42]);
+			},
+		} as unknown as ProbeClient;
+		const syncs = [
+			row('txg_sync', 12_500, { txg: 43 }),
+			row('txg_sync', 11_000, { txg: 41 }),
+			row('txg_sync', 11_500, { txg: 41 }),
+			row('txg_sync', 12_000, { txg: 42 }),
+			row('txg_sync', 13_000, { txg: 44, mono_us: undefined }),
+		];
+		expect(await readTxgOutcomes(probe, 'tank', syncs, new AbortController().signal)).toEqual(known([], [42]));
+		expect(asked).toEqual([
+			[
+				'tank',
+				[
+					{ txg: 42, mono_us: 12_000_000 },
+					{ txg: 43, mono_us: 12_500_000 },
+				],
+			],
+		]);
+		expect(await readTxgOutcomes(probe, 'tank', syncs.slice(1, 3), new AbortController().signal)).toBeNull();
+		expect(asked).toHaveLength(1);
 	});
 
 	test('a write-bearing TXG keeps its verified writer', () => {

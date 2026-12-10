@@ -336,6 +336,7 @@ export type IoCaptureRow = {
 	proc?: IoCaptureProcess;
 	op?: 'read' | 'write';
 	txg?: number;
+	mono_us?: number; // txg_sync only: spa_sync's CLOCK_MONOTONIC entry
 	verified?: boolean;
 	count?: number;
 };
@@ -387,9 +388,10 @@ export type TxgSample = {
 	at: string; // RFC3339 (wall-clock sample time, not the txg's monotonic birth)
 };
 
-// The asked txgs of the pool instance the probe has tracked since `since_ms`: an
+// Each asked sync answered by the kstat row whose sync window holds its stamp: an
 // asked txg in neither list is not known. Absent on a probe older than the route.
-export type TxgOutcomes = { pool: string; since_ms: number; written: TxgSample[]; idle: number[] };
+export type TxgOutcomes = { pool: string; written: TxgSample[]; idle: number[] };
+export type TxgSyncStamp = { txg: number; mono_us: number };
 
 // One device's completed platter I/O across a wake window (#301). `device` is a
 // kernel name (`sdd`), whole disks only.
@@ -598,8 +600,8 @@ export class ProbeClient {
 	}
 
 	// A probe that predates the route answers 404: nothing is known.
-	async zfsTxgOutcomes(pool: string, txgs: number[], signal?: AbortSignal): Promise<TxgOutcomes | null> {
-		const params = new URLSearchParams({ pool, txgs: txgs.join(',') });
+	async zfsTxgOutcomes(pool: string, syncs: TxgSyncStamp[], signal?: AbortSignal): Promise<TxgOutcomes | null> {
+		const params = new URLSearchParams({ pool, syncs: syncs.map(s => `${s.txg}:${s.mono_us}`).join(',') });
 		try {
 			return await this.get<TxgOutcomes>('/zfs/txgs/outcomes', params, signal);
 		} catch (e) {

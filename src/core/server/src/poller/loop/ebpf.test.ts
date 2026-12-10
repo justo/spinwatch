@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { openMemoryDb } from '../../db';
 import { listAttributions, listWakeEvents } from '../../db/queries/events';
 import { EventStream } from '../../stream';
-import type { Drive, IoCaptureRow, ProbeClient, ProbeInfo } from '../probe-client';
+import type { Drive, IoCaptureRow, ProbeClient, ProbeInfo, TxgSyncStamp } from '../probe-client';
 import { startPoller } from './index';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
@@ -22,7 +22,14 @@ function replay(
 	const events: { type: string; data: unknown }[] = [];
 	stream.subscribe((type, data) => events.push({ type, data }));
 	const base = Math.floor(Date.now() / 1_000) * 1_000 - 10_000;
-	const calls = { query: [] as number[], legacy: 0, outcomes: [] as [string, number[]][], drives: 0, ebpfDrains: 0 };
+	const calls = {
+		query: [] as number[],
+		legacy: 0,
+		txgs: 0,
+		outcomes: [] as [string, TxgSyncStamp[]][],
+		drives: 0,
+		ebpfDrains: 0,
+	};
 	const process = { pid: 71, start: '1002', comm: 'reader' };
 	const rows: IoCaptureRow[] = [
 		{
@@ -56,7 +63,14 @@ function replay(
 		},
 	];
 	if (mode === 'kstat' || mode === 'idle')
-		rows.push({ kind: 'txg_sync', pool: 'tank', txg: 41, first_ms: base + 2_900, last_ms: base + 2_900 });
+		rows.push({
+			kind: 'txg_sync',
+			pool: 'tank',
+			txg: 41,
+			mono_us: 7_000_000,
+			first_ms: base + 2_900,
+			last_ms: base + 2_900,
+		});
 	const df = (n: number, device: string, stagger: number): Drive => ({
 		device,
 		pool: 'tank',
@@ -83,16 +97,17 @@ function replay(
 		zfsActivity: async () =>
 			backend?.backend === 'ebpf' ? [{ pool: 'tank', kind: 'scrub', at: new Date(base + 3_000).toISOString() }] : [],
 		zfsSnapshots: async () => [],
-		// The write is stamped 302s late, outside any window samples were once read in (#660 review).
-		zfsTxgs: async () => [],
-		zfsTxgOutcomes: async (pool: string, txgs: number[]) => {
-			calls.outcomes.push([pool, txgs]);
+		zfsTxgs: async () => {
+			calls.txgs++;
+			return [];
+		},
+		zfsTxgOutcomes: async (pool: string, syncs: TxgSyncStamp[]) => {
+			calls.outcomes.push([pool, syncs]);
 			const answered = calls.outcomes.length > 1;
-			const late = { pool, txg: 41, ndirty: 32, nwritten: 64, at: new Date(base + 305_000).toISOString() };
+			const write = { pool, txg: 41, ndirty: 32, nwritten: 64, at: new Date(base + 3_000).toISOString() };
 			return {
 				pool,
-				since_ms: base,
-				written: mode === 'kstat' && answered ? [late] : [],
+				written: mode === 'kstat' && answered ? [write] : [],
 				idle: mode === 'idle' && answered ? [41] : [],
 			};
 		},
@@ -185,14 +200,10 @@ for (const mode of ['drain', 'kstat', 'idle'] as const) {
 				attribution_source: mode === 'kstat' ? 'txg' : 'disk_read',
 			});
 			if (mode === 'idle') expect(fixture.wake()).toMatchObject({ waker_process: 'reader' });
-			expect(fixture.calls.outcomes).toEqual(
-				mode === 'drain'
-					? []
-					: [
-							['tank', [41]],
-							['tank', [41]],
-						],
-			);
+			// The write's only source is the outcomes lookup.
+			expect(fixture.calls.txgs).toBe(0);
+			const asked: [string, TxgSyncStamp[]] = ['tank', [{ txg: 41, mono_us: 7_000_000 }]];
+			expect(fixture.calls.outcomes).toEqual(mode === 'drain' ? [] : [asked, asked]);
 		} finally {
 			await fixture.poller.stop();
 			fixture.db.close();

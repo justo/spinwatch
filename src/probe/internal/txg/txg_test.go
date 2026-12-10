@@ -84,7 +84,7 @@ txg      birth                state ndirty       nread        nwritten     reads
 		t.Fatalf("second sample: got %d, want 2 committed txgs that wrote", len(got))
 	}
 
-	// Re-sampling the same ring records nothing new (deduped by txg number).
+	// Re-sampling the same ring records nothing new.
 	s.sample()
 	if got := window(); len(got) != 2 {
 		t.Errorf("third sample: got %d, want still 2 (no duplicates)", len(got))

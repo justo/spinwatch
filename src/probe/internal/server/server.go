@@ -57,7 +57,7 @@ type Config struct {
 
 	ZFSActivity func(pool string, from, to time.Time) []zfs.Activity
 	TxgActivity func(pool string, from, to time.Time) []txg.Sample
-	TxgOutcomes func(pool string, txgs []uint64) txg.Outcomes
+	TxgOutcomes func(pool string, syncs []txg.SyncStamp) txg.Outcomes
 	// DiskStats reports completed platter I/O per device in a window (#240).
 	DiskStats func(from, to time.Time) []diskstats.Window
 	Journal   func(from, to time.Time) ([]journal.Entry, error)
@@ -124,7 +124,7 @@ type Server struct {
 	validateCred  func(context.Context, platform.Config) platform.Verdict
 	zfsActivityFn func(pool string, from, to time.Time) []zfs.Activity
 	txgActivityFn func(pool string, from, to time.Time) []txg.Sample
-	txgOutcomesFn func(pool string, txgs []uint64) txg.Outcomes
+	txgOutcomesFn func(pool string, syncs []txg.SyncStamp) txg.Outcomes
 	snapshotsFn   func(pool string, from, to time.Time) []zfs.SnapshotBatch
 	atimeFn       func() ([]zfs.DatasetAtime, bool)
 	diskStatsFn   func(from, to time.Time) []diskstats.Window

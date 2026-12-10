@@ -207,19 +207,23 @@ describe('failures', () => {
 
 	test('asks TXG outcomes for one pool, and a probe predating it knows nothing', async () => {
 		let asked = '';
-		const outcomes = { pool: 'tank', since_ms: 1_700_000_000_000, written: [], idle: [41] };
+		const outcomes = { pool: 'tank', written: [], idle: [41] };
 		const { url } = serve(req => {
 			asked = new URL(req.url).pathname + new URL(req.url).search;
 			return json(outcomes);
 		});
-		expect(await new ProbeClient({ tcpUrl: url }).zfsTxgOutcomes('tank', [41, 42])).toEqual(outcomes);
-		expect(asked).toBe('/zfs/txgs/outcomes?pool=tank&txgs=41%2C42');
+		const syncs = [
+			{ txg: 41, mono_us: 5_000_123 },
+			{ txg: 42, mono_us: 10_000_456 },
+		];
+		expect(await new ProbeClient({ tcpUrl: url }).zfsTxgOutcomes('tank', syncs)).toEqual(outcomes);
+		expect(asked).toBe('/zfs/txgs/outcomes?pool=tank&syncs=41%3A5000123%2C42%3A10000456');
 		server?.stop(true);
 		const old = serve(() => new Response('404 page not found', { status: 404 }));
-		expect(await new ProbeClient({ tcpUrl: old.url }).zfsTxgOutcomes('tank', [41])).toBeNull();
+		expect(await new ProbeClient({ tcpUrl: old.url }).zfsTxgOutcomes('tank', syncs)).toBeNull();
 		server?.stop(true);
 		const busy = serve(() => new Response('discovery pending', { status: 503 }));
-		expect(new ProbeClient({ tcpUrl: busy.url }).zfsTxgOutcomes('tank', [41])).rejects.toThrow('status 503');
+		expect(new ProbeClient({ tcpUrl: busy.url }).zfsTxgOutcomes('tank', syncs)).rejects.toThrow('status 503');
 	});
 
 	test('a slow endpoint aborts on the client timeout', async () => {

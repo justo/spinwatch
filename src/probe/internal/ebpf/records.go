@@ -223,6 +223,7 @@ type TxgSync struct {
 	PoolID uint32
 	Txg    uint64
 	At     time.Time // spa_sync's entry
+	Mono   uint64    // the same entry on CLOCK_MONOTONIC, immune to wall-clock steps
 }
 
 // Transfer is the bytes one process's completed ZPL reads or writes returned (unit "bytes").
