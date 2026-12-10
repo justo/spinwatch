@@ -79,9 +79,12 @@ function span(p: Partial<SessionSpan> = {}): SessionSpan {
 		startedAt: 1_770_000_000_000,
 		endedAt: 1_770_000_600_000,
 		activeSeconds: 240,
+		countUnit: 'file_events',
+		readsCounted: true,
 		readCount: 18,
 		writeCount: 2,
 		commitCount: 0,
+		missCount: 0,
 		wokeDisk: false,
 		pool: 'tank',
 		dataset: 'tank/apps',
@@ -267,6 +270,37 @@ describe('IdentityPanel', () => {
 
 		await waitFor(() => expect(screen.getByTestId('event-stats')).toHaveTextContent('10write events'));
 		expect(screen.getByTestId('event-stats')).toHaveTextContent('2TXG commits');
+	});
+
+	test('eBPF calls, read misses and commits each carry their own label', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		openBar(span({ countUnit: 'calls', readCount: 7, writeCount: 3 }));
+
+		const stats = () => screen.getByTestId('event-stats');
+		await waitFor(() => expect(stats()).toHaveTextContent('7read calls'));
+		expect(stats()).toHaveTextContent('3write calls');
+		expect(stats()).not.toHaveTextContent('events');
+	});
+
+	test('a likely writer shows its write calls and no read count, since it never counted reads', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		openBar(span({ countUnit: 'calls', readsCounted: false, readCount: 0, writeCount: 4 }));
+
+		const stats = () => screen.getByTestId('event-stats');
+		await waitFor(() => expect(stats()).toHaveTextContent('4write calls'));
+		expect(stats()).not.toHaveTextContent('read calls');
+	});
+
+	test('a read-miss wake shows its misses and no logical reads or writes', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		openBar(span({ countUnit: null, readCount: 0, writeCount: 0, missCount: 4 }));
+
+		const stats = () => screen.getByTestId('event-stats');
+		await waitFor(() => expect(stats()).toHaveTextContent('4read misses'));
+		expect(stats()).not.toHaveTextContent(/read events|read calls|write/);
 	});
 
 	test('a container known only by id shows the id, the one fact that names it', async () => {

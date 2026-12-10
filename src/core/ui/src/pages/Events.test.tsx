@@ -157,6 +157,30 @@ describe('Events', () => {
 		expect(screen.queryByText('ZFS scrub')).not.toBeInTheDocument();
 	});
 
+	test('each cause names what its count counts', async () => {
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event({ waker_process: 'smbd', identity_id: null })]));
+		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([
+			attribution({ id: 11, process_name: 'rsync', source: 'file', read_count: 2, write_count: 1 }),
+			attribution({ id: 12, process_name: 'plex', source: 'disk_read', read_count: 3, identity_id: 43 }),
+			attribution({
+				id: 13,
+				process_name: 'rclone',
+				source: 'txg_candidate',
+				read_count: 0,
+				write_count: 1,
+				identity_id: 44,
+			}),
+		]);
+		show();
+
+		await userEvent.click(await screen.findByText('smbd'));
+
+		expect(await screen.findByText('2r · 1w')).toHaveAttribute('title', expect.stringMatching(/^File events/));
+		expect(screen.getByText('3 read misses')).toBeInTheDocument();
+		expect(screen.getByText('1 write call')).toBeInTheDocument();
+		expect(screen.getByRole('columnheader', { name: 'Count' })).toBeInTheDocument();
+	});
+
 	test('an attribution row links to its own process page', async () => {
 		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event({ waker_process: 'smbd', identity_id: null })]));
 		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([
@@ -338,7 +362,7 @@ describe('Events', () => {
 		expect(screen.getByTestId('relation-flush')).toBeInTheDocument();
 	});
 
-	test('a likely Samba writer is badged as likely, counts file writes and keeps the SMB sample as evidence', async () => {
+	test('a likely Samba writer is badged as likely, counts write calls and keeps the SMB sample as evidence', async () => {
 		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
 			pg([event({ id: 9, waker_process: 'smbd', attribution_source: 'txg_candidate', identity_id: 51 })]),
 		);
@@ -382,7 +406,7 @@ describe('Events', () => {
 
 		await waitFor(() => expect(screen.getByTestId('smb-clients')).toBeInTheDocument());
 		expect(screen.getByTestId('smb-clients')).not.toHaveTextContent('SMB connection context');
-		expect(screen.getByText('2w')).toBeInTheDocument();
+		expect(screen.getByText('2 write calls')).toBeInTheDocument();
 		expect(screen.queryByText('2 commits')).toBeNull();
 		expect(screen.getByTestId('relation-flush')).toHaveTextContent('likely joined');
 		expect(screen.getAllByText('LIKELY WRITER')).toHaveLength(2);

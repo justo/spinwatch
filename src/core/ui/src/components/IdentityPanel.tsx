@@ -7,7 +7,16 @@ import type { SessionSpan } from './timeline/lib/processSelection';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { maintenanceLabel, zfsCauseName } from '@spinwatch/shared';
 import { fmtDur } from './timeline/lib/format';
-import { CommandLine, ContainerFields, EMPTY, Field, inContainer, Recognition, Section } from './identity/sections';
+import {
+	CommandLine,
+	ContainerFields,
+	COUNT_LABEL,
+	EMPTY,
+	Field,
+	inContainer,
+	Recognition,
+	Section,
+} from './identity/sections';
 import { causePath, processPath } from './identity/route';
 import { CAUSE_EXPLANATION, CauseGuidance, useCauseGuidance } from './identity/CauseSections';
 
@@ -40,14 +49,26 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 					<b>{fmtDur(session.activeSeconds * 1000)}</b>
 					<span>{session.count > 1 ? 'cumulative active' : 'active'}</span>
 				</div>
-				<div>
-					<b>{session.readCount.toLocaleString()}</b>
-					<span>read events</span>
-				</div>
-				<div>
-					<b>{session.writeCount.toLocaleString()}</b>
-					<span>write events</span>
-				</div>
+				{session.countUnit && (
+					<>
+						{session.readsCounted && (
+							<div>
+								<b>{session.readCount.toLocaleString()}</b>
+								<span>{COUNT_LABEL[session.countUnit].read}</span>
+							</div>
+						)}
+						<div>
+							<b>{session.writeCount.toLocaleString()}</b>
+							<span>{COUNT_LABEL[session.countUnit].write}</span>
+						</div>
+					</>
+				)}
+				{session.missCount > 0 && (
+					<div>
+						<b>{session.missCount.toLocaleString()}</b>
+						<span>read misses</span>
+					</div>
+				)}
 				{session.commitCount > 0 && (
 					<div>
 						<b>{session.commitCount.toLocaleString()}</b>

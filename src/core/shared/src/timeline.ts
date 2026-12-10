@@ -46,6 +46,8 @@ export interface TimelineProcessEvent {
 	activeSeconds: number;
 	readCount: number;
 	writeCount: number;
+	/** Which capture recorded a session; absent on wake bars. */
+	captureKind?: 'fanotify' | 'ebpf_activity';
 	open: boolean;
 	/**
 	 * This session is what spun the pool up: the wake's primary attribution shares
@@ -134,6 +136,17 @@ export function isProcessBar(bar: TimelineBar): bar is TimelineProcessEvent {
 const isTxgCommitBar = (bar: TimelineProcessEvent) => !!bar.fromWake && bar.wakeSource === 'txg_writer';
 export const fileWrites = (bar: TimelineProcessEvent): number => (isTxgCommitBar(bar) ? 0 : bar.writeCount);
 export const txgCommits = (bar: TimelineProcessEvent): number => (isTxgCommitBar(bar) ? bar.writeCount : 0);
+
+// What a process bar's read and write counts are: fanotify file events with back-to-back repeats merged,
+// eBPF ZFS file-system calls, a likely writer's write calls (reads uncounted), eBPF reads that missed ARC,
+// or a verified writer's TXG commits.
+export type BarCountUnit = 'file_events' | 'calls' | 'write_calls' | 'read_misses' | 'txg_commits';
+export function barCountUnit(bar: TimelineProcessEvent): BarCountUnit {
+	if (!bar.fromWake) return bar.captureKind === 'ebpf_activity' ? 'calls' : 'file_events';
+	if (bar.wakeSource === 'disk_read') return 'read_misses';
+	if (bar.wakeSource === 'txg_writer') return 'txg_commits';
+	return bar.wakeSource === 'txg_candidate' ? 'write_calls' : 'file_events';
+}
 
 // Human label for a maintenance operation. Falls back to the raw string so an
 // operation added upstream still renders as itself rather than as "unknown".
