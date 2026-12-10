@@ -14,7 +14,14 @@ const bracket = { from: ms(T - 10), to: ms(T) };
 const SYNC = ms(T - 5);
 const tracingOff: IoCaptureGap = { from_ms: ms(T - 60), to_ms: ms(T), stream: 'txg_writers', reason: 'inactive' };
 
-const sync: IoCaptureRow = { kind: 'txg_sync', pool: 'tank', txg: 41, first_ms: SYNC, last_ms: SYNC, mono_us: 5_000_000 };
+const sync: IoCaptureRow = {
+	kind: 'txg_sync',
+	pool: 'tank',
+	txg: 41,
+	first_ms: SYNC,
+	last_ms: SYNC,
+	mono_us: 5_000_000,
+};
 const proc = (comm: string, pid: number) => ({ pid, start: '100', comm, cmdline: `${comm} --foreground` });
 const write = (comm: string, pid: number, at: number, extras: Partial<IoCaptureRow> = {}): IoCaptureRow => ({
 	kind: 'activity',
@@ -96,10 +103,7 @@ describe('a buffered write with enhanced tracing off names its likely writers', 
 	});
 
 	test('two writers are one primary and one tie, the closer to the flush first', () => {
-		const result = capture([
-			write('smbd', 2, ms(T - 8)),
-			write('restic', 3, ms(T - 6), { dataset: 'tank/backups' }),
-		]);
+		const result = capture([write('smbd', 2, ms(T - 8)), write('restic', 3, ms(T - 6), { dataset: 'tank/backups' })]);
 		expect(summary(result)).toEqual([
 			['txg_candidate', 'restic', true, null],
 			['txg_candidate', 'smbd', false, 'tie'],

@@ -47,7 +47,7 @@ export type IdentityActivity = {
 
 export type CaptureBackend = 'file_events' | 'ebpf';
 
-const EBPF_SOURCES = "('disk_read', 'txg_writer')";
+const EBPF_SOURCES = "('disk_read', 'txg_writer', 'txg_candidate')";
 
 function capturedBy(fileEvents: unknown, ebpf: unknown): CaptureBackend[] {
 	return [...(fileEvents ? ['file_events' as const] : []), ...(ebpf ? ['ebpf' as const] : [])];
