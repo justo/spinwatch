@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { ACTOR_SOURCES, CAUSE_SOURCES, DIAGNOSTIC_HISTORY_DAYS } from '@spinwatch/shared';
 import { getConfig } from '../db';
+import { getCaptureCoverage } from '../db/queries/captureCoverage';
 import { ATTRIBUTION_FAILURES_KEY, readAttributionFailures } from '../poller/attribution-health';
 import { causeGuidanceId } from '../poller/attribution/causes/guidance';
 import { readConfig } from '../poller/loop/config';
@@ -15,6 +16,8 @@ const SOURCES = [...ACTOR_SOURCES, ...CAUSE_SOURCES] as const;
 const RELATIONS = ['tie', 'flush'] as const;
 export const CAPTURE_ENUMS = ['fanotify', 'ebpf_activity', 'ebpf'] as const;
 export const ACTIVITY_ENUMS = [...CONFIDENCE, ...SOURCES, ...RELATIONS] as const;
+export const CAPTURE_VERDICT_ENUMS = ['ok', 'partial', 'failed'] as const;
+export const WRITER_TRACING_ENUMS = ['off', 'on', 'unsupported', 'failed', 'partial'] as const;
 
 type WakeRow = { id: number; woken_at: number; pool: string };
 type WakeDiskRow = {
@@ -108,6 +111,7 @@ export function collectDiagnosticActivity(db: Database, alias: DiagnosticAlias, 
 
 	const config = getConfig(db);
 	const pollConfig = readConfig(db);
+	const coverage = getCaptureCoverage(db, now);
 	return {
 		window_days: DIAGNOSTIC_HISTORY_DAYS,
 		collection: {
@@ -119,7 +123,11 @@ export function collectDiagnosticActivity(db: Database, alias: DiagnosticAlias, 
 			capture: knownValue(CAPTURE_ENUMS, config.capture_backend ?? null) ?? null,
 			probe_compatible: config.probe_compat_ok === '1' ? true : config.probe_compat_ok === '0' ? false : null,
 			consecutive_query_failures: readAttributionFailures(config[ATTRIBUTION_FAILURES_KEY]),
+			capture_verdict: knownValue(CAPTURE_VERDICT_ENUMS, coverage.status?.verdict ?? null) ?? null,
+			missing_hook_count: coverage.status ? coverage.status.missing_hooks.length : null,
+			writer_tracing: knownValue(WRITER_TRACING_ENUMS, coverage.status?.writer_tracing ?? null) ?? null,
 		},
+		capture_coverage: coverage.pools.map(({ pool, streams }) => ({ pool: alias('pool', pool), ...streams })),
 		wakes_truncated: wakes.length > MAX_WAKES,
 		wakes: wakes.slice(0, MAX_WAKES).map(wake => {
 			const disks = wakeDisks.all(wake.id, MAX_WAKE_DISKS + 1);

@@ -5,7 +5,12 @@ import type { Database } from 'bun:sqlite';
 export const PROBE_OWNED_CONFIG_KEYS = new Set(['truenas_version', 'remedy_host_id', 'remedy_host_revision']);
 
 // Hide the bound NAS identity (#489). The System status endpoint serves sensor errors.
-export const UNSERVED_CONFIG_KEYS = new Set(['remedy_host_id', 'remedy_host_revision', 'probe_sensor_failures']);
+export const UNSERVED_CONFIG_KEYS = new Set([
+	'remedy_host_id',
+	'remedy_host_revision',
+	'probe_sensor_failures',
+	'capture_status',
+]);
 
 export function servedConfig(config: Record<string, string>): Record<string, string> {
 	return Object.fromEntries(Object.entries(config).filter(([key]) => !UNSERVED_CONFIG_KEYS.has(key)));

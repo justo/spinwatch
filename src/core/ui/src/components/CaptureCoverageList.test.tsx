@@ -1,0 +1,113 @@
+import { describe, expect, test } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import type { CaptureCoverage, CaptureStatus, PoolCaptureCoverage, StreamCoverage } from '@spinwatch/shared';
+import { CaptureCoverageList, captureSummary, poolCaptureState } from './CaptureCoverageList';
+
+const on: StreamCoverage = { covered: true, gap_seconds: 0 };
+const off: StreamCoverage = { covered: false, gap_seconds: 0 };
+
+function pool(name: string, streams: Partial<PoolCaptureCoverage['streams']> = {}): PoolCaptureCoverage {
+	return { pool: name, streams: { activity: on, reads: on, writers: on, ...streams } };
+}
+
+function coverage(overrides: Partial<CaptureCoverage> = {}): CaptureCoverage {
+	return {
+		status: { backend: 'ebpf', verdict: 'ok', missing_hooks: [], writer_tracing: 'on' },
+		recording: true,
+		window_seconds: 86_400,
+		pools: [pool('tank')],
+		...overrides,
+	};
+}
+
+describe('captureSummary', () => {
+	test('tells eBPF, limited hooks, file events and a fallback apart', () => {
+		expect(captureSummary(null)).toEqual({ tone: 'neutral', label: 'Not reported' });
+		expect(captureSummary({ backend: 'ebpf', verdict: 'ok', missing_hooks: [] }).label).toBe('eBPF');
+		expect(captureSummary({ backend: 'ebpf', verdict: 'partial', missing_hooks: ['mmap_write'] }).label).toBe(
+			'eBPF · limited hooks',
+		);
+		expect(captureSummary({ backend: 'fanotify', missing_hooks: [] })).toEqual({
+			tone: 'neutral',
+			label: 'File events',
+		});
+		expect(captureSummary({ backend: 'fanotify', verdict: 'failed', missing_hooks: [] })).toEqual({
+			tone: 'warn',
+			label: 'File events fallback',
+		});
+	});
+});
+
+describe('poolCaptureState', () => {
+	const status: CaptureStatus = { backend: 'ebpf', verdict: 'ok', missing_hooks: [], writer_tracing: 'on' };
+
+	test('is covered only when every expected stream is covered with no gaps', () => {
+		expect(poolCaptureState(pool('tank'), status).badge).toEqual({ tone: 'ok', label: 'Covered' });
+		expect(poolCaptureState(pool('tank', { reads: { covered: true, gap_seconds: 60 } }), status).badge.label).toBe(
+			'Recent gaps',
+		);
+		expect(poolCaptureState(pool('tank', { reads: off }), status).badge.label).toBe('Partly covered');
+		expect(poolCaptureState(pool('tank', { activity: off, reads: off, writers: off }), status).badge.label).toBe(
+			'Not covered',
+		);
+	});
+
+	test('does not count writers against a pool while enhanced tracing is off', () => {
+		const state = poolCaptureState(pool('tank', { writers: off }), { ...status, writer_tracing: 'off' });
+		expect(state.badge.label).toBe('Covered');
+		expect(state.streams.find(s => s.stream === 'writers')?.state.label).toBe('Off');
+	});
+});
+
+describe('CaptureCoverageList', () => {
+	test('shows each pool with its streams and the gap time behind a warning', () => {
+		render(
+			<CaptureCoverageList
+				coverage={coverage({
+					pools: [pool('tank', { reads: { covered: true, gap_seconds: 120 } }), pool('pool2', { activity: off })],
+				})}
+			/>,
+		);
+		expect(screen.getByText('tank')).toBeInTheDocument();
+		expect(screen.getByText('pool2')).toBeInTheDocument();
+		expect(screen.getByText('Recent gaps')).toBeInTheDocument();
+		expect(screen.getByText('Partly covered')).toBeInTheDocument();
+		expect(screen.getByText(/Uncovered in the last 24h:\s*reads 2m/)).toBeInTheDocument();
+	});
+
+	test('names hooks that did not attach', () => {
+		render(
+			<CaptureCoverageList
+				coverage={coverage({
+					status: {
+						backend: 'ebpf',
+						verdict: 'partial',
+						missing_hooks: ['mmap_write', 'symlink'],
+						writer_tracing: 'on',
+					},
+				})}
+			/>,
+		);
+		expect(screen.getByText(/Some kernel hooks did not attach \(mmap_write, symlink\)/)).toBeInTheDocument();
+	});
+
+	test('explains a fallback to file events and which streams are not captured', () => {
+		render(
+			<CaptureCoverageList
+				coverage={coverage({
+					status: { backend: 'fanotify', verdict: 'failed', reason: 'attach: example failure', missing_hooks: [] },
+					pools: [pool('tank', { activity: off, reads: off, writers: off })],
+				})}
+			/>,
+		);
+		expect(screen.getByText(/eBPF capture stopped \(attach: example failure\)/)).toBeInTheDocument();
+		expect(screen.getByText('File events', { selector: '.sw-badge' })).toBeInTheDocument();
+		expect(screen.getAllByText('Not captured')).toHaveLength(2);
+	});
+
+	test('says coverage is not recorded while continuous attribution is off', () => {
+		render(<CaptureCoverageList coverage={coverage({ recording: false })} />);
+		expect(screen.getByText(/Continuous attribution is off/)).toBeInTheDocument();
+		expect(screen.queryByText('tank')).not.toBeInTheDocument();
+	});
+});

@@ -3,6 +3,7 @@ import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { CompatCheckList, useProbeCompat } from '../components/ProbeDiagnostics';
 import { PoolAccessList, poolAccessSummary } from '../components/PoolAccessList';
+import { CaptureCoverageList, captureSummary } from '../components/CaptureCoverageList';
 import { useSystemInfo } from '../hooks/useSystemInfo';
 import { useDaemonStatus } from '../hooks/useDaemonStatus';
 import { fmtDatetime, useTimeFormat } from '../hooks/useTimeFormat';
@@ -69,6 +70,7 @@ export default function System() {
 	const report = useProbeCompat();
 	const poolsRequest = useRequest(api.getPoolMonitoring);
 	const configRequest = useRequest(api.getConfig);
+	const captureRequest = useRequest(api.getCaptureCoverage);
 	const info = host.data;
 	const daemon = poll.data;
 	const compat = report.data;
@@ -88,6 +90,9 @@ export default function System() {
 		compatTone = degraded ? 'warn' : 'ok';
 		compatLabel = degraded ? 'Degraded' : 'Compatible';
 	}
+
+	const capture = captureRequest.data;
+	const captureBadge = capture ? captureSummary(capture.status) : null;
 
 	const pools = daemon?.pool_access;
 	const poolSummary = pools ? poolAccessSummary(pools, monitoring) : null;
@@ -143,6 +148,19 @@ export default function System() {
 
 			<Card title="Probe sensors">
 				<SensorReport failures={daemon?.sensor_failures} />
+			</Card>
+
+			<Card title="Capture" meta={captureBadge && <Badge tone={captureBadge.tone}>{captureBadge.label}</Badge>}>
+				{captureRequest.error && (
+					<RequestError retry={captureRequest.retry} pending={captureRequest.pending} stale={!!capture}>
+						Could not load capture coverage.
+					</RequestError>
+				)}
+				{capture ? (
+					<CaptureCoverageList coverage={capture} />
+				) : (
+					!captureRequest.error && <div className="sw-sysempty">Loading…</div>
+				)}
 			</Card>
 
 			<Card title="Pool access" meta={poolSummary && <Badge tone={poolSummary.tone}>{poolSummary.label}</Badge>}>

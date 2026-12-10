@@ -52,6 +52,7 @@ import {
 import { upsertConfig } from '../../db/queries/config';
 import { pruneCaptureSpans } from '../../db/queries/captureSpans';
 import { recordCaptureBackend } from '../../db/queries/changeMarkers';
+import { stampCaptureStatus } from '../../db/queries/captureCoverage';
 import { stampProbeContact } from '../../db/queries/probeSensors';
 import { disabledPools } from '../../db/queries/poolMonitoring';
 import {
@@ -749,6 +750,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		if (!captureBackendStamped) {
 			recordCaptureBackend(db, backend, unixSeconds(new Date()));
 			captureBackendStamped = true;
+		}
+		try {
+			stampCaptureStatus(db, info);
+		} catch (e) {
+			log.warn('failed to stamp capture status', { err: errString(e) });
 		}
 
 		try {

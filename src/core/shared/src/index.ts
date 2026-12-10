@@ -18,3 +18,4 @@ export * from './drivePower';
 export * from './probeSensors';
 export * from './diagnostics';
 export * from './enhancedTracing';
+export * from './captureCoverage';
