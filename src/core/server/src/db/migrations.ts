@@ -566,6 +566,16 @@ export const migrations: Migration[] = [
 			}
 		},
 	},
+	{
+		id: 31,
+		name: 'requested enhanced tracing (#654)',
+		up(db) {
+			db.exec(`CREATE TABLE IF NOT EXISTS enhanced_tracing (
+				id INTEGER PRIMARY KEY CHECK (id = 1),
+				enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+			)`);
+		},
+	},
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations

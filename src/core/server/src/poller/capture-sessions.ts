@@ -121,18 +121,16 @@ export class CaptureSessions {
 				const key = txgKey(row.pool, row.txg);
 				const pending = this.txgs.get(key) ?? { lastMs: 0, writers: [] };
 				pending.lastMs = Math.max(pending.lastMs, row.last_ms);
-				const observed = observedSeconds(row, streamGaps(feed.gaps, ROW_STREAM[row.kind]!)).length > 0;
-				if (row.kind === 'txg_sync' && observed) pending.sync = row;
-				if (row.kind === 'txg_writer' && observed) pending.writers.push(row);
+				// A gap means rows may be missing; it never invalidates a writer whose TXG was verified.
+				if (row.kind === 'txg_writer') pending.writers.push(row);
+				else if (observedSeconds(row, streamGaps(feed.gaps, 'txg_syncs')).length > 0) pending.sync = row;
 				this.txgs.set(key, pending);
 			}
 		}
 		// A drop is reported by the drain that notices it, which can be after the rows it overlaps.
 		const syncGaps = streamGaps(feed.gaps, 'txg_syncs');
-		const writerGaps = streamGaps(feed.gaps, 'txg_writers');
 		for (const pending of this.txgs.values()) {
 			if (pending.sync && observedSeconds(pending.sync, syncGaps).length === 0) pending.sync = undefined;
-			pending.writers = pending.writers.filter(row => observedSeconds(row, writerGaps).length > 0);
 		}
 		const syncs = [...this.txgs.values()].flatMap(p => (p.sync && p.writers.length > 0 && !p.wrote ? [p.sync] : []));
 		try {

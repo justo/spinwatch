@@ -191,14 +191,16 @@ type spinwatchRecordTypes struct {
 		LastNs  uint64
 	}
 	ZplCall struct {
-		_           structs.HostLayout
-		StartNs     uint64
-		DatasetId   uint32
-		Hook        uint32
-		FirstTxg    uint64
-		TxgSpan     uint32
-		TxgOverflow uint32
-		TxgCommits  [64]uint32
+		_                structs.HostLayout
+		StartNs          uint64
+		DatasetId        uint32
+		Hook             uint32
+		FirstTxg         uint64
+		TxgSpan          uint32
+		TxgOverflow      uint32
+		WriterGeneration uint32
+		TxgCommits       [64]uint32
+		_                [4]byte
 	}
 	Hook uint32
 	Op   uint32
@@ -222,14 +224,16 @@ type spinwatchTxgWriterKey struct {
 }
 
 type spinwatchZplCall struct {
-	_           structs.HostLayout
-	StartNs     uint64
-	DatasetId   uint32
-	Hook        uint32
-	FirstTxg    uint64
-	TxgSpan     uint32
-	TxgOverflow uint32
-	TxgCommits  [64]uint32
+	_                structs.HostLayout
+	StartNs          uint64
+	DatasetId        uint32
+	Hook             uint32
+	FirstTxg         uint64
+	TxgSpan          uint32
+	TxgOverflow      uint32
+	WriterGeneration uint32
+	TxgCommits       [64]uint32
+	_                [4]byte
 }
 
 // Names of all BPF objects in the ELF.
@@ -247,6 +251,7 @@ const (
 	spinwatchMapTxgWriters          = "txg_writers"
 	spinwatchMapWatchedDatasets     = "watched_datasets"
 	spinwatchMapWatchedPools        = "watched_pools"
+	spinwatchMapWriterControl       = "writer_control"
 	spinwatchMapZplCalls            = "zpl_calls"
 	spinwatchProgDmuTxCommit        = "dmu_tx_commit"
 	spinwatchProgSchedProcessExec   = "sched_process_exec"
@@ -274,7 +279,6 @@ const (
 	spinwatchProgZplUnlink          = "zpl_unlink"
 	spinwatchProgZplUnlinkReturn    = "zpl_unlink_return"
 	spinwatchVarCountBytes          = "count_bytes"
-	spinwatchVarCountTxgWriters     = "count_txg_writers"
 	spinwatchVarRecordTypes         = "record_types"
 )
 
@@ -362,6 +366,7 @@ type spinwatchMapSpecs struct {
 	TxgWriters      *ebpf.MapSpec `ebpf:"txg_writers"`
 	WatchedDatasets *ebpf.MapSpec `ebpf:"watched_datasets"`
 	WatchedPools    *ebpf.MapSpec `ebpf:"watched_pools"`
+	WriterControl   *ebpf.MapSpec `ebpf:"writer_control"`
 	ZplCalls        *ebpf.MapSpec `ebpf:"zpl_calls"`
 }
 
@@ -369,9 +374,8 @@ type spinwatchMapSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type spinwatchVariableSpecs struct {
-	CountBytes      *ebpf.VariableSpec `ebpf:"count_bytes"`
-	CountTxgWriters *ebpf.VariableSpec `ebpf:"count_txg_writers"`
-	RecordTypes     *ebpf.VariableSpec `ebpf:"record_types"`
+	CountBytes  *ebpf.VariableSpec `ebpf:"count_bytes"`
+	RecordTypes *ebpf.VariableSpec `ebpf:"record_types"`
 }
 
 // spinwatchObjects contains all objects after they have been loaded into the kernel.
@@ -405,6 +409,7 @@ type spinwatchMaps struct {
 	TxgWriters      *ebpf.Map `ebpf:"txg_writers"`
 	WatchedDatasets *ebpf.Map `ebpf:"watched_datasets"`
 	WatchedPools    *ebpf.Map `ebpf:"watched_pools"`
+	WriterControl   *ebpf.Map `ebpf:"writer_control"`
 	ZplCalls        *ebpf.Map `ebpf:"zpl_calls"`
 }
 
@@ -421,6 +426,7 @@ func (m *spinwatchMaps) Close() error {
 		m.TxgWriters,
 		m.WatchedDatasets,
 		m.WatchedPools,
+		m.WriterControl,
 		m.ZplCalls,
 	)
 }
@@ -429,9 +435,8 @@ func (m *spinwatchMaps) Close() error {
 //
 // It can be passed to loadSpinwatchObjects or ebpf.CollectionSpec.LoadAndAssign.
 type spinwatchVariables struct {
-	CountBytes      *ebpf.Variable `ebpf:"count_bytes"`
-	CountTxgWriters *ebpf.Variable `ebpf:"count_txg_writers"`
-	RecordTypes     *ebpf.Variable `ebpf:"record_types"`
+	CountBytes  *ebpf.Variable `ebpf:"count_bytes"`
+	RecordTypes *ebpf.Variable `ebpf:"record_types"`
 }
 
 // spinwatchPrograms contains all programs after they have been loaded into the kernel.

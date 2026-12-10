@@ -276,6 +276,16 @@ type Exec struct {
 	First, Last   time.Time
 }
 
+type WriterState string
+
+const (
+	WriterOff         WriterState = "off"
+	WriterOn          WriterState = "on"
+	WriterUnsupported WriterState = "unsupported"
+	WriterFailed      WriterState = "failed"
+	WriterPartial     WriterState = "partial"
+)
+
 // Snapshot is what one Drain returns. Times are wall-clock, converted from the kernel's
 // CLOCK_MONOTONIC through one anchor taken at the drain.
 type Snapshot struct {
@@ -297,6 +307,10 @@ type Snapshot struct {
 	// Errors holds a stream whose swap was deferred (rows wait for the next drain), whose rows
 	// could not all be read (lost; the count is unknown), or whose loss counters were unreadable.
 	Errors map[Stream]error
+
+	WriterCalibrated             map[string]bool
+	WriterLossFrom, WriterLossTo time.Time // writer rows possibly lost, reaching back to the last watermark
+	WritersSettled               time.Time // writer rows are complete for TXGs whose sync began by then, outside gaps
 
 	HookCalls map[Hook]uint64 // since the previous drain, before filtering
 	DevSample Dev             // last s_dev any ZPL hook read; see DevCheck

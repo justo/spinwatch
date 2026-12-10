@@ -76,7 +76,7 @@ func (s *Sensor) Run(ctx context.Context) error {
 }
 
 func (s *Sensor) sample() {
-	now := time.Now()
+	wall, mono := sampleClock()
 	pools := s.poolsFn()
 	if s.atStart == nil && len(pools) > 0 {
 		s.atStart = map[string]bool{}
@@ -92,7 +92,10 @@ func (s *Sensor) sample() {
 		}
 		rows := parseTxgs(data)
 		if offset, ok := s.rawToMono(); ok {
-			s.ledger.Record(pool, rows, now, offset)
+			for i := range rows {
+				rows[i].BirthMS = birthMillis(wall, mono, rows[i].Birth, offset)
+			}
+			s.ledger.Record(pool, rows, wall, offset)
 		}
 		last, seen := s.lastBirth[pool]
 		if !seen && s.atStart[pool] {
@@ -112,7 +115,7 @@ func (s *Sensor) sample() {
 				Txg:      row.Txg,
 				Ndirty:   row.Ndirty,
 				Nwritten: row.Nwritten,
-				At:       now,
+				At:       wall,
 			})
 			s.log.Debug("txg sync sampled", "pool", pool, "txg", row.Txg, "ndirty", row.Ndirty, "nwritten", row.Nwritten)
 		}
@@ -147,4 +150,14 @@ func readTxgs(pool string) (string, error) {
 		return "", err
 	}
 	return string(raw), nil
+}
+
+// birthMillis dates a kstat birth (CLOCK_MONOTONIC_RAW) on the wall clock through CLOCK_MONOTONIC at mono.
+// UNVALIDATED(#649): Shares the sync-window clock assumption; a wrong birth lets writer coverage cross a TXG boundary.
+func birthMillis(wall time.Time, mono, birth uint64, rawToMono int64) int64 {
+	born := int64(birth) + rawToMono
+	if birth == 0 || born <= 0 || uint64(born) > mono {
+		return 0
+	}
+	return wall.Add(-time.Duration(int64(mono) - born)).UnixMilli()
 }

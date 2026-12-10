@@ -86,7 +86,6 @@ func main() {
 	})
 	ioCapture := iocapture.New(iocapture.Config{
 		Requested:       ebpfRequested,
-		TxgWriters:      os.Getenv("SPINWATCH_EBPF_TXG_WRITERS") == "1",
 		PreflightFailed: !report.OK,
 		Topology: func() (map[string]iocapture.Rotation, bool) {
 			pools, current := discovered.CurrentPools()

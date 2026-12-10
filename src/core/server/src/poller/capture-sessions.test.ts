@@ -145,12 +145,12 @@ test('physical sessions take each gap at the stream and time it was observed', a
 	}
 	expect(await names([gap(108, 'txg_writers'), gap(108, 'disk_reads')])).toEqual(all);
 	expect(await names([gap(101, 'disk_reads')])).toEqual([['writer', 108]]);
-	expect(await names([gap(103, 'txg_writers')])).toEqual([['miss', 101]]);
+	expect(await names([gap(103, 'txg_writers')])).toEqual(all);
 	expect(await names([gap(103, 'txg_syncs')])).toEqual(all);
 	expect(await names([gap(108, 'txg_syncs')])).toEqual([['miss', 101]]);
-	expect(await names([gap(103)])).toEqual([['miss', 101]]);
+	expect(await names([gap(103)])).toEqual(all);
 	expect(await names([gap(108, 'future_stream')])).toEqual([['miss', 101]]);
-	expect(await names([gap(101), gap(103)])).toEqual([]);
+	expect(await names([gap(101), gap(103)])).toEqual([['writer', 108]]);
 });
 
 test('a gap reported by a later drain still withholds a writer waiting for its txg sample', async () => {
@@ -172,7 +172,8 @@ test('a gap reported by a later drain still withholds a writer waiting for its t
 	};
 	expect(await credited([])).toBe(1);
 	expect(await credited([gap(103, 'activity')])).toBe(1);
-	expect(await credited([gap(103, 'txg_writers')])).toBe(0);
+	expect(await credited([gap(103, 'txg_writers')])).toBe(1);
+	expect(await credited([gap(103)])).toBe(1);
 	expect(await credited([gap(108, 'txg_syncs')])).toBe(0);
 	expect(await credited([gap(108)])).toBe(0);
 });

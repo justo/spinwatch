@@ -330,6 +330,7 @@ func (s *Server) registerRoutes(register func(string, func(http.ResponseWriter, 
 	register("GET /smb/sessions", s.gated(s.handleSMB))
 	register("POST /sleep", s.gated(s.handleSleep))
 	register("POST /loglevel", s.handleLogLevel)
+	register("POST /enhanced-tracing", s.handleEnhancedTracing)
 	register("GET /platform/attachments", s.gated(s.handleAttachments))
 	register("GET /platform/schedules", s.gated(s.handleSchedules))
 	register("GET /platform/jobs", s.gated(s.handleJobs))

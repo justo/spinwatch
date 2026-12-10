@@ -269,14 +269,18 @@ A snapshot also carries `HookCalls` (per hook, since the last drain),
 
 ## Optional units
 
-`bytes` and `txg_writers` are switched separately with `Config.Bytes` and
-`Config.TxgWriters`. Both default to off. Their hooks come in two parts. The read/write return
-probes serve both units. `dmu_tx_commit` and the metadata return probes serve
-`txg_writers` only. A unit is on only when all of its parts load and attach,
-and a part is loaded only when a unit that is switched on needs it. Each unit
-can be turned off as a whole. At load, a `const volatile` switch removes its
-code paths through the verifier. At runtime its links are closed (a part the
-other unit still uses stays) and its stream disappears from the snapshot.
+Both optional units default to off. `Config.Bytes` enables the completed-byte
+experiment when loading. Settings enables TXG writers at runtime on the active
+eBPF collector. The loader attaches the writer hooks before opening the gate and
+closes it before detaching and draining them. Read and write returns are shared
+when both units run. A generation in the stash prevents a call opened in one
+writer interval from producing a writer row in another.
+
+A writer row is emitted when its call returns, which can be after its TXG starts
+syncing. Each drain reads the stash before the swap and reports `WritersSettled`:
+just before the oldest open call that has committed into a TXG, or the read time.
+Writer drops, drain errors and detach report a writer gap from the previous
+watermark, since any call they could have lost started after it.
 
 - **bytes.** A read or write that returns a positive count adds it to the
   `bytes` stream. A short read counts the bytes it returned. An error or EOF

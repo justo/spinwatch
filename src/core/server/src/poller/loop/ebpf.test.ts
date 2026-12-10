@@ -4,12 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, openMemoryDb, registerDisk } from '../../db';
 import { importDatabase } from '../../db/maintenance';
+import { setRequestedTracing } from '../../db/queries/enhancedTracing';
 import { listAttributions, listWakeEvents } from '../../db/queries/events';
 import { EventStream } from '../../stream';
 import type { Drive, IoCaptureRow, ProbeClient, ProbeInfo, TxgSyncStamp } from '../probe-client';
 import { startPoller } from './index';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
+type AttributionRow = { source: string; process_name: string; is_primary: number; relation: string | null };
+const attributions = (db: ReturnType<typeof openMemoryDb>) => listAttributions(db, 1) as AttributionRow[];
 const wait = async (until: () => boolean) => {
 	const deadline = performance.now() + 2_000;
 	while (!until() && performance.now() < deadline) await Bun.sleep(5);
@@ -19,16 +22,30 @@ const wait = async (until: () => boolean) => {
 function replay(
 	backend: ProbeInfo['capture'],
 	checked: boolean,
-	mode: 'immediate' | 'drain' | 'kstat' | 'idle' | 'missing' = 'immediate',
+	mode:
+		| 'immediate'
+		| 'drain'
+		| 'kstat'
+		| 'idle'
+		| 'missing'
+		| 'writers'
+		| 'slow-writers'
+		| 'legacy-writers' = 'immediate',
 	beforeQuery?: (call: number) => Promise<void>,
 ) {
 	const db = openMemoryDb();
+	const settledFrom = mode === 'writers' ? 2 : mode === 'slow-writers' ? 3 : null;
+	const writerReplay = settledFrom !== null || mode === 'legacy-writers';
+	if (settledFrom !== null) setRequestedTracing(db, true);
 	const stream = new EventStream();
 	const events: { type: string; data: unknown }[] = [];
 	stream.subscribe((type, data) => events.push({ type, data }));
 	const base = Math.floor(Date.now() / 1_000) * 1_000 - 10_000;
+	type Bounds = { from: number; to: number };
+	const args: { from: number; to: number; writers?: Bounds }[] = [];
 	const calls = {
 		query: [] as number[],
+		args,
 		legacy: 0,
 		txgs: 0,
 		outcomes: [] as [string, TxgSyncStamp[]][],
@@ -68,7 +85,7 @@ function replay(
 			proc: process,
 		},
 	];
-	if (mode === 'kstat' || mode === 'idle')
+	if (mode === 'kstat' || mode === 'idle' || writerReplay)
 		rows.push({
 			kind: 'txg_sync',
 			pool: 'tank',
@@ -77,6 +94,22 @@ function replay(
 			first_ms: base + 2_900,
 			last_ms: base + 2_900,
 		});
+	if (writerReplay) {
+		for (const [comm, offset] of [
+			['early-writer', 1_800],
+			['late-writer', 3_350],
+		] as const) {
+			rows.push({
+				kind: 'txg_writer',
+				pool: 'tank',
+				txg: 41,
+				verified: true,
+				first_ms: base + offset,
+				last_ms: base + offset,
+				proc: { ...process, comm },
+			});
+		}
+	}
 	const df = (n: number, device: string, stagger: number): Drive => ({
 		device,
 		pool: 'tank',
@@ -90,6 +123,7 @@ function replay(
 		describe: () => 'replay',
 		info: async () => ({
 			capture: backend,
+			enhanced_tracing: settledFrom !== null ? { requested: true, state: 'on', since_ms: base } : undefined,
 			watch_paths: ['/mnt/tank'],
 			mount_table: { '/mnt/tank': 'tank' },
 			platform: { state: 'disabled' },
@@ -113,7 +147,7 @@ function replay(
 			const write = { pool, txg: 41, ndirty: 32, nwritten: 64, at: new Date(base + 3_000).toISOString() };
 			return {
 				pool,
-				written: mode === 'kstat' && answered ? [write] : [],
+				written: (mode === 'kstat' && answered) || writerReplay ? [{ ...write, birth_ms: base + 1_700 }] : [],
 				idle: mode === 'idle' && answered ? [41] : [],
 			};
 		},
@@ -123,11 +157,21 @@ function replay(
 			calls.legacy++;
 			return [{ process: 'fanotify-reader', pid: 10, path: '/mnt/tank/a', at: new Date().toISOString(), op: 'read' }];
 		},
-		ioQuery: async (_from: number, to: number) => {
+		ioQuery: async (from: number, to: number, _signal: AbortSignal, writers?: Bounds) => {
 			calls.query.push(to);
-			await beforeQuery?.(calls.query.length);
+			args.push({ from, to, ...(writers ? { writers } : {}) });
+			const n = calls.query.length;
+			await beforeQuery?.(n);
+			const settled = settledFrom !== null && n >= settledFrom;
 			return {
-				rows,
+				rows: writerReplay
+					? rows.filter(row => {
+							if (row.proc?.comm === 'late-writer' && settledFrom !== null && !settled) return false;
+							const bounds = row.kind === 'txg_writer' && writers ? writers : { from, to };
+							return row.last_ms >= bounds.from && row.first_ms <= bounds.to;
+						})
+					: rows,
+				...(settledFrom !== null ? { writers_settled_ms: base + (settled ? 5_000 : 2_850) } : {}),
 				from_ms: base,
 				through_ms: mode === 'drain' && calls.query.length === 1 ? base + 3_150 : base + 5_000,
 				next_seq: rows.length,
@@ -142,7 +186,8 @@ function replay(
 		},
 	} as unknown as ProbeClient;
 	const poller = startPoller({ db, probe, stream, intervalOverrideSeconds: 0.03, log: silent });
-	return { db, poller, events, base, calls, wake: () => listWakeEvents(db, {})[0] };
+	const wake = () => listWakeEvents(db, {})[0] as { id: number; woken_at: number } | undefined;
+	return { db, poller, events, base, calls, wake };
 }
 
 test('a drive that disappears closes its awake observation before reappearing', async () => {
@@ -240,6 +285,91 @@ for (const mode of ['drain', 'kstat', 'idle'] as const) {
 		}
 	});
 }
+
+for (const mode of ['writers', 'slow-writers', 'legacy-writers'] as const) {
+	test(`a ${mode} probe revisits the same confirmed flush and adds a writer that returned late`, async () => {
+		const fixture = replay({ backend: 'ebpf', txg_writers: true }, true, mode);
+		const summary = () => attributions(fixture.db).map(a => [a.source, a.process_name, a.is_primary]);
+		try {
+			await fixture.poller.started;
+			await wait(() => fixture.events.some(e => e.type === 'wake'));
+			const initial = fixture.wake();
+			expect(initial).toMatchObject({ id: 1, attribution_status: 'confirmed', attribution_source: 'txg' });
+			expect(summary()[0]).toEqual(['txg', 'ZFS txg sync', 1]);
+			expect(summary().slice(1).sort()).toEqual([
+				['txg_writer', 'early-writer', 0],
+				['zfs', 'ZFS scrub', 0],
+			]);
+
+			await wait(() => fixture.events.some(e => e.type === 'wake-attribution'));
+			const drives = fixture.calls.drives;
+			await wait(() => fixture.calls.drives >= drives + 3);
+			expect(fixture.wake()).toMatchObject({ id: 1, woken_at: initial!.woken_at, attribution_status: 'confirmed' });
+			const attrs = attributions(fixture.db);
+			expect(attrs.filter(a => a.is_primary)).toHaveLength(1);
+			expect(attrs.find(a => a.source === 'txg')).toMatchObject({ relation: 'flush', is_primary: 0 });
+			const writers = attrs.filter(a => a.source === 'txg_writer');
+			expect(writers.map(a => a.process_name).sort()).toEqual(['early-writer', 'late-writer']);
+			expect(writers.map(a => [a.is_primary, a.relation]).sort()).toEqual([
+				[0, 'tie'],
+				[1, null],
+			]);
+			expect(attrs.filter(a => a.source === 'zfs')).toHaveLength(1);
+			expect(fixture.db.query('SELECT COUNT(*) AS n FROM wake_smb_samples WHERE wake_event_id = 1').get()).toEqual({
+				n: 1,
+			});
+			expect(fixture.events.filter(e => e.type === 'wake')).toHaveLength(1);
+			expect(fixture.events.filter(e => e.type === 'wake-attribution')).toHaveLength(1);
+
+			const { base } = fixture;
+			const bracket = { from: base + 2_200, to: base + 3_200 };
+			const queries = fixture.calls.args;
+			expect(queries).toHaveLength(mode === 'slow-writers' ? 3 : 2);
+			if (mode === 'legacy-writers') {
+				expect(queries).toEqual([
+					{ from: bracket.from - 300_000, to: bracket.to },
+					{ from: bracket.from - 300_000, to: bracket.to + 300_000 },
+				]);
+			} else {
+				for (const query of queries) {
+					expect(query).toMatchObject({ ...bracket, writers: { from: bracket.from - 300_000 } });
+					expect(query.writers!.to).toBeGreaterThanOrEqual(base + 10_000);
+				}
+			}
+		} finally {
+			await fixture.poller.stop();
+			fixture.db.close();
+		}
+	});
+}
+
+test('a writer revisit dequeued before a restore never updates or requeues the restored wake', async () => {
+	let release = () => {};
+	const held = new Promise<void>(resolve => {
+		release = resolve;
+	});
+	const fixture = replay({ backend: 'ebpf', txg_writers: true }, true, 'slow-writers', async call => {
+		if (call === 2) await held;
+	});
+	try {
+		await fixture.poller.started;
+		await wait(() => fixture.calls.query.length === 2);
+		const restored = fixture.wake();
+		const attrs = listAttributions(fixture.db, 1);
+		fixture.poller.renewSession();
+		release();
+		const drives = fixture.calls.drives;
+		await wait(() => fixture.calls.drives >= drives + 3);
+		expect(fixture.calls.query).toHaveLength(2);
+		expect(fixture.wake()).toEqual(restored);
+		expect(listAttributions(fixture.db, 1)).toEqual(attrs);
+		expect(fixture.events.filter(e => e.type === 'wake-attribution')).toEqual([]);
+	} finally {
+		release();
+		await fixture.poller.stop();
+		fixture.db.close();
+	}
+});
 
 test('a wake retry dequeued before a restore never updates the restored wake', async () => {
 	let release = () => {};

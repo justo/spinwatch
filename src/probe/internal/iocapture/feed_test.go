@@ -144,7 +144,7 @@ func TestFeedGapCapForgetsTheEarliestEndingGaps(t *testing.T) {
 
 func TestFeedGapCapKeepsCoverageBehindALongRunningGap(t *testing.T) {
 	b := newFeed(2, time.UnixMilli(1000))
-	gaps := []Gap{{FromMS: 1001, ToMS: 9000, Stream: ebpf.StreamTxgWriters}}
+	gaps := []Gap{{FromMS: 1001, ToMS: 9000, Stream: ebpf.StreamExecs}}
 	for i := range gapCapacity + 1 {
 		at := int64(1010 + 2*i)
 		gaps = append(gaps, Gap{FromMS: at, ToMS: at, Stream: ebpf.StreamBytes})
@@ -152,7 +152,7 @@ func TestFeedGapCapKeepsCoverageBehindALongRunningGap(t *testing.T) {
 	b.record(nil, 1001, 9000, 0, gaps, 0, false)
 	got := b.read(0, nil, 0, nil)
 	if got.FromMS != 1013 || len(got.Gaps) != gapCapacity ||
-		got.Gaps[0] != (Gap{FromMS: 1013, ToMS: 9000, Stream: ebpf.StreamTxgWriters}) {
+		got.Gaps[0] != (Gap{FromMS: 1013, ToMS: 9000, Stream: ebpf.StreamExecs}) {
 		t.Fatalf("retained from = %d, gaps = %d, first = %+v", got.FromMS, len(got.Gaps), got.Gaps[0])
 	}
 }
@@ -167,5 +167,66 @@ func TestFeedGapJSONOmitsGlobalScope(t *testing.T) {
 	}
 	if got, want := string(encoded), `[{"from_ms":1010,"to_ms":1020},{"from_ms":1011,"to_ms":1018,"stream":"disk_reads"}]`; got != want {
 		t.Errorf("gap JSON = %s, want %s", got, want)
+	}
+}
+
+func TestWriterQueryWindowDoesNotWidenBaselineRows(t *testing.T) {
+	b := newFeed(10, time.UnixMilli(100))
+	b.record([]Row{
+		{Kind: "txg_writer", Pool: "tank", FirstMS: 150, LastMS: 150},
+		{Kind: "disk_read", Pool: "tank", FirstMS: 150, LastMS: 150},
+		{Kind: "disk_read", Pool: "tank", FirstMS: 210, LastMS: 210},
+	}, 100, 220, 100, nil, 0, false)
+	feed := b.read(0, &Gap{FromMS: 200, ToMS: 220}, 100, nil, Gap{FromMS: 100, ToMS: 220})
+	if len(feed.Rows) != 2 || feed.Rows[0].Kind != "txg_writer" || feed.Rows[1].FirstMS != 210 {
+		t.Fatalf("rows = %+v", feed.Rows)
+	}
+}
+
+func TestWriterEvictionKeepsBaselineCoverageAndCursor(t *testing.T) {
+	b := newFeed(2, time.UnixMilli(1000))
+	seed := b.next
+	b.record([]Row{
+		{Kind: "disk_read", Pool: "tank", FirstMS: 1010, LastMS: 1010},
+		{Kind: "txg_writer", Pool: "tank", Txg: 41, FirstMS: 1020, LastMS: 1020},
+	}, 1005, 1025, 0, nil, 0, false)
+	cursor := b.read(0, nil, 0, nil).NextSeq
+	b.record([]Row{
+		{Kind: "txg_writer", Pool: "tank", Txg: 42, FirstMS: 1030, LastMS: 1030},
+		{Kind: "txg_writer", Pool: "pool2", Txg: 7, FirstMS: 1040, LastMS: 1040},
+		{Kind: "disk_read", Pool: "tank", FirstMS: 1050, LastMS: 1050},
+	}, 1005, 1055, 0, nil, 0, false)
+
+	wantGaps := []Gap{{FromMS: 1005, ToMS: 1020, Stream: ebpf.StreamTxgWriters}}
+	for _, since := range []uint64{seed, cursor} {
+		got := b.read(since, nil, 0, nil)
+		var times []int64
+		for _, row := range got.Rows {
+			times = append(times, row.FirstMS)
+		}
+		want := []int64{1030, 1040, 1050}
+		if since == seed {
+			want = append([]int64{1010}, want...)
+		}
+		if got.CursorReset || got.FromMS != 1005 || got.ThroughMS != 1055 || got.Dropped != 1 ||
+			!reflect.DeepEqual(times, want) || !reflect.DeepEqual(got.Gaps, wantGaps) {
+			t.Fatalf("since %d: rows %v, feed %+v", since-seed, times, got)
+		}
+	}
+}
+
+func TestForgottenWriterGapsLeaveBaselineCoverage(t *testing.T) {
+	b := newFeed(2, time.UnixMilli(1000))
+	var gaps []Gap
+	for i := range gapCapacity + 1 {
+		at := int64(1010 + 2*i)
+		gaps = append(gaps, Gap{FromMS: at, ToMS: at, Stream: ebpf.StreamTxgWriters})
+	}
+	b.record(nil, 1001, 9000, 0, gaps, 0, false)
+	got := b.read(0, nil, 0, nil)
+	if got.FromMS != 1001 || len(got.Gaps) != gapCapacity+1 ||
+		got.Gaps[0] != (Gap{FromMS: 1001, ToMS: 1010, Stream: ebpf.StreamTxgWriters}) ||
+		got.Gaps[1] != (Gap{FromMS: 1012, ToMS: 1012, Stream: ebpf.StreamTxgWriters}) {
+		t.Fatalf("retained from = %d, gaps = %d, first = %+v", got.FromMS, len(got.Gaps), got.Gaps[:2])
 	}
 }

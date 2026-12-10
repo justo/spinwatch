@@ -15,11 +15,21 @@ func (s *Server) handleIOQuery(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid from or to: expected ordered Unix milliseconds", http.StatusBadRequest)
 		return
 	}
+	var writerBounds []iocapture.Gap
+	if query.Has("writer_from") || query.Has("writer_to") {
+		writerFrom, fromErr := strconv.ParseUint(query.Get("writer_from"), 10, 53)
+		writerTo, toErr := strconv.ParseUint(query.Get("writer_to"), 10, 53)
+		if fromErr != nil || toErr != nil || writerFrom > writerTo {
+			http.Error(w, "invalid writer_from or writer_to: expected ordered Unix milliseconds", http.StatusBadRequest)
+			return
+		}
+		writerBounds = append(writerBounds, iocapture.Gap{FromMS: int64(writerFrom), ToMS: int64(writerTo)})
+	}
 	if s.ioCapture == nil {
 		writeJSON(w, emptyIOFeed())
 		return
 	}
-	writeJSON(w, s.ioCapture.Query(int64(from), int64(to)))
+	writeJSON(w, s.ioCapture.Query(int64(from), int64(to), writerBounds...))
 }
 
 func (s *Server) handleIODrain(w http.ResponseWriter, r *http.Request) {
@@ -41,4 +51,21 @@ func (s *Server) handleIODrain(w http.ResponseWriter, r *http.Request) {
 
 func emptyIOFeed() iocapture.Feed {
 	return iocapture.Feed{Rows: []iocapture.Row{}, Gaps: []iocapture.Gap{}}
+}
+
+func (s *Server) handleEnhancedTracing(w http.ResponseWriter, r *http.Request) {
+	if s.ioCapture == nil {
+		http.NotFound(w, r)
+		return
+	}
+	switch r.URL.Query().Get("enabled") {
+	case "true":
+		s.ioCapture.SetEnhancedTracing(true)
+	case "false":
+		s.ioCapture.SetEnhancedTracing(false)
+	default:
+		http.Error(w, "enabled must be true or false", http.StatusBadRequest)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

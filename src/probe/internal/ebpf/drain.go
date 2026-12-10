@@ -104,11 +104,10 @@ type collector struct {
 func (c *collector) drain() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.drainLocked()
+	return c.drainLocked(readAnchor(c.mono, c.now))
 }
 
-func (c *collector) drainLocked() Snapshot {
-	at := readAnchor(c.mono, c.now)
+func (c *collector) drainLocked(at anchor) Snapshot {
 	snap := Snapshot{
 		At:      at.wall,
 		Through: map[Stream]time.Time{},
