@@ -82,6 +82,7 @@ Whatever its access, **no token** reaches these. They need a signed-in browser:
 - database export, import and reset (`/api/maintenance/*`)
 - the TrueNAS read key (`PUT`/`DELETE /api/platform/credential`)
 - the remedy write key, apply and undo (any write under `/api/remedies/`)
+- turning enhanced eBPF tracing on or off (`PUT`/`DELETE /api/enhanced-tracing`)
 
 A refused request is **403** with the reason. The rule is one function,
 `tokenRefusal` in `src/core/server/src/auth/index.ts`, applied by the auth
