@@ -13,7 +13,7 @@ export const zpool: Program = {
 		{
 			id: 'comm',
 			process: 'zpool',
-			verifiedIn: ['TS-25.10.7', 'TS-27.0.0-RC.1'],
+			verifiedIn: ['TS-25.10.7', 'TS-27.0.0-RC.1', 'TS-27.0.0'],
 			source: ['https://github.com/truenas/zfs/blob/TS-25.10.7/cmd/zpool/Makefile.am#L8'],
 		},
 	],

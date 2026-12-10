@@ -79,7 +79,7 @@ func (s *Supervisor) TaggedEntries(ctx context.Context, prefix string) (TaggedEn
 	}
 	var out TaggedEntries
 
-	// `version` is the bare release, `25.10.7` or `27.0.0-RC.1` (testdata/midclt/system-info-*).
+	// `version` is the bare release, `25.10.7` or `27.0.0`, `27.0.0-RC.1` on the RC (testdata/midclt/system-info-*).
 	var info struct {
 		Version string `json:"version"`
 	}

@@ -40,11 +40,11 @@ export const rsync: Program = {
 		{
 			id: 'any',
 			process: 'rsync',
-			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.5', 'TS-27.0.0-RC.1'],
+			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.5', 'TS-27.0.0-RC.1', 'TS-27.0.0'],
 			source: [
 				'https://github.com/truenas/middleware/blob/TS-25.04.2.6/src/middlewared/middlewared/plugins/rsync.py#L556',
 				'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/middlewared/plugins/rsync.py#L437',
-				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/plugins/rsync.py#L496-L500',
+				'https://github.com/truenas/middleware/blob/TS-27.0.0/src/middlewared/middlewared/plugins/rsync.py#L497-L501',
 			],
 		},
 	],

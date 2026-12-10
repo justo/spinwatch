@@ -14,11 +14,11 @@ export const cron: Program = {
 			id: 'service',
 			process: 'cron',
 			cgroupPath: '/system.slice/cron.service',
-			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.7', 'TS-27.0.0-RC.1'],
+			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.7', 'TS-27.0.0-RC.1', 'TS-27.0.0'],
 			source: [
 				'https://github.com/truenas/middleware/blob/TS-25.04.2.6/src/middlewared/middlewared/etc_files/cron.d/middlewared.mako#L12-L21',
 				'https://github.com/truenas/middleware/blob/TS-25.10.7/src/middlewared/middlewared/etc_files/cron.d/middlewared.mako#L12-L21',
-				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/etc_files/cron.d/middlewared.mako#L12-L21',
+				'https://github.com/truenas/middleware/blob/TS-27.0.0/src/middlewared/middlewared/etc_files/cron.d/middlewared.mako#L12-L21',
 			],
 		},
 	],
