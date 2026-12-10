@@ -161,6 +161,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		cursor = 0;
 		lastThroughMs = 0;
 		captureSessions = new CaptureSessions();
+		opts.captureFeed?.reset();
 	};
 
 	const schedule = (ms: number) => {

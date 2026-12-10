@@ -265,7 +265,8 @@ probe serves wall time and no monotonic value leaves the package. Rows come
 out sorted by first time.
 
 A snapshot also carries `HookCalls` (per hook, since the last drain),
-`Dropped` with its window (see [Loss](#loss)) and `DevSample`.
+`Dropped` with its window (see [Loss](#loss)), `Drops` (the same losses by
+reason, which the Debug page shows) and `DevSample`.
 
 ## Optional units
 

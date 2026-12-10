@@ -1,6 +1,6 @@
 import type { CaptureDrainSummary, CaptureFeedConsumer, CaptureHealthEvent } from '@spinwatch/shared';
 import type { ProbeClient } from './poller/probe-client';
-import { errString } from './log';
+import { errString, log } from './log';
 
 const POLL_MS = 1_000;
 // The probe's ring: about ten minutes of one-second drains.
@@ -14,6 +14,11 @@ export class CaptureFeedStats {
 
 	record(cursor: number, rows: number, at = Date.now()) {
 		this.last = { at, cursor, rows };
+	}
+
+	// The sampler's cursor means nothing once it finalizes: lag would compare two different feeds.
+	reset() {
+		this.last = null;
 	}
 
 	consumer(probeNextSeq: number | null): CaptureFeedConsumer {
@@ -88,7 +93,15 @@ export class CaptureHealthHub {
 			this.latest = { state: 'unreachable', reason: errString(e), hooks: [] };
 			event = { ...this.latest, reset, summaries: reset ? this.summaries : [], core: this.core() };
 		}
-		for (const sub of this.subs) sub('health', event);
-		this.timer = setTimeout(() => void this.poll(generation, signal), this.pollMs);
+		for (const sub of this.subs) {
+			try {
+				sub('health', event);
+			} catch (e) {
+				log.warn('capture health subscriber failed', { err: errString(e) });
+			}
+		}
+		if (generation === this.generation) {
+			this.timer = setTimeout(() => void this.poll(generation, signal), this.pollMs);
+		}
 	}
 }

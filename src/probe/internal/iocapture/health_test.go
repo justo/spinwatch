@@ -107,8 +107,13 @@ func TestCollectorSummarizesEachDrain(t *testing.T) {
 	if second.Streams[ebpf.StreamTxgWriters].Error != "swap deferred" || second.Feed.Waiting != 2 {
 		t.Errorf("second summary = %+v", second)
 	}
-	if failed.Streams[ebpf.StreamExecs].Error != "rows lost" || failed.Feed != (FeedBacklog{}) {
-		t.Errorf("the drain that stopped capture = %+v", failed)
+	if failed.Streams[ebpf.StreamExecs].Error != "rows lost" || failed.Feed != second.Feed {
+		t.Errorf("the drain that stopped capture = %+v, want the feed as the last drain left it %+v", failed, second.Feed)
+	}
+	for _, hook := range health.Hooks {
+		if hook.State != ebpf.HookOff {
+			t.Errorf("hook %s reads %s after capture stopped", hook.Hook, hook.State)
+		}
 	}
 
 	c.Drain(0)
@@ -130,6 +135,10 @@ func TestHealthListsHookStates(t *testing.T) {
 	if len(hooks) != 25 || hooks[0] != (HookHealth{Hook: "read", State: ebpf.HookAttached}) ||
 		hooks[10] != (HookHealth{Hook: "mmap_write", State: ebpf.HookMissing}) || hooks[16].State != ebpf.HookOff {
 		t.Errorf("hooks = %+v", hooks)
+	}
+	c.publish(ebpf.Report{Verdict: ebpf.VerdictOK, Hooks: []ebpf.HookResult{{Hook: ebpf.HookRead, Symbol: "zpl_iter_read"}}}, ebpf.CheckPending, "stopped", false)
+	if hooks := c.Health(0).Hooks; len(hooks) != 25 || hooks[0].State != ebpf.HookOff {
+		t.Errorf("hooks after capture stopped = %+v", hooks)
 	}
 	if empty := New(Config{}).Health(0); empty.Hooks == nil || empty.Summaries == nil || empty.Backend != "fanotify" {
 		t.Errorf("capture off = %+v", empty)

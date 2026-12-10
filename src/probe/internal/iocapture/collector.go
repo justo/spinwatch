@@ -238,6 +238,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		report := kernel.Report()
 		summary := summarize(snapshot, report.WriterState, c.now().Sub(drainStart))
 		if err := mandatoryFailure(snapshot); err != nil {
+			summary.Feed = c.feed.backlog(c.served.Load())
 			c.health.add(summary)
 			reason = err.Error()
 			return
@@ -246,6 +247,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 			devResult = devCheck.Observe(snapshot, devs)
 		}
 		if ok, why := ebpf.UseEBPF(report, devResult); !ok {
+			summary.Feed = c.feed.backlog(c.served.Load())
 			c.health.add(summary)
 			reason = why
 			return
@@ -390,7 +392,11 @@ func (c *Collector) publish(report ebpf.Report, dev ebpf.CheckResult, reason str
 		backend = "ebpf"
 		reason = report.Reason
 	}
-	status := &Status{Backend: backend, Available: active, Reason: reason, Verdict: report.Verdict, DevCheck: dev, hooks: hookHealth(report)}
+	status := &Status{Backend: backend, Available: active, Reason: reason, Verdict: report.Verdict, DevCheck: dev}
+	status.hooks = hookHealth(ebpf.Report{})
+	if active {
+		status.hooks = hookHealth(report)
+	}
 	for _, hook := range report.Missing {
 		status.MissingHooks = append(status.MissingHooks, hook.String())
 	}

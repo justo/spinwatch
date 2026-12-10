@@ -820,7 +820,8 @@ export class ProbeClient {
 
 		const ac = new AbortController();
 		const timer = setTimeout(() => ac.abort(), opts.timeoutMs ?? this.timeoutMs);
-		opts.signal?.addEventListener('abort', () => ac.abort(), { once: true });
+		const onAbort = () => ac.abort();
+		opts.signal?.addEventListener('abort', onAbort, { once: true });
 
 		try {
 			const headers: Record<string, string> = { ...opts.headers };
@@ -846,6 +847,7 @@ export class ProbeClient {
 			return new Response(await resp.arrayBuffer(), { status: resp.status, headers: resp.headers });
 		} finally {
 			clearTimeout(timer);
+			opts.signal?.removeEventListener('abort', onAbort);
 		}
 	}
 }

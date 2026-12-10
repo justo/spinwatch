@@ -74,7 +74,7 @@ function statusBadge(
 		const held = health.summaries.length > 0 ? ' The drains below are from before capture stopped.' : '';
 		return {
 			tone: 'warn',
-			label: 'File events',
+			label: 'eBPF off',
 			note: `eBPF capture is not running${health.reason ? ` (${health.reason})` : ''}.${held}`,
 		};
 	}
@@ -93,6 +93,7 @@ export function CaptureHealthPanel({
 	const status = statusBadge(health, connection);
 	const summaries = health?.summaries ?? [];
 	const last = summaries.at(-1);
+	const live = health?.state === 'ebpf';
 	return (
 		<section className="sw-ebpf" aria-label="eBPF capture health">
 			<div className="sw-ebpf__status">
@@ -104,19 +105,19 @@ export function CaptureHealthPanel({
 			{status.note && <p className="sw-sysnote sw-ebpf__note">{status.note}</p>}
 			{health && summaries.length > 0 && (
 				<div className="sw-ebpf__grid">
-					<HooksCard health={health} />
+					<HooksCard health={health} live={live} />
 					<DrainsCard summaries={summaries} />
 					<StreamsCard summaries={summaries} clock={clock} />
 					<DropsCard summaries={summaries} clock={clock} />
 					<BacklogCard health={health} clock={clock} />
-					<WritersCard summaries={summaries} clock={clock} />
+					<WritersCard summaries={summaries} clock={clock} live={live} />
 				</div>
 			)}
 		</section>
 	);
 }
 
-function HooksCard({ health }: { health: CaptureHealth }) {
+function HooksCard({ health, live }: { health: CaptureHealth; live: boolean }) {
 	const { summaries } = health;
 	const missing = health.hooks.filter(h => h.state === 'missing').length;
 	const names =
@@ -144,7 +145,9 @@ function HooksCard({ health }: { health: CaptureHealth }) {
 									<tr key={hook} className={state === 'off' ? 'sw-ebpf__row--off' : undefined}>
 										<td>
 											<span className="sw-ebpf__hook">{hook}</span>
-											{shown && state !== 'attached' && <Badge tone={shown.tone}>{shown.label}</Badge>}
+											{shown && state !== 'attached' && (
+												<Badge tone={live ? shown.tone : 'neutral'}>{shown.label}</Badge>
+											)}
 										</td>
 										<td className="sw-ebpf__num sw-num">
 											{fmtRate(perSecond(summaries, s => s.hook_calls[hook] ?? 0))}
@@ -299,7 +302,15 @@ function BacklogCard({ health, clock }: { health: CaptureHealth; clock: (ms: num
 	);
 }
 
-function WritersCard({ summaries, clock }: { summaries: CaptureDrainSummary[]; clock: (ms: number) => string }) {
+function WritersCard({
+	summaries,
+	clock,
+	live,
+}: {
+	summaries: CaptureDrainSummary[];
+	clock: (ms: number) => string;
+	live: boolean;
+}) {
 	const last = summaries.at(-1);
 	if (!last) {
 		return (
@@ -312,7 +323,7 @@ function WritersCard({ summaries, clock }: { summaries: CaptureDrainSummary[]; c
 	const shown = WRITER_STATE[state] ?? { label: state, tone: 'neutral' as Tone };
 	const pools = Object.entries(calibrated ?? {});
 	return (
-		<Card title="Writer tracing" meta={<Badge tone={shown.tone}>{shown.label}</Badge>}>
+		<Card title="Writer tracing" meta={<Badge tone={live ? shown.tone : 'neutral'}>{shown.label}</Badge>}>
 			<dl className="sw-ebpf__stats">
 				<Stat label="Settled" value={settled_ms ? clock(settled_ms) : '—'} />
 				<Stat label="Settle lag" value={settled_ms ? `${fmtMs(last.at_ms - settled_ms)} ms` : '—'} />
@@ -322,7 +333,7 @@ function WritersCard({ summaries, clock }: { summaries: CaptureDrainSummary[]; c
 					{pools.map(([pool, ok]) => (
 						<li key={pool}>
 							<span className="sw-ebpf__hook">{pool}</span>
-							<Badge tone={ok ? 'ok' : 'warn'}>{ok ? 'Calibrated' : 'Calibrating'}</Badge>
+							<Badge tone={!live ? 'neutral' : ok ? 'ok' : 'warn'}>{ok ? 'Calibrated' : 'Calibrating'}</Badge>
 						</li>
 					))}
 				</ul>

@@ -120,6 +120,17 @@ describe('CaptureHealthHub', () => {
 		expect(none.events[0]).toMatchObject({ state: 'unreachable', reason: 'no probe configured' });
 		none.unsub();
 	});
+
+	test('a subscriber that throws does not stop polling', async () => {
+		const { probe, calls } = fakeProbe();
+		const hub = new CaptureHealthHub(probe, new CaptureFeedStats(), POLL_MS);
+		const unsub = hub.subscribe(() => {
+			throw new Error('closed stream');
+		});
+		await Bun.sleep(POLL_MS * 5);
+		expect(calls.length).toBeGreaterThan(2);
+		unsub();
+	});
 });
 
 describe('GET /api/debug/capture', () => {

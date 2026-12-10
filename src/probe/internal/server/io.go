@@ -49,7 +49,7 @@ func (s *Server) handleIODrain(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.ioCapture.Drain(since))
 }
 
-// handleIOHealth is ungated: a probe in diagnostic mode is on fanotify, and says so here.
+// handleIOHealth is ungated: in diagnostic mode nothing captures, and the response says eBPF is off and why.
 func (s *Server) handleIOHealth(w http.ResponseWriter, r *http.Request) {
 	var since uint64
 	if raw := r.URL.Query().Get("since"); raw != "" {

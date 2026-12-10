@@ -142,7 +142,13 @@ describe('CaptureHealthPanel', () => {
 		rerender(
 			<CaptureHealthPanel health={health({ state: 'fanotify', reason: 'probe preflight failed' })} connection="open" />,
 		);
-		expect(screen.getByText('File events')).toBeTruthy();
+		expect(screen.getByText('eBPF off')).toBeTruthy();
 		expect(screen.getByText(/probe preflight failed.*before capture stopped/)).toBeTruthy();
+		const held = [
+			within(card('Hooks')).getByText('Missing'),
+			within(card('Writer tracing')).getByText('On'),
+			within(card('Writer tracing')).getByText('Calibrated'),
+		];
+		for (const badge of held) expect(badge.className).toContain('sw-badge--neutral');
 	});
 });

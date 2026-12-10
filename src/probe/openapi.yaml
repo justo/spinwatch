@@ -381,7 +381,8 @@ paths:
       summary: eBPF drain summaries for the Debug page
       description: >-
         One summary per collector drain (about one a second), kept for the last ~10 minutes.
-        Ungated: in diagnostic mode capture is on fanotify and the response says so.
+        Ungated: in diagnostic mode nothing captures, and the response says eBPF is off and why.
+        backend is fanotify whenever eBPF is not capturing, whether or not fanotify runs.
       parameters:
         - name: since
           in: query

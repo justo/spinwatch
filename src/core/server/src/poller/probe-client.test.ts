@@ -248,3 +248,29 @@ describe('failures', () => {
 		expect(pending).rejects.toThrow();
 	});
 });
+
+describe('cancellation', () => {
+	test('a long-lived caller signal keeps no listener per request', async () => {
+		let fail = false;
+		const { url } = serve(() => (fail ? new Response('busy', { status: 503 }) : json({ watch_paths: [] })));
+		const signal = new AbortController().signal;
+		const live = new Set<unknown>();
+		const add = signal.addEventListener.bind(signal);
+		const remove = signal.removeEventListener.bind(signal);
+		signal.addEventListener = ((type: string, fn: EventListener, opts?: AddEventListenerOptions) => {
+			if (type === 'abort') live.add(fn);
+			add(type, fn, opts);
+		}) as typeof signal.addEventListener;
+		signal.removeEventListener = ((type: string, fn: EventListener) => {
+			if (type === 'abort') live.delete(fn);
+			remove(type, fn);
+		}) as typeof signal.removeEventListener;
+
+		const client = new ProbeClient({ tcpUrl: url });
+		for (let i = 0; i < 5; i++) await client.info(signal);
+		fail = true;
+		for (let i = 0; i < 5; i++) await client.info(signal).catch(() => {});
+
+		expect(live.size).toBe(0);
+	});
+});
