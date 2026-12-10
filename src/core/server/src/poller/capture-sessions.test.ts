@@ -1,11 +1,17 @@
 import { expect, test } from 'bun:test';
-import { flushIoSessions, insertState, openMemoryDb, registerDisk } from '../db';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { flushIoSessions, insertState, openDb, openMemoryDb, registerDisk } from '../db';
+import { forgetIdentityIds } from '../db/identities';
+import { importDatabase } from '../db/maintenance';
 import { queryIoSessions } from '../db/queries/timeline';
 import { busyIdentities } from './alerts/rules/poolAppData';
 import { buildCaptureGroups, CaptureSessions, physicalSessions } from './capture-sessions';
 import type { IoCaptureResult, IoCaptureRow, ProbeClient } from './probe-client';
 import { SessionTable } from './sessions';
 import { startSampler } from './sampler';
+import { maintenanceRoutes } from '../routes/api/maintenance';
 
 const row = (kind: IoCaptureRow['kind'], second: number, extras: Partial<IoCaptureRow> = {}): IoCaptureRow => ({
 	kind,
@@ -45,6 +51,28 @@ test('activity unions occupied endpoint seconds across datasets and process life
 		active_seconds: 2,
 		read_count: 9,
 	});
+});
+
+test('the same command under two cgroups stays two actors, each keeping its own cgroup', () => {
+	const proc = (pid: number, cgroup_path: string) => ({
+		pid,
+		start: '800',
+		comm: 'cron',
+		cmdline: '/usr/sbin/cron -f',
+		cgroup_path,
+	});
+	const groups = buildCaptureGroups(
+		[
+			row('activity', 100, { op: 'read', proc: proc(1, '/system.slice/cron.service') }),
+			row('activity', 101, { op: 'read', proc: proc(2, '/system.slice/backup.service') }),
+			row('activity', 102, { op: 'read', proc: proc(3, '/../system.slice/cron.service') }),
+		],
+		[],
+	);
+	expect(groups.map(g => ({ cgroup: g.identity.cgroupPath, cause: g.knownCause, seconds: [...g.seconds!] }))).toEqual([
+		{ cgroup: '/system.slice/cron.service', cause: 'cron', seconds: [100, 102] },
+		{ cgroup: '/system.slice/backup.service', cause: null, seconds: [101] },
+	]);
 });
 
 test('joins verified writers across drains at sync time, retaining only physical I/O for awake overlap', async () => {
@@ -268,6 +296,161 @@ test('the continuous sampler resets its sessions, joins and loss baseline on cur
 			{ process_name: 'reader', capture_kind: 'ebpf_io', active_seconds: 1, open: 0 },
 			{ process_name: 'retained-reader', capture_kind: 'ebpf_activity', active_seconds: 1, open: 1 },
 		]);
+	} finally {
+		handle.stop();
+		db.close();
+	}
+}, 10_000);
+
+test('the continuous sampler does not write live sessions into a restored database', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'spinwatch-restore-'));
+	const backupPath = join(dir, 'backup.db');
+	const backup = openDb(backupPath);
+	backup.run("UPDATE config SET value = '1' WHERE key = 'continuous_sample_interval_seconds'");
+	flushIoSessions(backup, [
+		{
+			id: null,
+			pool: 'tank',
+			dataset: null,
+			process_name: 'restored',
+			container_id: '',
+			container_name: '',
+			started_at: 50,
+			ended_at: 60,
+			active_seconds: 11,
+			read_count: 3,
+			write_count: 0,
+			sample_count: 1,
+			open: false,
+			capture_kind: 'ebpf_activity',
+		},
+	]);
+	backup.close();
+
+	const db = openMemoryDb();
+	db.run("UPDATE config SET value = '1' WHERE key = 'continuous_sample_interval_seconds'");
+	const at = Math.floor(Date.now() / 1_000);
+	let drains = 0;
+	const probe = {
+		ioDrain: async (since: number) => {
+			drains++;
+			if (since === 0) return { ...feed([], at), next_seq: 10 };
+			return { ...feed([row('activity', at + drains, { op: 'read' })], at + drains + 1), next_seq: 10 + drains };
+		},
+		zfsTxgs: async () => [],
+	} as unknown as ProbeClient;
+	const log = { info() {}, warn() {}, debug() {}, error() {} };
+	const handle = startSampler({
+		db,
+		probe,
+		log,
+		signal: new AbortController().signal,
+		backend: () => 'ebpf',
+		watchPaths: () => [],
+		mountTable: () => ({}),
+	});
+	const restored = () => db.query("SELECT * FROM io_sessions WHERE process_name = 'restored'").get();
+	const waitFor = async (ok: () => boolean) => {
+		const deadline = performance.now() + 8_000;
+		while (!ok() && performance.now() < deadline) await Bun.sleep(10);
+	};
+	try {
+		await waitFor(() => db.query('SELECT id FROM io_sessions').get() !== null);
+		importDatabase(db, backupPath);
+		handle.reset();
+		const before = restored();
+		const restoredAt = drains;
+		await waitFor(() => drains >= restoredAt + 3);
+		expect(restored()).toEqual(before);
+		expect(db.query("SELECT process_name, open FROM io_sessions WHERE process_name = 'reader'").all()).toEqual([
+			{ process_name: 'reader', open: 1 },
+		]);
+	} finally {
+		handle.stop();
+		db.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+}, 10_000);
+
+test('a drain pending across a reset never writes into the fresh database', async () => {
+	const db = openMemoryDb();
+	db.run("UPDATE config SET value = '1' WHERE key = 'continuous_sample_interval_seconds'");
+	const at = Math.floor(Date.now() / 1_000);
+	const stale = { pid: 9, start: '900', comm: 'stale' };
+	let drains = 0;
+	let release: ((result: IoCaptureResult) => void) | null = null;
+	let holding = false;
+	const probe = {
+		ioDrain: async (since: number) => {
+			drains++;
+			if (since === 0) return { ...feed([], at), next_seq: 10 };
+			if (holding) {
+				holding = false;
+				return new Promise<IoCaptureResult>(resolve => {
+					release = resolve;
+				});
+			}
+			return { ...feed([row('activity', at + drains, { op: 'read' })], at + drains + 1), next_seq: 10 + drains };
+		},
+		zfsTxgs: async () => [],
+	} as unknown as ProbeClient;
+	const log = { info() {}, warn() {}, debug() {}, error() {} };
+	const handle = startSampler({
+		db,
+		probe,
+		log,
+		signal: new AbortController().signal,
+		backend: () => 'ebpf',
+		watchPaths: () => [],
+		mountTable: () => ({}),
+	});
+	let replacements = 0;
+	let invalidatedBeforeAnyContinuation = false;
+	// Hands the held drain its result inside resetDatabase, after the schema is rebuilt.
+	const swapped = new Proxy(db, {
+		get(target, prop) {
+			if (prop === 'exec') {
+				return (sql: string) => {
+					const out = target.exec(sql);
+					if (sql === 'PRAGMA foreign_keys = ON' && release) {
+						queueMicrotask(() => {
+							invalidatedBeforeAnyContinuation = replacements > 0;
+						});
+						release({ ...feed([row('activity', at + 50, { op: 'read', proc: stale })], at + 51), next_seq: 99 });
+						release = null;
+					}
+					return out;
+				};
+			}
+			const value = Reflect.get(target, prop, target);
+			return typeof value === 'function' ? value.bind(target) : value;
+		},
+	});
+	const app = maintenanceRoutes(swapped, () => {
+		replacements++;
+		// The route forgot the proxy's memo; the sampler writes through the real handle.
+		forgetIdentityIds(db);
+		db.run("UPDATE config SET value = '1' WHERE key = 'continuous_sample_interval_seconds'");
+		handle.reset();
+	});
+	const waitFor = async (ok: () => boolean) => {
+		const deadline = performance.now() + 8_000;
+		while (!ok() && performance.now() < deadline) await Bun.sleep(5);
+	};
+	try {
+		await waitFor(() => db.query('SELECT id FROM io_sessions').get() !== null);
+		holding = true;
+		await waitFor(() => release !== null);
+		const res = await app.request('/maintenance/reset', {
+			method: 'POST',
+			headers: { 'x-spinwatch-confirm': 'reset' },
+		});
+		expect(res.status).toBe(200);
+		expect(invalidatedBeforeAnyContinuation).toBe(true);
+		const resetAt = drains;
+		await waitFor(() => drains >= resetAt + 3);
+		expect(db.query("SELECT id FROM io_sessions WHERE process_name = 'stale'").all()).toEqual([]);
+		expect(db.query("SELECT process_name FROM io_sessions WHERE process_name = 'reader'").all()).toHaveLength(1);
 	} finally {
 		handle.stop();
 		db.close();

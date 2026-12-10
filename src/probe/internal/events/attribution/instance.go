@@ -18,8 +18,11 @@ type InstanceMetadata struct {
 	CommandLine    string
 	CommandAt      time.Time
 	ContainerID    string
+	CgroupPath     string
 	CgroupVerified bool
 }
+
+type ContainerCgroup struct{ ID, Path string }
 
 const hostCgroupRoot = "/proc/1/root/sys/fs/cgroup"
 
@@ -31,12 +34,12 @@ func (a *Attributor) ContainerName(id string) string {
 	return a.resolver.Resolve(id).Name
 }
 
-func (a *Attributor) ContainerCgroups() map[uint64]string {
+func (a *Attributor) ContainerCgroups() map[uint64]ContainerCgroup {
 	return containerCgroups(hostCgroupRoot)
 }
 
-func containerCgroups(root string) map[uint64]string {
-	ids := make(map[uint64]string)
+func containerCgroups(root string) map[uint64]ContainerCgroup {
+	ids := make(map[uint64]ContainerCgroup)
 	for _, parent := range []string{"system.slice", "docker"} {
 		entries, _ := os.ReadDir(filepath.Join(root, parent))
 		for _, entry := range entries {
@@ -46,7 +49,7 @@ func containerCgroups(root string) map[uint64]string {
 			}
 			if info, err := entry.Info(); err == nil {
 				if stat, ok := info.Sys().(*syscall.Stat_t); ok {
-					ids[stat.Ino] = id
+					ids[stat.Ino] = ContainerCgroup{ID: id, Path: "/" + parent + "/" + entry.Name()}
 				}
 			}
 		}
@@ -82,6 +85,7 @@ func (a *Attributor) readInstance(pid int, startTicks uint64, comm string, cgrou
 				if ok && container {
 					info.CgroupVerified = true
 					info.ContainerID = parseCgroupLine(group)
+					info.CgroupPath = path
 				}
 			}
 		}

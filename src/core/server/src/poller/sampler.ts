@@ -92,7 +92,7 @@ export type SamplerOptions = {
 	log: Logger;
 };
 
-export type SamplerHandle = { stop: () => void };
+export type SamplerHandle = { stop: () => void; reset: () => void };
 
 export function startSampler(opts: SamplerOptions): SamplerHandle {
 	const { db, probe, signal, log } = opts;
@@ -105,6 +105,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 	let lastThroughMs = 0;
 	let backend: 'ebpf' | 'fanotify' | undefined;
 	let captureSessions = new CaptureSessions();
+	let epoch = 0;
 	const pending = new Set<IoSession>();
 	const kstatFailure = failureLatch(log, {
 		failing: 'continuous TXG lookup failed; will retry',
@@ -176,6 +177,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 
 	const step = async () => {
 		if (stopped) return;
+		const started = epoch;
 		const cfg = readContinuousConfig(db);
 		const mode = activeBackend();
 		if (backend !== mode) {
@@ -197,6 +199,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 			try {
 				const primed = await drain(mode, 0);
 				if (stopped) return;
+				if (epoch !== started) return schedule(0);
 				drainFailure.ok();
 				cursor = primed.next_seq;
 				dropped = primed.dropped;
@@ -226,6 +229,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 			return;
 		}
 		if (stopped) return;
+		if (epoch !== started) return schedule(0);
 		if (activeBackend() !== mode) {
 			schedule(cfg.sampleIntervalSeconds * 1_000);
 			return;
@@ -265,6 +269,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 				else kstatFailure.fail(e);
 			});
 			if (stopped) return;
+			if (epoch !== started) return schedule(0);
 			for (const row of physical) if (!disabled.has(row.pool)) pending.add(row);
 		}
 		const dirty = table.ingest(
@@ -287,6 +292,15 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 			if (timer) clearTimeout(timer);
 			timer = null;
 			finalizeLive();
+		},
+		// Live rows hold ids from the replaced database, so they are dropped, never flushed.
+		reset: () => {
+			epoch++;
+			pending.clear();
+			table = null;
+			cursor = 0;
+			lastThroughMs = 0;
+			captureSessions = new CaptureSessions();
 		},
 	};
 }

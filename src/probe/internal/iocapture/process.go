@@ -14,7 +14,7 @@ import (
 type InstanceAttributor interface {
 	ReadInstance(pid int, startTicks uint64, comm string, cgroupID uint64, command, container bool) attribution.InstanceMetadata
 	ContainerName(id string) string
-	ContainerCgroups() map[uint64]string
+	ContainerCgroups() map[uint64]attribution.ContainerCgroup
 }
 
 type processKey struct {
@@ -38,8 +38,8 @@ type commandInfo struct {
 }
 
 type containerInfo struct {
-	id, name string
-	retryAt  time.Time
+	id, name, path string
+	retryAt        time.Time
 }
 
 type procRetry struct {
@@ -53,7 +53,7 @@ type processCache struct {
 	cgroups       identityCache[uint64, containerInfo]
 	procRetry     identityCache[ebpf.Process, procRetry]
 	groupScanAt   time.Time
-	groupScan     map[uint64]string
+	groupScan     map[uint64]attribution.ContainerCgroup
 	execLossUntil time.Time
 }
 
@@ -103,9 +103,10 @@ func (p *processCache) rows(snapshot ebpf.Snapshot) []Row {
 		if !event.KernelThread && event.TGID != 0 && event.StartBoot != 0 {
 			// If the exec watermark lags this row, the process may already have re-execed.
 			commandUncertain := execLoss || first.Before(p.execLossUntil) || !execThrough.IsZero() && !last.Before(execThrough)
-			var known bool
-			info.Cmdline, info.Container, known = p.lookup(event, first, last, now, commandUncertain)
-			if !known && event.CgroupID != 0 {
+			var group *containerInfo
+			info.Cmdline, group = p.lookup(event, first, last, now, commandUncertain)
+			p.setGroup(info, group, now)
+			if group == nil && event.CgroupID != 0 {
 				pending = append(pending, pendingName{info, event.CgroupID})
 			}
 		}
@@ -140,17 +141,18 @@ func (p *processCache) rows(snapshot ebpf.Snapshot) []Row {
 				p.groupScan = p.attributor.ContainerCgroups()
 				p.groupScanAt = now.Add(identityRetry)
 			}
-			if id := p.groupScan[entry.cgroup]; id != "" {
-				group = p.cgroups.put(entry.cgroup, containerInfo{id: id}, now)
+			if scanned := p.groupScan[entry.cgroup]; scanned.ID != "" {
+				group = p.cgroups.put(entry.cgroup, containerInfo{id: scanned.ID, path: scanned.Path}, now)
 			}
 		}
-		entry.proc.Container = p.containerName(group, now)
+		p.setGroup(entry.proc, group, now)
 	}
 	slices.SortStableFunc(rows, func(a, b Row) int { return cmp.Compare(a.FirstMS, b.FirstMS) })
 	return rows
 }
 
-func (p *processCache) lookup(event ebpf.Process, first, last, now time.Time, commandUncertain bool) (cmdline, container string, cgroupKnown bool) {
+func (p *processCache) lookup(event ebpf.Process, first, last, now time.Time, commandUncertain bool) (string, *containerInfo) {
+	var cmdline string
 	key := processKey{event.TGID, event.StartBoot}
 	cmd := p.commands.get(key, now)
 	var canRead bool
@@ -177,7 +179,7 @@ func (p *processCache) lookup(event ebpf.Process, first, last, now time.Time, co
 				cmdline = read.CommandLine
 			}
 			if read.CgroupVerified {
-				group = p.cgroups.put(event.CgroupID, containerInfo{id: read.ContainerID}, now)
+				group = p.cgroups.put(event.CgroupID, containerInfo{id: read.ContainerID, path: read.CgroupPath}, now)
 			}
 			commandMiss := wantCommand && read.CommandLine == ""
 			containerMiss := wantContainer && !read.CgroupVerified
@@ -195,13 +197,18 @@ func (p *processCache) lookup(event ebpf.Process, first, last, now time.Time, co
 			}
 		}
 	}
-	return cmdline, p.containerName(group, now), group != nil
+	return cmdline, group
+}
+
+func (p *processCache) setGroup(proc *Process, group *containerInfo, now time.Time) {
+	if group == nil {
+		return
+	}
+	proc.CgroupPath = group.path
+	proc.Container = p.containerName(group, now)
 }
 
 func (p *processCache) containerName(group *containerInfo, now time.Time) string {
-	if group == nil {
-		return ""
-	}
 	if group.id != "" && group.name == "" && !now.Before(group.retryAt) {
 		group.name = p.attributor.ContainerName(group.id)
 		group.retryAt = now.Add(identityRetry)

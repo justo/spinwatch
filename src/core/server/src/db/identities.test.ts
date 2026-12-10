@@ -5,7 +5,7 @@ import {
 	identityHash,
 	getIdentity,
 	countIdentities,
-	_resetIdentityCache,
+	forgetIdentityIds,
 	type IdentityFields,
 } from './identities';
 
@@ -100,7 +100,7 @@ describe('upsertIdentity', () => {
 		// the new verdict should land without waiting for a backfill.
 		const db = openMemoryDb();
 		const id = upsertIdentity(db, fields({ knownCause: null, kbFingerprint: 'old' }), 1000);
-		_resetIdentityCache(db);
+		forgetIdentityIds(db);
 		upsertIdentity(db, fields({ knownCause: 'truenas-middlewared', kbFingerprint: 'new' }), 2000);
 
 		const row = getIdentity(db, id)!;
