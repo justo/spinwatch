@@ -440,7 +440,7 @@ test('pool activity follows the range and labels activity estimates and wake cou
 	expect(io).toHaveBeenLastCalledWith(1, expect.objectContaining({ from: 'all', bin: 'week' }), expect.anything());
 });
 
-test('pool activity names the older measure when a range holds it', async () => {
+test('pool activity names the measures only when a range mixes them', async () => {
 	mockApi([disk()]);
 	const io = vi.mocked(api.getDriveIo);
 	const base = await io(1, {});
@@ -451,7 +451,8 @@ test('pool activity names the older measure when a range holds it', async () => 
 	).toBeInTheDocument();
 	io.mockResolvedValue({ ...base, activity_measure: 'file_events' });
 	renderAt('/drives?range=day');
-	expect(await screen.findByText(/a file-event span estimate, an older measure/)).toBeInTheDocument();
+	await screen.findAllByRole('link', { name: 'rsync' });
+	expect(screen.queryAllByText(/mixes file-event span estimates/)).toHaveLength(1);
 });
 
 test('IO attribution keeps its rows while a refresh is in flight', async () => {

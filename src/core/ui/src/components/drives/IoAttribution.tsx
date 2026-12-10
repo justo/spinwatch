@@ -12,7 +12,6 @@ const BIN: Record<DriveRange, string> = { day: '3600', month: 'day', year: 'week
 const CELL: Record<DriveRange, string> = { day: 'hour', month: 'day', year: 'week', all: 'week' };
 const MEASURE_NOTE: Partial<Record<NonNullable<DriveIo['activity_measure']>, string>> = {
 	mixed: 'This range mixes file-event span estimates from before the capture change with eBPF active seconds.',
-	file_events: 'Activity in this range is a file-event span estimate, an older measure than eBPF active seconds.',
 };
 
 // Shade each cell by its estimated activity share.

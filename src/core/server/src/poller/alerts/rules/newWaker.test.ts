@@ -157,4 +157,12 @@ describe('newWakerRule', () => {
 		for (let i = 0; i < 3; i++) wake(db, NOW - i * 2 * H - H, 'writer', '', 'txg_writer');
 		expect(newWakerRule.evaluate(ctx(db)).map(d => d.key)).toEqual(['tank:writer']);
 	});
+
+	test('a new snapshot task is a new waker, whatever capture could have hidden', () => {
+		const db = openMemoryDb();
+		setup(db);
+		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 3 * D, attributionStatus: 'unavailable' });
+		for (let i = 0; i < 6; i++) wake(db, NOW - i * H - H, 'ZFS snapshot', '', 'zfs');
+		expect(newWakerRule.evaluate(ctx(db)).map(d => d.key)).toEqual(['tank:ZFS snapshot']);
+	});
 });

@@ -1,4 +1,4 @@
-import { ACTOR_SOURCES } from '@spinwatch/shared';
+import { isActorSource } from '@spinwatch/shared';
 import { lastCaptureChange } from '../../../db/queries/changeMarkers';
 import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
@@ -21,7 +21,6 @@ const BASELINE_WINDOW_SECONDS = 13 * 86_400;
 // enough baseline to call something "new" without demanding the full window.
 const MIN_POOL_HISTORY_SECONDS = 7 * 86_400;
 const MIN_WAKES = 3;
-const ACTOR_SOURCE_PARAMS = ACTOR_SOURCES.map(() => '?').join(', ');
 
 type Candidate = { pool: string; identity: string; container_name: string | null; source: string; woken_at: number };
 type PoolHistory = { pool: string; hidden_all: number | null; hidden_writer: number | null; latest_old: number | null };
@@ -45,7 +44,7 @@ export const newWakerRule: AlertRule = {
                  we.woken_at AS woken_at
           FROM wake_attributions wa
           JOIN wake_events we ON we.id = wa.wake_event_id
-          WHERE wa.is_primary = 1 AND we.pool != '' AND wa.source IN (${ACTOR_SOURCE_PARAMS})`;
+          WHERE wa.is_primary = 1 AND we.pool != '' AND wa.source != 'txg'`;
 		const candidates = ctx.db
 			.prepare(`
         WITH attrs AS (${attrs})
@@ -57,7 +56,7 @@ export const newWakerRule: AlertRule = {
               AND b.woken_at >= ? AND b.woken_at < ?
           )
       `)
-			.all(...ACTOR_SOURCES, candidateFrom, baselineFrom, candidateFrom) as Candidate[];
+			.all(candidateFrom, baselineFrom, candidateFrom) as Candidate[];
 
 		// A baseline only speaks for an actor from the last wake that could have hidden it.
 		const history = new Map(
@@ -78,8 +77,11 @@ export const newWakerRule: AlertRule = {
 		);
 		const baselineStart = (c: Candidate): number | null => {
 			const h = history.get(c.pool);
-			const hidden = c.source === 'txg_writer' ? h?.hidden_writer : h?.hidden_all;
-			if (!h || h.latest_old === null || (hidden != null && h.latest_old <= hidden)) return null;
+			if (!h || h.latest_old === null) return null;
+			// ZFS and journal causes come from their own sensors, which capture coverage cannot hide.
+			if (!isActorSource(c.source)) return baselineFrom;
+			const hidden = c.source === 'txg_writer' ? h.hidden_writer : h.hidden_all;
+			if (hidden != null && h.latest_old <= hidden) return null;
 			return Math.max(baselineFrom, hidden == null ? 0 : hidden + 1);
 		};
 
