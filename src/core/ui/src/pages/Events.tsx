@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import type { WakeEvent, WakeAttribution, WakeTie, AttributionSource, ScheduledMatchDTO } from '../api';
-import { containerIdentityLabel } from '@spinwatch/shared';
+import { containerIdentityLabel, isActorSource } from '@spinwatch/shared';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { Link } from 'react-router';
 import { useStore } from '../store';
@@ -38,6 +38,10 @@ const SOURCE_BADGE: Record<Exclude<AttributionSource, 'file'>, { label: string; 
 	disk_read: {
 		label: 'READ MISS',
 		title: 'Observed a ZFS read miss on this pool',
+	},
+	txg_writer: {
+		label: 'TXG WRITER',
+		title: 'Verified writing data in the ZFS transaction-group flush that reached the disk',
 	},
 	zfs: {
 		label: 'ZFS',
@@ -96,7 +100,7 @@ function ProcessLink({
 	const to =
 		identityId != null
 			? processPath(identityId)
-			: source && source !== 'file' && source !== 'disk_read' && name
+			: source && !isActorSource(source) && name
 				? causePath(source, name)
 				: null;
 	if (to === null) return <>{children}</>;
@@ -205,7 +209,9 @@ function AttrRow({ a, smbWake }: { a: WakeAttribution; smbWake: WakeEvent | null
 						{a.detail}
 					</div>
 				)}
-				{smbWake && <SmbClients eventId={smbWake.id} wokenAt={smbWake.woken_at} />}
+				{smbWake && (
+					<SmbClients eventId={smbWake.id} wokenAt={smbWake.woken_at} verifiedWriter={a.source === 'txg_writer'} />
+				)}
 			</td>
 			<td style={{ fontSize: 12 }} data-label="Container" title={a.container_name ?? undefined}>
 				{containerIdentityLabel(containerFields(a)) ?? <span style={{ color: 'var(--color-muted)' }}>—</span>}
@@ -221,16 +227,30 @@ function AttrRow({ a, smbWake }: { a: WakeAttribution; smbWake: WakeEvent | null
 			<td style={{ fontSize: 12 }} data-label="Pool">
 				{a.pool ?? '—'}
 			</td>
-			<td style={{ fontSize: 12 }} data-label="File events">
-				{a.read_count > 0 && <span>{a.read_count}r</span>}
-				{a.read_count > 0 && a.write_count > 0 && ' · '}
-				{a.write_count > 0 && <span>{a.write_count}w</span>}
-				{a.read_count === 0 && a.write_count === 0 && '—'}
+			<td style={{ fontSize: 12 }} data-label="Events / commits">
+				{a.source === 'txg_writer' ? (
+					<span title="Times the writer reached the TXG commit, not file operations">
+						{a.write_count} {a.write_count === 1 ? 'commit' : 'commits'}
+					</span>
+				) : (
+					<FileOps read={a.read_count} write={a.write_count} />
+				)}
 			</td>
 			<td style={{ fontSize: 12 }} data-label="Confidence">
 				<span style={{ color: CONF_COLOR[conf] }}>{conf}</span>
 			</td>
 		</tr>
+	);
+}
+
+function FileOps({ read, write }: { read: number; write: number }) {
+	return (
+		<>
+			{read > 0 && <span>{read}r</span>}
+			{read > 0 && write > 0 && ' · '}
+			{write > 0 && <span>{write}w</span>}
+			{read === 0 && write === 0 && '—'}
+		</>
 	);
 }
 
@@ -454,9 +474,8 @@ export default function Events() {
 									<th>Waker / Container</th>
 									<th>Container ID</th>
 									<th>Pool</th>
-									{/* "File events" rather than "I/O": the cell counts fanotify events
-									    (coalesced to one per pid/path/op per second), not bytes moved. */}
-									<th>File events</th>
+									{/* Counts, not bytes: coalesced file events, or a verified writer's TXG commits. */}
+									<th>Events / commits</th>
 									<th>Confidence</th>
 								</tr>
 							</thead>
@@ -537,7 +556,7 @@ export default function Events() {
 												<td data-label="Pool">
 													<span className="sw-pool-tag">{e.pool || '—'}</span>
 												</td>
-												<td data-label="File events">—</td>
+												<td data-label="Events / commits">—</td>
 												<td data-label="Confidence">
 													<span style={{ color: CONF_COLOR[conf] }}>{e.attribution_confidence ?? '—'}</span>{' '}
 													<span style={{ color: 'var(--color-muted)', fontSize: 11 }}>{isOpen ? '▲' : '▼'}</span>

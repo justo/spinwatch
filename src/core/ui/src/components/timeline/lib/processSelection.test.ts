@@ -89,6 +89,26 @@ describe('sessionFromDatum', () => {
 		expect(span).toMatchObject({ count: 1, startedAt: 1000, endedAt: 5000, readCount: 12, writeCount: 3 });
 	});
 
+	test('a verified writer wake carries its flush as the evidence; a cluster cannot', () => {
+		const writer = run(1, {
+			fromWake: true,
+			wokeDisk: true,
+			wakeSource: 'txg_writer',
+			wakeDetail: 'Verified writer in TXG 41',
+		});
+		expect(sessionFromDatum(writer)).toMatchObject({
+			wakeEvidence: { via: 'ZFS txg flush', detail: 'Verified writer in TXG 41' },
+		});
+		expect(sessionFromDatum(run(2))).toMatchObject({ wakeEvidence: null });
+		expect(sessionFromDatum([writer, run(2)])).toMatchObject({ wakeEvidence: null });
+	});
+
+	test("a verified writer's count is TXG commits, never added to file writes", () => {
+		const writer = run(1, { fromWake: true, wakeSource: 'txg_writer', writeCount: 2 });
+		expect(sessionFromDatum(writer)).toMatchObject({ writeCount: 0, commitCount: 2 });
+		expect(sessionFromDatum([writer, run(2, { writeCount: 10 })])).toMatchObject({ writeCount: 10, commitCount: 2 });
+	});
+
 	test('a cluster sums its runs and spans their extent', () => {
 		const span = sessionFromDatum([
 			run(1, { startedAt: 1000, endedAt: 2000, readCount: 5, writeCount: 1, activeSeconds: 1 }),

@@ -167,10 +167,13 @@ same. Choose the earliest eligible candidate inside that pool bracket.
   stay in activity. Name workers such as `z_rd_int` by comm and use the existing
   ZFS maintenance feed for scrub and resilver context.
 - **Write.** The earliest `spa_sync` start with kstat `nwritten > 0` for the
-  same pool and TXG ID. Store the `txg` cause and list the verified writers
-  joined by that ID. With the writer capability off or no observed writers,
-  show the flush alone. Keep the cause unavailable if an earlier sync has no
-  kstat confirmation. ZIL-first wakes without a qualifying TXG stay unresolved.
+  same pool and TXG ID. A verified writer joined by that ID is the actor:
+  store it as `txg_writer` with its identity, further verified writers as
+  ties, and the flush as `txg` evidence with `relation: 'flush'`, as a file
+  writer explained by a flush is stored. With the writer capability off or no
+  observed writers, the `txg` flush is the cause. Keep the cause unavailable
+  if an earlier sync has no kstat confirmation. ZIL-first wakes without a
+  qualifying TXG stay unresolved.
 
 Attribute at detection with the existing wake rows, source and confidence
 fields. The cause is pool-level. If loss or a missing power observation leaves

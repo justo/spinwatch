@@ -205,6 +205,7 @@ func (p *processCache) setGroup(proc *Process, group *containerInfo, now time.Ti
 		return
 	}
 	proc.CgroupPath = group.path
+	proc.ContainerID = group.id
 	proc.Container = p.containerName(group, now)
 }
 

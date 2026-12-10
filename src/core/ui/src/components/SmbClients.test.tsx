@@ -47,10 +47,16 @@ describe('isSmbdAttribution', () => {
 		expect(isSmbdAttribution(a('smbd', 'smbd[192.0.2.'))).toBe(true);
 	});
 
+	test('a verified Samba writer in the flush that woke the pool, stored with empty container fields', () => {
+		expect(isSmbdAttribution({ ...a('smbd'), source: 'txg_writer' })).toBe(true);
+		expect(isSmbdAttribution({ ...a('smbd'), source: 'txg_writer', container_id: '', container_name: '' })).toBe(true);
+	});
+
 	test('not a lookalike or a non-file cause', () => {
 		expect(isSmbdAttribution(a('smbdiagnose'))).toBe(false);
 		expect(isSmbdAttribution(a('nfsd'))).toBe(false);
 		expect(isSmbdAttribution({ ...a('smbd'), source: 'journal' })).toBe(false);
+		expect(isSmbdAttribution({ ...a('smbd'), source: 'txg' })).toBe(false);
 	});
 
 	test('not a containerised smbd, whose clients the host sample cannot see', () => {

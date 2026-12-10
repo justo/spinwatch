@@ -274,6 +274,80 @@ describe('Events', () => {
 		expect(smb).toHaveBeenCalledWith(7, expect.anything());
 	});
 
+	test('a verified Samba writer opens its process and keeps the SMB sample as connection context', async () => {
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
+			pg([event({ id: 8, waker_process: 'smbd', attribution_source: 'txg_writer', identity_id: 51 })]),
+		);
+		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([
+			attribution({
+				id: 20,
+				process_name: 'smbd',
+				raw_process_name: 'smbd',
+				source: 'txg_writer',
+				container_id: '',
+				container_name: '',
+				read_count: 0,
+				write_count: 2,
+				detail: 'Verified writer in TXG 41',
+				identity_id: 51,
+			}),
+			attribution({
+				id: 21,
+				process_name: 'ZFS txg sync',
+				raw_process_name: null,
+				source: 'txg',
+				relation: 'flush',
+				is_primary: false,
+				detail: 'txg 41 · 4 KiB flushed',
+				identity_id: null,
+			}),
+		]);
+		const smb = vi.spyOn(api, 'getEventSmb').mockResolvedValue({
+			sampled: true,
+			sampled_at: 1_770_000_001,
+			error: null,
+			sessions: [
+				{
+					session_id: '1',
+					username: 'alice',
+					machine: 'laptop1',
+					addresses: ['ipv4:192.0.2.50:1'],
+					ips: ['192.0.2.50'],
+				},
+			],
+		});
+		show();
+
+		await waitFor(() => expect(screen.getByRole('link', { name: 'smbd' })).toHaveAttribute('href', '/processes/51'));
+		expect(screen.getByText('TXG WRITER')).toBeInTheDocument();
+		await userEvent.click(screen.getByText('tank-1'));
+
+		await waitFor(() => expect(screen.getByTestId('smb-session')).toHaveTextContent('192.0.2.50 · alice · laptop1'));
+		expect(screen.getByTestId('smb-clients')).toHaveTextContent('SMB connection context');
+		expect(smb).toHaveBeenCalledWith(8, expect.anything());
+		expect(screen.getByText('2 commits')).toBeInTheDocument();
+		expect(screen.queryByText('2w')).toBeNull();
+		expect(screen.getAllByRole('link', { name: 'smbd' }).map(l => l.getAttribute('href'))).toEqual([
+			'/processes/51',
+			'/processes/51',
+		]);
+		expect(screen.getByRole('link', { name: 'ZFS txg sync' })).toHaveAttribute(
+			'href',
+			'/processes/txg:ZFS%20txg%20sync',
+		);
+		expect(screen.getByTestId('relation-flush')).toBeInTheDocument();
+	});
+
+	test('a live verified-writer row with no identity yet is plain text, not a cause link', async () => {
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
+			pg([event({ waker_process: 'smbd', attribution_source: 'txg_writer', identity_id: null })]),
+		);
+		show();
+
+		await waitFor(() => expect(screen.getByText('smbd')).toBeInTheDocument());
+		expect(screen.queryByRole('link', { name: 'smbd' })).not.toBeInTheDocument();
+	});
+
 	test('a wake with no smbd attribution never asks for SMB clients', async () => {
 		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event({ identity_id: null })]));
 		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([attribution()]);

@@ -1745,6 +1745,7 @@ components:
             comm: { type: string }
             cgroup_id: { type: string, pattern: '^[0-9]+$' }
             cgroup_path: { type: string, description: Host cgroup v2 path, once verified against cgroup_id. }
+            container_id: { type: string, description: Docker container id when the cgroup is a container's, even before its name resolves. }
             container: { type: string }
             cmdline: { type: string, description: Captured exec arguments with secrets masked. }
             kernel_thread: { type: boolean }

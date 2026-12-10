@@ -1,4 +1,4 @@
-import { isCauseBar, isMaintenanceBar, isProcessBar } from '@spinwatch/shared';
+import { fileWrites, isCauseBar, isMaintenanceBar, isProcessBar } from '@spinwatch/shared';
 import type { TimelineBar, TimelineMaintenanceEvent } from '@spinwatch/shared';
 import { packLanes } from './lanes';
 import type { TimeScale, TimeWindow } from './timeWindow';
@@ -217,7 +217,7 @@ export function summarizeCluster(bars: TimelineBar[]): ClusterSummary {
 		}
 		if (isProcessBar(it)) {
 			reads += it.readCount;
-			writes += it.writeCount;
+			writes += fileWrites(it);
 		}
 	}
 	return {

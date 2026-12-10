@@ -71,6 +71,8 @@ type AttributionLike = {
 	process_name: string;
 	raw_process_name: string | null;
 	source: string;
+	is_primary?: number | boolean;
+	relation?: string | null;
 };
 
 export const attributionActivity = (r: AttributionLike): Activity => ({
@@ -82,8 +84,11 @@ export const attributionActivity = (r: AttributionLike): Activity => ({
 	source: r.source,
 });
 
+// The flush that committed a verified writer's data is its evidence, not a run of its
+// own, so a snapshot or replication task cannot claim the wake through it.
 export function annotateAttributions<T extends AttributionLike>(db: Database, rows: T[]): Scheduled<T>[] {
-	return annotate(db, rows, attributionActivity);
+	const verifiedWriter = rows.some(r => r.is_primary && r.source === 'txg_writer');
+	return annotate(db, rows, r => (verifiedWriter && r.relation === 'flush' ? null : attributionActivity(r)));
 }
 
 // A wake row carries its primary attribution inline under waker_* names.

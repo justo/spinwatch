@@ -1,5 +1,11 @@
-import { isCauseBar, isMaintenanceBar, isProcessBar } from '@spinwatch/shared';
-import type { ScheduledMatch, TimelineBar, TimelineCauseEvent, TimelineMaintenanceEvent } from '@spinwatch/shared';
+import { fileWrites, isCauseBar, isMaintenanceBar, isProcessBar, txgCommits } from '@spinwatch/shared';
+import type {
+	ScheduledMatch,
+	TimelineBar,
+	TimelineCauseEvent,
+	TimelineMaintenanceEvent,
+	TimelineProcessEvent,
+} from '@spinwatch/shared';
 
 // The maintenance span a click refers to, or null when it was not one.
 //
@@ -90,11 +96,17 @@ export interface SessionSpan {
 	activeSeconds: number;
 	readCount: number;
 	writeCount: number;
+	/** A verified writer's TXG commit-hook hits, kept apart from file writes. */
+	commitCount: number;
 	wokeDisk: boolean;
 	pool: string;
 	/** Null when a cluster spans datasets — there is no one answer to give. */
 	dataset: string | null;
+	/** How a lone eBPF wake bar reached the disk; null for sessions, file wakes and clusters. */
+	wakeEvidence?: { via: string; detail: string | null } | null;
 }
+
+const WAKE_VIA: Partial<Record<string, string>> = { txg_writer: 'ZFS txg flush', disk_read: 'ZFS read miss' };
 
 // Null wherever identityFromDatum is: a bar that opens no panel has no run to
 // show.
@@ -111,9 +123,17 @@ export function sessionFromDatum(datum: unknown): SessionSpan | null {
 		endedAt: sessions.some(s => s.endedAt === null) ? null : Math.max(...sessions.map(s => s.endedAt as number)),
 		activeSeconds: sessions.reduce((n, s) => n + s.activeSeconds, 0),
 		readCount: sessions.reduce((n, s) => n + s.readCount, 0),
-		writeCount: sessions.reduce((n, s) => n + s.writeCount, 0),
+		writeCount: sessions.reduce((n, s) => n + fileWrites(s), 0),
+		commitCount: sessions.reduce((n, s) => n + txgCommits(s), 0),
 		wokeDisk: sessions.some(s => !!s.wokeDisk),
 		pool: sessions[0].pool,
 		dataset: datasets.size === 1 ? sessions[0].dataset : null,
+		wakeEvidence: wakeEvidence(sessions),
 	};
+}
+
+function wakeEvidence(sessions: TimelineProcessEvent[]): SessionSpan['wakeEvidence'] {
+	const [only] = sessions;
+	const via = sessions.length === 1 && only.fromWake ? WAKE_VIA[only.wakeSource ?? ''] : undefined;
+	return via ? { via, detail: only.wakeDetail ?? null } : null;
 }

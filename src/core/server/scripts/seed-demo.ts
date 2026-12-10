@@ -33,6 +33,7 @@ import { runAlertRules } from '../src/poller/alerts/engine';
 import { recordRemedyStatuses } from '../src/poller/loop/remedy-status';
 import { upsertIdentity } from '../src/db/identities';
 import { selectPrimary } from '../src/poller/attribution/stages/selectPrimary';
+import { buildCaptureAttribution } from '../src/poller/attribution/ebpf';
 import {
 	signatureFingerprint,
 	contentFingerprint,
@@ -408,6 +409,45 @@ const sourceCause = (
 		detail,
 		is_primary: true,
 	}) satisfies Attribution;
+// An eBPF wake: smbd verified writing in the TXG whose flush woke tank, built by the
+// real capture join so the demo stores what the poll loop would.
+const verifiedSambaWrite = (at: number): Attribution[] => {
+	const ms = (s: number) => (at + s) * 1000;
+	return buildCaptureAttribution(
+		{
+			rows: [
+				{ kind: 'txg_sync', pool: 'tank', txg: 48455, first_ms: ms(-3), last_ms: ms(-3) },
+				{
+					kind: 'txg_writer',
+					pool: 'tank',
+					dataset: 'tank/shared',
+					txg: 48455,
+					verified: true,
+					count: 3,
+					first_ms: ms(-6),
+					last_ms: ms(-5),
+					proc: {
+						pid: 4120,
+						start: '7731',
+						comm: 'smbd',
+						cmdline: '/usr/sbin/smbd --foreground',
+						cgroup_path: '/system.slice/smbd.service',
+					},
+				},
+			],
+			next_seq: 1,
+			dropped: 0,
+			from_ms: ms(-30),
+			through_ms: ms(0),
+			gaps: [],
+		},
+		'tank',
+		{ from: ms(-20), to: ms(0) },
+		[{ pool: 'tank', txg: 48455, nwritten: 196_608, ndirty: 131_072, at: new Date(ms(2)).toISOString() }],
+		true,
+		false,
+	).attrs;
+};
 const RCLONE_IDENTITY: IdentityFields = {
 	rawProcess: 'rclone',
 	commandLine: 'rclone sync /mnt/tank/shared remote:shared',
@@ -439,6 +479,8 @@ const cycles: {
 	wake: number;
 	cause: (at: number) => Attribution;
 	also?: (at: number) => Attribution[];
+	capture?: (at: number) => Attribution[];
+	smb?: boolean;
 }[] = [
 	{ sleep: 23.5, wake: 21.5, cause: at => sourceCause('txg', 'ZFS txg sync', at, 'txg 48190 · 12 KiB flushed') },
 	{ sleep: 21, wake: 20, cause: at => sourceCause('zfs', 'ZFS resilver', at, null) },
@@ -487,7 +529,7 @@ const cycles: {
 		cause: at => fileCause(NFSD_IDENTITY.process, NFSD_IDENTITY, at, 'tank/shared'),
 		also: at => [sourceCause('txg', 'ZFS txg sync', at, 'txg 48302 · 2.1 MiB flushed')],
 	},
-	{ sleep: 9.8, wake: 9, cause: at => fileCause('smbd', SMBD_IDENTITY, at, 'tank/shared') },
+	{ sleep: 9.8, wake: 9, cause: at => fileCause('smbd', SMBD_IDENTITY, at, 'tank/shared'), smb: true },
 	{ sleep: 8.5, wake: 7, cause: at => fileCause('apache2', NEXTCLOUD_IDENTITY, at, 'tank/nextcloud') },
 	{
 		sleep: 6.7,
@@ -501,6 +543,7 @@ const cycles: {
 		wake: (now - SCRUB_FIRED - 40) / H,
 		cause: at => sourceCause('zfs', 'ZFS scrub', at, null),
 	},
+	{ sleep: 1.6, wake: 1.1, cause: at => fileCause('smbd', SMBD_IDENTITY, at), capture: verifiedSambaWrite, smb: true },
 ];
 
 // How long before the pool parks each member does: tank-3 is always last.
@@ -523,10 +566,15 @@ for (const [i, c] of cycles.entries()) {
 		pool: 'tank',
 		woken_at: at,
 		disks: woken.map(device => ({ device })),
-		attributions: c.also ? selectPrimary([c.cause(at), ...c.also(at)], { wakeAt: new Date(at * 1000) }) : [c.cause(at)],
+		attributions: c.capture
+			? c.capture(at)
+			: c.also
+				? selectPrimary([c.cause(at), ...c.also(at)], { wakeAt: new Date(at * 1000) })
+				: [c.cause(at)],
+		...(c.capture && { attributionStatus: 'confirmed' as const }),
 	});
-	// The smbd wake carries the clients Samba held at detection (#239).
-	if (c.wake === 9) {
+	// The smbd wakes carry the clients Samba held at detection (#239).
+	if (c.smb) {
 		insertWakeSmbSample(db, wakeEventId, {
 			sampledAt: at,
 			sessions: [
@@ -997,7 +1045,7 @@ upsertJobs(
 
 // atime (#77): on for tank/shared and inherited by tank/shared/scans; the smbd wake there was all reads.
 db.prepare(
-	"UPDATE wake_attributions SET read_count = 48, write_count = 0 WHERE process_name = 'smbd' AND dataset = 'tank/shared'",
+	"UPDATE wake_attributions SET read_count = 48, write_count = 0 WHERE process_name = 'smbd' AND dataset = 'tank/shared' AND source = 'file'",
 ).run();
 upsertConfig(db, {
 	dataset_atime: JSON.stringify([
