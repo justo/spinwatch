@@ -45,8 +45,18 @@ export type IdentityActivity = {
 	lastActivityAt: number | null;
 };
 
+export type CaptureBackend = 'file_events' | 'ebpf';
+
+const EBPF_SOURCES = "('disk_read', 'txg_writer')";
+
+function capturedBy(fileEvents: unknown, ebpf: unknown): CaptureBackend[] {
+	return [...(fileEvents ? ['file_events' as const] : []), ...(ebpf ? ['ebpf' as const] : [])];
+}
+
 export type IdentityDetail = {
 	identity: IdentityRow;
+	// From retained evidence; empty once it has all been pruned.
+	captured_by: CaptureBackend[];
 	// How many identities share this one's name, itself included (#573).
 	groupSize: number;
 	audit: IdentityAuditEntry[];
@@ -170,8 +180,17 @@ export function getIdentityDetail(db: Database, id: number): IdentityDetail | nu
         WHERE ${IDENTITY_NAME_SQL} = (SELECT ${IDENTITY_NAME_SQL} FROM attribution_identities WHERE id = ?)`,
 		)
 		.get(id) as { n: number };
+	const c = db
+		.prepare(
+			`SELECT EXISTS(SELECT 1 FROM io_sessions WHERE identity_id = ?1 AND capture_kind = 'fanotify')
+              OR EXISTS(SELECT 1 FROM wake_attributions WHERE identity_id = ?1 AND source = 'file') AS file_events,
+              EXISTS(SELECT 1 FROM io_sessions WHERE identity_id = ?1 AND capture_kind <> 'fanotify')
+              OR EXISTS(SELECT 1 FROM wake_attributions WHERE identity_id = ?1 AND source IN ${EBPF_SOURCES}) AS ebpf`,
+		)
+		.get(id) as { file_events: number; ebpf: number };
 	return {
 		identity,
+		captured_by: capturedBy(c.file_events, c.ebpf),
 		groupSize: n,
 		audit: getIdentityAudit(db, id),
 		activity: getIdentityActivity(db, id),
@@ -245,6 +264,7 @@ export type IdentityListRow = {
 	reads: number;
 	writes: number;
 	pools: string[];
+	captured_by: CaptureBackend[];
 };
 
 // Every identity with getIdentityActivity's totals, so a row's numbers match its detail page.
@@ -259,19 +279,24 @@ export function listIdentities(db: Database, name?: string): IdentityListRow[] {
               i.known_cause, i.container_name,
               i.compose_project, i.compose_service, i.first_seen, i.last_seen,
               COALESCE(w.wakes, 0) AS wakes, COALESCE(s.sessions, 0) AS sessions,
-              COALESCE(s.reads, 0) AS reads, COALESCE(s.writes, 0) AS writes
+              COALESCE(s.reads, 0) AS reads, COALESCE(s.writes, 0) AS writes,
+              COALESCE(s.file_events, 0) OR COALESCE(w.file_events, 0) AS file_events,
+              COALESCE(s.ebpf, 0) OR COALESCE(w.ebpf, 0) AS ebpf
          FROM attribution_identities i
-         LEFT JOIN (SELECT identity_id, COUNT(*) AS sessions,
-                           SUM(read_count) AS reads, SUM(write_count) AS writes
-                      FROM io_sessions WHERE ${historyFilter} AND capture_kind <> 'ebpf_io' GROUP BY identity_id) s
+         LEFT JOIN (SELECT identity_id, SUM(capture_kind <> 'ebpf_io') AS sessions,
+                           SUM(CASE WHEN capture_kind <> 'ebpf_io' THEN read_count END) AS reads,
+                           SUM(CASE WHEN capture_kind <> 'ebpf_io' THEN write_count END) AS writes,
+                           MAX(capture_kind = 'fanotify') AS file_events, MAX(capture_kind <> 'fanotify') AS ebpf
+                      FROM io_sessions WHERE ${historyFilter} GROUP BY identity_id) s
                 ON s.identity_id = i.id
-         LEFT JOIN (SELECT identity_id, COUNT(DISTINCT wake_event_id) AS wakes
+         LEFT JOIN (SELECT identity_id, COUNT(DISTINCT wake_event_id) AS wakes,
+                           MAX(source = 'file') AS file_events, MAX(source IN ${EBPF_SOURCES}) AS ebpf
                       FROM wake_attributions WHERE ${historyFilter} GROUP BY identity_id) w
                 ON w.identity_id = i.id
         ${identityFilter}
         ORDER BY wakes DESC, i.last_seen DESC, i.id`,
 		)
-		.all(...params) as Omit<IdentityListRow, 'pools'>[];
+		.all(...params) as (Omit<IdentityListRow, 'pools' | 'captured_by'> & { file_events: number; ebpf: number })[];
 
 	const pools = new Map<number, string[]>();
 	for (const r of db
@@ -288,7 +313,11 @@ export function listIdentities(db: Database, name?: string): IdentityListRow[] {
 		else pools.set(r.identity_id, [r.pool]);
 	}
 
-	return rows.map(r => ({ ...r, pools: pools.get(r.id) ?? [] }));
+	return rows.map(({ file_events, ebpf, ...r }) => ({
+		...r,
+		pools: pools.get(r.id) ?? [],
+		captured_by: capturedBy(file_events, ebpf),
+	}));
 }
 
 export type ProcessApp = { container_name: string; compose_project: string; compose_service: string };

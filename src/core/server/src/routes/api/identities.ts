@@ -52,6 +52,7 @@ export function identitiesRoutes(db: Database) {
 			// since the two states have very different causes.
 			stale_cause: detail.identity.known_cause && !program ? detail.identity.known_cause : null,
 			group_size: detail.groupSize,
+			captured_by: detail.captured_by,
 			audit: detail.audit,
 			activity: detail.activity,
 		});
