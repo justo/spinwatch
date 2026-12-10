@@ -1,4 +1,4 @@
-import { fileWrites, isCauseBar, isMaintenanceBar, isProcessBar, txgCommits } from '@spinwatch/shared';
+import { type BarCountUnit, barCountUnit, isCauseBar, isMaintenanceBar, isProcessBar } from '@spinwatch/shared';
 import type {
 	ScheduledMatch,
 	TimelineBar,
@@ -94,8 +94,12 @@ export interface SessionSpan {
 	endedAt: number | null;
 	/** Sum of per-session estimates; simultaneous activity on different datasets overlaps. */
 	activeSeconds: number;
+	/** What readCount and writeCount count; null when no bar in the span has file events or calls. */
+	countUnit: 'file_events' | 'calls' | 'mixed' | null;
 	readCount: number;
 	writeCount: number;
+	/** eBPF reads that missed ARC, kept apart from logical reads. */
+	missCount: number;
 	/** A verified writer's TXG commit-hook hits, kept apart from file writes. */
 	commitCount: number;
 	wokeDisk: boolean;
@@ -126,14 +130,30 @@ export function sessionFromDatum(datum: unknown): SessionSpan | null {
 		startedAt: Math.min(...sessions.map(s => s.startedAt)),
 		endedAt: sessions.some(s => s.endedAt === null) ? null : Math.max(...sessions.map(s => s.endedAt as number)),
 		activeSeconds: sessions.reduce((n, s) => n + s.activeSeconds, 0),
-		readCount: sessions.reduce((n, s) => n + s.readCount, 0),
-		writeCount: sessions.reduce((n, s) => n + fileWrites(s), 0),
-		commitCount: sessions.reduce((n, s) => n + txgCommits(s), 0),
+		...spanCounts(sessions),
 		wokeDisk: sessions.some(s => !!s.wokeDisk),
 		pool: sessions[0].pool,
 		dataset: datasets.size === 1 ? sessions[0].dataset : null,
 		wakeEvidence: wakeEvidence(sessions),
 	};
+}
+
+function spanCounts(sessions: TimelineProcessEvent[]) {
+	const units = new Set<BarCountUnit>();
+	const counts = { readCount: 0, writeCount: 0, missCount: 0, commitCount: 0 };
+	for (const s of sessions) {
+		const unit = barCountUnit(s);
+		units.add(unit);
+		if (unit === 'read_misses') counts.missCount += s.readCount;
+		else if (unit === 'txg_commits') counts.commitCount += s.writeCount;
+		else {
+			counts.readCount += s.readCount;
+			counts.writeCount += s.writeCount;
+		}
+	}
+	const logical = (['file_events', 'calls'] as const).filter(u => units.has(u));
+	const countUnit: SessionSpan['countUnit'] = logical.length === 2 ? 'mixed' : (logical[0] ?? null);
+	return { countUnit, ...counts };
 }
 
 function wakeEvidence(sessions: TimelineProcessEvent[]): SessionSpan['wakeEvidence'] {

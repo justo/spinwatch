@@ -466,7 +466,7 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 			summary:
 				top.measure === 'activity_seconds'
 					? `${top.identity} had logical file activity in ${pct(top.share)} of the last ${hours(BUSY_WINDOW)}. The pool cannot sleep while it does.`
-					: `${top.identity} had IO ${pct(top.share)} of the last ${hours(BUSY_WINDOW)}. The pool cannot sleep while it does.`,
+					: `${top.identity} had file activity across ${pct(top.share)} of the last ${hours(BUSY_WINDOW)}. The pool cannot sleep while it does.`,
 			facts,
 			cost: top.share,
 			remedy: { text: `Move this workload to an SSD pool, or stop it, to let ${pool} sleep.` },
@@ -477,7 +477,7 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 			verdict: top ? 'info' : 'none',
 			summary: top
 				? `Busiest identity was ${top.identity} at ${pct(top.share)}; the bar is ${pct(busyBar(top.measure))}.`
-				: `No IO sessions in the last ${hours(BUSY_WINDOW)} (none recorded, or continuous attribution is off).`,
+				: `No file activity in the last ${hours(BUSY_WINDOW)} (none recorded, or continuous attribution is off).`,
 			facts,
 		});
 	return withAlerts(c, ctx, ['!pool_appdata:placement:'], pool);

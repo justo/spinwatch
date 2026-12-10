@@ -200,6 +200,18 @@ describe('ProcessDetail', () => {
 		expect(field.textContent).toBe(capture ?? '—');
 	});
 
+	test.each([
+		[['file_events'], 'read events', 'write events'],
+		[['ebpf'], 'read calls', 'write calls'],
+		[['file_events', 'ebpf'], 'reads', 'writes'],
+	] as const)('lifetime counts name the unit their capture recorded (%o)', async (capturedBy, read, write) => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ captured_by: [...capturedBy] }));
+		show();
+
+		expect((await screen.findByText(read)).previousElementSibling?.textContent).toBe('100');
+		expect(screen.getByText(write).previousElementSibling?.textContent).toBe('4');
+	});
+
 	test('a cause the registry no longer defines says so', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ program: null, stale_cause: 'removed-program' }));
 		show();
@@ -456,6 +468,7 @@ describe('ProcessGroupDetail (#573)', () => {
 		const rows = await screen.findAllByRole('row');
 		const capture = rows.slice(1).map(r => r.querySelector('[data-label="Capture"]')?.textContent);
 		expect(capture).toEqual(['file events', 'eBPF']);
+		expect(screen.getByText('reads').previousElementSibling?.textContent).toBe('100');
 	});
 
 	test('a name with one process is that process page', async () => {

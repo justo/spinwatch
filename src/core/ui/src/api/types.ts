@@ -169,6 +169,7 @@ export type ActivitySession = {
 	write_count: number;
 	sample_count: number;
 	active_seconds: number;
+	capture_kind?: 'fanotify' | 'ebpf_activity';
 	open: number; // 1 while live, 0 once finalized
 	// 1 when a wake was attributed to this session — i.e. this run of IO is what
 	// spun the pool up. Derived server-side by joining the session to the wake's

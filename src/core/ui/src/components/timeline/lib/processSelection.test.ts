@@ -86,7 +86,14 @@ describe('sessionFromDatum', () => {
 
 	test('carries one session verbatim', () => {
 		const span = sessionFromDatum(run(1, { startedAt: 1000, endedAt: 5000, readCount: 12, writeCount: 3 }));
-		expect(span).toMatchObject({ count: 1, startedAt: 1000, endedAt: 5000, readCount: 12, writeCount: 3 });
+		expect(span).toMatchObject({
+			count: 1,
+			startedAt: 1000,
+			endedAt: 5000,
+			countUnit: 'file_events',
+			readCount: 12,
+			writeCount: 3,
+		});
 	});
 
 	test('a verified writer wake carries its flush as the evidence; a cluster cannot', () => {
@@ -112,6 +119,7 @@ describe('sessionFromDatum', () => {
 			writeCount: 4,
 		});
 		expect(sessionFromDatum(writer)).toMatchObject({
+			countUnit: 'calls',
 			writeCount: 4,
 			commitCount: 0,
 			wakeEvidence: { via: 'ZFS txg flush', likely: true },
@@ -120,8 +128,25 @@ describe('sessionFromDatum', () => {
 
 	test("a verified writer's count is TXG commits, never added to file writes", () => {
 		const writer = run(1, { fromWake: true, wakeSource: 'txg_writer', writeCount: 2 });
-		expect(sessionFromDatum(writer)).toMatchObject({ writeCount: 0, commitCount: 2 });
+		expect(sessionFromDatum(writer)).toMatchObject({ countUnit: null, writeCount: 0, commitCount: 2 });
 		expect(sessionFromDatum([writer, run(2, { writeCount: 10 })])).toMatchObject({ writeCount: 10, commitCount: 2 });
+	});
+
+	test('a read miss is counted apart from logical reads', () => {
+		const miss = run(1, { fromWake: true, wakeSource: 'disk_read', readCount: 3 });
+		expect(sessionFromDatum(miss)).toMatchObject({ countUnit: null, readCount: 0, missCount: 3 });
+		expect(sessionFromDatum([miss, run(2, { readCount: 5 })])).toMatchObject({
+			countUnit: 'file_events',
+			readCount: 5,
+			missCount: 3,
+		});
+	});
+
+	test('names the unit from the capture: eBPF sessions count calls, and a mix of both says so', () => {
+		const ebpf = run(1, { captureKind: 'ebpf_activity', readCount: 40 });
+		expect(sessionFromDatum(ebpf)).toMatchObject({ countUnit: 'calls', readCount: 40 });
+		expect(sessionFromDatum(run(2, { captureKind: 'fanotify' }))).toMatchObject({ countUnit: 'file_events' });
+		expect(sessionFromDatum([ebpf, run(2, { readCount: 2 })])).toMatchObject({ countUnit: 'mixed', readCount: 42 });
 	});
 
 	test('a cluster sums its runs and spans their extent', () => {
