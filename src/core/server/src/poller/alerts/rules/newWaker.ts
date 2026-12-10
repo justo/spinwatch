@@ -1,4 +1,4 @@
-import { isActorSource } from '@spinwatch/shared';
+import { isActorSource, isTxgWriterSource } from '@spinwatch/shared';
 import { lastCaptureChange } from '../../../db/queries/changeMarkers';
 import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
@@ -80,7 +80,7 @@ export const newWakerRule: AlertRule = {
 			if (!h || h.latest_old === null) return null;
 			// ZFS and journal causes come from their own sensors, which capture coverage cannot hide.
 			if (!isActorSource(c.source)) return baselineFrom;
-			const hidden = c.source === 'txg_writer' ? h.hidden_writer : h.hidden_all;
+			const hidden = isTxgWriterSource(c.source) ? h.hidden_writer : h.hidden_all;
 			if (hidden != null && h.latest_old <= hidden) return null;
 			return Math.max(baselineFrom, hidden == null ? 0 : hidden + 1);
 		};

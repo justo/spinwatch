@@ -15,6 +15,7 @@ const SOURCE_TITLE: Record<AttributionSource, string> = {
 	file: 'Userspace file access',
 	disk_read: 'Observed a ZFS read miss on this pool',
 	txg_writer: 'Verified writing data in the ZFS transaction-group flush that reached the disk',
+	txg_candidate: 'Wrote to this pool before the ZFS transaction-group flush that reached the disk; not verified in it',
 	zfs: 'Detected from ZFS pool maintenance (scrub/resilver/trim)',
 	txg: 'Detected from a ZFS transaction-group flush (file writes or a ZFS operation)',
 	journal: 'Detected from host-daemon activity in the system journal',
@@ -23,6 +24,7 @@ const SOURCE_TITLE: Record<AttributionSource, string> = {
 const SOURCE_LABEL: Partial<Record<AttributionSource, string>> = {
 	disk_read: 'READ MISS',
 	txg_writer: 'TXG WRITER',
+	txg_candidate: 'LIKELY WRITER',
 };
 
 // A wheel-zoom commits a window per step; wait for it to settle before asking.

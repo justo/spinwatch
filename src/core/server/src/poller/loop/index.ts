@@ -15,6 +15,7 @@ import { normalizePowerMode, StateTracker, type Transition } from '../state-mach
 import { selectPrimary } from '../attribution';
 import {
 	buildCaptureAttribution,
+	LIKELY_WRITER_LOOKBACK_MS,
 	captureCovers,
 	captureSyncs,
 	isWallMs,
@@ -1056,7 +1057,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			// An older probe ignores writer bounds, so it keeps the query widened for writers.
 			feed = legacyWriterQuery
 				? await probe.ioQuery(writerFrom, lastAttempt ? bracket.to + WRITER_LOOKBACK_MS : bracket.to, ac.signal)
-				: await probe.ioQuery(bracket.from, bracket.to, ac.signal, {
+				: await probe.ioQuery(Math.max(1, bracket.from - LIKELY_WRITER_LOOKBACK_MS), bracket.to, ac.signal, {
 						from: writerFrom,
 						to: Math.max(bracket.to, Date.now()),
 					});

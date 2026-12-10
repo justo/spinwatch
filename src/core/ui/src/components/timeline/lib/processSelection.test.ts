@@ -97,10 +97,25 @@ describe('sessionFromDatum', () => {
 			wakeDetail: 'Verified writer in TXG 41',
 		});
 		expect(sessionFromDatum(writer)).toMatchObject({
-			wakeEvidence: { via: 'ZFS txg flush', detail: 'Verified writer in TXG 41' },
+			wakeEvidence: { via: 'ZFS txg flush', detail: 'Verified writer in TXG 41', likely: false },
 		});
 		expect(sessionFromDatum(run(2))).toMatchObject({ wakeEvidence: null });
 		expect(sessionFromDatum([writer, run(2)])).toMatchObject({ wakeEvidence: null });
+	});
+
+	test('a likely writer wake reads as likely, and its writes stay file writes', () => {
+		const writer = run(1, {
+			fromWake: true,
+			wokeDisk: true,
+			wakeSource: 'txg_candidate',
+			wakeDetail: 'Wrote to tank/share before TXG 41 flushed · membership not verified',
+			writeCount: 4,
+		});
+		expect(sessionFromDatum(writer)).toMatchObject({
+			writeCount: 4,
+			commitCount: 0,
+			wakeEvidence: { via: 'ZFS txg flush', likely: true },
+		});
 	});
 
 	test("a verified writer's count is TXG commits, never added to file writes", () => {

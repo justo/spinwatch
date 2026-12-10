@@ -9,6 +9,7 @@ import { listAttributions, listWakeEvents } from '../../db/queries/events';
 import { EventStream } from '../../stream';
 import type { Drive, IoCaptureRow, ProbeClient, ProbeInfo, TxgSyncStamp } from '../probe-client';
 import { startPoller } from './index';
+import { LIKELY_WRITER_LOOKBACK_MS } from '../attribution/ebpf';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
 type AttributionRow = { source: string; process_name: string; is_primary: number; relation: string | null };
@@ -332,7 +333,11 @@ for (const mode of ['writers', 'slow-writers', 'legacy-writers'] as const) {
 				]);
 			} else {
 				for (const query of queries) {
-					expect(query).toMatchObject({ ...bracket, writers: { from: bracket.from - 300_000 } });
+					expect(query).toMatchObject({
+						from: bracket.from - LIKELY_WRITER_LOOKBACK_MS,
+						to: bracket.to,
+						writers: { from: bracket.from - 300_000 },
+					});
 					expect(query.writers!.to).toBeGreaterThanOrEqual(base + 10_000);
 				}
 			}

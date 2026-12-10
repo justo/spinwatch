@@ -89,16 +89,21 @@ export interface TimelineMaintenanceEvent extends TimelineBarBase {
 export const CAUSE_SOURCES = ['zfs', 'txg', 'journal'] as const;
 export type CauseSource = (typeof CAUSE_SOURCES)[number];
 
-// Wake causes that name a process: a fanotify file op, an eBPF read miss, and a
-// writer the probe verified in the flushing TXG. The flush itself stays a `txg` cause.
-export const ACTOR_SOURCES = ['file', 'disk_read', 'txg_writer'] as const;
+// Wake causes that name a process: a fanotify file op, an eBPF read miss, a writer the
+// probe verified in the flushing TXG, and a likely writer seen writing to the pool before
+// that flush (unverified). The flush itself stays a `txg` cause.
+export const ACTOR_SOURCES = ['file', 'disk_read', 'txg_writer', 'txg_candidate'] as const;
 export type ActorSource = (typeof ACTOR_SOURCES)[number];
 export const isActorSource = (source: string | null | undefined): source is ActorSource =>
 	(ACTOR_SOURCES as readonly string[]).includes(source ?? '');
+export const isTxgWriterSource = (source: string | null | undefined): boolean =>
+	source === 'txg_writer' || source === 'txg_candidate';
 
-// Whether a wake could have hidden this actor: its capture was unavailable, or a writer stood behind a generic flush.
+// Whether a wake could have hidden this actor: its capture was unavailable, a writer stood behind
+// a generic flush, or the wake named the other kind of writer (tracing on or off).
 export const hidesActor = (wake: { status?: string | null; source: string | null }, actor: string): boolean =>
-	wake.status === 'unavailable' || (actor === 'txg_writer' && wake.source === 'txg');
+	wake.status === 'unavailable' ||
+	(isTxgWriterSource(actor) && wake.source !== actor && (wake.source === 'txg' || isTxgWriterSource(wake.source)));
 
 // A wake cause with no process behind it (a txg flush, a journal line, ZFS work
 // a probe saw no span for), drawn from the wake's primary attribution.

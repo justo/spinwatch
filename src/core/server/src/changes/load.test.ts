@@ -213,6 +213,39 @@ describe('compareAroundMarker', () => {
 		]);
 	});
 
+	test('likely and verified writers are counted apart, and neither reads as zero where the other hid it', () => {
+		const { db, ids } = setup();
+		const at = NOW - 7 * DAY;
+		span(db, NOW - 30 * DAY, NOW);
+		for (const d of Object.values(ids)) state(db, d, NOW - 30 * DAY, 'spinning');
+		const cause = (t: number, source: 'txg_candidate' | 'txg_writer') =>
+			insertWake(db, {
+				device: '/dev/sda',
+				pool: 'tank',
+				woken_at: t,
+				attributions: [
+					{
+						process_name: 'smbd',
+						source,
+						pool: 'tank',
+						read_count: 0,
+						write_count: 1,
+						first_event_at: t - 2,
+						last_event_at: t - 1,
+						confidence: source === 'txg_writer' ? 'high' : 'low',
+						is_primary: true,
+					},
+				],
+			});
+		for (let d = 1; d <= 3; d++) cause(at - d * DAY, 'txg_candidate');
+		for (let d = 1; d <= 2; d++) cause(at + d * DAY, 'txg_writer');
+		const tank = compareAroundMarker(db, poolMarker(db, at), { now: NOW })!.subjects.find(s => s.name === 'tank')!;
+		expect(tank.causes.map(x => [x.process, x.source, x.before, x.after])).toEqual([
+			['smbd', 'txg_candidate', 3, null],
+			['smbd', 'txg_writer', null, 2],
+		]);
+	});
+
 	test('a system marker compares every monitored pool', () => {
 		const { db, ids } = setup();
 		span(db, NOW - 30 * DAY, NOW);

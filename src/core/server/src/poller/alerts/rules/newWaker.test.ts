@@ -141,6 +141,22 @@ describe('newWakerRule', () => {
 		expect(newWakerRule.evaluate(ctx(db))).toEqual([]);
 	});
 
+	test('generic flushes could have hidden a likely writer, as a verified one', () => {
+		const db = openMemoryDb();
+		setup(db);
+		for (let day = 12; day >= 1; day--) wake(db, NOW - day * D - H, 'ZFS txg sync', '', 'txg');
+		for (let i = 0; i < 3; i++) wake(db, NOW - i * 2 * H - H, 'writer', '', 'txg_candidate');
+		expect(newWakerRule.evaluate(ctx(db))).toEqual([]);
+	});
+
+	test('turning tracing on does not make a likely writer new once verified', () => {
+		const db = openMemoryDb();
+		setup(db);
+		for (let day = 12; day >= 1; day--) wake(db, NOW - day * D - H, 'smbd', '', 'txg_candidate');
+		for (let i = 0; i < 3; i++) wake(db, NOW - i * 2 * H - H, 'smbd', '', 'txg_writer');
+		expect(newWakerRule.evaluate(ctx(db))).toEqual([]);
+	});
+
 	test('a generic flush does not hide a reader, so a new reader is still new', () => {
 		const db = openMemoryDb();
 		setup(db);
