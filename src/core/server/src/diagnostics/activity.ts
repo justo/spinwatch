@@ -13,6 +13,7 @@ const MAX_SESSIONS = 100;
 const CONFIDENCE = ['high', 'medium', 'low', 'unknown'] as const;
 const SOURCES = [...ACTOR_SOURCES, ...CAUSE_SOURCES] as const;
 const RELATIONS = ['tie', 'flush'] as const;
+export const CAPTURE_ENUMS = ['fanotify', 'ebpf_activity', 'ebpf'] as const;
 export const ACTIVITY_ENUMS = [...CONFIDENCE, ...SOURCES, ...RELATIONS] as const;
 
 type WakeRow = { id: number; woken_at: number; pool: string };
@@ -54,6 +55,7 @@ type SessionRow = {
 	sample_count: number;
 	active_seconds: number;
 	open: number;
+	capture_kind: string;
 };
 
 function knownValue<T extends string>(values: readonly T[], value: string | null): T | undefined {
@@ -99,7 +101,7 @@ export function collectDiagnosticActivity(db: Database, alias: DiagnosticAlias, 
 	const sessions = db
 		.query<SessionRow, [number, number, number]>(
 			`SELECT pool, dataset, identity_id, started_at, ended_at, read_count, write_count,
-			        sample_count, active_seconds, open
+			        sample_count, active_seconds, open, capture_kind
 			 FROM io_sessions WHERE capture_kind <> 'ebpf_io' AND ended_at BETWEEN ? AND ? ORDER BY ended_at DESC, id DESC LIMIT ?`,
 		)
 		.all(since, now, MAX_SESSIONS + 1);
@@ -114,6 +116,7 @@ export function collectDiagnosticActivity(db: Database, alias: DiagnosticAlias, 
 			poll_interval_seconds: pollConfig.pollIntervalSeconds,
 			wake_window_seconds: pollConfig.attributionWindowSeconds,
 			watch_path_count: watchPathCount(config.daemon_fatrace_paths),
+			capture: knownValue(CAPTURE_ENUMS, config.capture_backend ?? null) ?? null,
 			probe_compatible: config.probe_compat_ok === '1' ? true : config.probe_compat_ok === '0' ? false : null,
 			consecutive_query_failures: readAttributionFailures(config[ATTRIBUTION_FAILURES_KEY]),
 		},
@@ -150,7 +153,9 @@ export function collectDiagnosticActivity(db: Database, alias: DiagnosticAlias, 
 					primary: cause.is_primary === 1,
 					relation: knownValue(RELATIONS, cause.relation) ?? null,
 					reads: numberOrNull(cause.read_count),
-					writes: numberOrNull(cause.write_count),
+					...(cause.source === 'txg_writer'
+						? { txg_commits: numberOrNull(cause.write_count) }
+						: { writes: numberOrNull(cause.write_count) }),
 					first_event_offset_seconds: relativeSeconds(cause.first_event_at, wake.woken_at),
 					last_event_offset_seconds: relativeSeconds(cause.last_event_at, wake.woken_at),
 				})),
@@ -163,6 +168,7 @@ export function collectDiagnosticActivity(db: Database, alias: DiagnosticAlias, 
 			process: alias('process', session.identity_id),
 			last_sample_age_minutes: Math.floor((now - session.ended_at) / 60),
 			duration_seconds: numberOrNull(Math.max(0, session.ended_at - session.started_at)),
+			capture: knownValue(CAPTURE_ENUMS, session.capture_kind) ?? null,
 			active_seconds: numberOrNull(session.active_seconds),
 			samples: numberOrNull(session.sample_count),
 			reads: numberOrNull(session.read_count),

@@ -197,4 +197,28 @@ describe('driveIo', () => {
 			expect.objectContaining({ name: 'ZFS scrub', active_seconds: 2400, sessions: 1, bins: [1800, 600] }),
 		]);
 	});
+	test('names the activity measure a range holds, marking a range that mixes the legacy estimate with eBPF', () => {
+		const db = openMemoryDb();
+		const id = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' });
+		db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE disk_id = ?').run(T0, id);
+		flushIoSessions(db, [
+			session({ started_at: T0 + 60, ended_at: T0 + 119, active_seconds: 59, open: false }),
+			session({ started_at: T0 + H + 60, ended_at: T0 + H + 65, active_seconds: 6, capture_kind: 'ebpf_activity' }),
+			session({ started_at: T0 + 2 * H + 60, ended_at: T0 + 2 * H + 119, active_seconds: 59, open: false }),
+			session({
+				started_at: T0 + 2 * H + 200,
+				ended_at: T0 + 2 * H + 205,
+				active_seconds: 6,
+				capture_kind: 'ebpf_activity',
+			}),
+		]);
+		const range = (from: number, to: number) => driveIo(db, id, [from, to], undefined, T0 + 4 * H)!;
+		expect(range(T0 + 2 * H, T0 + 3 * H)).toMatchObject({
+			activity_measure: 'mixed',
+			processes: [{ active_seconds: 65, bins: [65] }],
+		});
+		expect(range(T0, T0 + H).activity_measure).toBe('file_events');
+		expect(range(T0 + H, T0 + 2 * H).activity_measure).toBe('ebpf');
+		expect(range(T0 + 3 * H, T0 + 4 * H).activity_measure).toBeNull();
+	});
 });

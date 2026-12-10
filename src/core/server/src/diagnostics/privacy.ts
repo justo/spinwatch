@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { isCatalogSpecName } from '@spinwatch/hdddb';
 import { DIAGNOSTIC_IDENTIFIERS } from '@spinwatch/shared';
 import { guidanceById, programById } from '../poller/attribution/knowledge/registry';
-import { ACTIVITY_ENUMS } from './activity';
+import { ACTIVITY_ENUMS, CAPTURE_ENUMS } from './activity';
 import { ALIAS_LABEL, type DiagnosticAlias } from './aliases';
 import { DRIVE_ENUMS } from './drives';
 import { LOG_ENUMS } from './logs';
@@ -62,6 +62,7 @@ const FIELD_KEYS = new Set([
 	'counter_reset',
 	'reads',
 	'writes',
+	'txg_commits',
 	'sectors_read',
 	'sectors_written',
 	'io_ticks',
@@ -84,6 +85,7 @@ const FIELD_KEYS = new Set([
 	'last_sample_age_minutes',
 	'duration_seconds',
 	'active_seconds',
+	'capture',
 	'samples',
 	'open',
 	'total',
@@ -145,6 +147,7 @@ const VALUE_KEYS: Record<string, ReadonlySet<string>> = {
 	confidence: new Set(ACTIVITY_ENUMS),
 	source: new Set(ACTIVITY_ENUMS),
 	relation: new Set(ACTIVITY_ENUMS),
+	capture: new Set(CAPTURE_ENUMS),
 	recognition: new Set(PROCESS_ENUMS),
 	event: new Set(LOG_ENUMS),
 	probe_endpoint: new Set(LOG_ENUMS),

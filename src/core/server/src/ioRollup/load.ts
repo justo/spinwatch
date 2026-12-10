@@ -70,8 +70,11 @@ export function driveIo(
 		else memberships.push(row);
 	}
 	const hours = db.prepare(`
-      SELECT hour_start, proc_key, identity_id, process_name, active_seconds, read_count, write_count, sessions, last_at
+      SELECT hour_start, proc_key, identity_id, process_name, active_seconds, legacy_seconds, read_count, write_count,
+             sessions, last_at
         FROM io_rollup_hourly WHERE pool = ? AND hour_start >= ? AND hour_start < ?`);
+	let captured = 0;
+	let legacy = 0;
 	const spans = db.prepare(`
       SELECT kind, started_at, COALESCE(ended_at, last_seen_at) AS ended_at
         FROM maintenance_spans
@@ -84,6 +87,7 @@ export function driveIo(
 			identity_id: number | null;
 			process_name: string;
 			active_seconds: number;
+			legacy_seconds: number;
 			read_count: number;
 			write_count: number;
 			sessions: number;
@@ -102,6 +106,8 @@ export function driveIo(
 			}
 			const share = (stop - start) / span;
 			p.active_seconds += r.active_seconds * share;
+			captured += r.active_seconds * share;
+			legacy += r.legacy_seconds * share;
 			p.reads += r.read_count * share;
 			p.writes += r.write_count * share;
 			if (r.hour_start >= membership.from) p.sessions += r.sessions;
@@ -170,5 +176,6 @@ export function driveIo(
 					wakes: rest.reduce((s, p) => s + p.wakes, 0),
 				}
 			: null,
+		activity_measure: captured < 0.5 ? null : legacy < 0.5 ? 'ebpf' : captured - legacy < 0.5 ? 'file_events' : 'mixed',
 	};
 }

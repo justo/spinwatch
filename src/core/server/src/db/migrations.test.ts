@@ -77,6 +77,7 @@ describe('the consolidated baseline', () => {
 			'attribution_audit',
 			'attribution_identities',
 			'auth_state',
+			'capture_spans',
 			'change_markers',
 			'config',
 			'daemon_sessions',
@@ -126,6 +127,7 @@ describe('the consolidated baseline', () => {
 			'idx_api_keys_hash',
 			'idx_attribution_audit_identity',
 			'idx_attribution_audit_run',
+			'idx_capture_spans_pool_last',
 			'idx_change_markers_at',
 			'idx_change_markers_ref',
 			'idx_daemon_sessions_time',
@@ -350,4 +352,16 @@ test('eBPF provenance migrates existing fanotify history', () => {
 		process_name: 'fixture-reader',
 	});
 	db.close();
+});
+
+describe('migration 32: capture coverage', () => {
+	test('still applies on a database that recorded #654’s migration 31', () => {
+		const db = new Database(':memory:');
+		const toggle = { id: 31, name: 'runtime eBPF tracing toggle (#654)', up: () => {} };
+		runMigrations(db, [...migrations.filter(m => m.id < 31), toggle]);
+		runMigrations(db, [...migrations, toggle]);
+		expect(objects(db, 'table')).toContain('capture_spans');
+		expect(hasColumn(db, 'capture_spans', 'stream')).toBe(true);
+		expect(hasColumn(db, 'io_rollup_hourly', 'legacy_seconds')).toBe(true);
+	});
 });

@@ -5,7 +5,7 @@
 // double-counts), folds the new activity into in-memory activity sessions
 // reusing the wake-agnostic front of the attribution pipeline
 // (normalize → enrich → group), and flushes only the sessions that changed in a
-// single transaction. A tick with no changed session does zero DB writes.
+// single transaction. eBPF drains also record each monitored pool's coverage by stream.
 //
 // The whole loop is config-gated on continuous_attribution_enabled (default
 // true); when switched off it does nothing but a cheap periodic config check.
@@ -21,6 +21,8 @@ import { SessionTable, type PoolGroup } from './sessions';
 import { flushIoSessions, getConfig, type IoSession } from '../db';
 import { disabledPools } from '../db/queries/poolMonitoring';
 import { buildCaptureGroups, CaptureSessions } from './capture-sessions';
+import { recordCaptureDrain } from '../db/queries/captureSpans';
+import { monitoredPools } from './alerts/monitoredPools';
 
 export type ContinuousConfig = {
 	enabled: boolean;
@@ -123,9 +125,9 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		}
 		return { ...result, events: [], capture: result };
 	};
-	const flushPending = (final = false) => {
+	const flushPending = (final = false, coverage?: () => void) => {
 		try {
-			flushIoSessions(db, [...pending]);
+			flushIoSessions(db, [...pending], coverage);
 			pending.clear();
 		} catch (e) {
 			log.warn(final ? 'io_sessions final flush failed' : 'io_sessions flush failed', { err: errString(e) });
@@ -243,6 +245,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 			dropped = result.dropped;
 			table = new SessionTable(cfg.sessionGapSeconds, cfg.sampleIntervalSeconds);
 		}
+		const previousThroughMs = lastThroughMs;
 		cursor = result.next_seq;
 		lastThroughMs = result.capture?.through_ms ?? 0;
 		if (result.dropped > dropped) {
@@ -269,7 +272,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 				else kstatFailure.fail(e);
 			});
 			if (stopped) return;
-			if (epoch !== started) return schedule(0);
+			if (epoch !== started || activeBackend() !== mode) return schedule(0);
 			for (const row of physical) if (!disabled.has(row.pool)) pending.add(row);
 		}
 		const dirty = table.ingest(
@@ -278,7 +281,14 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 			capture ? Math.floor(capture.through_ms / 1_000) : 0,
 		);
 		for (const row of dirty) pending.add(row);
-		if (pending.size > 0) flushPending();
+		if (capture && capture.through_ms > 0) {
+			const to = Math.floor(capture.through_ms / 1_000);
+			const from =
+				previousThroughMs > 0
+					? Math.max(Math.floor(previousThroughMs / 1_000), Math.ceil(capture.from_ms / 1_000))
+					: to;
+			flushPending(false, () => recordCaptureDrain(db, monitoredPools(db), from, to, capture.gaps));
+		} else if (pending.size > 0) flushPending();
 
 		schedule(cfg.sampleIntervalSeconds * 1_000);
 	};

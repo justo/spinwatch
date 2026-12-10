@@ -63,6 +63,9 @@ test('a labelled report of the demo database holds none of its stored identifier
 	expect(identifiers.length).toBeGreaterThan(10);
 	for (const value of identifiers) expect(text).not.toContain(JSON.stringify(value).slice(1, -1));
 	expect(findUnlabelledValue(JSON.parse(text))).toBeNull();
+	// Activity seconds mean different things per capture, so each session says which.
+	expect(text).toContain('"capture":"fanotify"');
+	expect(text).toMatch(/"source":"txg_writer"[^}]*"txg_commits":\d+/);
 });
 
 test('a report with identifiers included carries a legend for its labels', async () => {

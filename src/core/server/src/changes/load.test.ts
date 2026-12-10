@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { insertWake, openMemoryDb, registerDisk } from '../db';
 import { migrations, runMigrations } from '../db/migrations';
-import { listMarkers, recordMarker } from '../db/queries/changeMarkers';
+import { listMarkers, recordCaptureBackend, recordMarker } from '../db/queries/changeMarkers';
 import { upsertConfig } from '../db/queries/config';
 import { DAY } from './comparison';
 import { compareAroundMarker, observedCoverage } from './load';
@@ -122,6 +122,95 @@ describe('compareAroundMarker', () => {
 		const b = compareAroundMarker(db, second, { now: NOW })!;
 		expect(b.window_seconds).toBe(3 * DAY);
 		expect(b.subjects.map(s => s.name)).toEqual(['tank', 'tank-1', 'tank-2']);
+	});
+
+	test('a capture change caps a nearby comparison, so causes never straddle two backends', () => {
+		const { db, ids } = setup();
+		span(db, NOW - 30 * DAY, NOW);
+		for (const d of Object.values(ids)) state(db, d, NOW - 30 * DAY, 'spinning');
+		recordCaptureBackend(db, 'ebpf', NOW - 12 * DAY);
+		const [capture] = listMarkers(db, 0, NOW);
+		expect(capture).toMatchObject({ kind: 'capture_changed', label: 'Activity capture changed to eBPF' });
+		const c = compareAroundMarker(db, poolMarker(db, NOW - 10 * DAY), { now: NOW })!;
+		expect(c.window_seconds).toBe(2 * DAY);
+		expect(c.limited_by).toEqual(['marker']);
+	});
+
+	test('keeps power and wake metrics while withholding cause comparisons across a capture change', () => {
+		const { db, ids } = setup();
+		const at = NOW - 7 * DAY;
+		span(db, NOW - 30 * DAY, NOW);
+		improvement(db, ids['tank-1']!, at, 7);
+		state(db, ids['tank-2']!, NOW - 30 * DAY, 'sleep');
+		state(db, ids['backup-1']!, NOW - 30 * DAY, 'sleep');
+		recordCaptureBackend(db, 'ebpf', at);
+		const capture = listMarkers(db, 0, NOW).find(m => m.kind === 'capture_changed');
+		const comparison = compareAroundMarker(db, capture!.id, { now: NOW })!;
+		const tank = comparison.subjects.find(s => s.name === 'tank-1')!;
+		expect(comparison.capture_changed).toBe(true);
+		expect(tank.causes).toEqual([]);
+		expect(tank.before.wakes_per_day).toBe(6);
+		expect(tank.after.wakes_per_day).toBe(2);
+		expect(tank.after.asleep_share).toBeGreaterThan(tank.before.asleep_share!);
+	});
+
+	test('the capture stamp records a change only when it moves', () => {
+		const fresh = openMemoryDb();
+		recordCaptureBackend(fresh, 'ebpf', NOW);
+		recordCaptureBackend(fresh, 'ebpf', NOW + 60);
+		expect(listMarkers(fresh, 0, NOW + 60)).toEqual([]);
+		recordCaptureBackend(fresh, 'fanotify', NOW + 120);
+		expect(listMarkers(fresh, 0, NOW + 120).map(m => m.label)).toEqual(['Activity capture changed to file events']);
+
+		const { db, ids } = setup();
+		state(db, ids['tank-1']!, NOW - DAY, 'spinning');
+		recordCaptureBackend(db, 'fanotify', NOW);
+		expect(listMarkers(db, 0, NOW)).toEqual([]);
+		const upgraded = setup();
+		state(upgraded.db, upgraded.ids['tank-1']!, NOW - DAY, 'spinning');
+		recordCaptureBackend(upgraded.db, 'ebpf', NOW);
+		expect(listMarkers(upgraded.db, 0, NOW).map(m => m.kind)).toEqual(['capture_changed']);
+	});
+
+	test('a cause is not ranked against a side where attribution could not name it', () => {
+		const { db, ids } = setup();
+		const at = NOW - 7 * DAY;
+		span(db, NOW - 30 * DAY, NOW);
+		for (const d of Object.values(ids)) state(db, d, NOW - 30 * DAY, 'spinning');
+		const cause = (t: number, process_name: string, source: 'txg' | 'txg_writer' | 'disk_read') =>
+			insertWake(db, {
+				device: '/dev/sda',
+				pool: 'tank',
+				woken_at: t,
+				attributions: [
+					{
+						process_name,
+						source,
+						pool: 'tank',
+						read_count: 0,
+						write_count: 1,
+						first_event_at: t - 2,
+						last_event_at: t - 1,
+						confidence: 'high',
+						is_primary: true,
+					},
+				],
+			});
+		for (let d = 1; d <= 3; d++) cause(at - d * DAY, 'ZFS txg sync', 'txg');
+		for (let d = 1; d <= 3; d++) cause(at + d * DAY, 'writer', 'txg_writer');
+		for (let d = 1; d <= 2; d++) cause(at + d * DAY + H, 'reader', 'disk_read');
+		cause(at - DAY - H, 'scanner', 'disk_read');
+		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: at + 4 * DAY, attributionStatus: 'unavailable' });
+		const c = compareAroundMarker(db, poolMarker(db, at), { now: NOW })!;
+		const tank = c.subjects.find(s => s.name === 'tank')!;
+		expect(tank.before.wakes).toBe(4);
+		expect(tank.after.wakes).toBe(6);
+		expect(tank.causes.map(x => [x.process, x.before, x.after])).toEqual([
+			['writer', null, 3],
+			['ZFS txg sync', 3, 0],
+			['reader', 0, 2],
+			['scanner', 1, null],
+		]);
 	});
 
 	test('a system marker compares every monitored pool', () => {

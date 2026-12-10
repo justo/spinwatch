@@ -1,12 +1,14 @@
 // Before/after around one change marker (#428). Pure: the loaders live in
 // `load.ts`. See the `src/changes/` row in src/core/server/AGENTS.md.
 
-import type {
-	ChangeMarkerScope,
-	ComparisonCause,
-	ComparisonLimit,
-	ComparisonSide,
-	ComparisonSubject,
+import {
+	type ChangeMarkerScope,
+	type ComparisonCause,
+	type ComparisonLimit,
+	type ComparisonSide,
+	type ComparisonSubject,
+	hidesActor,
+	isActorSource,
 } from '@spinwatch/shared';
 import type { TierReading } from '../db/queries/disks';
 
@@ -36,6 +38,7 @@ export type WakeRecord = {
 	diskIds: number[];
 	process: string | null;
 	source: string | null;
+	status?: string | null;
 };
 
 export type WindowPlan = { seconds: number; limitedBy: ComparisonLimit[] };
@@ -106,7 +109,10 @@ export function clipIntervals(xs: Interval[], w: Interval): Interval[] {
 
 const within = (xs: Interval[], t: number) => xs.some(x => t >= x.from && t <= x.to);
 
-type SideCounts = ComparisonSide & { causes: Map<string, { process: string; source: string; n: number }> };
+type SideCounts = ComparisonSide & {
+	causes: Map<string, { process: string; source: string; n: number }>;
+	hiding: WakeRecord[];
+};
 
 // One window of one subject. Asleep only while every counted member reads sleep;
 // a member with no readable state makes that stretch unknown, and time outside
@@ -159,10 +165,12 @@ export function sideStats(window: Interval, covered: Interval[], members: Member
 		wakes_per_day: null,
 		unattributed: 0,
 		causes: new Map(),
+		hiding: [],
 	};
 	for (const w of wakes) {
 		if (w.at < window.from || w.at >= window.to || !within(cov, w.at)) continue;
 		side.wakes++;
+		if (w.status === 'unavailable' || w.source === 'txg') side.hiding.push(w);
 		if (w.process === null) {
 			side.unattributed++;
 			continue;
@@ -177,6 +185,7 @@ export function sideStats(window: Interval, covered: Interval[], members: Member
 	return side;
 }
 
+// A zero is no count where that side could have hidden the actor: a writer behind generic flushes is not new.
 export function topCauses(before: SideCounts, after: SideCounts, n = TOP_CAUSES): ComparisonCause[] {
 	const all = new Map<string, ComparisonCause>();
 	for (const [side, counts] of [
@@ -189,9 +198,17 @@ export function topCauses(before: SideCounts, after: SideCounts, n = TOP_CAUSES)
 			all.set(key, row);
 		}
 	}
+	const total = (c: ComparisonCause) => (c.before ?? 0) + (c.after ?? 0);
+	const unknown = (side: SideCounts, c: ComparisonCause, n: number | null) =>
+		n === 0 && isActorSource(c.source) && side.hiding.some(w => hidesActor(w, c.source));
 	return [...all.values()]
-		.sort((a, b) => b.before + b.after - (a.before + a.after) || a.process.localeCompare(b.process))
-		.slice(0, n);
+		.sort((a, b) => total(b) - total(a) || a.process.localeCompare(b.process))
+		.slice(0, n)
+		.map(c => ({
+			...c,
+			before: unknown(before, c, c.before) ? null : c.before,
+			after: unknown(after, c, c.after) ? null : c.after,
+		}));
 }
 
 export function compareSubject(input: {
@@ -210,6 +227,6 @@ export function compareSubject(input: {
 	const before = sideStats({ from: at - seconds, to: at }, covered, members, wakes);
 	const after = sideStats({ from: at, to: at + seconds }, covered, members, wakes);
 	const causes = topCauses(before, after, input.topN);
-	const strip = ({ causes: _, ...s }: SideCounts): ComparisonSide => s;
+	const strip = ({ causes: _, hiding: __, ...s }: SideCounts): ComparisonSide => s;
 	return { ...subject, before: strip(before), after: strip(after), causes };
 }

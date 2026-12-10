@@ -96,6 +96,10 @@ export type ActorSource = (typeof ACTOR_SOURCES)[number];
 export const isActorSource = (source: string | null | undefined): source is ActorSource =>
 	(ACTOR_SOURCES as readonly string[]).includes(source ?? '');
 
+// Whether a wake could have hidden this actor: its capture was unavailable, or a writer stood behind a generic flush.
+export const hidesActor = (wake: { status?: string | null; source: string | null }, actor: string): boolean =>
+	wake.status === 'unavailable' || (actor === 'txg_writer' && wake.source === 'txg');
+
 // A wake cause with no process behind it (a txg flush, a journal line, ZFS work
 // a probe saw no span for), drawn from the wake's primary attribution.
 export interface TimelineCauseEvent extends TimelineBarBase {

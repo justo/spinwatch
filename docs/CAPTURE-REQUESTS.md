@@ -424,6 +424,13 @@ check that a stamp moved outside the slack gets no outcome. That settles whether
 idle syncs can stop deferring the read that woke the pool. Free, wakes nothing:
 compare `/io/query` with `/proc/spl/kstat/zfs/<pool>/txgs`.
 
+The busy alert's eBPF bar (`MIN_ACTIVITY_SHARE` in `poolAppData.ts`) also needs
+a controlled workload on that dataset: a continuous writer
+(`while :; do date >> <test-file>; sleep 1; done`), an intermittent one (the
+same loop for 20 minutes in every 2 hours), and a writer every 5 s. Run each for
+12 hours with continuous attribution on, then compare the logical active seconds
+with the drive's standby observations. These writers keep the drive awake.
+
 | Validation | What to capture | Wakes a drive? |
 |---|---|---|
 | Runtime enhanced tracing (#649) | Toggle off → on → off on the 25.04, 25.10 and 27 rigs during cached and cold reads, buffered writes and a TXG opened before the toggle. Save the authenticated `/info` status, `/io/drain` rows and gaps, raw `txgs` kstats and `/zfs/txgs/outcomes` birth times. Compare baseline continuity, writer rows after disable, stale/duplicate writer rows and off/on workload cost. Repeat the write-wake case on the physical NAS. | The cold read and write flush can wake the test drive. |

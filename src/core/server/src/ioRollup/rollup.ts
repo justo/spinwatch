@@ -13,6 +13,7 @@ export type SessionFacts = {
 	read_count: number;
 	write_count: number;
 	active_seconds: number;
+	capture_kind?: 'fanotify' | 'ebpf_activity' | 'ebpf_io';
 };
 
 export type Counts = { active: number; reads: number; writes: number; sessions: number };
@@ -46,16 +47,19 @@ export function hourShares(from: number, to: number, c: Counts): HourShare[] {
 function add(db: Database, s: SessionFacts, shares: HourShare[], lastAt: number): void {
 	const stmt = db.query(`
     INSERT INTO io_rollup_hourly
-      (pool, hour_start, proc_key, identity_id, process_name, active_seconds, read_count, write_count, sessions, last_at)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+      (pool, hour_start, proc_key, identity_id, process_name, active_seconds, read_count, write_count, sessions, last_at,
+       legacy_seconds)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
     ON CONFLICT (pool, hour_start, proc_key) DO UPDATE SET
       process_name   = excluded.process_name,
       active_seconds = active_seconds + excluded.active_seconds,
+      legacy_seconds = legacy_seconds + excluded.legacy_seconds,
       read_count     = read_count + excluded.read_count,
       write_count    = write_count + excluded.write_count,
       sessions       = sessions + excluded.sessions,
       last_at        = MAX(last_at, excluded.last_at)`);
 	const key = procKey(s.identity_id, s.process_name);
+	const legacy = s.capture_kind === undefined || s.capture_kind === 'fanotify';
 	for (const h of shares) {
 		stmt.run(
 			s.pool,
@@ -68,6 +72,7 @@ function add(db: Database, s: SessionFacts, shares: HourShare[], lastAt: number)
 			h.writes,
 			h.sessions,
 			Math.min(lastAt, h.hour + HOUR),
+			legacy ? h.active : 0,
 		);
 	}
 }
@@ -100,7 +105,7 @@ export function addGrowth(db: Database, before: SessionFacts, after: SessionFact
 export function storedSession(db: Database, id: number): SessionFacts | null {
 	return db
 		.query(
-			`SELECT pool, process_name, identity_id, started_at, ended_at, read_count, write_count, active_seconds
+			`SELECT pool, process_name, identity_id, started_at, ended_at, read_count, write_count, active_seconds, capture_kind
          FROM io_sessions WHERE id = ?`,
 		)
 		.get(id) as SessionFacts | null;

@@ -576,6 +576,28 @@ export const migrations: Migration[] = [
 			)`);
 		},
 	},
+	{
+		id: 32,
+		name: 'eBPF capture coverage by stream and pool, legacy activity in the hourly rollup',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS capture_spans (
+          id         INTEGER PRIMARY KEY,
+          pool       TEXT NOT NULL,
+          stream     TEXT NOT NULL CHECK(stream IN ('activity', 'reads', 'writers')),
+          started_at INTEGER NOT NULL,
+          last_at    INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_capture_spans_pool_last ON capture_spans(pool, stream, last_at);
+      `);
+			const rollup = db.query('PRAGMA table_info(io_rollup_hourly)').all() as { name: string }[];
+			if (!rollup.some(c => c.name === 'legacy_seconds')) {
+				// Every rollup row so far came from file events: released builds had no other capture.
+				db.exec('ALTER TABLE io_rollup_hourly ADD COLUMN legacy_seconds REAL NOT NULL DEFAULT 0');
+				db.exec('UPDATE io_rollup_hourly SET legacy_seconds = active_seconds');
+			}
+		},
+	},
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations

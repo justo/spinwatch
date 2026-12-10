@@ -7,6 +7,7 @@ export const CHANGE_MARKER_KINDS = {
 	operator: 'Marked by the operator',
 	remedy_entered: 'Remedy came into effect',
 	remedy_left: 'Remedy left effect',
+	capture_changed: 'Activity capture changed',
 } as const;
 export type ChangeMarkerKind = keyof typeof CHANGE_MARKER_KINDS;
 
@@ -44,7 +45,8 @@ export type NewOperatorMarker = {
 // the marker, `data` the oldest retained reading, `marker` a neighbouring change.
 export type ComparisonLimit = 'default' | 'now' | 'data' | 'marker';
 
-export type ComparisonCause = { process: string; source: string; before: number; after: number };
+// null: none named on that side, where attribution could have hidden this cause.
+export type ComparisonCause = { process: string; source: string; before: number | null; after: number | null };
 
 export type ComparisonSide = {
 	from: number;
@@ -72,6 +74,7 @@ export type ChangeComparison = {
 	window_seconds: number; // each side; 0 when no comparison is possible
 	requested_seconds: number;
 	limited_by: ComparisonLimit[];
+	capture_changed?: true; // wake cause names are incomparable across this window
 	short: boolean; // under a day each side: too little to read a daily rhythm from
 	coverage: 'power_poll' | 'daemon_sessions' | 'mixed' | 'none';
 	subjects: ComparisonSubject[];

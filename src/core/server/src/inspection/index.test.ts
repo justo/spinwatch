@@ -2,6 +2,7 @@ import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk, insertState } from '../db';
 import { insertPlatterIo } from '../db/queries/platterIo';
 import { recordMarker } from '../db/queries/changeMarkers';
+import { recordCaptureDrain } from '../db/queries/captureSpans';
 import { buildSleepInspection } from '.';
 
 const NOW = Math.floor(Date.now() / 1000);
@@ -65,6 +66,7 @@ describe('buildSleepInspection', () => {
 			'pool_sleep_share',
 			'restart',
 			'io_busy',
+			'io_awake',
 			'placement',
 			'configured',
 			'unexplained',
@@ -504,6 +506,39 @@ describe('buildSleepInspection', () => {
 		expect(flagged.id).toBe('always_on');
 		expect(flagged.remedy?.text).toContain('Storage → Disks → Edit → HDD Standby');
 		expect(disks.find(d => d.disk_id !== sda)!.checks[0]!.id).toBe('sleep');
+	});
+
+	test('capture coverage for a pool starts when it was monitored, not with the collector', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'pool2');
+		registerDisk(db, { device: '/dev/sdb', pool: 'tank', serial: 'SERIAL123' }, NOW - 60);
+		recordCaptureDrain(db, ['pool2'], NOW - 12 * H, NOW - 60, []);
+		recordCaptureDrain(db, ['pool2', 'tank'], NOW - 60, NOW, []);
+		const tank = buildSleepInspection(db, NOW).pools.find(p => p.pool === 'tank')!;
+		expect(find(tank.checks, 'io_awake').facts).toEqual([
+			{ label: 'Read-miss capture', value: '1 min of 12 h' },
+			{ label: 'Writer capture', value: '1 min of 12 h' },
+		]);
+	});
+
+	test('with writer tracing off, writer capture reads 0 s and the row says writers may be missing', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		for (let t = NOW - 12 * H; t < NOW; t += 10) {
+			const inactive = {
+				from_ms: t * 1000 + 1,
+				to_ms: (t + 10) * 1000,
+				stream: 'txg_writers',
+				reason: 'inactive' as const,
+			};
+			recordCaptureDrain(db, ['tank'], t, t + 10, [inactive]);
+		}
+		const awake = find(buildSleepInspection(db, NOW).pools[0]!.checks, 'io_awake');
+		expect(awake.facts).toEqual([
+			{ label: 'Read-miss capture', value: '12 h of 12 h' },
+			{ label: 'Writer capture', value: expect.stringMatching(/^0 .* of 12 h$/) },
+		]);
+		expect(awake.summary).toContain('a writer keeping the pool awake may be missing');
 	});
 
 	test('pool_appdata placement alerts sit on the placement row, not the busy row', () => {

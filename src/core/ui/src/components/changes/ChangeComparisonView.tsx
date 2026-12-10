@@ -75,6 +75,16 @@ function SubjectRow({ s, selected, onSelect }: { s: ComparisonSubject; selected:
 	);
 }
 
+function CauseCount({ n }: { n: number | null }) {
+	return n === null ? (
+		<td className="sw-table__num sw-fg-3" title="None named here, but attribution on this side could have hidden it">
+			—
+		</td>
+	) : (
+		<td className="sw-table__num">{n}</td>
+	);
+}
+
 function Causes({ s }: { s: ComparisonSubject }) {
 	const unattributed = s.before.unattributed + s.after.unattributed;
 	if (s.causes.length === 0 && unattributed === 0) {
@@ -96,8 +106,8 @@ function Causes({ s }: { s: ComparisonSubject }) {
 						<tr key={`${c.source}:${c.process}`}>
 							<td className="sw-mono">{c.process}</td>
 							<td className="sw-fg-3">{c.source}</td>
-							<td className="sw-table__num">{c.before}</td>
-							<td className="sw-table__num">{c.after}</td>
+							<CauseCount n={c.before} />
+							<CauseCount n={c.after} />
 						</tr>
 					))}
 					{unattributed > 0 && (
@@ -110,6 +120,9 @@ function Causes({ s }: { s: ComparisonSubject }) {
 					)}
 				</tbody>
 			</table>
+			{s.causes.some(c => c.before === null || c.after === null) && (
+				<p className="sw-cmp__none">— None named on that side, but attribution there could have hidden this cause.</p>
+			)}
 		</div>
 	);
 }
@@ -168,7 +181,13 @@ export function ChangeComparisonView({ comparison: c }: { comparison: ChangeComp
 							</tbody>
 						</table>
 					</div>
-					{subject && <Causes s={subject} />}
+					{c.capture_changed ? (
+						<p className="sw-cmp__none">
+							Activity capture changed during this window. Wake causes are compared within the same capture method.
+						</p>
+					) : (
+						subject && <Causes s={subject} />
+					)}
 				</>
 			)}
 		</div>
