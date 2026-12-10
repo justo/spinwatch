@@ -120,6 +120,7 @@ describe('sessionFromDatum', () => {
 		});
 		expect(sessionFromDatum(writer)).toMatchObject({
 			countUnit: 'calls',
+			readsCounted: false,
 			writeCount: 4,
 			commitCount: 0,
 			wakeEvidence: { via: 'ZFS txg flush', likely: true },

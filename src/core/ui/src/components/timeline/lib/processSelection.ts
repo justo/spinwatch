@@ -96,6 +96,8 @@ export interface SessionSpan {
 	activeSeconds: number;
 	/** What readCount and writeCount count; null when no bar in the span has file events or calls. */
 	countUnit: 'file_events' | 'calls' | 'mixed' | null;
+	/** False when only likely-writer bars supplied the counts: they count write calls and never reads. */
+	readsCounted: boolean;
 	readCount: number;
 	writeCount: number;
 	/** eBPF reads that missed ARC, kept apart from logical reads. */
@@ -151,9 +153,10 @@ function spanCounts(sessions: TimelineProcessEvent[]) {
 			counts.writeCount += s.writeCount;
 		}
 	}
-	const logical = (['file_events', 'calls'] as const).filter(u => units.has(u));
-	const countUnit: SessionSpan['countUnit'] = logical.length === 2 ? 'mixed' : (logical[0] ?? null);
-	return { countUnit, ...counts };
+	const calls = units.has('calls') || units.has('write_calls');
+	const countUnit: SessionSpan['countUnit'] =
+		units.has('file_events') && calls ? 'mixed' : units.has('file_events') ? 'file_events' : calls ? 'calls' : null;
+	return { countUnit, readsCounted: units.has('file_events') || units.has('calls'), ...counts };
 }
 
 function wakeEvidence(sessions: TimelineProcessEvent[]): SessionSpan['wakeEvidence'] {

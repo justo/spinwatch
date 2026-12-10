@@ -138,13 +138,14 @@ export const fileWrites = (bar: TimelineProcessEvent): number => (isTxgCommitBar
 export const txgCommits = (bar: TimelineProcessEvent): number => (isTxgCommitBar(bar) ? bar.writeCount : 0);
 
 // What a process bar's read and write counts are: fanotify file events with back-to-back repeats merged,
-// eBPF ZFS file-system calls, eBPF reads that missed ARC, or a verified writer's TXG commits.
-export type BarCountUnit = 'file_events' | 'calls' | 'read_misses' | 'txg_commits';
+// eBPF ZFS file-system calls, a likely writer's write calls (reads uncounted), eBPF reads that missed ARC,
+// or a verified writer's TXG commits.
+export type BarCountUnit = 'file_events' | 'calls' | 'write_calls' | 'read_misses' | 'txg_commits';
 export function barCountUnit(bar: TimelineProcessEvent): BarCountUnit {
 	if (!bar.fromWake) return bar.captureKind === 'ebpf_activity' ? 'calls' : 'file_events';
 	if (bar.wakeSource === 'disk_read') return 'read_misses';
 	if (bar.wakeSource === 'txg_writer') return 'txg_commits';
-	return bar.wakeSource === 'txg_candidate' ? 'calls' : 'file_events';
+	return bar.wakeSource === 'txg_candidate' ? 'write_calls' : 'file_events';
 }
 
 // Human label for a maintenance operation. Falls back to the raw string so an

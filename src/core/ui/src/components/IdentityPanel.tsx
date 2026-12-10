@@ -51,10 +51,12 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 				</div>
 				{session.countUnit && (
 					<>
-						<div>
-							<b>{session.readCount.toLocaleString()}</b>
-							<span>{COUNT_LABEL[session.countUnit].read}</span>
-						</div>
+						{session.readsCounted && (
+							<div>
+								<b>{session.readCount.toLocaleString()}</b>
+								<span>{COUNT_LABEL[session.countUnit].read}</span>
+							</div>
+						)}
 						<div>
 							<b>{session.writeCount.toLocaleString()}</b>
 							<span>{COUNT_LABEL[session.countUnit].write}</span>

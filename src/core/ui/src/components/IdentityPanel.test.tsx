@@ -80,6 +80,7 @@ function span(p: Partial<SessionSpan> = {}): SessionSpan {
 		endedAt: 1_770_000_600_000,
 		activeSeconds: 240,
 		countUnit: 'file_events',
+		readsCounted: true,
 		readCount: 18,
 		writeCount: 2,
 		commitCount: 0,
@@ -280,6 +281,16 @@ describe('IdentityPanel', () => {
 		await waitFor(() => expect(stats()).toHaveTextContent('7read calls'));
 		expect(stats()).toHaveTextContent('3write calls');
 		expect(stats()).not.toHaveTextContent('events');
+	});
+
+	test('a likely writer shows its write calls and no read count, since it never counted reads', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		openBar(span({ countUnit: 'calls', readsCounted: false, readCount: 0, writeCount: 4 }));
+
+		const stats = () => screen.getByTestId('event-stats');
+		await waitFor(() => expect(stats()).toHaveTextContent('4write calls'));
+		expect(stats()).not.toHaveTextContent('read calls');
 	});
 
 	test('a read-miss wake shows its misses and no logical reads or writes', async () => {
