@@ -130,6 +130,7 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 		activeSeconds: s.active_seconds,
 		readCount: s.read_count,
 		writeCount: s.write_count,
+		...(s.capture_kind && { captureKind: s.capture_kind }),
 		open: s.open === 1,
 		wokeDisk: s.woke_disk === 1,
 		scheduled: toScheduledMatch(s.scheduled),

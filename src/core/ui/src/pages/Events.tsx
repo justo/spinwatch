@@ -240,14 +240,8 @@ function AttrRow({ a, smbWake, likely }: { a: WakeAttribution; smbWake: WakeEven
 			<td style={{ fontSize: 12 }} data-label="Pool">
 				{a.pool ?? '—'}
 			</td>
-			<td style={{ fontSize: 12 }} data-label="Events / commits">
-				{a.source === 'txg_writer' ? (
-					<span title="Times the writer reached the TXG commit, not file operations">
-						{a.write_count} {a.write_count === 1 ? 'commit' : 'commits'}
-					</span>
-				) : (
-					<FileOps read={a.read_count} write={a.write_count} />
-				)}
+			<td style={{ fontSize: 12 }} data-label="Count">
+				<CauseCount source={a.source} read={a.read_count} write={a.write_count} />
 			</td>
 			<td style={{ fontSize: 12 }} data-label="Confidence">
 				<span style={{ color: CONF_COLOR[conf] }}>{conf}</span>
@@ -256,14 +250,31 @@ function AttrRow({ a, smbWake, likely }: { a: WakeAttribution; smbWake: WakeEven
 	);
 }
 
-function FileOps({ read, write }: { read: number; write: number }) {
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+// Each source counts something different; the cell names it rather than sharing one header unit.
+function CauseCount({ source, read, write }: { source: string; read: number; write: number }) {
+	if (source === 'txg_writer')
+		return (
+			<span title="Times the writer reached the TXG commit, not file operations">
+				{plural(write, 'commit', 'commits')}
+			</span>
+		);
+	if (source === 'disk_read')
+		return <span title="Reads that missed ARC and went to the pool">{plural(read, 'read miss', 'read misses')}</span>;
+	if (source === 'txg_candidate')
+		return (
+			<span title="File-system write calls before the flush, not proof they were in it">
+				{plural(write, 'write call', 'write calls')}
+			</span>
+		);
+	if (read === 0 && write === 0) return <>—</>;
 	return (
-		<>
-			{read > 0 && <span>{read}r</span>}
+		<span title="File events; back-to-back repeats within a second count once">
+			{read > 0 && `${read}r`}
 			{read > 0 && write > 0 && ' · '}
-			{write > 0 && <span>{write}w</span>}
-			{read === 0 && write === 0 && '—'}
-		</>
+			{write > 0 && `${write}w`}
+		</span>
 	);
 }
 
@@ -487,8 +498,7 @@ export default function Events() {
 									<th>Waker / Container</th>
 									<th>Container ID</th>
 									<th>Pool</th>
-									{/* Counts, not bytes: coalesced file events, or a verified writer's TXG commits. */}
-									<th>Events / commits</th>
+									<th>Count</th>
 									<th>Confidence</th>
 								</tr>
 							</thead>
@@ -569,7 +579,7 @@ export default function Events() {
 												<td data-label="Pool">
 													<span className="sw-pool-tag">{e.pool || '—'}</span>
 												</td>
-												<td data-label="Events / commits">—</td>
+												<td data-label="Count">—</td>
 												<td data-label="Confidence">
 													<span style={{ color: CONF_COLOR[conf] }}>{e.attribution_confidence ?? '—'}</span>{' '}
 													<span style={{ color: 'var(--color-muted)', fontSize: 11 }}>{isOpen ? '▲' : '▼'}</span>

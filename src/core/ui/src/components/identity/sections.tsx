@@ -45,6 +45,19 @@ export function UnitField({ cgroupPath }: { cgroupPath: string }): ReactNode {
 
 const CAPTURE_LABEL: Record<CaptureBackend, string> = { file_events: 'file events', ebpf: 'eBPF' };
 
+// fanotify counts file events with back-to-back repeats merged; eBPF counts every ZFS file-system call.
+export const COUNT_LABEL: Record<'file_events' | 'calls' | 'mixed', { read: string; write: string }> = {
+	file_events: { read: 'read events', write: 'write events' },
+	calls: { read: 'read calls', write: 'write calls' },
+	mixed: { read: 'reads', write: 'writes' },
+};
+
+function countUnit(capturedBy: CaptureBackend[] | undefined): keyof typeof COUNT_LABEL {
+	const file = capturedBy?.includes('file_events');
+	const ebpf = capturedBy?.includes('ebpf');
+	return file && !ebpf ? 'file_events' : ebpf && !file ? 'calls' : 'mixed';
+}
+
 export function captureLabel(capturedBy: CaptureBackend[] | undefined): string | null {
 	return capturedBy?.length ? capturedBy.map(c => CAPTURE_LABEL[c]).join(' and ') : null;
 }
@@ -286,11 +299,12 @@ export function LifetimeActivity({
 	hour12,
 	heading = 'ACTIVITY',
 }: {
-	detail: Pick<IdentityDetail, 'activity'>;
+	detail: Pick<IdentityDetail, 'activity' | 'captured_by'>;
 	hour12: boolean;
 	heading?: string | null;
 }) {
 	const { activity } = detail;
+	const label = COUNT_LABEL[countUnit(detail.captured_by)];
 	return (
 		<Section title={heading}>
 			<div className="sw-detail-stats">
@@ -304,14 +318,11 @@ export function LifetimeActivity({
 				</div>
 				<div>
 					<b>{activity.reads.toLocaleString()}</b>
-					{/* "read events", not "reads": these count fanotify events, which the
-					    probe coalesces to one per (pid, path, op) per second. Naming the
-					    unit stops the figure being read as bytes or as a file count. */}
-					<span>read events</span>
+					<span>{label.read}</span>
 				</div>
 				<div>
 					<b>{activity.writes.toLocaleString()}</b>
-					<span>write events</span>
+					<span>{label.write}</span>
 				</div>
 			</div>
 			{/* Said out loud because a figure that silently meant "the last 24h"

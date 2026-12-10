@@ -319,6 +319,7 @@ function GroupTemplate({ name }: { name: string }) {
 	if (detail.members.length === 1) return <ProcessTemplate id={detail.members[0]!.id} />;
 
 	const n = detail.members.length;
+	const capturedBy = [...new Set(detail.members.flatMap(m => m.captured_by ?? []))];
 	return (
 		<Page
 			title={detail.name}
@@ -341,7 +342,11 @@ function GroupTemplate({ name }: { name: string }) {
 			</Card>
 
 			<Card title="ACTIVITY" meta={`all ${n} processes · all retained history`}>
-				<LifetimeActivity detail={detail} hour12={hour12} heading={null} />
+				<LifetimeActivity
+					detail={{ activity: detail.activity, captured_by: capturedBy }}
+					hour12={hour12}
+					heading={null}
+				/>
 				<EventStrip events={events} hour12={hour12} />
 			</Card>
 

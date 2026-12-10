@@ -118,6 +118,7 @@ describe('busy replay', () => {
 		const db = setup();
 		replayFanotify(db, continuous);
 		expect(raised(db)).toEqual(['tank:writer']);
+		expect(check(db, 'io_busy').summary).toMatch(/^writer had file activity across \d+% of the last 12 ?h\./);
 		const quiet = setup();
 		replayFanotify(quiet, intermittent);
 		expect(raised(quiet)).toEqual([]);
