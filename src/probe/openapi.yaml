@@ -1791,7 +1791,7 @@ components:
             container_id: { type: string, description: Docker container id when the cgroup is a container's, even before its name resolves. }
             container: { type: string, description: TrueNAS app name. }
             container_image: { type: string }
-            compose_project: { type: string, description: 'TrueNAS app instance, ix-<app>.' }
+            compose_project: { type: string, description: TrueNAS app name, as middleware reports it. }
             compose_service: { type: string, description: The container's role within its app. }
             cmdline: { type: string, description: Captured exec arguments with secrets masked. }
             kernel_thread: { type: boolean }

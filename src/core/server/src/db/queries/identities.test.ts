@@ -407,7 +407,7 @@ describe('capture provenance', () => {
 		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
 		const legacy = fields({ rawProcess: 'rsync', process: 'rsync', commandLine: 'rsync -a', knownCause: 'rsync' });
 		const fresh = fields({ ...legacy, parentProcess: '', userId: null, runtime: '' });
-		const wake = (identity: IdentityFields, source: 'file' | 'disk_read') => ({
+		const wake = (identity: IdentityFields, source: 'file' | 'disk_read' | 'txg_writer') => ({
 			process_name: 'rsync',
 			read_count: 1,
 			write_count: 0,
@@ -420,13 +420,25 @@ describe('capture provenance', () => {
 		});
 		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 100, attributions: [wake(legacy, 'file')] });
 		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 50, attributions: [wake(fresh, 'disk_read')] });
+		const both = fields({ rawProcess: 'borg', process: 'borg', commandLine: 'borg create' });
+		const writer = fields({ rawProcess: 'zfs', process: 'zfs', commandLine: 'zfs snapshot' });
+		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 40, attributions: [wake(both, 'file')] });
+		insertWake(db, {
+			device: '/dev/sda',
+			pool: 'tank',
+			woken_at: NOW - 30,
+			attributions: [wake(writer, 'txg_writer')],
+		});
 		const ids = {
 			legacy: upsertIdentity(db, legacy, NOW),
 			fresh: upsertIdentity(db, fresh, NOW),
 			activityOnly: upsertIdentity(db, fields({ rawProcess: 'restic', process: 'restic', userId: null }), NOW),
 			none: upsertIdentity(db, fields({ rawProcess: 'idle', process: 'idle' }), NOW),
+			both: upsertIdentity(db, both, NOW),
+			writer: upsertIdentity(db, writer, NOW),
 		};
 		attachSession(db, ids.activityOnly, { capture_kind: 'ebpf_activity' });
+		attachSession(db, ids.both, { capture_kind: 'ebpf_io' });
 		return { db, ids };
 	}
 
@@ -436,6 +448,14 @@ describe('capture provenance', () => {
 		expect(getIdentityDetail(db, ids.fresh)!.captured_by).toEqual(['ebpf']);
 		expect(getIdentityDetail(db, ids.activityOnly)!.captured_by).toEqual(['ebpf']);
 		expect(getIdentityDetail(db, ids.none)!.captured_by).toEqual([]);
+		expect(getIdentityDetail(db, ids.both)!.captured_by).toEqual(['file_events', 'ebpf']);
+		expect(getIdentityDetail(db, ids.writer)!.captured_by).toEqual(['ebpf']);
+	});
+
+	test('the identity list agrees with the detail view', () => {
+		const { db, ids } = seeded();
+		const listed = new Map(listIdentities(db).map(r => [r.id, r.captured_by]));
+		for (const id of Object.values(ids)) expect(listed.get(id)).toEqual(getIdentityDetail(db, id)!.captured_by);
 	});
 
 	test('one program seen by both backends groups under one name with labelled members', () => {

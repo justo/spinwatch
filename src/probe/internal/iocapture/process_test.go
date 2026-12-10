@@ -328,7 +328,7 @@ func TestContainerAppContextFollowsVerifiedCgroup(t *testing.T) {
 	at := time.Unix(5000, 0)
 	live := ebpf.Process{TGID: 31, StartBoot: 123456789, Comm: "node", CgroupID: 55}
 	exited := ebpf.Process{TGID: 32, StartBoot: 123456790, Comm: "node", CgroupID: 55}
-	app := attribution.ContainerInfo{Name: "photos", Image: "example/photos:1.0", Project: "ix-photos", Service: "server"}
+	app := attribution.ContainerInfo{Name: "photos", Image: "example/photos:1.0", Project: "photos", Service: "server"}
 	lookups := 0
 	p := processCache{attributor: instanceAttributor{
 		read: func(pid int, _ uint64, _ string, _ uint64, _, _ bool) attribution.InstanceMetadata {

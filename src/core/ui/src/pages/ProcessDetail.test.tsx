@@ -179,6 +179,12 @@ describe('ProcessDetail', () => {
 	test.each([
 		[{ captured_by: ['ebpf'] }, {}, /exited before eBPF capture could read it/, 'eBPF'],
 		[{ captured_by: ['file_events'] }, {}, /predates command-line capture/, 'file events'],
+		[
+			{ captured_by: ['file_events', 'ebpf'] },
+			{},
+			/exited before either capture could read it/,
+			'file events and eBPF',
+		],
 		[{ captured_by: ['ebpf'] }, { parent_process: 'kthreadd' }, /kernel threads have no command line/, 'eBPF'],
 		[{ captured_by: [] }, {}, /^not captured$/, null],
 	] as const)('a missing command line says why (%o %o)', async (extra, facts, reason, capture) => {

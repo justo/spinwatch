@@ -280,17 +280,15 @@ export function listIdentities(db: Database, name?: string): IdentityListRow[] {
               i.compose_project, i.compose_service, i.first_seen, i.last_seen,
               COALESCE(w.wakes, 0) AS wakes, COALESCE(s.sessions, 0) AS sessions,
               COALESCE(s.reads, 0) AS reads, COALESCE(s.writes, 0) AS writes,
-              COALESCE(k.file_events, 0) OR COALESCE(w.file_events, 0) AS file_events,
-              COALESCE(k.ebpf, 0) OR COALESCE(w.ebpf, 0) AS ebpf
+              COALESCE(s.file_events, 0) OR COALESCE(w.file_events, 0) AS file_events,
+              COALESCE(s.ebpf, 0) OR COALESCE(w.ebpf, 0) AS ebpf
          FROM attribution_identities i
-         LEFT JOIN (SELECT identity_id, COUNT(*) AS sessions,
-                           SUM(read_count) AS reads, SUM(write_count) AS writes
-                      FROM io_sessions WHERE ${historyFilter} AND capture_kind <> 'ebpf_io' GROUP BY identity_id) s
+         LEFT JOIN (SELECT identity_id, SUM(capture_kind <> 'ebpf_io') AS sessions,
+                           SUM(CASE WHEN capture_kind <> 'ebpf_io' THEN read_count END) AS reads,
+                           SUM(CASE WHEN capture_kind <> 'ebpf_io' THEN write_count END) AS writes,
+                           MAX(capture_kind = 'fanotify') AS file_events, MAX(capture_kind <> 'fanotify') AS ebpf
+                      FROM io_sessions WHERE ${historyFilter} GROUP BY identity_id) s
                 ON s.identity_id = i.id
-         LEFT JOIN (SELECT identity_id, MAX(capture_kind = 'fanotify') AS file_events,
-                           MAX(capture_kind <> 'fanotify') AS ebpf
-                      FROM io_sessions WHERE ${historyFilter} GROUP BY identity_id) k
-                ON k.identity_id = i.id
          LEFT JOIN (SELECT identity_id, COUNT(DISTINCT wake_event_id) AS wakes,
                            MAX(source = 'file') AS file_events, MAX(source IN ${EBPF_SOURCES}) AS ebpf
                       FROM wake_attributions WHERE ${historyFilter} GROUP BY identity_id) w

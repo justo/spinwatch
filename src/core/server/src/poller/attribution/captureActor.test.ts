@@ -24,7 +24,7 @@ describe('captureActor identity facts', () => {
 				container_id: 'fictional-photos',
 				container: 'photos',
 				container_image: 'example/photos:1.0',
-				compose_project: 'ix-photos',
+				compose_project: 'photos',
 				compose_service: 'server',
 			}),
 			'read',
@@ -33,7 +33,7 @@ describe('captureActor identity facts', () => {
 			containerId: 'fictional-photos',
 			containerName: 'photos',
 			containerImage: 'example/photos:1.0',
-			composeProject: 'ix-photos',
+			composeProject: 'photos',
 			composeService: 'server',
 		});
 	});

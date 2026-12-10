@@ -232,11 +232,11 @@ func TestForgottenWriterGapsLeaveBaselineCoverage(t *testing.T) {
 }
 
 func TestProcessJSONUsesEventContainerFieldNames(t *testing.T) {
-	encoded, err := json.Marshal(Process{PID: 1, Start: "2", Comm: "node", ContainerImage: "example/photos:1.0", ComposeProject: "ix-photos", ComposeService: "server"})
+	encoded, err := json.Marshal(Process{PID: 1, Start: "2", Comm: "node", ContainerImage: "example/photos:1.0", ComposeProject: "photos", ComposeService: "server"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"pid":1,"start":"2","comm":"node","container_image":"example/photos:1.0","compose_project":"ix-photos","compose_service":"server"}`
+	want := `{"pid":1,"start":"2","comm":"node","container_image":"example/photos:1.0","compose_project":"photos","compose_service":"server"}`
 	if got := string(encoded); got != want {
 		t.Errorf("process JSON = %s, want %s", got, want)
 	}
