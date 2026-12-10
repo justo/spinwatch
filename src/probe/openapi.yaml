@@ -671,8 +671,10 @@ paths:
         included. A txg in `written` wrote; one in `idle` was read committed in
         a complete kstat row with nwritten 0; one in neither is not known (yet,
         or any more). A sync is answered only by the kstat row whose sync
-        window holds its CLOCK_MONOTONIC stamp, so a pool imported under the
-        same name, or a wall-clock step, never lends it another txg's outcome.
+        window holds its CLOCK_MONOTONIC stamp (±1 s), so a wall-clock step
+        never lends it another txg's outcome. Known limit: a different pool
+        imported under the same name that reaches the same txg number within
+        that tolerance is not told apart.
       parameters:
         - name: pool
           in: query

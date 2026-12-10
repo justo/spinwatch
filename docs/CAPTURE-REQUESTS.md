@@ -418,10 +418,11 @@ I/O feed, TXG samples and core wake rows for each trial. The cold read and write
 flush can wake the test drive. Compare the recorded cause with the known
 operation before enabling eBPF by default.
 
-In the same trials, confirm each `txg_sync` row's `mono_us` falls inside its
-txg's kstat sync window (`GET /zfs/txgs/outcomes` answers it), including idle
-txgs, so idle syncs stop deferring the read that woke the pool. Free, wakes
-nothing: compare `/io/query` with `/proc/spl/kstat/zfs/<pool>/txgs`.
+In the same trials, record how far each `txg_sync` row's `mono_us` falls from
+its txg's kstat sync window before the ±1 s slack, including idle txgs, and
+check that a stamp moved outside the slack gets no outcome. That settles whether
+idle syncs can stop deferring the read that woke the pool. Free, wakes nothing:
+compare `/io/query` with `/proc/spl/kstat/zfs/<pool>/txgs`.
 
 ## What happens to a sample
 
