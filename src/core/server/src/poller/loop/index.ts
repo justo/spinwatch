@@ -806,6 +806,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			}
 		}
 
+		const wakesCurrent = sameDb(dbGeneration);
 		const wakeMembers = drives.map(drive => observeDrive(drive, now)).filter(m => m !== null);
 		if (poolState) {
 			try {
@@ -834,7 +835,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					)
 					.map(p => p.name),
 			);
-			await handleWakes(wakeMembers, drives, now, cfg, mixedPools);
+			await handleWakes(wakeMembers, drives, now, cfg, mixedPools, wakesCurrent);
 		}
 
 		await recordPlatterIo(drives);
@@ -884,6 +885,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		now: Date,
 		cfg: Config,
 		mixedPools: Set<string>,
+		current: () => boolean,
 	) => {
 		// Started first and never awaited here: the sample may only enrich a wake.
 		const smb = sampleSmbSessions({ probe, signal: ac.signal, log });
@@ -908,6 +910,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 
 		for (const group of groups.values()) {
+			// A restore since detection: the restored database is the truth, so the wake is dropped.
+			if (!current()) return;
 			const pool = group[0]!.pool; // shared across the group by construction
 			const checked = group.flatMap(m => (m.check?.awake === undefined ? [] : [m.check.awake]));
 			const wakeAt = checked.length > 0 ? new Date(Math.min(...checked)) : now;
@@ -933,6 +937,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				attributeWake(pool, wakeAt, cfg),
 			]);
 			const attrs = [...(capture?.attrs ?? []), ...context];
+			if (!current()) return;
 
 			let wokenAt: number;
 			let wakeEventId: number;
@@ -950,7 +955,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				log.warn('insertWake failed', { devices: group.map(m => m.device), err: errString(e) });
 				continue;
 			}
-			void attachSmbSample(db, wakeEventId, smb, log, sameDb(dbGeneration));
+			void attachSmbSample(db, wakeEventId, smb, log, current);
 			if (capture?.retry && pool && bracket) {
 				pendingCaptureWakes.push({ id: wakeEventId, pool, wokenAt, members: group, bracket, mixedVdevs });
 			}

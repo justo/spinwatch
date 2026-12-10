@@ -1,5 +1,9 @@
 import { expect, test } from 'bun:test';
-import { openMemoryDb } from '../../db';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDb, openMemoryDb, registerDisk } from '../../db';
+import { importDatabase } from '../../db/maintenance';
 import { listAttributions, listWakeEvents } from '../../db/queries/events';
 import { EventStream } from '../../stream';
 import type { Drive, IoCaptureRow, ProbeClient, ProbeInfo } from '../probe-client';
@@ -233,6 +237,45 @@ test('a wake retry dequeued before a restore never updates the restored wake', a
 		release();
 		await fixture.poller.stop();
 		fixture.db.close();
+	}
+});
+
+test('a wake detected before a restore is never written or announced against restored ids', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'spinwatch-wake-restore-'));
+	const backup = join(dir, 'backup.db');
+	const donor = openDb(backup);
+	for (const [device, serial] of [
+		['/dev/sdc', 'SERIAL123'],
+		['/dev/sda', 'FAKE-A'],
+		['/dev/sdb', 'FAKE-B'],
+	] as const) {
+		registerDisk(donor, { device, pool: 'tank', model: 'WD', serial });
+	}
+	donor.close();
+
+	let release = () => {};
+	const held = new Promise<void>(resolve => {
+		release = resolve;
+	});
+	const fixture = replay({ backend: 'ebpf' }, true, 'immediate', async call => {
+		if (call === 1) await held;
+	});
+	try {
+		await fixture.poller.started;
+		await wait(() => fixture.calls.query.length === 1);
+		importDatabase(fixture.db, backup);
+		fixture.poller.renewSession();
+		expect(fixture.db.query("SELECT id FROM disks WHERE serial = 'SERIAL123'").get()).toEqual({ id: 1 });
+		release();
+		const drives = fixture.calls.drives;
+		await wait(() => fixture.calls.drives >= drives + 3);
+		expect(listWakeEvents(fixture.db, {})).toEqual([]);
+		expect(fixture.events.filter(e => e.type === 'wake')).toEqual([]);
+	} finally {
+		release();
+		await fixture.poller.stop();
+		fixture.db.close();
+		rmSync(dir, { recursive: true, force: true });
 	}
 });
 
