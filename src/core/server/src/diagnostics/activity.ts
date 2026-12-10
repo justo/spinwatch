@@ -1,5 +1,11 @@
 import type { Database } from 'bun:sqlite';
-import { ACTOR_SOURCES, CAUSE_SOURCES, DIAGNOSTIC_HISTORY_DAYS } from '@spinwatch/shared';
+import {
+	ACTOR_SOURCES,
+	CAPTURE_VERDICTS,
+	CAUSE_SOURCES,
+	DIAGNOSTIC_HISTORY_DAYS,
+	WRITER_TRACING_STATES,
+} from '@spinwatch/shared';
 import { getConfig } from '../db';
 import { getCaptureCoverage } from '../db/queries/captureCoverage';
 import { ATTRIBUTION_FAILURES_KEY, readAttributionFailures } from '../poller/attribution-health';
@@ -16,8 +22,8 @@ const SOURCES = [...ACTOR_SOURCES, ...CAUSE_SOURCES] as const;
 const RELATIONS = ['tie', 'flush'] as const;
 export const CAPTURE_ENUMS = ['fanotify', 'ebpf_activity', 'ebpf'] as const;
 export const ACTIVITY_ENUMS = [...CONFIDENCE, ...SOURCES, ...RELATIONS] as const;
-export const CAPTURE_VERDICT_ENUMS = ['ok', 'partial', 'failed'] as const;
-export const WRITER_TRACING_ENUMS = ['off', 'on', 'unsupported', 'failed', 'partial'] as const;
+export const CAPTURE_VERDICT_ENUMS = CAPTURE_VERDICTS;
+export const WRITER_TRACING_ENUMS = WRITER_TRACING_STATES;
 
 type WakeRow = { id: number; woken_at: number; pool: string };
 type WakeDiskRow = {

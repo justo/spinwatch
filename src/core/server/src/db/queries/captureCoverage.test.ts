@@ -45,10 +45,36 @@ test('reports each monitored pool and stream as covered now, with gap time since
 	]);
 });
 
+const tankCoverage = () => getCaptureCoverage(db, now).pools.find(p => p.pool === 'tank')!;
+const ebpf = (enhanced?: { state: 'off' | 'on'; since_ms: number }) =>
+	stampCaptureStatus(db, {
+		capture: { backend: 'ebpf', verdict: 'ok' },
+		...(enhanced && { enhanced_tracing: { requested: enhanced.state === 'on', ...enhanced } }),
+	});
+
 test('a stream that stopped is not covered and counts the time since as a gap', () => {
+	ebpf();
 	recordCaptureDrain(db, ['tank'], now - 3_600, now - 600, []);
-	const tank = getCaptureCoverage(db, now).pools.find(p => p.pool === 'tank');
-	expect(tank?.streams.activity).toEqual({ covered: false, gap_seconds: 600 });
+	expect(tankCoverage().streams.activity).toEqual({ covered: false, gap_seconds: 600 });
+});
+
+test('after a fallback, or with the probe silent, the time since the last span is not a gap', () => {
+	recordCaptureDrain(db, ['tank'], now - 3_600, now - 600, []);
+	expect(tankCoverage().streams.activity).toEqual({ covered: false, gap_seconds: 0 });
+	stampCaptureStatus(db, { capture: { backend: 'fanotify', verdict: 'failed', reason: 'example' } });
+	expect(tankCoverage().streams.activity).toEqual({ covered: false, gap_seconds: 0 });
+});
+
+test('writer gaps count only while writer tracing is on, and only since it turned on', () => {
+	recordCaptureDrain(db, ['tank'], now - 3_600, now - 1_800, []);
+	recordCaptureDrain(db, ['tank'], now - 1_800, now - 5, [
+		{ from_ms: ms(now - 1_800), to_ms: ms(now - 5), stream: 'txg_writers', reason: 'inactive' },
+	]);
+	ebpf({ state: 'off', since_ms: ms(now - 1_800) });
+	expect(tankCoverage().streams.writers).toEqual({ covered: false, gap_seconds: 0 });
+	ebpf({ state: 'on', since_ms: ms(now - 600) });
+	expect(tankCoverage().streams.writers).toEqual({ covered: false, gap_seconds: 600 });
+	expect(tankCoverage().streams.activity).toEqual({ covered: true, gap_seconds: 0 });
 });
 
 test('leaves out pools switched off in Settings', () => {

@@ -39,7 +39,8 @@ function streamState(
 	coverage: StreamCoverage,
 	status: CaptureStatus | null,
 ): StreamState {
-	if (status?.backend === 'fanotify') {
+	if (!status) return { label: 'Unknown', tone: 'neutral', expected: false };
+	if (status.backend === 'fanotify') {
 		return stream === 'activity'
 			? { label: 'File events', tone: 'neutral', expected: false }
 			: { label: 'Not captured', tone: 'neutral', expected: false };
@@ -59,11 +60,12 @@ export function poolCaptureState(pool: PoolCaptureCoverage, status: CaptureStatu
 		coverage: pool.streams[stream],
 		state: streamState(stream, pool.streams[stream], status),
 	}));
-	const gaps = streams.filter(s => s.coverage.gap_seconds > 0);
+	const gaps = streams.filter(s => s.state.expected && s.coverage.gap_seconds > 0);
 	const expected = streams.filter(s => s.state.expected);
 	const missing = expected.filter(s => !s.coverage.covered).length;
 	let badge: { tone: Tone; label: string };
-	if (status?.backend === 'fanotify') badge = { tone: 'neutral', label: 'File events' };
+	if (!status) badge = { tone: 'neutral', label: 'Unknown' };
+	else if (status.backend === 'fanotify') badge = { tone: 'neutral', label: 'File events' };
 	else if (expected.length > 0 && missing === expected.length) badge = { tone: 'alert', label: 'Not covered' };
 	else if (missing > 0) badge = { tone: 'warn', label: 'Partly covered' };
 	else if (gaps.length > 0) badge = { tone: 'warn', label: 'Recent gaps' };

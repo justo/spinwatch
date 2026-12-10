@@ -57,6 +57,25 @@ describe('poolCaptureState', () => {
 		expect(state.badge.label).toBe('Covered');
 		expect(state.streams.find(s => s.stream === 'writers')?.state.label).toBe('Off');
 	});
+
+	test('an old writer gap from before tracing was turned off is not listed', () => {
+		const state = poolCaptureState(pool('tank', { writers: { covered: false, gap_seconds: 7_200 } }), {
+			...status,
+			writer_tracing: 'off',
+		});
+		expect(state.badge.label).toBe('Covered');
+		expect(state.gaps).toEqual([]);
+	});
+
+	test('claims nothing while the probe is not reporting', () => {
+		const state = poolCaptureState(pool('tank', { activity: off, reads: off, writers: off }), null);
+		expect(state.badge).toEqual({ tone: 'neutral', label: 'Unknown' });
+		expect(state.streams.map(s => [s.state.label, s.state.tone])).toEqual([
+			['Unknown', 'neutral'],
+			['Unknown', 'neutral'],
+			['Unknown', 'neutral'],
+		]);
+	});
 });
 
 describe('CaptureCoverageList', () => {
