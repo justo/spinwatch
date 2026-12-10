@@ -124,6 +124,12 @@ const (
 	StreamTxgWriters Stream = "txg_writers"
 )
 
+// StreamCapacity is each stream's inner map max_entries in bpf/spinwatch.bpf.c: keys one buffer holds per drain.
+var StreamCapacity = map[Stream]int{
+	StreamActivity: 16384, StreamDiskReads: 8192, StreamTxgSyncs: 1024,
+	StreamExecs: 8192, StreamBytes: 16384, StreamTxgWriters: 8192,
+}
+
 // lostBy maps a drop reason to the streams that lost events to it. A pool name too long to
 // watch is not a loss: such a pool can never be watched.
 var lostBy = map[Drop][]Stream{
@@ -304,6 +310,7 @@ type Snapshot struct {
 	// (DroppedSince, DroppedUntil]. That window is not Through's: a gap may sit in these rows or the next.
 	Dropped                    map[Stream]uint64
 	DroppedSince, DroppedUntil time.Time
+	Drops                      map[Drop]uint64 // the same losses by reason, pool_name_too_long included
 	// Errors holds a stream whose swap was deferred (rows wait for the next drain), whose rows
 	// could not all be read (lost; the count is unknown), or whose loss counters were unreadable.
 	Errors map[Stream]error

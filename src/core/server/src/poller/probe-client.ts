@@ -1,4 +1,4 @@
-import type { EnhancedTracingEffective } from '@spinwatch/shared';
+import type { CaptureDrainSummary, CaptureHookState, EnhancedTracingEffective } from '@spinwatch/shared';
 // HTTP client for the spinwatch-probe.
 //
 // Two transports are supported:
@@ -377,6 +377,15 @@ export type IoCaptureResult = {
 	gaps: IoCaptureGap[];
 };
 
+export type IoHealth = {
+	backend: 'ebpf' | 'fanotify';
+	reason?: string;
+	hooks: { hook: string; state: CaptureHookState }[];
+	summaries: CaptureDrainSummary[];
+	next_seq: number;
+	reset?: boolean;
+};
+
 // ZfsActivity is one observation of a ZFS maintenance task running on a pool.
 export type ZfsActivity = {
 	pool: string;
@@ -601,6 +610,10 @@ export class ProbeClient {
 
 	ioDrain(sinceSeq: number, signal?: AbortSignal): Promise<IoCaptureResult> {
 		return this.get<IoCaptureResult>('/io/drain', new URLSearchParams({ since_seq: String(sinceSeq) }), signal);
+	}
+
+	ioHealth(since: number, signal?: AbortSignal): Promise<IoHealth> {
+		return this.get<IoHealth>('/io/health', new URLSearchParams({ since: String(since) }), signal);
 	}
 
 	async zfsActivity(

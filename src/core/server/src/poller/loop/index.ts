@@ -72,6 +72,7 @@ import { PlatformCredentialSync } from './platform';
 import { RemedyStatusSync } from './remedy-status';
 import { ProbeLogLevelSync } from './logLevel';
 import { EnhancedTracingSync } from '../../enhancedTracing';
+import type { CaptureFeedStats } from '../../captureHealth';
 import { errString, failureLatch, log as defaultLogger, type Logger } from '../../log';
 import { createPoolStateWatch } from './poolStateWatch';
 import {
@@ -124,6 +125,7 @@ export type PollerOptions = {
 	stream: EventStream;
 	probe: ProbeClient;
 	enhancedTracing?: EnhancedTracingSync;
+	captureFeed?: CaptureFeedStats;
 	// POLL_INTERVAL_SECONDS env override; 0/undef = use DB config.
 	intervalOverrideSeconds?: number;
 	log?: Logger;
@@ -1201,6 +1203,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				watchPaths: () => watchPaths,
 				mountTable: () => mountTable,
 				backend: () => captureBackend,
+				captureFeed: opts.captureFeed,
 				log,
 			});
 

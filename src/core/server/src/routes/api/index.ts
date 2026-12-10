@@ -17,6 +17,7 @@ import { logsRoutes } from './logs';
 import { EnhancedTracingSync } from '../../enhancedTracing';
 import { enhancedTracingRoutes } from './enhancedTracing';
 import { debugRoutes } from './debug';
+import { CaptureHealthHub } from '../../captureHealth';
 import { streamRoutes } from './stream';
 import { alertsRoutes } from './alerts';
 import { knowledgeRoutes } from './knowledge';
@@ -47,6 +48,7 @@ export function apiRoutes(
 	// The poller's effective interval; absent, readers fall back to the stored setting.
 	pollIntervalSeconds?: () => number,
 	enhancedTracing = new EnhancedTracingSync(db, probe),
+	captureHealth = new CaptureHealthHub(probe),
 ) {
 	const app = new Hono();
 
@@ -64,7 +66,7 @@ export function apiRoutes(
 	app.route('/', controlRoutes(db, probe));
 	app.route('/', logsRoutes(db, probe));
 	app.route('/', enhancedTracingRoutes(enhancedTracing));
-	app.route('/', debugRoutes(db));
+	app.route('/', debugRoutes(db, captureHealth, auth));
 	app.route('/', streamRoutes(stream, auth));
 	app.route('/', alertsRoutes(db, stream));
 	app.route('/', knowledgeRoutes(db));

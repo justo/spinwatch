@@ -64,3 +64,25 @@ func TestEnhancedTracingRouteReportsRequestedAndEffectiveSeparately(t *testing.T
 		t.Fatalf("missing collector status = %d", w.Code)
 	}
 }
+
+func TestIOHealthServesTheCollectorAndValidatesTheCursor(t *testing.T) {
+	var health iocapture.Health
+	mustDecodeJSON(t, doGet(t, buildServer(defaultOpts()).Handler(), "/io/health"), &health)
+	if health.Backend != "fanotify" || health.Reason == "" || health.Hooks == nil || health.Summaries == nil {
+		t.Errorf("without a collector = %+v", health)
+	}
+	opts := defaultOpts()
+	opts.IOCapture = iocapture.New(iocapture.Config{Requested: true})
+	handler := buildServer(opts).Handler()
+	mustDecodeJSON(t, doGet(t, handler, "/io/health?since=5"), &health)
+	if health.Backend != "fanotify" || !health.Reset || len(health.Summaries) != 0 || health.NextSeq == 0 {
+		t.Errorf("collector before any drain = %+v", health)
+	}
+	for _, path := range []string{"/io/health?since=-1", "/io/health?since=x", "/io/health?since=9007199254740992"} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusBadRequest {
+			t.Errorf("%s returned %d", path, response.Code)
+		}
+	}
+}

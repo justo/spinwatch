@@ -167,6 +167,7 @@ func (c *collector) addLoss(snap *Snapshot, at anchor) {
 		}
 	}
 	snap.HookCalls = deltas[Hook](c.prevCalls, calls)
+	snap.Drops = lost
 	for drop, n := range lost {
 		for _, s := range lostBy[drop] {
 			if _, on := snap.Through[s]; on {

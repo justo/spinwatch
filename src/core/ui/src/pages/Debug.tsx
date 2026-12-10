@@ -4,6 +4,8 @@ import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { RequestError } from '../components/ui/RequestError';
 import { useRequest } from '../hooks/useRequest';
 import { api } from '../api';
+import { useCaptureHealth } from '../hooks/useCaptureHealth';
+import { CaptureHealthPanel } from '../components/debug/CaptureHealthPanel';
 
 type Row = Record<string, unknown>;
 
@@ -135,6 +137,7 @@ async function readDebug() {
 export default function Debug() {
 	const { data, error, pending, retry } = useRequest(readDebug);
 	const { hour12 } = useTimeFormat();
+	const capture = useCaptureHealth();
 
 	return (
 		<div>
@@ -153,6 +156,8 @@ export default function Debug() {
 			</div>
 
 			<div className="page-content">
+				<h2 className="sw-ebpf__title">eBPF capture</h2>
+				<CaptureHealthPanel health={capture.health} connection={capture.connection} />
 				{error && (
 					<RequestError retry={retry} pending={pending} stale={!!data}>
 						Could not load debug data.

@@ -375,6 +375,32 @@ paths:
         "503":
           description: Probe diagnostics mode or initial pool discovery pending.
 
+  /io/health:
+    get:
+      operationId: getIOHealth
+      summary: eBPF drain summaries for the Debug page
+      description: >-
+        One summary per collector drain (about one a second), kept for the last ~10 minutes.
+        Ungated: in diagnostic mode capture is on fanotify and the response says so.
+      parameters:
+        - name: since
+          in: query
+          description: >-
+            Pass the previous response's next_seq for the summaries after it. Omit or pass 0
+            for the whole ring; a cursor outside it also returns the whole ring, with reset set.
+          schema: { type: integer, minimum: 0, maximum: 9007199254740991, default: 0 }
+      responses:
+        "200":
+          description: Capture backend, hook states and drain summaries.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IOHealth"
+        "400":
+          description: Invalid since.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /zfs/activity:
     get:
       operationId: queryZFSActivity
@@ -1704,6 +1730,70 @@ components:
         id: { type: integer }
         reason: { type: string }
 
+    IOHealth:
+      type: object
+      required: [backend, hooks, summaries, next_seq]
+      properties:
+        backend: { type: string, enum: [ebpf, fanotify] }
+        reason: { type: string, description: Why capture is on fanotify, or which coverage a partial attach lacks. }
+        hooks:
+          type: array
+          items:
+            type: object
+            required: [hook, state]
+            properties:
+              hook: { type: string, example: read }
+              state:
+                type: string
+                enum: [attached, missing, "off"]
+                description: missing is an optional core hook that did not attach; off is a hook of an optional unit that is off.
+        summaries:
+          type: array
+          items: { $ref: "#/components/schemas/DrainSummary" }
+        next_seq: { type: integer, description: Pass as since on the next call. }
+        reset: { type: boolean, description: summaries is the whole ring and replaces what the caller holds. }
+    DrainSummary:
+      type: object
+      required: [seq, at_ms, duration_us, hook_calls, streams, drops, writers, feed]
+      properties:
+        seq: { type: integer }
+        at_ms: { type: integer, description: The drain's wall-clock anchor in Unix milliseconds. }
+        duration_us: { type: integer, description: Time the kernel drain took. }
+        hook_calls:
+          type: object
+          additionalProperties: { type: integer }
+          description: Calls per hook since the previous drain, before filtering. Hooks with none are absent.
+          example: { read: 412, spa_sync: 1 }
+        streams:
+          type: object
+          description: Streams drained this time, keyed by name (activity, disk_reads, txg_syncs, execs, bytes, txg_writers).
+          additionalProperties:
+            type: object
+            required: [rows, capacity]
+            properties:
+              rows: { type: integer }
+              capacity: { type: integer, description: Keys a buffer holds per drain; past it events are dropped as <stream>_full. }
+              error: { type: string, description: Swap deferred, rows lost or loss counters unreadable. }
+        drops:
+          type: object
+          additionalProperties: { type: integer }
+          description: Events lost since the previous drain by the kernel's drop reason. Reasons with none are absent.
+          example: { activity_full: 3 }
+        writers:
+          type: object
+          required: [state]
+          properties:
+            state: { type: string, enum: ["off", "on", unsupported, failed, partial] }
+            calibrated: { type: object, additionalProperties: { type: boolean }, description: Per pool. }
+            settled_ms: { type: integer }
+        feed:
+          type: object
+          required: [next_seq, dropped, waiting]
+          description: The /io/drain feed after this drain. Zero on a drain that stopped capture.
+          properties:
+            next_seq: { type: integer }
+            dropped: { type: integer, description: Cumulative rows the feed has evicted. }
+            waiting: { type: integer, description: Rows past the cursor /io/drain last served. }
     IOCaptureFeed:
       type: object
       required: [rows, next_seq, dropped, from_ms, through_ms, gaps]

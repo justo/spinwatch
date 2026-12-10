@@ -181,6 +181,16 @@ func (b *feedBuffer) settleWriters(ms int64) {
 	b.writersSettled = ms
 }
 
+func (b *feedBuffer) backlog(served uint64) FeedBacklog {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	waiting := 0
+	for _, r := range []*feedRows{&b.baseline, &b.writers} {
+		waiting += r.count - sort.Search(r.count, func(i int) bool { return r.at(i).seq > served })
+	}
+	return FeedBacklog{NextSeq: b.next, Dropped: b.dropped, Waiting: waiting}
+}
+
 func compareGaps(a, b Gap) int {
 	return cmp.Or(cmp.Compare(a.FromMS, b.FromMS), cmp.Compare(a.Stream, b.Stream),
 		cmp.Compare(a.Reason, b.Reason), cmp.Compare(a.Pool, b.Pool))
