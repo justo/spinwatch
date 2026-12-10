@@ -10,7 +10,12 @@ import (
 
 func capturedJobs(t *testing.T) []json.RawMessage {
 	t.Helper()
-	body, err := os.ReadFile(filepath.Join("..", "..", "test", "hostsim", "testdata", "midclt", "core-get-jobs.json"))
+	return captured(t, "core-get-jobs.json")
+}
+
+func captured(t *testing.T, name string) []json.RawMessage {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join("..", "..", "test", "hostsim", "testdata", "midclt", name))
 	if err != nil {
 		t.Fatalf("read fixture: %v", err)
 	}
@@ -54,6 +59,32 @@ func TestApply_CapturedJobs(t *testing.T) {
 	}
 	if j := byID[96]; j.StartedAt.UnixMilli() != 1792038541000 || j.Description != "Scrub of pool 'pool2'" {
 		t.Errorf("shell scrub = %+v", j)
+	}
+}
+
+// Captured on 27.0.0: cron's pool.scrub.run as zpool.scrub.run, running (89)
+// and not yet due (104), the boot pool's (118), and the UI's manual scrub (109).
+func TestApply_CapturedJobs27(t *testing.T) {
+	s := storeAt(time.UnixMilli(1796925850000))
+	for _, row := range captured(t, "core-get-jobs-27.json") {
+		s.Apply(row)
+	}
+	got, _ := s.Since(time.Time{})
+	pools := map[int]string{}
+	for _, job := range got {
+		if job.Kind != "scrub" || job.Initiator != nil {
+			t.Errorf("job %d = %+v, want a scrub with no initiator", job.ID, job)
+		}
+		pools[job.ID] = job.Pool
+	}
+	want := map[int]string{89: "pool1", 104: "pool1", 109: "pool2", 118: "boot-pool"}
+	if len(pools) != len(want) {
+		t.Fatalf("got pools %v, want %v", pools, want)
+	}
+	for id, pool := range want {
+		if pools[id] != pool {
+			t.Errorf("job %d pool = %q, want %q", id, pools[id], pool)
+		}
 	}
 }
 

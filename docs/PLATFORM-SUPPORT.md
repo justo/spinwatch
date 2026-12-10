@@ -32,6 +32,7 @@ install only, not upgrade or version selection.
 | Loopback TCP site `:6000` | ✅ | ✅ | ❌ removed |
 | `virt.*` | ✅ | ✅ | ❌ renamed `container.*` |
 | `zpool.query` / `zpool.scrub` | ❌ | ❌ | ✅ new |
+| Job a scheduled scrub runs as | `pool.scrub.scrub` | `pool.scrub.scrub` | `zpool.scrub.run` |
 | `disk.query` events | ❌ | ❌ | ✅ new |
 | REST `/api/v2.0` | ✅ deprecated | ✅ deprecated | ❌ removed |
 | SCRAM API-key auth | ❌ | ❌ | ✅ new |
