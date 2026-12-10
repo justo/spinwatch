@@ -416,7 +416,7 @@ const verifiedSambaWrite = (at: number): Attribution[] => {
 	return buildCaptureAttribution(
 		{
 			rows: [
-				{ kind: 'txg_sync', pool: 'tank', txg: 48455, first_ms: ms(-3), last_ms: ms(-3) },
+				{ kind: 'txg_sync', pool: 'tank', txg: 48455, first_ms: ms(-3), last_ms: ms(-3), mono_us: 5_000_000 },
 				{
 					kind: 'txg_writer',
 					pool: 'tank',
@@ -443,7 +443,11 @@ const verifiedSambaWrite = (at: number): Attribution[] => {
 		},
 		'tank',
 		{ from: ms(-20), to: ms(0) },
-		[{ pool: 'tank', txg: 48455, nwritten: 196_608, ndirty: 131_072, at: new Date(ms(2)).toISOString() }],
+		{
+			pool: 'tank',
+			written: [{ pool: 'tank', txg: 48455, nwritten: 196_608, ndirty: 131_072, at: new Date(ms(2)).toISOString() }],
+			idle: [],
+		},
 		true,
 		false,
 	).attrs;

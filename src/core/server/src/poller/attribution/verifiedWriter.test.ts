@@ -29,12 +29,17 @@ function capture(...writers: IoCaptureRow[]) {
 		txg: 41,
 		first_ms: (T - 5) * 1000,
 		last_ms: (T - 5) * 1000,
+		mono_us: 5_000_000,
 	};
 	return buildCaptureAttribution(
 		{ rows: [sync, ...writers], next_seq: 1, dropped: 0, from_ms: bracket.from, through_ms: bracket.to, gaps: [] },
 		'tank',
 		bracket,
-		[{ pool: 'tank', txg: 41, nwritten: 4096, ndirty: 64, at: new Date(T * 1000).toISOString() }],
+		{
+			pool: 'tank',
+			written: [{ pool: 'tank', txg: 41, nwritten: 4096, ndirty: 64, at: new Date(T * 1000).toISOString() }],
+			idle: [],
+		},
 		true,
 		false,
 	);
