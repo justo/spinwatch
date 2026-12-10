@@ -19,7 +19,7 @@ import {
 	captureSyncs,
 	isWallMs,
 	poolPowerBracket,
-	readCaptureTxgs,
+	readTxgOutcomes,
 	type CaptureAttribution,
 	type PowerBracket,
 	type PowerCheck,
@@ -1044,10 +1044,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			return { attrs: [], status: 'unavailable', retry: !lastAttempt };
 		}
 
-		let txgs = null;
+		let outcomes = null;
 		const syncs = captureCovers(feed, bracket) ? captureSyncs(feed, pool, bracket) : [];
 		try {
-			txgs = await readCaptureTxgs(probe, syncs, ac.signal);
+			outcomes = await readTxgOutcomes(probe, pool, syncs, ac.signal);
 			if (syncs.length > 0) {
 				kstatQuery.ok();
 				attributionHealth.record('txg', true);
@@ -1058,7 +1058,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				attributionHealth.record('txg', false);
 			}
 		}
-		return buildCaptureAttribution(feed, pool, bracket, txgs, lastAttempt, mixedVdevs);
+		return buildCaptureAttribution(feed, pool, bracket, outcomes, lastAttempt, mixedVdevs);
 	};
 
 	const retryCaptureWakes = async (disabled: Set<string>) => {

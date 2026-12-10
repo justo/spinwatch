@@ -120,6 +120,7 @@ func main() {
 	zfsStore := zfs.NewActivityStore(0)
 	zpoolStatus := zfs.NewStatusReader()
 	txgStore := txg.NewStore(0)
+	txgLedger := txg.NewLedger(0)
 	diskStatsStore := diskstats.NewStore(diskstats.DefaultCapacity)
 	poolNames := discovered.Names
 	snapshotStore := zfs.NewSnapshotStore(0)
@@ -146,7 +147,7 @@ func main() {
 			zfs.NewSensor(zfsStore, zpoolStatus, poolNames, log),
 			zevents,
 			kicker,
-			txg.NewSensor(txgStore, poolNames, log),
+			txg.NewSensor(txgStore, txgLedger, poolNames, log),
 		)
 	}
 
@@ -214,6 +215,7 @@ func main() {
 		PoolAccess:  runner.Access,
 		ZFSActivity: zfsStore.Query,
 		TxgActivity: txgStore.Query,
+		TxgOutcomes: txgLedger.Lookup,
 		DiskStats:   diskStatsStore.Query,
 		Journal: func(from, to time.Time) ([]journal.Entry, error) {
 			return journal.Query(selfPID, from, to)

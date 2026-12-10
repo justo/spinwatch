@@ -30,6 +30,7 @@ type Row struct {
 	Proc     *Process `json:"proc,omitempty"`
 	Op       string   `json:"op,omitempty"`
 	Txg      uint64   `json:"txg,omitempty"`
+	MonoUS   uint64   `json:"mono_us,omitempty"` // txg_sync only: spa_sync's CLOCK_MONOTONIC entry
 	Verified *bool    `json:"verified,omitempty"`
 	Count    uint64   `json:"count,omitempty"`
 }

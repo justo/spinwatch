@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import type { IoCaptureResult, IoCaptureRow, TxgSample } from '../probe-client';
-import { buildCaptureAttribution, poolPowerBracket } from './ebpf';
+import type { IoCaptureResult, IoCaptureRow, ProbeClient, TxgOutcomes, TxgSample } from '../probe-client';
+import { buildCaptureAttribution, poolPowerBracket, readTxgOutcomes } from './ebpf';
 
 const bracket = { from: 10_000, to: 15_000 };
 const row = (kind: IoCaptureRow['kind'], at: number, extras: Partial<IoCaptureRow> = {}): IoCaptureRow => ({
@@ -8,6 +8,7 @@ const row = (kind: IoCaptureRow['kind'], at: number, extras: Partial<IoCaptureRo
 	pool: 'tank',
 	first_ms: at,
 	last_ms: at,
+	...(kind === 'txg_sync' ? { mono_us: at * 1_000 } : {}),
 	...extras,
 });
 const actor = (comm: string) => ({ pid: 2, start: '100', comm });
@@ -27,6 +28,7 @@ const kstat = (txg: number, pool = 'tank', nwritten = 512): TxgSample => ({
 	ndirty: 64,
 	at: new Date(20_000).toISOString(),
 });
+const known = (written: TxgSample[], idle: number[] = []): TxgOutcomes => ({ pool: 'tank', written, idle });
 
 describe('eBPF wake evidence', () => {
 	test('brackets the earliest possible pool wake across all waking siblings', () => {
@@ -53,7 +55,7 @@ describe('eBPF wake evidence', () => {
 			]),
 			'tank',
 			bracket,
-			[],
+			null,
 			false,
 			false,
 		);
@@ -72,7 +74,7 @@ describe('eBPF wake evidence', () => {
 				feed([row('activity', 10_100, { op: 'read', proc: actor('cached') })]),
 				'tank',
 				bracket,
-				[],
+				null,
 				false,
 				false,
 			),
@@ -89,14 +91,14 @@ describe('eBPF wake evidence', () => {
 			row('txg_writer', 8_100, { txg: 40, proc: actor('other-txg'), verified: true }),
 			row('txg_writer', 8_200, { txg: 41, proc: actor('unverified'), verified: false }),
 		];
-		const samples = [kstat(40, 'pool2'), kstat(40, 'tank', 0), kstat(41)];
-		const result = buildCaptureAttribution(feed(rows), 'tank', bracket, samples, true, false);
+		const outcomes = known([kstat(41)], [40]);
+		const result = buildCaptureAttribution(feed(rows), 'tank', bracket, outcomes, true, false);
 		expect(result.attrs.map(a => [a.process_name, a.first_event_at, a.is_primary ?? false])).toEqual([
 			['writer', 11, true],
 			['ZFS txg sync', 11, false],
 		]);
 		expect(result.attrs[1]).toMatchObject({ detail: 'txg 41 · 512 B flushed', relation: 'flush' });
-		expect(buildCaptureAttribution(feed(rows.slice(0, 3)), 'tank', bracket, samples, true, false).attrs).toHaveLength(
+		expect(buildCaptureAttribution(feed(rows.slice(0, 3)), 'tank', bracket, outcomes, true, false).attrs).toHaveLength(
 			1,
 		);
 	});
@@ -117,7 +119,7 @@ describe('eBPF wake evidence', () => {
 				proc: { ...actor('restic'), pid: 3, container: 'backup', cmdline: 'restic --json -r ./repository backup .' },
 			}),
 		];
-		const { attrs } = buildCaptureAttribution(feed(rows), 'tank', bracket, [kstat(41)], true, false);
+		const { attrs } = buildCaptureAttribution(feed(rows), 'tank', bracket, known([kstat(41)]), true, false);
 		expect(attrs).toHaveLength(3);
 		expect(attrs[0]?.is_primary).toBe(true);
 		expect(attrs[1]?.relation).toBe('tie');
@@ -143,18 +145,150 @@ describe('eBPF wake evidence', () => {
 		const miss = row('disk_read', 13_000, { proc: actor('reader') });
 		for (const at of [12_000, 13_000]) {
 			const rows = [miss, row('txg_sync', at, { txg: 41 })];
-			const unrelated = [kstat(41, 'pool2'), kstat(40), kstat(42)];
-			expect(buildCaptureAttribution(feed(rows), 'tank', bracket, unrelated, false, false)).toEqual({
-				status: 'unavailable',
-				retry: true,
-				attrs: [],
-			});
-			expect(buildCaptureAttribution(feed(rows), 'tank', bracket, unrelated, true, false)).toEqual({
-				status: 'unavailable',
+			for (const unrelated of [
+				known([kstat(40), kstat(42)]),
+				{ ...known([kstat(41, 'pool2')], [41]), pool: 'pool2' },
+			]) {
+				expect(buildCaptureAttribution(feed(rows), 'tank', bracket, unrelated, false, false)).toEqual({
+					status: 'unavailable',
+					retry: true,
+					attrs: [],
+				});
+				expect(buildCaptureAttribution(feed(rows), 'tank', bracket, unrelated, true, false)).toEqual({
+					status: 'unavailable',
+					retry: false,
+					attrs: [],
+				});
+			}
+		}
+	});
+
+	test('an idle TXG before a read miss does not hide the reader', () => {
+		const rows = [
+			row('txg_sync', 11_000, { txg: 40 }),
+			row('txg_sync', 12_000, { txg: 41 }),
+			row('disk_read', 13_000, { proc: actor('reader') }),
+		];
+		const idle = known([], [40, 41]);
+		for (const lastAttempt of [false, true]) {
+			expect(buildCaptureAttribution(feed(rows), 'tank', bracket, idle, lastAttempt, false)).toEqual({
+				status: 'confirmed',
 				retry: false,
-				attrs: [],
+				attrs: [expect.objectContaining({ process_name: 'reader', source: 'disk_read', is_primary: true })],
 			});
 		}
+		const idleOnly = feed(rows.slice(0, 2));
+		expect(buildCaptureAttribution(idleOnly, 'tank', bracket, idle, true, false)).toEqual({
+			status: 'unresolved',
+			retry: false,
+			attrs: [],
+		});
+	});
+
+	test('a sync the probe cannot answer for still defers the read', () => {
+		const rows = [row('txg_sync', 12_000, { txg: 41 }), row('disk_read', 13_000, { proc: actor('reader') })];
+		for (const outcomes of [
+			null,
+			known([]),
+			known([], [40, 42]),
+			{ ...known([], [41]), pool: 'pool2' },
+			known([kstat(41, 'tank', 0)]),
+			known([kstat(41, 'pool2')]),
+			known([kstat(41)], [41]),
+		]) {
+			for (const lastAttempt of [false, true]) {
+				expect(buildCaptureAttribution(feed(rows), 'tank', bracket, outcomes, lastAttempt, false)).toEqual({
+					status: 'unavailable',
+					retry: !lastAttempt,
+					attrs: [],
+				});
+			}
+		}
+	});
+
+	// #660 review: a same-name pool's idle answer reached a sync it could not be matched to.
+	test('an answer applies only to a sync asked by its own stamp', () => {
+		const reader = row('disk_read', 13_000, { proc: actor('reader') });
+		const idle = known([], [41]);
+		for (const sync of [
+			row('txg_sync', 12_000, { txg: 41, mono_us: undefined }),
+			row('txg_sync', 12_000, { txg: 41, mono_us: 0 }),
+		]) {
+			expect(buildCaptureAttribution(feed([sync, reader]), 'tank', bracket, idle, true, false).status).toBe(
+				'unavailable',
+			);
+		}
+		const twice = [row('txg_sync', 11_000, { txg: 41 }), row('txg_sync', 12_000, { txg: 41 }), reader];
+		expect(buildCaptureAttribution(feed(twice), 'tank', bracket, idle, true, false).status).toBe('unavailable');
+		expect(buildCaptureAttribution(feed(twice.slice(1)), 'tank', bracket, idle, true, false)).toMatchObject({
+			status: 'confirmed',
+			attrs: [{ process_name: 'reader', is_primary: true }],
+		});
+	});
+
+	test('asks the probe for each stamped sync of a txg seen once', async () => {
+		const asked: unknown[] = [];
+		const probe = {
+			zfsTxgOutcomes: async (pool: string, syncs: unknown) => {
+				asked.push([pool, syncs]);
+				return known([], [42]);
+			},
+		} as unknown as ProbeClient;
+		const syncs = [
+			row('txg_sync', 12_500, { txg: 43 }),
+			row('txg_sync', 11_000, { txg: 41 }),
+			row('txg_sync', 11_500, { txg: 41 }),
+			row('txg_sync', 12_000, { txg: 42 }),
+			row('txg_sync', 13_000, { txg: 44, mono_us: undefined }),
+		];
+		expect(await readTxgOutcomes(probe, 'tank', syncs, new AbortController().signal)).toEqual(known([], [42]));
+		expect(asked).toEqual([
+			[
+				'tank',
+				[
+					{ txg: 42, mono_us: 12_000_000 },
+					{ txg: 43, mono_us: 12_500_000 },
+				],
+			],
+		]);
+		expect(await readTxgOutcomes(probe, 'tank', syncs.slice(1, 3), new AbortController().signal)).toBeNull();
+		expect(asked).toHaveLength(1);
+	});
+
+	test('a write-bearing TXG keeps its verified writer', () => {
+		const rows = [
+			row('txg_sync', 11_000, { txg: 41 }),
+			row('txg_writer', 9_000, { txg: 41, proc: actor('writer'), verified: true }),
+			row('disk_read', 13_000, { proc: actor('reader') }),
+		];
+		// #660 review: the probe stamped this write 302s late, past the window samples were once read in.
+		const late = { ...kstat(41), at: new Date(bracket.to + 302_000).toISOString() };
+		for (const outcomes of [known([kstat(41)]), known([late], [40, 42])]) {
+			const result = buildCaptureAttribution(feed(rows), 'tank', bracket, outcomes, true, false);
+			expect(result.attrs.map(a => [a.process_name, a.is_primary ?? false, a.relation])).toEqual([
+				['writer', true, undefined],
+				['ZFS txg sync', false, 'flush'],
+			]);
+		}
+	});
+
+	test('a retry reads only evidence inside the original bracket', () => {
+		const inside = [row('txg_sync', 12_000, { txg: 41 }), row('disk_read', 13_000, { proc: actor('reader') })];
+		const outside = [
+			row('txg_sync', 15_100, { txg: 42 }),
+			row('disk_read', 15_200, { proc: actor('later-reader') }),
+			row('txg_sync', 9_000, { txg: 40 }),
+		];
+		const extended = feed([...outside, ...inside], { through_ms: bracket.to + 300_000 });
+		const outcomes = known([kstat(40), kstat(42)], [41]);
+		expect(buildCaptureAttribution(extended, 'tank', bracket, outcomes, true, false)).toEqual({
+			status: 'confirmed',
+			retry: false,
+			attrs: [expect.objectContaining({ process_name: 'reader', is_primary: true })],
+		});
+		expect(
+			buildCaptureAttribution(feed(outside, { through_ms: bracket.to + 300_000 }), 'tank', bracket, null, true, false),
+		).toEqual({ status: 'unresolved', retry: false, attrs: [] });
 	});
 
 	test('rejects holes, expired coverage, and an aggregate spanning standby', () => {
@@ -167,13 +301,13 @@ describe('eBPF wake evidence', () => {
 			feed([miss], { dropped: 2, gaps: [{ from_ms: 10_100, to_ms: 10_149 }] }),
 			feed([miss, row('disk_read', 9_900, { last_ms: 10_800, proc: actor('straddling') })]),
 		]) {
-			expect(buildCaptureAttribution(result, 'tank', bracket, [], false, false)).toEqual({
+			expect(buildCaptureAttribution(result, 'tank', bracket, null, false, false)).toEqual({
 				status: 'unavailable',
 				retry: false,
 				attrs: [],
 			});
 		}
-		expect(buildCaptureAttribution(feed([miss], { through_ms: 14_999 }), 'tank', bracket, [], false, false)).toEqual({
+		expect(buildCaptureAttribution(feed([miss], { through_ms: 14_999 }), 'tank', bracket, null, false, false)).toEqual({
 			status: 'unavailable',
 			retry: true,
 			attrs: [],
@@ -185,14 +319,14 @@ describe('eBPF wake evidence', () => {
 		const gap = (stream?: string) => ({ from_ms: 10_500, to_ms: 10_600, ...(stream ? { stream } : {}) });
 		for (const stream of ['activity', 'execs', 'bytes', 'txg_writers']) {
 			expect(
-				buildCaptureAttribution(feed([miss], { gaps: [gap(stream)] }), 'tank', bracket, [], false, false),
+				buildCaptureAttribution(feed([miss], { gaps: [gap(stream)] }), 'tank', bracket, null, false, false),
 			).toMatchObject({ status: 'confirmed', attrs: [{ process_name: 'reader', is_primary: true }] });
 			expect(
 				buildCaptureAttribution(
 					feed([miss], { gaps: [gap(stream)], through_ms: 14_999 }),
 					'tank',
 					bracket,
-					[],
+					null,
 					false,
 					false,
 				),
@@ -201,7 +335,14 @@ describe('eBPF wake evidence', () => {
 		for (const stream of ['disk_reads', 'txg_syncs', undefined, 'future_stream']) {
 			for (const through_ms of [bracket.to, 14_999]) {
 				expect(
-					buildCaptureAttribution(feed([miss], { gaps: [gap(stream)], through_ms }), 'tank', bracket, [], false, false),
+					buildCaptureAttribution(
+						feed([miss], { gaps: [gap(stream)], through_ms }),
+						'tank',
+						bracket,
+						null,
+						false,
+						false,
+					),
 				).toEqual({ status: 'unavailable', retry: false, attrs: [] });
 			}
 		}
@@ -211,7 +352,7 @@ describe('eBPF wake evidence', () => {
 		const sync = row('txg_sync', 12_000, { last_ms: 12_400, txg: 41 });
 		const writer = row('txg_writer', 6_000, { last_ms: 6_500, txg: 41, proc: actor('writer'), verified: true });
 		const attribute = (gaps: IoCaptureResult['gaps']) =>
-			buildCaptureAttribution(feed([sync, writer], { gaps }), 'tank', bracket, [kstat(41)], true, false);
+			buildCaptureAttribution(feed([sync, writer], { gaps }), 'tank', bracket, known([kstat(41)]), true, false);
 		const withheld = [
 			{ process_name: 'ZFS txg sync', is_primary: true, detail: 'txg 41 · 512 B flushed · writer capture incomplete' },
 		];
@@ -248,7 +389,9 @@ describe('eBPF wake evidence', () => {
 			row('txg_writer', 9_000, { txg: 41, proc: actor('writer'), verified: true }),
 		];
 		const gaps = [{ from_ms: 10_100, to_ms: 14_000, stream: 'txg_writers' }];
-		expect(buildCaptureAttribution(feed(rows, { gaps }), 'tank', bracket, [kstat(41)], true, false)).toMatchObject({
+		expect(
+			buildCaptureAttribution(feed(rows, { gaps }), 'tank', bracket, known([kstat(41)]), true, false),
+		).toMatchObject({
 			status: 'confirmed',
 			attrs: [{ process_name: 'reader', is_primary: true }],
 		});
@@ -257,11 +400,11 @@ describe('eBPF wake evidence', () => {
 	test('qualifies worker, mixed-vdev and same-millisecond evidence', () => {
 		const worker = row('disk_read', 11_000, { proc: { ...actor('z_rd_int_7'), kernel_thread: true } });
 		const read = row('disk_read', 11_000, { proc: actor('reader') });
-		expect(buildCaptureAttribution(feed([worker, read]), 'tank', bracket, [], false, false).attrs).toMatchObject([
+		expect(buildCaptureAttribution(feed([worker, read]), 'tank', bracket, null, false, false).attrs).toMatchObject([
 			{ process_name: 'z_rd_int_7', confidence: 'medium', detail: expect.stringContaining('ZFS worker') },
 			{ process_name: 'reader', relation: 'tie', confidence: 'medium' },
 		]);
-		expect(buildCaptureAttribution(feed([read]), 'tank', bracket, [], false, true).attrs[0]).toMatchObject({
+		expect(buildCaptureAttribution(feed([read]), 'tank', bracket, null, false, true).attrs[0]).toMatchObject({
 			confidence: 'medium',
 			detail: expect.stringContaining('alternate vdevs'),
 		});

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1357,6 +1358,35 @@ func TestHandleZFSTxgs_NilFn_ReturnsEmptyArray(t *testing.T) {
 	mustDecodeJSON(t, w, &body)
 	if string(body) != "[]" {
 		t.Errorf("nil txgActivityFn: got %s, want [] (not null)", body)
+	}
+}
+
+func TestHandleZFSTxgOutcomes(t *testing.T) {
+	opts := defaultOpts()
+	var asked []txg.SyncStamp
+	opts.TxgOutcomes = func(pool string, syncs []txg.SyncStamp) txg.Outcomes {
+		asked = syncs
+		return txg.Outcomes{Pool: pool, Written: []txg.Sample{}, Idle: []uint64{41}}
+	}
+	h := buildServer(opts).Handler()
+	w := doGet(t, h, "/zfs/txgs/outcomes?pool=tank&syncs=41:5000123,42:9007199254740991")
+	want := []txg.SyncStamp{{Txg: 41, Mono: 5_000_123_000}, {Txg: 42, Mono: 9_007_199_254_740_991_000}}
+	if w.Code != http.StatusOK ||
+		strings.TrimSpace(w.Body.String()) != `{"pool":"tank","written":[],"idle":[41]}` || !slices.Equal(asked, want) {
+		t.Fatalf("got %d %s for %v, want tank's 41 idle", w.Code, w.Body, asked)
+	}
+	tooMany := strings.Repeat("1:1,", txg.MaxOutcomeTxgs) + "1:1"
+	for _, query := range []string{
+		"syncs=41:1", "pool=tank", "pool=tank&syncs=41", "pool=tank&syncs=41:1,x:1", "pool=tank&syncs=0:1",
+		"pool=tank&syncs=41:0", "pool=tank&syncs=41:9223372036854776", "pool=tank&syncs=" + tooMany,
+	} {
+		if w := doGet(t, h, "/zfs/txgs/outcomes?"+query); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400", query, w.Code)
+		}
+	}
+	w = doGet(t, buildServer(defaultOpts()).Handler(), "/zfs/txgs/outcomes?pool=tank&syncs=41:1")
+	if strings.TrimSpace(w.Body.String()) != `{"pool":"tank","written":[],"idle":[]}` {
+		t.Errorf("no sensor: got %s, want nothing known", w.Body)
 	}
 }
 

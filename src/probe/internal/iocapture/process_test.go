@@ -52,7 +52,7 @@ func TestProcessRowsUseEventIdentityAndExecLifetime(t *testing.T) {
 			{Process: other, Pool: "tank", First: at.Add(2 * time.Millisecond), Last: at.Add(2 * time.Millisecond), Events: 1},
 			{Process: kernel, Pool: "tank", First: at.Add(3 * time.Millisecond), Last: at.Add(3 * time.Millisecond), Events: 1},
 		},
-		TxgSyncs: []ebpf.TxgSync{{Pool: "tank", Txg: 12, At: at.Add(4 * time.Millisecond)}},
+		TxgSyncs: []ebpf.TxgSync{{Pool: "tank", Txg: 12, At: at.Add(4 * time.Millisecond), Mono: 7_000_123_456}},
 		TxgWriters: []ebpf.TxgWriter{{Process: id, Dataset: ebpf.Dataset{Name: "tank/media"}, Txg: 12, Commits: 2,
 			First: at.Add(5 * time.Millisecond), Last: at.Add(5 * time.Millisecond)}},
 	})
@@ -67,7 +67,7 @@ func TestProcessRowsUseEventIdentityAndExecLifetime(t *testing.T) {
 		proc.Comm != "worker" || proc.Cmdline != "worker --token [redacted]" || proc.Container != "app" {
 		t.Errorf("activity process = %+v", proc)
 	}
-	if rows[4].Kind != "txg_sync" || rows[4].Proc != nil ||
+	if rows[4].Kind != "txg_sync" || rows[4].Proc != nil || rows[4].MonoUS != 7_000_123 ||
 		rows[5].Kind != "txg_writer" || rows[5].Txg != rows[4].Txg || rows[5].Verified == nil || *rows[5].Verified {
 		t.Errorf("TXG sync/writer rows = %+v", rows[4:])
 	}

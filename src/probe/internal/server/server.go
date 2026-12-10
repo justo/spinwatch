@@ -57,6 +57,7 @@ type Config struct {
 
 	ZFSActivity func(pool string, from, to time.Time) []zfs.Activity
 	TxgActivity func(pool string, from, to time.Time) []txg.Sample
+	TxgOutcomes func(pool string, syncs []txg.SyncStamp) txg.Outcomes
 	// DiskStats reports completed platter I/O per device in a window (#240).
 	DiskStats func(from, to time.Time) []diskstats.Window
 	Journal   func(from, to time.Time) ([]journal.Entry, error)
@@ -123,6 +124,7 @@ type Server struct {
 	validateCred  func(context.Context, platform.Config) platform.Verdict
 	zfsActivityFn func(pool string, from, to time.Time) []zfs.Activity
 	txgActivityFn func(pool string, from, to time.Time) []txg.Sample
+	txgOutcomesFn func(pool string, syncs []txg.SyncStamp) txg.Outcomes
 	snapshotsFn   func(pool string, from, to time.Time) []zfs.SnapshotBatch
 	atimeFn       func() ([]zfs.DatasetAtime, bool)
 	diskStatsFn   func(from, to time.Time) []diskstats.Window
@@ -187,6 +189,7 @@ func New(cfg Config) *Server {
 		poolAccessFn:  cfg.PoolAccess,
 		zfsActivityFn: cfg.ZFSActivity,
 		txgActivityFn: cfg.TxgActivity,
+		txgOutcomesFn: cfg.TxgOutcomes,
 		diskStatsFn:   cfg.DiskStats,
 		journalFn:     cfg.Journal,
 		smbFn:         cfg.SMB,
@@ -319,6 +322,7 @@ func (s *Server) registerRoutes(register func(string, func(http.ResponseWriter, 
 	register("GET /io/drain", s.gated(s.handleIODrain))
 	register("GET /zfs/activity", s.gated(s.handleZFSActivity))
 	register("GET /zfs/txgs", s.gated(s.handleZFSTxgs))
+	register("GET /zfs/txgs/outcomes", s.gated(s.handleZFSTxgOutcomes))
 	register("GET /zfs/snapshots", s.gated(s.handleZFSSnapshots))
 	register("GET /zfs/atime", s.gated(s.handleZFSAtime))
 	register("GET /diskstats/query", s.gated(s.handleDiskStats))

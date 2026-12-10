@@ -662,6 +662,54 @@ paths:
                   - $ref: "#/components/schemas/UnmetDependencies"
                   - $ref: "#/components/schemas/DiscoveryPending"
 
+  /zfs/txgs/outcomes:
+    get:
+      operationId: getZFSTxgOutcomes
+      summary: Whether specific eBPF-seen txg syncs of a pool wrote or were idle
+      description: |
+        Looks up each asked sync in the pool's recent committed txgs, idle ones
+        included. A txg in `written` wrote; one in `idle` was read committed in
+        a complete kstat row with nwritten 0; one in neither is not known (yet,
+        or any more). A sync is answered only by the kstat row whose sync
+        window holds its CLOCK_MONOTONIC stamp (±1 s), so a wall-clock step
+        never lends it another txg's outcome. Known limit: a different pool
+        imported under the same name that reaches the same txg number within
+        that tolerance is not told apart.
+      parameters:
+        - name: pool
+          in: query
+          required: true
+          schema:
+            type: string
+          example: tank
+        - name: syncs
+          in: query
+          required: true
+          description: |
+            Comma-separated `txg:mono_us` pairs, at most 1024: each sync's txg and
+            the `mono_us` of its `txg_sync` I/O capture row.
+          schema:
+            type: string
+          example: "3680300:974512345678,3680301:979632345678"
+      responses:
+        "200":
+          description: The pool's outcomes for the asked txgs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TxgOutcomes"
+        "400":
+          description: Missing pool, or a missing, malformed or oversized sync list
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: "missing pool"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ProbeUnavailable"
+
   /smb/sessions:
     get:
       operationId: listSMBSessions
@@ -1684,6 +1732,7 @@ components:
         last_ms: { type: integer, description: Unix milliseconds of the latest event. }
         op: { type: string, enum: [read, write] }
         txg: { type: integer, description: Pool-local transaction group ID. }
+        mono_us: { type: integer, description: "txg_sync only: CLOCK_MONOTONIC microseconds of spa_sync's entry, for /zfs/txgs/outcomes." }
         verified: { type: boolean, description: Whether the optional TXG writer passed its pool's verification. }
         count: { type: integer, description: Captured event count for this row. }
         bytes: { type: integer, description: Completed logical bytes when available. }
@@ -2155,6 +2204,27 @@ components:
           format: date-time
           description: RFC 3339 wall-clock time the sample was taken (not the txg's monotonic birth).
           example: "2024-05-05T03:14:02.123Z"
+
+    TxgOutcomes:
+      type: object
+      required:
+        - pool
+        - written
+        - idle
+      properties:
+        pool:
+          type: string
+          example: tank
+        written:
+          type: array
+          items:
+            $ref: "#/components/schemas/TxgSample"
+        idle:
+          type: array
+          items:
+            type: integer
+            format: int64
+          example: [3680300]
 
     SMBSession:
       type: object

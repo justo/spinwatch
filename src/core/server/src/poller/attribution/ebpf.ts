@@ -6,6 +6,7 @@ import type {
 	IoCaptureResult,
 	IoCaptureRow,
 	ProbeClient,
+	TxgOutcomes,
 	TxgSample,
 } from '../probe-client';
 import type { AttributionGroup, PipelineContext } from './pipeline';
@@ -95,6 +96,44 @@ function intersectsGap(feed: IoCaptureResult, bracket: PowerBracket): boolean {
 	return overlaps(streamGaps(feed.gaps, ...WAKE_STREAMS), bracket.from, bracket.to);
 }
 
+export type TxgOutcome = 'pending' | 'idle' | 'written';
+
+const TXG_OUTCOME_LIMIT = 1_024;
+
+// An answer names only a txg, so a txg synced twice in the bracket (a same-name pool) stays unasked.
+// Bounded to the lowest txgs, which decide the cause; any past the limit stay pending.
+export function outcomeSyncs(syncs: IoCaptureRow[]): IoCaptureRow[] {
+	const seen = new Map<number, number>();
+	for (const r of syncs) seen.set(r.txg!, (seen.get(r.txg!) ?? 0) + 1);
+	return syncs
+		.filter(r => seen.get(r.txg!) === 1 && Number.isSafeInteger(r.mono_us) && r.mono_us! > 0)
+		.sort((a, b) => a.txg! - b.txg!)
+		.slice(0, TXG_OUTCOME_LIMIT);
+}
+
+export function txgOutcome(
+	pool: string,
+	sync: IoCaptureRow,
+	outcomes: TxgOutcomes | null,
+	asked: IoCaptureRow[],
+): TxgOutcome {
+	if (!outcomes || outcomes.pool !== pool || !asked.includes(sync)) return 'pending';
+	const idle = Array.isArray(outcomes.idle) && outcomes.idle.includes(sync.txg!);
+	const written = Array.isArray(outcomes.written) ? outcomes.written.filter(s => s?.txg === sync.txg) : [];
+	if (written.length === 0) return idle ? 'idle' : 'pending';
+	return !idle && written.every(s => s.pool === pool && s.nwritten > 0) ? 'written' : 'pending';
+}
+
+export async function readTxgOutcomes(
+	probe: ProbeClient,
+	pool: string,
+	syncs: IoCaptureRow[],
+	signal: AbortSignal,
+): Promise<TxgOutcomes | null> {
+	const asked = outcomeSyncs(syncs).map(r => ({ txg: r.txg!, mono_us: r.mono_us! }));
+	return asked.length > 0 ? probe.zfsTxgOutcomes(pool, asked, signal) : null;
+}
+
 export function writeBearingTxgs(samples: TxgSample[]): Map<string, TxgSample> {
 	return new Map(
 		samples
@@ -167,7 +206,7 @@ export function buildCaptureAttribution(
 	feed: IoCaptureResult,
 	pool: string,
 	bracket: PowerBracket,
-	samples: TxgSample[] | null,
+	outcomes: TxgOutcomes | null,
 	lastAttempt: boolean,
 	mixedVdevs: boolean,
 ): CaptureAttribution {
@@ -189,14 +228,13 @@ export function buildCaptureAttribution(
 	);
 	if (reads.some(r => r.first_ms <= bracket.from)) return unavailable();
 
-	const txgs = writeBearingTxgs(samples ?? []);
 	const syncs = captureSyncs(feed, pool, bracket);
 	if (syncs.some(r => r.first_ms === bracket.from)) return unavailable();
-	const candidates = [...reads, ...syncs.filter(r => txgs.has(txgKey(pool, r.txg!)))].sort(
-		(a, b) => a.first_ms - b.first_ms,
-	);
+	const asked = outcomeSyncs(syncs);
+	const outcome = (r: IoCaptureRow) => txgOutcome(pool, r, outcomes, asked);
+	const candidates = [...reads, ...syncs.filter(r => outcome(r) === 'written')].sort((a, b) => a.first_ms - b.first_ms);
 	const first = candidates[0];
-	const lateSync = syncs.some(r => r.first_ms <= (first?.first_ms ?? bracket.to) && !txgs.has(txgKey(pool, r.txg!)));
+	const lateSync = syncs.some(r => r.first_ms <= (first?.first_ms ?? bracket.to) && outcome(r) === 'pending');
 	if (lateSync) return unavailable(!lastAttempt);
 	if (!first) return { attrs: [], status: 'unresolved', retry: false };
 
@@ -225,7 +263,7 @@ export function buildCaptureAttribution(
 			continue;
 		}
 
-		const txg = txgs.get(txgKey(pool, row.txg!))!;
+		const txg = outcomes!.written.find(s => s.txg === row.txg)!;
 		const at = Math.floor(row.first_ms / 1_000);
 		const flush: WakeAttribution = {
 			process_name: txg.ndirty > 0 ? TXG_ATTRIBUTION_LABEL : TXG_METADATA_LABEL,

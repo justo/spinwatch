@@ -45,8 +45,8 @@ func TestSensor_RecordsASnapshotsTxgs_Captured(t *testing.T) {
 		t.Fatalf("read fixture: %v", err)
 	}
 	store := NewStore(10)
-	s := NewSensor(store, func() []string { return []string{"pool2"} }, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	s.lastTxg["pool2"] = 172
+	s := NewSensor(store, NewLedger(0), func() []string { return []string{"pool2"} }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s.lastBirth["pool2"] = 0
 	s.readFn = func(string) (string, error) { return string(body), nil }
 	s.sample()
 

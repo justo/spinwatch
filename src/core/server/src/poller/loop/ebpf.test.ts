@@ -6,7 +6,7 @@ import { openDb, openMemoryDb, registerDisk } from '../../db';
 import { importDatabase } from '../../db/maintenance';
 import { listAttributions, listWakeEvents } from '../../db/queries/events';
 import { EventStream } from '../../stream';
-import type { Drive, IoCaptureRow, ProbeClient, ProbeInfo } from '../probe-client';
+import type { Drive, IoCaptureRow, ProbeClient, ProbeInfo, TxgSyncStamp } from '../probe-client';
 import { startPoller } from './index';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
@@ -19,7 +19,7 @@ const wait = async (until: () => boolean) => {
 function replay(
 	backend: ProbeInfo['capture'],
 	checked: boolean,
-	mode: 'immediate' | 'drain' | 'kstat' | 'missing' = 'immediate',
+	mode: 'immediate' | 'drain' | 'kstat' | 'idle' | 'missing' = 'immediate',
 	beforeQuery?: (call: number) => Promise<void>,
 ) {
 	const db = openMemoryDb();
@@ -27,7 +27,15 @@ function replay(
 	const events: { type: string; data: unknown }[] = [];
 	stream.subscribe((type, data) => events.push({ type, data }));
 	const base = Math.floor(Date.now() / 1_000) * 1_000 - 10_000;
-	const calls = { query: [] as number[], legacy: 0, kstat: 0, drives: 0, ebpfDrains: 0, drainedSince: [] as number[] };
+	const calls = {
+		query: [] as number[],
+		legacy: 0,
+		txgs: 0,
+		outcomes: [] as [string, TxgSyncStamp[]][],
+		drives: 0,
+		ebpfDrains: 0,
+		drainedSince: [] as number[],
+	};
 	const process = { pid: 71, start: '1002', comm: 'reader' };
 	const rows: IoCaptureRow[] = [
 		{
@@ -60,8 +68,15 @@ function replay(
 			proc: process,
 		},
 	];
-	if (mode === 'kstat')
-		rows.push({ kind: 'txg_sync', pool: 'tank', txg: 41, first_ms: base + 2_900, last_ms: base + 2_900 });
+	if (mode === 'kstat' || mode === 'idle')
+		rows.push({
+			kind: 'txg_sync',
+			pool: 'tank',
+			txg: 41,
+			mono_us: 7_000_000,
+			first_ms: base + 2_900,
+			last_ms: base + 2_900,
+		});
 	const df = (n: number, device: string, stagger: number): Drive => ({
 		device,
 		pool: 'tank',
@@ -89,10 +104,18 @@ function replay(
 			backend?.backend === 'ebpf' ? [{ pool: 'tank', kind: 'scrub', at: new Date(base + 3_000).toISOString() }] : [],
 		zfsSnapshots: async () => [],
 		zfsTxgs: async () => {
-			calls.kstat++;
-			return mode === 'kstat' && calls.kstat > 1
-				? [{ pool: 'tank', txg: 41, ndirty: 32, nwritten: 64, at: new Date(base + 4_000).toISOString() }]
-				: [];
+			calls.txgs++;
+			return [];
+		},
+		zfsTxgOutcomes: async (pool: string, syncs: TxgSyncStamp[]) => {
+			calls.outcomes.push([pool, syncs]);
+			const answered = calls.outcomes.length > 1;
+			const write = { pool, txg: 41, ndirty: 32, nwritten: 64, at: new Date(base + 3_000).toISOString() };
+			return {
+				pool,
+				written: mode === 'kstat' && answered ? [write] : [],
+				idle: mode === 'idle' && answered ? [41] : [],
+			};
 		},
 		journalEntries: async () => [],
 		eventsDrain: async () => ({ events: [], next_seq: 0, dropped: 0 }),
@@ -190,7 +213,7 @@ test('the active backend refreshes standby bounds, groups siblings, and dates ea
 	}
 });
 
-for (const mode of ['drain', 'kstat'] as const) {
+for (const mode of ['drain', 'kstat', 'idle'] as const) {
 	test(`retries a late ${mode} exactly once on the same wake`, async () => {
 		const fixture = replay({ backend: 'ebpf' }, true, mode);
 		try {
@@ -204,8 +227,13 @@ for (const mode of ['drain', 'kstat'] as const) {
 			expect(fixture.wake()).toMatchObject({
 				id: 1,
 				attribution_status: 'confirmed',
-				attribution_source: mode === 'drain' ? 'disk_read' : 'txg',
+				attribution_source: mode === 'kstat' ? 'txg' : 'disk_read',
 			});
+			if (mode === 'idle') expect(fixture.wake()).toMatchObject({ waker_process: 'reader' });
+			// The write's only source is the outcomes lookup.
+			expect(fixture.calls.txgs).toBe(0);
+			const asked: [string, TxgSyncStamp[]] = ['tank', [{ txg: 41, mono_us: 7_000_000 }]];
+			expect(fixture.calls.outcomes).toEqual(mode === 'drain' ? [] : [asked, asked]);
 		} finally {
 			await fixture.poller.stop();
 			fixture.db.close();
