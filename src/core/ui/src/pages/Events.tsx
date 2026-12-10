@@ -32,6 +32,10 @@ const CONF_COLOR: Record<string, string> = {
 	unknown: 'var(--fg-3)',
 };
 
+const LIKELY_WRITER_TITLE =
+	'Wrote to this pool before the ZFS transaction-group flush that reached the disk. Not verified in that flush: ' +
+	'a write can fail or land in another flush. Enhanced tracing in Settings verifies writers.';
+
 // Non-file wake sources get a badge so a cause that wasn't a userspace file
 // access is visually distinct. 'file' is the default and shows nothing.
 const SOURCE_BADGE: Record<Exclude<AttributionSource, 'file'>, { label: string; title: string }> = {
@@ -42,6 +46,10 @@ const SOURCE_BADGE: Record<Exclude<AttributionSource, 'file'>, { label: string; 
 	txg_writer: {
 		label: 'TXG WRITER',
 		title: 'Verified writing data in the ZFS transaction-group flush that reached the disk',
+	},
+	txg_candidate: {
+		label: 'LIKELY WRITER',
+		title: LIKELY_WRITER_TITLE,
 	},
 	zfs: {
 		label: 'ZFS',
@@ -160,6 +168,11 @@ function TiedLine({ ties }: { ties: WakeTie[] | undefined }) {
 	);
 }
 
+const LIKELY_FLUSH_NOTE = {
+	text: 'The flush the writes above likely joined, not a cause of its own',
+	title: 'Writers above were seen writing to this pool before the flush, not verified in it',
+};
+
 const RELATION_NOTE: Record<'tie' | 'flush', { text: string; title: string }> = {
 	tie: {
 		text: 'As likely as the primary',
@@ -171,9 +184,9 @@ const RELATION_NOTE: Record<'tie' | 'flush', { text: string; title: string }> = 
 	},
 };
 
-function RelationNote({ relation }: { relation: WakeAttribution['relation'] }) {
+function RelationNote({ relation, likely }: { relation: WakeAttribution['relation']; likely: boolean }) {
 	if (!relation) return null;
-	const note = RELATION_NOTE[relation];
+	const note = likely && relation === 'flush' ? LIKELY_FLUSH_NOTE : RELATION_NOTE[relation];
 	return (
 		<div data-testid={`relation-${relation}`} title={note.title} style={NOTE_STYLE}>
 			{note.text}
@@ -181,7 +194,7 @@ function RelationNote({ relation }: { relation: WakeAttribution['relation'] }) {
 	);
 }
 
-function AttrRow({ a, smbWake }: { a: WakeAttribution; smbWake: WakeEvent | null }) {
+function AttrRow({ a, smbWake, likely }: { a: WakeAttribution; smbWake: WakeEvent | null; likely: boolean }) {
 	const conf = a.confidence ?? 'unknown';
 	return (
 		<tr className="sw-attr-row" style={{ background: 'var(--ink-2)' }}>
@@ -201,7 +214,7 @@ function AttrRow({ a, smbWake }: { a: WakeAttribution; smbWake: WakeEvent | null
 						← {a.raw_process_name}
 					</span>
 				)}
-				<RelationNote relation={a.relation} />
+				<RelationNote relation={a.relation} likely={likely} />
 				<ScheduledLine m={a.scheduled} />
 				{a.dataset && <div style={{ color: 'var(--color-muted)', fontSize: 11 }}>{a.dataset}</div>}
 				{a.detail && (
@@ -598,7 +611,12 @@ export default function Events() {
 													</tr>
 												) : (
 													attrs.map(a => (
-														<AttrRow key={a.id} a={a} smbWake={a.id === attrs.find(isSmbdAttribution)?.id ? e : null} />
+														<AttrRow
+															key={a.id}
+															a={a}
+															smbWake={a.id === attrs.find(isSmbdAttribution)?.id ? e : null}
+															likely={attrs.some(x => x.is_primary && x.source === 'txg_candidate')}
+														/>
 													))
 												))}
 										</Fragment>

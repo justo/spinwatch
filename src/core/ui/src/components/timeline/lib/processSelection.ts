@@ -103,10 +103,14 @@ export interface SessionSpan {
 	/** Null when a cluster spans datasets — there is no one answer to give. */
 	dataset: string | null;
 	/** How a lone eBPF wake bar reached the disk; null for sessions, file wakes and clusters. */
-	wakeEvidence?: { via: string; detail: string | null } | null;
+	wakeEvidence?: { via: string; detail: string | null; likely: boolean } | null;
 }
 
-const WAKE_VIA: Partial<Record<string, string>> = { txg_writer: 'ZFS txg flush', disk_read: 'ZFS read miss' };
+const WAKE_VIA: Partial<Record<string, string>> = {
+	txg_writer: 'ZFS txg flush',
+	txg_candidate: 'ZFS txg flush',
+	disk_read: 'ZFS read miss',
+};
 
 // Null wherever identityFromDatum is: a bar that opens no panel has no run to
 // show.
@@ -135,5 +139,5 @@ export function sessionFromDatum(datum: unknown): SessionSpan | null {
 function wakeEvidence(sessions: TimelineProcessEvent[]): SessionSpan['wakeEvidence'] {
 	const [only] = sessions;
 	const via = sessions.length === 1 && only.fromWake ? WAKE_VIA[only.wakeSource ?? ''] : undefined;
-	return via ? { via, detail: only.wakeDetail ?? null } : null;
+	return via ? { via, detail: only.wakeDetail ?? null, likely: only.wakeSource === 'txg_candidate' } : null;
 }

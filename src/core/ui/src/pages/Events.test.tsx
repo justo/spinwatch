@@ -338,6 +338,56 @@ describe('Events', () => {
 		expect(screen.getByTestId('relation-flush')).toBeInTheDocument();
 	});
 
+	test('a likely Samba writer is badged as likely, counts file writes and keeps the SMB sample as evidence', async () => {
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
+			pg([event({ id: 9, waker_process: 'smbd', attribution_source: 'txg_candidate', identity_id: 51 })]),
+		);
+		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([
+			attribution({
+				id: 30,
+				process_name: 'smbd',
+				raw_process_name: 'smbd',
+				source: 'txg_candidate',
+				container_id: '',
+				container_name: '',
+				read_count: 0,
+				write_count: 2,
+				confidence: 'low',
+				detail: 'Wrote to tank/share before TXG 41 flushed · membership not verified',
+				identity_id: 51,
+			}),
+			attribution({
+				id: 31,
+				process_name: 'ZFS txg sync',
+				raw_process_name: null,
+				source: 'txg',
+				relation: 'flush',
+				is_primary: false,
+				detail: 'txg 41 · 4 KiB flushed · writer capture incomplete',
+				identity_id: null,
+			}),
+		]);
+		vi.spyOn(api, 'getEventSmb').mockResolvedValue({
+			sampled: true,
+			sampled_at: 1_770_000_001,
+			error: null,
+			sessions: [],
+		});
+		show();
+
+		await waitFor(() => expect(screen.getByRole('link', { name: 'smbd' })).toHaveAttribute('href', '/processes/51'));
+		expect(screen.getByText('LIKELY WRITER')).toBeInTheDocument();
+		expect(screen.queryByText('TXG WRITER')).toBeNull();
+		await userEvent.click(screen.getByText('tank-1'));
+
+		await waitFor(() => expect(screen.getByTestId('smb-clients')).toBeInTheDocument());
+		expect(screen.getByTestId('smb-clients')).not.toHaveTextContent('SMB connection context');
+		expect(screen.getByText('2w')).toBeInTheDocument();
+		expect(screen.queryByText('2 commits')).toBeNull();
+		expect(screen.getByTestId('relation-flush')).toHaveTextContent('likely joined');
+		expect(screen.getAllByText('LIKELY WRITER')).toHaveLength(2);
+	});
+
 	test('a live verified-writer row with no identity yet is plain text, not a cause link', async () => {
 		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
 			pg([event({ waker_process: 'smbd', attribution_source: 'txg_writer', identity_id: null })]),

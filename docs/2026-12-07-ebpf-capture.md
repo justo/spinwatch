@@ -170,8 +170,13 @@ same. Choose the earliest eligible candidate inside that pool bracket.
   same pool and TXG ID. A verified writer joined by that ID is the actor:
   store it as `txg_writer` with its identity, further verified writers as
   ties, and the flush as `txg` evidence with `relation: 'flush'`, as a file
-  writer explained by a flush is stored. With the writer capability off or no
-  observed writers, the `txg` flush is the cause. Keep the cause unavailable
+  writer explained by a flush is stored. With the writer capability off, or
+  incomplete with no verified writer once writers have settled, logical
+  writers to a resolved dataset on the pool that were active between the TXG's
+  birth and its sync start are likely writers: `txg_candidate`, `low`
+  confidence, ties and the flush relation as for verified writers. They count
+  apart from verified writers. A metadata sync or no such writer leaves the
+  `txg` flush as the cause. Keep the cause unavailable
   if an earlier sync has no kstat confirmation. ZIL-first wakes without a
   qualifying TXG stay unresolved.
 

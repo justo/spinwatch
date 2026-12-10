@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { isTxgWriterSource } from '@spinwatch/shared';
 import { loadScheduledTasks } from '../db/queries/scheduledTasks';
 import { loadJobs } from '../db/queries/middlewareJobs';
 import { ScheduleMatcher, type Activity, type ScheduledMatchDTO } from './match';
@@ -84,11 +85,11 @@ export const attributionActivity = (r: AttributionLike): Activity => ({
 	source: r.source,
 });
 
-// The flush that committed a verified writer's data is its evidence, not a run of its
+// The flush behind a verified or likely writer is its evidence, not a run of its
 // own, so a snapshot or replication task cannot claim the wake through it.
 export function annotateAttributions<T extends AttributionLike>(db: Database, rows: T[]): Scheduled<T>[] {
-	const verifiedWriter = rows.some(r => r.is_primary && r.source === 'txg_writer');
-	return annotate(db, rows, r => (verifiedWriter && r.relation === 'flush' ? null : attributionActivity(r)));
+	const writer = rows.some(r => r.is_primary && isTxgWriterSource(r.source));
+	return annotate(db, rows, r => (writer && r.relation === 'flush' ? null : attributionActivity(r)));
 }
 
 // A wake row carries its primary attribution inline under waker_* names.

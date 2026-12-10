@@ -9,6 +9,7 @@ import {
 	type ComparisonSubject,
 	hidesActor,
 	isActorSource,
+	isTxgWriterSource,
 } from '@spinwatch/shared';
 import type { TierReading } from '../db/queries/disks';
 
@@ -170,7 +171,7 @@ export function sideStats(window: Interval, covered: Interval[], members: Member
 	for (const w of wakes) {
 		if (w.at < window.from || w.at >= window.to || !within(cov, w.at)) continue;
 		side.wakes++;
-		if (w.status === 'unavailable' || w.source === 'txg') side.hiding.push(w);
+		if (w.status === 'unavailable' || w.source === 'txg' || isTxgWriterSource(w.source)) side.hiding.push(w);
 		if (w.process === null) {
 			side.unattributed++;
 			continue;

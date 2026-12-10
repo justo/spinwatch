@@ -24,7 +24,7 @@ export type WakeAttribution = {
 	container_id?: string | null;
 	container_name?: string | null;
 	pool?: string | null;
-	source?: 'file' | 'zfs' | 'txg' | 'journal' | 'disk_read' | 'txg_writer'; // which sensor produced it; defaults to 'file'
+	source?: 'file' | 'zfs' | 'txg' | 'journal' | 'disk_read' | 'txg_writer' | 'txg_candidate'; // which sensor produced it; defaults to 'file'
 	read_count: number;
 	write_count: number;
 	first_event_at: number;
@@ -402,7 +402,7 @@ export function finishWakeAttribution(
 		if (updated.changes === 0) return false;
 		if (expectedStatus === 'confirmed') {
 			db.prepare(
-				"DELETE FROM wake_attributions WHERE wake_event_id = ? AND source IN ('disk_read', 'txg', 'txg_writer')",
+				"DELETE FROM wake_attributions WHERE wake_event_id = ? AND source IN ('disk_read', 'txg', 'txg_writer', 'txg_candidate')",
 			).run(wakeEventId);
 		}
 		insertWakeAttributions(db, wakeEventId, wokenAt, attrs);

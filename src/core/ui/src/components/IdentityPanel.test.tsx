@@ -236,10 +236,28 @@ describe('IdentityPanel', () => {
 	test('a verified writer bar names the flush that carried its write to the disk', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
-		openBar(span({ wokeDisk: true, wakeEvidence: { via: 'ZFS txg flush', detail: 'Verified writer in TXG 41' } }));
+		openBar(
+			span({
+				wokeDisk: true,
+				wakeEvidence: { via: 'ZFS txg flush', detail: 'Verified writer in TXG 41', likely: false },
+			}),
+		);
 
 		await waitFor(() => expect(screen.getByTestId('event-woke')).toHaveTextContent('yes · via ZFS txg flush'));
 		expect(screen.getByTestId('event-woke')).toHaveAttribute('title', 'Verified writer in TXG 41');
+	});
+
+	test('a likely writer bar says likely, never yes', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		openBar(
+			span({
+				wokeDisk: true,
+				wakeEvidence: { via: 'ZFS txg flush', detail: 'Wrote to tank/share before TXG 41 flushed', likely: true },
+			}),
+		);
+
+		await waitFor(() => expect(screen.getByTestId('event-woke')).toHaveTextContent('likely · via ZFS txg flush'));
 	});
 
 	test('TXG commits are shown apart from write events, and only when there are some', async () => {

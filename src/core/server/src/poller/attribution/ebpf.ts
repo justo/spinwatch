@@ -208,6 +208,65 @@ function actorAttribution(
 	};
 }
 
+// UNVALIDATED(#649): A TXG open longer than this before its sync start loses its earlier writers, and without a
+// TXG birth a writer from the previous TXG can be named. The wake then names the wrong likely writer, or only the flush.
+export const LIKELY_WRITER_LOOKBACK_MS = 10_000;
+
+type LikelyWriter = { attr: WakeAttribution; lastMs: number; kernelThread: boolean };
+
+// Logical writes to the flushing pool while its TXG was open, as stages/explain.ts reads a fanotify writer.
+function likelyWriters(
+	feed: IoCaptureResult,
+	pool: string,
+	syncMs: number,
+	birth: number | null,
+	txg: number,
+): { named: WakeAttribution[]; rest: WakeAttribution[] } {
+	const from = Math.max(birth ?? 0, syncMs - LIKELY_WRITER_LOOKBACK_MS);
+	const writers = new Map<string, LikelyWriter>();
+	for (const w of feed.rows) {
+		if (w.kind !== 'activity' || w.op !== 'write' || w.pool !== pool || !w.proc?.comm || !validCaptureRow(w)) continue;
+		if (w.dataset?.split('/')[0] !== pool || w.first_ms > syncMs || w.last_ms < from) continue;
+		const firstAt = Math.floor(Math.max(w.first_ms, from) / 1_000);
+		const lastMs = Math.min(w.last_ms, syncMs);
+		const attr = actorAttribution(w, w.first_ms, 'write', 'low');
+		const key = JSON.stringify([identityHash(attr.identity!), attr.dataset]);
+		const existing = writers.get(key);
+		if (existing) {
+			existing.attr.write_count += attr.write_count;
+			existing.attr.first_event_at = Math.min(existing.attr.first_event_at, firstAt);
+			existing.lastMs = Math.max(existing.lastMs, lastMs);
+			continue;
+		}
+		writers.set(key, {
+			attr: {
+				...attr,
+				source: 'txg_candidate',
+				first_event_at: firstAt,
+				detail: `Wrote to ${attr.dataset} before TXG ${txg} flushed · membership not verified`,
+			},
+			lastMs,
+			kernelThread: w.proc.kernel_thread === true,
+		});
+	}
+	const named: WakeAttribution[] = [];
+	const rest: WakeAttribution[] = [];
+	const seen = new Set<string>();
+	const ranked = [...writers.entries()].sort(
+		([ka, a], [kb, b]) => b.lastMs - a.lastMs || b.attr.write_count - a.attr.write_count || ka.localeCompare(kb),
+	);
+	for (const [, { attr, lastMs, kernelThread }] of ranked) {
+		attr.last_event_at = Math.floor(lastMs / 1_000);
+		const identity = identityHash(attr.identity!);
+		if (kernelThread || seen.has(identity)) rest.push(attr);
+		else {
+			seen.add(identity);
+			named.push(attr);
+		}
+	}
+	return { named, rest };
+}
+
 // UNVALIDATED(#649): The first pool miss or write-bearing sync inside the power bracket can be incidental
 // to the physical HDD wake. An incorrect inference names the wrong pool cause.
 export function buildCaptureAttribution(
@@ -328,8 +387,19 @@ export function buildCaptureAttribution(
 			}
 		}
 		if (writersIncomplete) {
-			attrs.push({ ...flush, detail: `${flush.detail} · writer capture incomplete` });
-			details.push(...Array.from(writers.values(), ({ attr }) => attr));
+			const incomplete = { ...flush, detail: `${flush.detail} · writer capture incomplete` };
+			// Likely writers only stand in for verified ones that cannot arrive: none observed, none still settling.
+			const likely =
+				observedWriters.length === 0 && (settled || final) && txg.ndirty > 0
+					? likelyWriters(feed, pool, row.first_ms, birth, txg.txg)
+					: { named: [], rest: [] };
+			if (likely.named.length > 0) {
+				attrs.push(...likely.named);
+				details.push(...likely.rest, { ...incomplete, relation: 'flush' });
+				continue;
+			}
+			attrs.push(incomplete);
+			details.push(...Array.from(writers.values(), ({ attr }) => attr), ...likely.rest);
 			continue;
 		}
 		const seen = new Set<string>();

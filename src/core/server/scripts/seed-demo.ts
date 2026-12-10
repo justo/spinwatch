@@ -452,6 +452,53 @@ const verifiedSambaWrite = (at: number): Attribution[] => {
 		false,
 	).attrs;
 };
+// The same write with enhanced tracing off: smbd and rsync wrote to tank before its flush, so both are likely writers.
+const likelySambaWrite = (at: number): Attribution[] => {
+	const ms = (s: number) => (at + s) * 1000;
+	const write = (comm: string, pid: number, cmdline: string, dataset: string, s: number) =>
+		({
+			kind: 'activity',
+			op: 'write',
+			pool: 'tank',
+			dataset,
+			count: 4,
+			first_ms: ms(s),
+			last_ms: ms(s + 1),
+			proc: { pid, start: '7731', comm, cmdline, cgroup_path: `/system.slice/${comm}.service` },
+		}) as const;
+	return buildCaptureAttribution(
+		{
+			rows: [
+				{ kind: 'txg_sync', pool: 'tank', txg: 48710, first_ms: ms(-3), last_ms: ms(-3), mono_us: 5_000_000 },
+				write('smbd', 4120, '/usr/sbin/smbd --foreground', 'tank/shared', -6),
+				write('rsync', 5230, 'rsync -a /mnt/tank/shared/ /mnt/tank/archive/', 'tank/archive', -7),
+			],
+			next_seq: 1,
+			dropped: 0,
+			from_ms: ms(-30),
+			through_ms: ms(0),
+			gaps: [{ from_ms: ms(-30), to_ms: ms(0), stream: 'txg_writers', reason: 'inactive' }],
+		},
+		'tank',
+		{ from: ms(-20), to: ms(0) },
+		{
+			pool: 'tank',
+			written: [
+				{
+					pool: 'tank',
+					txg: 48710,
+					nwritten: 98_304,
+					ndirty: 65_536,
+					birth_ms: ms(-8),
+					at: new Date(ms(2)).toISOString(),
+				},
+			],
+			idle: [],
+		},
+		true,
+		false,
+	).attrs;
+};
 const RCLONE_IDENTITY: IdentityFields = {
 	rawProcess: 'rclone',
 	commandLine: 'rclone sync /mnt/tank/shared remote:shared',
@@ -547,6 +594,7 @@ const cycles: {
 		wake: (now - SCRUB_FIRED - 40) / H,
 		cause: at => sourceCause('zfs', 'ZFS scrub', at, null),
 	},
+	{ sleep: 2.6, wake: 2.2, cause: at => fileCause('smbd', SMBD_IDENTITY, at), capture: likelySambaWrite, smb: true },
 	{ sleep: 1.6, wake: 1.1, cause: at => fileCause('smbd', SMBD_IDENTITY, at), capture: verifiedSambaWrite, smb: true },
 ];
 
