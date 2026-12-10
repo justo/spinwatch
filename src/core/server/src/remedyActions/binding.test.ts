@@ -99,16 +99,16 @@ describe('managed actions are bound to the NAS identity', () => {
 		await t.save();
 		t.connect('othernas');
 		t.probe.hostId = 'bbb';
-		t.probe.version = '27.0.0';
+		t.probe.version = '25.04.2.6';
 		await t.save();
-		expect((await t.apply()).message).toContain('Not offered on TrueNAS 27.0.0');
+		expect((await t.apply()).message).toContain('Not offered on TrueNAS 25.04.2.6');
 		expect(t.sent).toHaveLength(0);
 	});
 
 	test('an upgraded NAS cannot use its cached targeted release', async () => {
 		const t = setup();
 		await t.save();
-		t.probe.version = '27.0.0';
+		t.probe.version = '28.0.0';
 		expect((await t.apply()).code).toBe('unavailable');
 		expect(t.sent).toHaveLength(0);
 	});

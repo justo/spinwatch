@@ -36,7 +36,7 @@ nothing on the NAS unless you ask it to.
 - **Alerts** for a drive or pool that never sleeps or has stopped sleeping, a drive set to
   *Always On*, a process waking drives for the first time, and a degraded pool or
   missing drive.
-- **A fix for TrueNAS 25.10**, where temperature polling and SMART alert checks keep
+- **A fix for TrueNAS 25.10 and 27**, where temperature polling and SMART alert checks keep
   drives from spinning down. SpinWatch gives you the steps, or applies and removes the
   workaround for you if you give it a second, write-capable API key. The cost is no SATA
   drive temperatures in TrueNAS, and SMART health alerts checked weekly.
@@ -134,7 +134,7 @@ network port.
   capabilities, the host PID namespace, `/dev`, and `/mnt` read-only. It does not run
   `privileged`, and neither container mounts the Docker socket.
 - **TrueNAS access is read-only.** A `READONLY_ADMIN` key can't change anything.
-- **Write access is separate and optional.** Only the 25.10 fix uses it, through a
+- **Write access is separate and optional.** Only the spin-down fix uses it, through a
   second key you enter if you want SpinWatch to apply the fix for you. That key can run
   commands as root on the NAS, and you can delete it at any time.
 - **Nothing leaves the NAS.** History is kept in SQLite on a local volume. There is no
@@ -151,7 +151,7 @@ More in [`SECURITY.md`](SECURITY.md) and
   ([#44](https://github.com/justo/spinwatch/issues/44)).
 - **Notifications** on unexpected wakes
   ([#38](https://github.com/justo/spinwatch/issues/38)).
-- **Drive temperatures that don't wake drives**, replacing what the 25.10 fix turns off
+- **Drive temperatures that don't wake drives**, replacing what the spin-down fix turns off
   ([#431](https://github.com/justo/spinwatch/issues/431)).
 - **Drive commands on the timeline**, to name what woke a drive when no data moved
   ([#529](https://github.com/justo/spinwatch/issues/529)).

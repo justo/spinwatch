@@ -99,8 +99,8 @@ describe('buildSystemChanges', () => {
 describe('version gating', () => {
 	test('on a targeted release there is no note', () => {
 		expect(spindown().version).toEqual({
-			targets: ['25.10'],
-			verified_in: 'TS-25.10.7',
+			targets: ['25.10', '27.0'],
+			verified_in: 'TS-25.10.7, TS-27.0.0',
 			nas: '25.10.7',
 			gate: 'targeted',
 			note: null,

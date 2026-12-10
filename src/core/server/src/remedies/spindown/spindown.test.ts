@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { RemedyArtefact, RemedyDiyPlan } from '@spinwatch/shared';
 import type { TimerResetOutcome } from '../../inspection/timerReset';
 import type { Evidence, HostPool, TimerResetEvidence, WakeCauseEvidence } from '../types';
+import { versionGate } from '../version';
 import { spindown, spindownApplies } from './index';
 import { spindownStatus } from './status';
 import { command, PLACEHOLDER_POOL, planSpindown } from './plan';
@@ -259,8 +260,16 @@ describe('applies', () => {
 });
 
 describe('definition', () => {
-	test('targets 25.10, verified at TS-25.10.7', () => {
-		expect(spindown.targets).toEqual([{ release: '25.10', verifiedIn: 'TS-25.10.7' }]);
+	test('targets 25.10 and 27, verified at TS-25.10.7 and TS-27.0.0', () => {
+		expect(spindown.targets).toEqual([
+			{ release: '25.10', verifiedIn: 'TS-25.10.7' },
+			{ release: '27.0', verifiedIn: 'TS-27.0.0' },
+		]);
+	});
+
+	test('27 point releases are targeted; 25.04 is not', () => {
+		for (const v of ['27.0.0', '27.0.1', 'TS-27.0.0']) expect(versionGate(spindown.targets, v)).toBe('targeted');
+		expect(versionGate(spindown.targets, '25.04.2.6')).toBe('untargeted');
 	});
 
 	test('states the three costs #424 lists and links NAS-137887', () => {

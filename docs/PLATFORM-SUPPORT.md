@@ -37,13 +37,18 @@ install only, not upgrade or version selection.
 | SCRAM API-key auth | ❌ | ❌ | ✅ new |
 | S.M.A.R.T. service toggle | ✅ | ❌ | ❌ |
 | `drivetemp` loaded at boot | ❌ | ✅ | ✅ |
-| SMART alert source (`alert/source/smart.py`) | ❌ | ✅ | not checked |
+| SMART alert source (`alert/source/smart.py`) | ❌ | ✅ | ✅ |
 | Add User has **TrueNAS Access** (a role) | ❌ — Auxiliary Groups | ✅ | not checked |
 
 Citations are in `docs/2026-08-28-truenas-platform-integration-research.md`.
 The last four rows were read off the 25.04.2.6 rig (#486, and `smartd` running under
 `smartmontools.service` on 2026-11-27). The `drivetemp` and SMART alert rows are why the
-NAS-137887 patch targets 25.10 only: 25.04 has neither behaviour it stops.
+NAS-137887 patch targets 25.10 and 27, not 25.04: 25.04 has neither behaviour it stops.
+On 27.0.0 both are unchanged from 25.10 (read on the rig 2026-12-10): netdata and the
+temperature alert still read every disk every 5 minutes with no standby check, and the
+SMART alert still runs `smartctl -x` without `-n standby` every 90 minutes. NAS-142826,
+listed in the 27.0.0 notes, fixes error handling in drivetemp's SCSI path, not the reads.
+NAS-137887 is still open.
 
 **25.04 was validated on its rig on 2026-11-22 (#486):** first-run setup in a browser to
 a connected dashboard, with a `READONLY_ADMIN` key made through the 25.04 UI, and every per-release middleware,
