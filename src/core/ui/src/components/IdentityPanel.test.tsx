@@ -81,6 +81,7 @@ function span(p: Partial<SessionSpan> = {}): SessionSpan {
 		activeSeconds: 240,
 		readCount: 18,
 		writeCount: 2,
+		commitCount: 0,
 		wokeDisk: false,
 		pool: 'tank',
 		dataset: 'tank/apps',
@@ -230,6 +231,34 @@ describe('IdentityPanel', () => {
 
 		await waitFor(() => expect(screen.getByText('still running')).toBeInTheDocument());
 		expect(screen.getByTestId('event-woke')).toBeInTheDocument();
+	});
+
+	test('a verified writer bar names the flush that carried its write to the disk', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		openBar(span({ wokeDisk: true, wakeEvidence: { via: 'ZFS txg flush', detail: 'Verified writer in TXG 41' } }));
+
+		await waitFor(() => expect(screen.getByTestId('event-woke')).toHaveTextContent('yes · via ZFS txg flush'));
+		expect(screen.getByTestId('event-woke')).toHaveAttribute('title', 'Verified writer in TXG 41');
+	});
+
+	test('TXG commits are shown apart from write events, and only when there are some', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		openBar(span({ writeCount: 10, commitCount: 2 }));
+
+		await waitFor(() => expect(screen.getByTestId('event-stats')).toHaveTextContent('10write events'));
+		expect(screen.getByTestId('event-stats')).toHaveTextContent('2TXG commits');
+	});
+
+	test('a container known only by id shows the id, the one fact that names it', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(
+			detail({ identity: identity({ container_id: 'fictional0samba1234' }) }),
+		);
+		show();
+		open();
+
+		await waitFor(() => expect(screen.getByText('fictional0sa')).toBeInTheDocument());
 	});
 
 	test('a clustered bar says how many events it covers', async () => {

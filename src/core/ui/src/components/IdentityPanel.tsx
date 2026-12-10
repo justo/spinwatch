@@ -48,6 +48,12 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 					<b>{session.writeCount.toLocaleString()}</b>
 					<span>write events</span>
 				</div>
+				{session.commitCount > 0 && (
+					<div>
+						<b>{session.commitCount.toLocaleString()}</b>
+						<span>TXG commits</span>
+					</div>
+				)}
 			</div>
 			{session.count > 1 && (
 				<div className="sw-detail-field-note">
@@ -72,8 +78,12 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 			</Field>
 			<Field label="woke disk">
 				{session.wokeDisk ? (
-					<span data-testid="event-woke" style={{ color: 'var(--tier-wake)', fontWeight: 600 }}>
-						yes
+					<span
+						data-testid="event-woke"
+						title={session.wakeEvidence?.detail ?? undefined}
+						style={{ color: 'var(--tier-wake)', fontWeight: 600 }}
+					>
+						yes{session.wakeEvidence && ` · via ${session.wakeEvidence.via}`}
 					</span>
 				) : (
 					<span style={{ color: 'var(--fg-3)' }}>no</span>
@@ -95,7 +105,9 @@ function Body({ detail, hour12, session }: { detail: IdentityDetail; hour12: boo
 					<span className="sw-detail-field-label">command line</span>
 					<CommandLine value={detail.identity.command_line} />
 				</div>
-				{inContainer(detail.identity) && <ContainerFields identity={detail.identity} showId={false} />}
+				{inContainer(detail.identity) && (
+					<ContainerFields identity={detail.identity} showId={!detail.identity.container_name} />
+				)}
 			</Section>
 		</>
 	);

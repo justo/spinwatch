@@ -13,6 +13,7 @@ const span = (): SessionSpan => ({
 	activeSeconds: 240,
 	readCount: 18,
 	writeCount: 2,
+	commitCount: 0,
 	wokeDisk: false,
 	pool: 'tank',
 	dataset: 'tank/apps',

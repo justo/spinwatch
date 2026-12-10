@@ -58,7 +58,9 @@ export interface TimelineProcessEvent {
 	scheduled?: ScheduledMatch | null;
 	/** Drawn from the wake's attribution, as no session carried it — `id` is then an attribution id. */
 	fromWake?: boolean;
-	wakeSource?: 'file' | 'disk_read';
+	wakeSource?: ActorSource;
+	/** The wake's evidence as recorded on its attribution, e.g. the TXG a verified writer was in. */
+	wakeDetail?: string | null;
 }
 
 // What every bar on the process track has in common, whatever produced it.
@@ -87,6 +89,13 @@ export interface TimelineMaintenanceEvent extends TimelineBarBase {
 export const CAUSE_SOURCES = ['zfs', 'txg', 'journal'] as const;
 export type CauseSource = (typeof CAUSE_SOURCES)[number];
 
+// Wake causes that name a process: a fanotify file op, an eBPF read miss, and a
+// writer the probe verified in the flushing TXG. The flush itself stays a `txg` cause.
+export const ACTOR_SOURCES = ['file', 'disk_read', 'txg_writer'] as const;
+export type ActorSource = (typeof ACTOR_SOURCES)[number];
+export const isActorSource = (source: string | null | undefined): source is ActorSource =>
+	(ACTOR_SOURCES as readonly string[]).includes(source ?? '');
+
 // A wake cause with no process behind it (a txg flush, a journal line, ZFS work
 // a probe saw no span for), drawn from the wake's primary attribution.
 export interface TimelineCauseEvent extends TimelineBarBase {
@@ -111,6 +120,11 @@ export function isCauseBar(bar: TimelineBar): bar is TimelineCauseEvent {
 export function isProcessBar(bar: TimelineBar): bar is TimelineProcessEvent {
 	return !isMaintenanceBar(bar) && !isCauseBar(bar);
 }
+
+// A verified writer's write_count is TXG commit-hook hits, not file writes.
+const isTxgCommitBar = (bar: TimelineProcessEvent) => !!bar.fromWake && bar.wakeSource === 'txg_writer';
+export const fileWrites = (bar: TimelineProcessEvent): number => (isTxgCommitBar(bar) ? 0 : bar.writeCount);
+export const txgCommits = (bar: TimelineProcessEvent): number => (isTxgCommitBar(bar) ? bar.writeCount : 0);
 
 // Human label for a maintenance operation. Falls back to the raw string so an
 // operation added upstream still renders as itself rather than as "unknown".
