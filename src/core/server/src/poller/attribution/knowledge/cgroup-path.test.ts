@@ -8,7 +8,7 @@
 
 import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, insertWake, registerDisk } from '../../../db';
-import { getIdentity, upsertIdentity, _resetIdentityCache, type IdentityFields } from '../../../db/identities';
+import { getIdentity, upsertIdentity, forgetIdentityIds, type IdentityFields } from '../../../db/identities';
 import { buildAttributions } from '../index';
 import { rematchIdentities } from './backfill';
 import type { ProbeEvent } from '../../probe-client';
@@ -179,7 +179,7 @@ describe('persistence', () => {
 
 		// Models the restart that accompanies the upgrade — on a cache hit
 		// upsertIdentity does no SQL at all.
-		_resetIdentityCache(db);
+		forgetIdentityIds(db);
 
 		const after = upsertIdentity(db, fields({ cgroupPath: MIDDLEWARED_CGROUP }), 2000);
 

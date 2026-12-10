@@ -47,6 +47,7 @@ export function captureActor(row: IoCaptureRow, op: 'read' | 'write'): Attributi
 				op,
 				at: new Date(row.first_ms).toISOString(),
 				command_line: proc.cmdline,
+				cgroup_path: proc.cgroup_path,
 			},
 		],
 		actorContext,

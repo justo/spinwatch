@@ -322,6 +322,7 @@ export type IoCaptureProcess = {
 	start: string;
 	comm: string;
 	cgroup_id?: string;
+	cgroup_path?: string;
 	container?: string;
 	cmdline?: string;
 	kernel_thread?: boolean;

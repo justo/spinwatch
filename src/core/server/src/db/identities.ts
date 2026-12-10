@@ -85,8 +85,8 @@ function cacheFor(db: Database): Map<string, number> {
 	return c;
 }
 
-// Test hook — drops the memo so a test can observe DB-level behaviour.
-export function _resetIdentityCache(db: Database): void {
+// Database maintenance replaces the rows behind the memo, so their ids no longer mean the same identity.
+export function forgetIdentityIds(db: Database): void {
 	caches.delete(db);
 }
 

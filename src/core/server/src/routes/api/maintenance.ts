@@ -69,7 +69,7 @@ export async function readCapped(body: ReadableStream<Uint8Array> | null, limit:
 // Serialises the three operations against each other.
 let inFlight: Promise<unknown> | null = null;
 
-async function exclusive<T>(fn: () => Promise<T>): Promise<T | null> {
+async function exclusive<T>(fn: () => T | Promise<T>): Promise<T | null> {
 	if (inFlight) return null;
 	const run = (async () => fn())();
 	inFlight = run;
@@ -143,7 +143,8 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 	const app = new Hono<{ Variables: AuthVars }>();
 
 	// By the time this runs the import or reset has already committed, so a failure
-	// here must not fail the request.
+	// here must not fail the request. Called in the same synchronous run as the
+	// replacement: a writer resuming in between would carry old state into the new data.
 	function notifyReplaced(): void {
 		bumpDataEpoch();
 		try {
@@ -223,7 +224,7 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 			prepareDatabaseFile(path);
 			await Bun.write(path, bytes);
 
-			const result = await exclusive(async () => {
+			const result = await exclusive(() => {
 				// Validate before the safety copy: five rejected uploads in a row would
 				// otherwise rotate every real recovery point out of the ring.
 				const inspection = inspectBackupFile(path);
@@ -231,20 +232,19 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 
 				const backup = backupDatabase(db, 'pre-import');
 				const imported = importDatabase(db, path);
+				// Before the notify: it applies the backup's stored core level, which may
+				// filter this line out.
+				audit('import', c, {
+					sourceBytes: file.size,
+					schema: imported.migrationId,
+					tables: imported.tablesCopied,
+					rows: imported.rowsCopied,
+					backup: backup?.path ?? 'none (in-memory db)',
+				});
+				notifyReplaced();
 				return { backup, imported };
 			});
 			if (!result) return c.json(BUSY, 409);
-
-			// Before the notify: it applies the backup's stored core level, which may
-			// filter this line out.
-			audit('import', c, {
-				sourceBytes: file.size,
-				schema: result.imported.migrationId,
-				tables: result.imported.tablesCopied,
-				rows: result.imported.rowsCopied,
-				backup: result.backup?.path ?? 'none (in-memory db)',
-			});
-			notifyReplaced();
 
 			return c.json({
 				ok: true,
@@ -269,16 +269,15 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 		const blocked = requireConfirmation(c, 'reset');
 		if (blocked) return blocked;
 
-		const result = await exclusive(async () => {
+		const result = await exclusive(() => {
 			const backup = backupDatabase(db, 'pre-reset');
 			const reset = resetDatabase(db);
+			notifyReplaced();
 			return { backup, reset };
 		});
 		if (!result) return c.json(BUSY, 409);
 		// After the notify, unlike import: a reset clears any stored level, so the
 		// logger is back on LOG_LEVEL by the time this is written.
-		notifyReplaced();
-
 		audit('reset', c, {
 			tablesCleared: result.reset.tablesCleared,
 			backup: result.backup?.path ?? 'none (in-memory db)',

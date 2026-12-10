@@ -273,7 +273,8 @@ func TestReadInstanceChecksLifetimeCommAndCgroup(t *testing.T) {
 	}
 	id := info.Sys().(*syscall.Stat_t).Ino
 	got := a.readInstance(77, 4242, "restic", id, true, true, cgroups)
-	if got.CommandLine != "/fake/bin/restic --password-file [redacted] snapshots" || !got.CgroupVerified || a.ContainerName(got.ContainerID) != "test-app" {
+	if got.CommandLine != "/fake/bin/restic --password-file [redacted] snapshots" || !got.CgroupVerified ||
+		got.CgroupPath != "/system.slice/docker-abc123def456.scope" || a.ContainerName(got.ContainerID) != "test-app" {
 		t.Fatal("matching process lost its masked argv or verified container")
 	}
 	for _, query := range []struct {
@@ -289,7 +290,7 @@ func TestReadInstanceChecksLifetimeCommAndCgroup(t *testing.T) {
 			t.Error("identity from a different lifetime, comm or cgroup")
 		}
 	}
-	if got := a.readInstance(77, 4242, "restic", 0, true, true, cgroups); got.CommandLine == "" || got.CgroupVerified || got.ContainerID != "" {
+	if got := a.readInstance(77, 4242, "restic", 0, true, true, cgroups); got.CommandLine == "" || got.CgroupVerified || got.ContainerID != "" || got.CgroupPath != "" {
 		t.Fatal("missing cgroup ID blocked argv or furnished a container")
 	}
 }
@@ -333,7 +334,8 @@ func TestContainerCgroupsFindsContainerWithoutLiveTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := containerCgroups(root)
-	if len(got) != 1 || got[info.Sys().(*syscall.Stat_t).Ino] != "abc123def456" {
+	want := ContainerCgroup{ID: "abc123def456", Path: "/system.slice/docker-abc123def456.scope"}
+	if len(got) != 1 || got[info.Sys().(*syscall.Stat_t).Ino] != want {
 		t.Fatalf("wrong directory matched: %+v", got)
 	}
 }

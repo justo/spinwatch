@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { insertWake, openMemoryDb, registerDisk } from './index';
-import { _resetIdentityCache, type IdentityFields, identityHash, upsertIdentity } from './identities';
+import { forgetIdentityIds, type IdentityFields, identityHash, upsertIdentity } from './identities';
 import { maskStoredSecrets } from './maskStoredSecrets';
 import { migrations, runMigrations } from './migrations';
 import { readRegistry, reconcileScheduledTasks } from './queries/scheduledTasks';
@@ -87,7 +87,7 @@ test('migration 28 merges identities that differed only by a secret, keeping the
 		{ proc_key: `i:${first}`, active_seconds: 12, sessions: 2, last_at: 20 },
 	]);
 
-	_resetIdentityCache(db);
+	forgetIdentityIds(db);
 	expect(upsertIdentity(db, fields('fictional-sync --password=[redacted] /mnt/a'), 400)).toBe(first);
 	expect(JSON.stringify(db.prepare('SELECT * FROM attribution_identities').all())).not.toMatch(/one|two/);
 	db.close();
