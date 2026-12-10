@@ -105,10 +105,10 @@ describe('managed actions are bound to the NAS identity', () => {
 		expect(t.sent).toHaveLength(0);
 	});
 
-	test('an upgraded NAS cannot use its cached targeted release', async () => {
+	test('the live release is checked, not the one cached when the key was saved', async () => {
 		const t = setup();
 		await t.save();
-		t.probe.version = '28.0.0';
+		t.probe.version = '25.04.2.6';
 		expect((await t.apply()).code).toBe('unavailable');
 		expect(t.sent).toHaveLength(0);
 	});

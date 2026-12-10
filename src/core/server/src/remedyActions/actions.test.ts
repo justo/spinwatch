@@ -137,7 +137,7 @@ describe('apply', () => {
 		expect(((await (await t.apply()).json()) as RemedyActionResult).code).toBe('unavailable');
 		await t.saveKey();
 		expect(((await (await t.apply('sha256:stale')).json()) as RemedyActionResult).code).toBe('fingerprint_mismatch');
-		upsertConfig(t.db, { truenas_version: '26.0.0' });
+		upsertConfig(t.db, { truenas_version: '25.04.2.6' });
 		expect(((await (await t.apply()).json()) as RemedyActionResult).message).toContain('Not offered');
 		upsertConfig(t.db, { truenas_version: '25.10.7', system_changes_enabled: 'false' });
 		expect((await t.apply()).status).toBe(409);

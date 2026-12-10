@@ -107,14 +107,21 @@ describe('version gating', () => {
 		});
 	});
 
-	test('on another release the do-it-yourself path stays, with a warning', () => {
-		const r = spindown({ version: '26.0.0' });
+	test('on a later, unverified release it is offered, with a warning', () => {
+		const r = spindown({ version: '28.0.0' });
+		expect(r.version.gate).toBe('targeted');
+		expect(r.version.note).toContain('this NAS runs 28.0.0');
+		expect(r.managed.reason).not.toContain('Not offered');
+	});
+
+	test('on an earlier release the do-it-yourself path stays, with a warning', () => {
+		const r = spindown({ version: '25.04.2.6' });
 		expect(r.version.gate).toBe('untargeted');
-		expect(r.version.note).toContain('this NAS runs 26.0.0');
+		expect(r.version.note).toContain('this NAS runs 25.04.2.6');
 		expect(r.diy).not.toBeNull();
 		expect(r.managed).toMatchObject({
 			available: false,
-			reason: expect.stringContaining('Not offered on TrueNAS 26.0.0'),
+			reason: 'Not offered on TrueNAS 25.04.2.6: it targets 25.10 and later.',
 		});
 	});
 
@@ -141,14 +148,14 @@ describe('version gating', () => {
 		expect(spindown().managed.available).toBe(false);
 	});
 
-	test('undo stays possible on another release, but never without a key', () => {
+	test('undo stays possible on an untargeted release, but never without a key', () => {
 		const recorded = new Map([['truenas-spindown' as const, { init_ids: [1], cron_ids: [3, 4], applied_at: 5 }]]);
 		const facts: ManagedFacts = {
 			key: { configured: true, username: 'swremedy', updated_at: 1 },
 			platformConfigured: true,
 			recorded,
 		};
-		const moved = spindown({ managed: facts, version: '26.0.0' }).managed;
+		const moved = spindown({ managed: facts, version: '25.04.2.6' }).managed;
 		expect([moved.available, moved.can_undo]).toEqual([false, true]);
 		expect(spindown({ managed: { ...facts, key: { configured: false } } }).managed.can_undo).toBe(false);
 	});
