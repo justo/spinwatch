@@ -17,7 +17,15 @@ import { TXG_ATTRIBUTION_LABEL, TXG_METADATA_LABEL, txgDetail } from './causes/t
 
 export type PowerBracket = { from: number; to: number };
 export type PowerCheck = { standby?: number; awake?: number };
-export type CaptureAttribution = { attrs: WakeAttribution[]; status: WakeAttributionStatus; retry: boolean };
+export type CaptureAttribution = {
+	attrs: WakeAttribution[];
+	status: WakeAttributionStatus;
+	retry: boolean;
+	flushes?: string[];
+};
+// `untracked`: writers may be on but the probe reports no settled watermark, so wait one revisit.
+// `final`: stop waiting for unsettled writers and report the set as incomplete.
+export type WriterEvidence = { from: number; untracked: boolean; final: boolean };
 
 const KSTAT_WINDOW_SECONDS = 300;
 const actorContext: PipelineContext = { wakeAt: new Date(0), windowSeconds: 0, pool: null, mountTable: {} };
@@ -209,7 +217,10 @@ export function buildCaptureAttribution(
 	outcomes: TxgOutcomes | null,
 	lastAttempt: boolean,
 	mixedVdevs: boolean,
+	writerEvidence: Partial<WriterEvidence> = {},
 ): CaptureAttribution {
+	const { from: writerFrom = 0, untracked = false, final = false } = writerEvidence;
+	let awaitingWriters = false;
 	if (!captureCovers(feed, bracket)) {
 		const noGaps = Array.isArray(feed.gaps) && !intersectsGap(feed, bracket);
 		const late = isWallMs(feed.from_ms)
@@ -242,6 +253,7 @@ export function buildCaptureAttribution(
 	const attrs: WakeAttribution[] = [];
 	const actors = new Set<string>();
 	const details: WakeAttribution[] = [];
+	const flushes: string[] = [];
 	for (const row of simultaneous) {
 		const ambiguous = mixedVdevs || simultaneous.length > 1;
 		if (row.kind === 'disk_read') {
@@ -264,6 +276,7 @@ export function buildCaptureAttribution(
 		}
 
 		const txg = outcomes!.written.find(s => s.txg === row.txg)!;
+		flushes.push(JSON.stringify([txg.txg, row.first_ms]));
 		const at = Math.floor(row.first_ms / 1_000);
 		const flush: WakeAttribution = {
 			process_name: txg.ndirty > 0 ? TXG_ATTRIBUTION_LABEL : TXG_METADATA_LABEL,
@@ -276,42 +289,48 @@ export function buildCaptureAttribution(
 			confidence: ambiguous ? 'medium' : 'high',
 			detail: txgDetail(txg.txg, txg.nwritten, 1),
 		};
-		const writerGaps = streamGaps(feed.gaps, 'txg_writers');
+		const observedWriters = feed.rows.filter(
+			w =>
+				w.kind === 'txg_writer' &&
+				w.pool === pool &&
+				w.txg === txg.txg &&
+				w.verified === true &&
+				w.proc?.comm &&
+				validCaptureRow(w),
+		);
+		const writerGaps = streamGaps(feed.gaps, 'txg_writers').filter(g => !g.pool || g.pool === pool);
+		const inactive = writerGaps.filter(g => g.reason === 'inactive');
+		const loss = writerGaps.filter(g => g.reason !== 'inactive');
+		const birth = isWallMs(txg.birth_ms) && txg.birth_ms <= row.first_ms ? txg.birth_ms : null;
+		const insufficientHistory = birth !== null && birth < Math.max(feed.from_ms, writerFrom);
+		const settled = isWallMs(feed.writers_settled_ms)
+			? feed.writers_settled_ms >= row.first_ms
+			: !untracked || lastAttempt;
+		if (!settled && !final) awaitingWriters = true;
 		const writersIncomplete =
-			overlaps(writerGaps, bracket.from, bracket.to) ||
-			feed.rows.some(
-				w =>
-					w.kind === 'txg_writer' &&
-					w.pool === pool &&
-					w.txg === txg.txg &&
-					validCaptureRow(w) &&
-					overlaps(writerGaps, w.first_ms, Math.max(w.last_ms, row.last_ms)),
-			);
-		if (writersIncomplete) {
-			attrs.push({ ...flush, detail: `${flush.detail} · writer capture incomplete` });
-			continue;
-		}
+			!settled ||
+			insufficientHistory ||
+			(birth === null && observedWriters.length === 0) ||
+			overlaps(inactive, birth ?? 0, row.first_ms) ||
+			overlaps(loss, birth ?? bracket.from, bracket.to) ||
+			observedWriters.some(w => overlaps(loss, w.first_ms, Math.max(w.last_ms, row.last_ms)));
 		const writers = new Map<string, { attr: WakeAttribution; kernelThread: boolean }>();
-		for (const writer of feed.rows) {
-			if (
-				writer.kind !== 'txg_writer' ||
-				writer.pool !== pool ||
-				writer.txg !== txg.txg ||
-				writer.verified !== true ||
-				!writer.proc?.comm ||
-				!validCaptureRow(writer)
-			)
-				continue;
-			const attr = actorAttribution(writer, row.first_ms, 'write', ambiguous ? 'medium' : 'high');
+		for (const writer of observedWriters) {
+			const attr = actorAttribution(writer, row.first_ms, 'write', ambiguous || writersIncomplete ? 'medium' : 'high');
 			const key = JSON.stringify([identityHash(attr.identity!), attr.dataset]);
 			const existing = writers.get(key);
 			if (existing) existing.attr.write_count += attr.write_count;
 			else {
 				writers.set(key, {
 					attr: { ...attr, detail: `Verified writer in TXG ${txg.txg}` },
-					kernelThread: writer.proc.kernel_thread === true,
+					kernelThread: writer.proc?.kernel_thread === true,
 				});
 			}
+		}
+		if (writersIncomplete) {
+			attrs.push({ ...flush, detail: `${flush.detail} · writer capture incomplete` });
+			details.push(...Array.from(writers.values(), ({ attr }) => attr));
+			continue;
 		}
 		const seen = new Set<string>();
 		for (const [, { attr, kernelThread }] of [...writers.entries()].sort(([a], [b]) => a.localeCompare(b))) {
@@ -327,5 +346,10 @@ export function buildCaptureAttribution(
 	}
 	attrs[0]!.is_primary = true;
 	for (const attr of attrs.slice(1)) attr.relation = 'tie';
-	return { attrs: [...attrs, ...details], status: 'confirmed', retry: false };
+	return {
+		attrs: [...attrs, ...details],
+		status: 'confirmed',
+		retry: awaitingWriters,
+		...(flushes.length > 0 ? { flushes } : {}),
+	};
 }

@@ -35,6 +35,7 @@ const syncSlack = int64(time.Second)
 type committedTxg struct {
 	Txg      uint64
 	Birth    uint64
+	BirthMS  int64
 	Ndirty   uint64
 	Nwritten uint64
 	syncFrom int64 // CLOCK_MONOTONIC ns
@@ -77,7 +78,7 @@ func (l *Ledger) Record(pool string, rows []txgRow, now time.Time, rawToMono int
 			continue
 		}
 		entries = append(entries, committedTxg{
-			Txg: r.Txg, Birth: r.Birth, Ndirty: r.Ndirty, Nwritten: r.Nwritten, At: now,
+			Txg: r.Txg, Birth: r.Birth, BirthMS: r.BirthMS, Ndirty: r.Ndirty, Nwritten: r.Nwritten, At: now,
 			syncFrom: int64(r.SyncStart) + rawToMono, syncTo: int64(r.SyncEnd) + rawToMono,
 		})
 	}
@@ -107,7 +108,7 @@ func (l *Ledger) Lookup(pool string, syncs []SyncStamp) Outcomes {
 			out.Idle = append(out.Idle, e.Txg)
 			continue
 		}
-		out.Written = append(out.Written, Sample{Pool: pool, Txg: e.Txg, Ndirty: e.Ndirty, Nwritten: e.Nwritten, At: e.At})
+		out.Written = append(out.Written, Sample{Pool: pool, Txg: e.Txg, BirthMS: e.BirthMS, Ndirty: e.Ndirty, Nwritten: e.Nwritten, At: e.At})
 	}
 	return out
 }

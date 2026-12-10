@@ -24,3 +24,5 @@ func (*Capture) Drain() Snapshot                    { return Snapshot{} }
 func (*Capture) SetWatchedDatasets([]Dataset) error { return ErrUnsupported }
 func (*Capture) SetWatchedPools([]string) error     { return ErrUnsupported }
 func (*Capture) Close() error                       { return nil }
+
+func (*Capture) SetTxgWriters(bool) {}

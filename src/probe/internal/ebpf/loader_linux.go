@@ -38,21 +38,29 @@ func (cfg Config) units() []Unit {
 }
 
 // Capture is the loaded, attached sensor set; its methods are safe from any goroutine.
-// Not wired into the probe yet: opt-in only.
 type Capture struct {
-	collector  // its mu guards every field below after Open returns
-	log        *slog.Logger
-	maps       spinwatchMaps
-	shared     map[string]*ebpf.Map // the same maps by name, for loading each program group
-	programs   map[string]*ebpf.Program
-	loadErrs   map[string]error // optional load groups that failed, by group name
-	links      []io.Closer
-	partLinks  map[part][]io.Closer
-	inner      []*ebpf.Map
-	report     Report
-	txgCheck   TxgCheck
-	tracefs    *os.File
-	tracefsErr error
+	collector        // its mu guards every field below after Open returns
+	log              *slog.Logger
+	maps             spinwatchMaps
+	shared           map[string]*ebpf.Map // the same maps by name, for loading each program group
+	programs         map[string]*ebpf.Program
+	loadErrs         map[string]error // optional load groups that failed, by group name
+	links            []io.Closer
+	partLinks        map[part][]io.Closer
+	inner            []*ebpf.Map
+	report           Report
+	txgCheck         TxgCheck
+	tracefs          *os.File
+	tracefsErr       error
+	spec             *ebpf.CollectionSpec
+	attached         map[Hook]string
+	writerMaps       []*ebpf.Map
+	writerGeneration uint32
+	writerStarted    uint64
+	writerSettled    uint64
+	writerLossFrom   uint64
+	writerLossTo     uint64
+	bytes            bool
 }
 
 // Open loads the programs, attaches every hook and runs the exec self-test. On failure it
@@ -80,7 +88,14 @@ func Open(cfg Config) (*Capture, error) {
 		return fail(verdict(nil, hooks, nil, err), err)
 	}
 	c.report = verdict(nil, hooks, nil, nil)
-	c.startUnits(cfg.units(), symbols(hooks))
+	c.attached = symbols(hooks)
+	c.report.WriterState = WriterOff
+	if cfg.Bytes {
+		c.startUnits([]Unit{UnitBytes}, c.attached)
+	}
+	if cfg.TxgWriters {
+		c.SetTxgWriters(true)
+	}
 	for _, h := range hooks {
 		c.log.Debug("ebpf hook", "hook", h.Hook, "symbol", h.Symbol, "err", h.Err)
 	}
@@ -101,13 +116,11 @@ func (c *Capture) load(cfg Config) error {
 	if err := spec.Variables["count_bytes"].Set(cfg.Bytes); err != nil {
 		return err
 	}
-	if err := spec.Variables["count_txg_writers"].Set(cfg.TxgWriters); err != nil {
-		return err
-	}
+	c.spec, c.bytes = spec, cfg.Bytes
 	if err := c.loadMaps(spec); err != nil {
 		return fmt.Errorf("maps: %w", err)
 	}
-	c.loadErrs, err = loadAll(loadPlan(cfg.units()), func(programs []string) error {
+	c.loadErrs, err = loadAll(loadPlan(Config{Bytes: cfg.Bytes}.units()), func(programs []string) error {
 		return c.loadPrograms(spec, programs)
 	})
 	if err != nil {
@@ -122,30 +135,27 @@ func (c *Capture) load(cfg Config) error {
 		devSample: c.readDevSample,
 		lossSince: monotonicNow(),
 	}
-	if len(cfg.units()) > 0 {
+	if cfg.Bytes {
 		c.stash = kernelStash{c.maps.ZplCalls}
 	}
-	if c.activity, err = newStream[spinwatchActivityKey, perCPU](c, spec, StreamActivity, c.maps.Activity); err != nil {
+	if c.activity, err = newStream[spinwatchActivityKey, perCPU](&c.inner, spec, StreamActivity, c.maps.Activity); err != nil {
 		return err
 	}
-	if c.diskReads, err = newStream[spinwatchDiskReadKey, perCPU](c, spec, StreamDiskReads, c.maps.DiskReads); err != nil {
+	if c.diskReads, err = newStream[spinwatchDiskReadKey, perCPU](&c.inner, spec, StreamDiskReads, c.maps.DiskReads); err != nil {
 		return err
 	}
-	if c.txgSyncs, err = newStream[spinwatchTxgKey, perCPU](c, spec, StreamTxgSyncs, c.maps.TxgSyncs); err != nil {
+	if c.txgSyncs, err = newStream[spinwatchTxgKey, perCPU](&c.inner, spec, StreamTxgSyncs, c.maps.TxgSyncs); err != nil {
 		return err
 	}
-	if c.execs, err = newStream[spinwatchExecKey, spinwatchExecRecord](c, spec, StreamExecs, c.maps.Execs); err != nil {
+	if c.execs, err = newStream[spinwatchExecKey, spinwatchExecRecord](&c.inner, spec, StreamExecs, c.maps.Execs); err != nil {
 		return err
 	}
 	if cfg.Bytes {
-		if c.transfers, err = newStream[spinwatchActivityKey, perCPU](c, spec, StreamBytes, c.maps.Bytes); err != nil {
+		if c.transfers, err = newStream[spinwatchActivityKey, perCPU](&c.inner, spec, StreamBytes, c.maps.Bytes); err != nil {
 			return err
 		}
 	}
-	if cfg.TxgWriters {
-		c.txgWriters, err = newStream[spinwatchTxgWriterKey, perCPU](c, spec, StreamTxgWriters, c.maps.TxgWriters)
-	}
-	return err
+	return nil
 }
 
 // loadMaps creates every map once, so each program group loads against the same maps.
@@ -188,7 +198,7 @@ func (c *Capture) loadPrograms(spec *ebpf.CollectionSpec, names []string) error 
 	return nil
 }
 
-func newStream[K, V any](c *Capture, spec *ebpf.CollectionSpec, name Stream, outer *ebpf.Map) (*stream[K, V], error) {
+func newStream[K, V any](owned *[]*ebpf.Map, spec *ebpf.CollectionSpec, name Stream, outer *ebpf.Map) (*stream[K, V], error) {
 	inner := spec.Maps[string(name)].InnerMap
 	var bufs [2]mapBuffer[K, V]
 	for i := range bufs {
@@ -196,7 +206,7 @@ func newStream[K, V any](c *Capture, spec *ebpf.CollectionSpec, name Stream, out
 		if err != nil {
 			return nil, fmt.Errorf("%s buffer: %w", name, err)
 		}
-		c.inner = append(c.inner, m)
+		*owned = append(*owned, m)
 		bufs[i] = mapBuffer[K, V]{m}
 	}
 	s := &stream[K, V]{
@@ -237,7 +247,7 @@ func (c *Capture) startUnits(units []Unit, attached map[Hook]string) {
 			on = append(on, u)
 			continue
 		}
-		c.stopStream(u)
+		c.transfers = nil
 		c.log.Warn("ebpf unit unavailable", "unit", u, "reason", status.Reason)
 	}
 	needed := partsFor(on)
@@ -253,36 +263,6 @@ func (c *Capture) startUnits(units []Unit, attached map[Hook]string) {
 				c.report.ReturnProbes = append(c.report.ReturnProbes, ret.status)
 			}
 		}
-	}
-}
-
-// stopUnitLocked detaches a unit at runtime, e.g. when its self-check fails. c.mu is held.
-func (c *Capture) stopUnitLocked(unit Unit, reason string) {
-	var running []Unit
-	for _, s := range c.report.Units {
-		if s.On {
-			running = append(running, s.Unit)
-		}
-	}
-	for _, p := range partsOnlyFor(unit, running) {
-		closeAll(c.partLinks[p])
-		delete(c.partLinks, p)
-	}
-	c.stopStream(unit)
-	for i := range c.report.Units {
-		if c.report.Units[i].Unit == unit {
-			c.report.Units[i] = UnitStatus{Unit: unit, Reason: reason}
-		}
-	}
-	c.log.Warn("ebpf unit stopped", "unit", unit, "reason", reason)
-}
-
-func (c *Capture) stopStream(unit Unit) {
-	switch unit {
-	case UnitBytes:
-		c.transfers = nil
-	case UnitTxgWriters:
-		c.txgWriters = nil
 	}
 }
 
@@ -332,14 +312,49 @@ func (c *Capture) Report() Report {
 func (c *Capture) Drain() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	snap := c.drainLocked()
+	at := readAnchor(c.mono, c.now)
+	running := c.txgWriters != nil && c.writersRunning()
+	settled, settledErr := uint64(0), error(nil)
+	if running {
+		settled, settledErr = writerSettledAt(c.stash, c.writerGeneration, c.mono())
+	}
+	snap := c.drainLocked(at)
 	if c.txgWriters == nil {
 		return snap
 	}
-	if result, why := c.txgCheck.Observe(&snap); result == CheckFailed {
-		c.stopUnitLocked(UnitTxgWriters, why)
+	if running && (snap.Dropped[StreamTxgWriters] > 0 || snap.Errors[StreamTxgWriters] != nil) {
+		c.loseWriters()
+	}
+	result, why := c.txgCheck.Observe(&snap)
+	if result == CheckFailed {
 		snap.TxgWriters = nil
 		snap.Errors[StreamTxgWriters] = errors.New("unit stopped: " + why)
+		if c.writersRunning() {
+			_ = c.stopWriters()
+			c.writerStatus(WriterFailed, why)
+		}
+	}
+	if c.writerLossFrom != 0 {
+		snap.WriterLossFrom, snap.WriterLossTo = at.wallOf(c.writerLossFrom), at.wallOf(c.writerLossTo)
+		c.writerLossFrom, c.writerLossTo = 0, 0
+	}
+	if c.writersRunning() {
+		if settledErr == nil {
+			c.writerSettled = max(c.writerSettled, settled)
+		}
+		snap.WritersSettled = at.wallOf(c.writerSettled)
+		snap.WriterCalibrated = c.writerCalibration()
+		allCalibrated := len(snap.WriterCalibrated) != 0
+		for _, calibrated := range snap.WriterCalibrated {
+			allCalibrated = allCalibrated && calibrated
+		}
+		if allCalibrated {
+			c.writerStatus(WriterOn, "")
+		} else {
+			c.writerStatus(WriterPartial, "Waiting to verify TXG writer capture")
+		}
+	} else {
+		c.releaseWriterStream()
 	}
 	return snap
 }
@@ -380,7 +395,7 @@ func (c *Capture) Close() error {
 	defer c.mu.Unlock()
 	c.closed = true
 	c.activity, c.diskReads, c.txgSyncs, c.execs, c.transfers, c.txgWriters = nil, nil, nil, nil, nil, nil
-	errs := []error{closeAll(c.links)}
+	errs := []error{closeAll(c.links), c.releaseWriterStream()}
 	for _, links := range c.partLinks {
 		errs = append(errs, closeAll(links))
 	}

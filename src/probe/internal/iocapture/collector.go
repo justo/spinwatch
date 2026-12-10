@@ -21,21 +21,27 @@ type Status struct {
 	Verdict      ebpf.Verdict     `json:"verdict,omitempty"`
 	MissingHooks []string         `json:"missing_hooks,omitempty"`
 	DevCheck     ebpf.CheckResult `json:"dev_check,omitempty"`
-	TxgWriters   bool             `json:"txg_writers,omitempty"`
-	WriterReason string           `json:"txg_writer_reason,omitempty"`
+	Enhanced     EnhancedTracing  `json:"-"`
+}
+
+type EnhancedTracing struct {
+	Requested bool             `json:"requested"`
+	State     ebpf.WriterState `json:"state"`
+	SinceMS   int64            `json:"since_ms"`
+	Reason    string           `json:"reason,omitempty"`
 }
 
 type kernelCapture interface {
 	SetWatchedPools([]string) error
 	SetWatchedDatasets([]ebpf.Dataset) error
 	Drain() ebpf.Snapshot
+	SetTxgWriters(bool)
 	Report() ebpf.Report
 	Close() error
 }
 
 type Config struct {
 	Requested       bool
-	TxgWriters      bool
 	PreflightFailed bool
 	// Topology lists imported pools and whether discovery is current.
 	Topology   func() (pools map[string]Rotation, current bool)
@@ -45,11 +51,12 @@ type Config struct {
 }
 
 type Collector struct {
-	cfg       Config
-	feed      *feedBuffer
-	status    atomic.Pointer[Status]
-	excluded  atomic.Pointer[map[string]bool]
-	processes processCache
+	cfg         Config
+	feed        *feedBuffer
+	status      atomic.Pointer[Status]
+	excluded    atomic.Pointer[map[string]bool]
+	wantWriters atomic.Bool
+	processes   processCache
 
 	open       func(ebpf.Config) (kernelCapture, error)
 	readMounts func() ([]mounttable.Mount, error)
@@ -77,11 +84,24 @@ func New(cfg Config) *Collector {
 			c.feed = newFeed(feedCapacity, time.Now())
 		}
 	}
-	c.status.Store(&Status{Backend: "fanotify", Reason: reason})
+	state := ebpf.WriterUnsupported
+	if c.feed != nil {
+		state = ebpf.WriterOff
+	}
+	c.status.Store(&Status{
+		Backend: "fanotify", Reason: reason,
+		Enhanced: EnhancedTracing{State: state, SinceMS: c.now().UnixMilli(), Reason: reason},
+	})
 	return c
 }
 
-func (c *Collector) Status() Status { return *c.status.Load() }
+func (c *Collector) Status() Status {
+	status := *c.status.Load()
+	status.Enhanced.Requested = c.wantWriters.Load()
+	return status
+}
+
+func (c *Collector) SetEnhancedTracing(enabled bool) { c.wantWriters.Store(enabled) }
 
 func (c *Collector) ExcludePools(pools map[string]bool) {
 	excluded := maps.Clone(pools)
@@ -95,8 +115,8 @@ func (c *Collector) exclusions() map[string]bool {
 	return nil
 }
 
-func (c *Collector) Query(from, to int64) Feed {
-	return c.feed.read(0, &Gap{FromMS: from, ToMS: to}, c.now().Add(-feedAge).UnixMilli(), c.exclusions())
+func (c *Collector) Query(from, to int64, writerBounds ...Gap) Feed {
+	return c.feed.read(0, &Gap{FromMS: from, ToMS: to}, c.now().Add(-feedAge).UnixMilli(), c.exclusions(), writerBounds...)
 }
 
 func (c *Collector) Drain(since uint64) Feed {
@@ -123,7 +143,7 @@ func (c *Collector) Run(ctx context.Context) {
 }
 
 func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
-	kernel, err := c.open(ebpf.Config{Log: c.cfg.Log, TxgWriters: c.cfg.TxgWriters})
+	kernel, err := c.open(ebpf.Config{Log: c.cfg.Log})
 	if err != nil {
 		report := ebpf.Report{Verdict: ebpf.VerdictFailed, Reason: err.Error()}
 		var openErr *ebpf.OpenError
@@ -149,6 +169,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 			from := max(started.UnixMilli(), through+1)
 			c.feed.record(nil, started.UnixMilli()+1, through, now.Add(-feedAge).UnixMilli(),
 				[]Gap{{FromMS: from, ToMS: max(from, now.UnixMilli())}}, 0, false)
+			c.feed.settleWriters(0)
 		}
 		c.publish(kernel.Report(), devResult, reason, false)
 		if ctx.Err() == nil {
@@ -157,6 +178,9 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 	}()
 
 	uncertain := false
+	requested := false
+	var writersActive bool
+	var calibratedWriters map[string]bool
 	for ctx.Err() == nil {
 		sampledAt := c.now()
 		hdd, current := c.cfg.Topology()
@@ -199,6 +223,10 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 			lastTopology = sampledAt
 		}
 
+		if target := c.wantWriters.Load(); target != requested {
+			kernel.SetTxgWriters(target)
+			requested = target
+		}
 		snapshot := kernel.Drain()
 		if err := mandatoryFailure(snapshot); err != nil {
 			reason = err.Error()
@@ -235,6 +263,22 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		previousThrough := through
 		through = max(through, commonThrough(snapshot, limit))
 		gaps, dropped := snapshotLoss(snapshot, gaps, max(started.UnixMilli(), previousThrough+1))
+		writerFrom := max(started.UnixMilli()+1, previousThrough+1)
+		active := report.WriterState == ebpf.WriterOn || report.WriterState == ebpf.WriterPartial
+		if writerFrom <= through {
+			gap := Gap{FromMS: writerFrom, ToMS: through, Stream: ebpf.StreamTxgWriters, Reason: "inactive"}
+			if !writersActive || !active || reset {
+				gaps = append(gaps, gap)
+			} else {
+				for _, pool := range installed.pools {
+					if !calibratedWriters[pool] || !snapshot.WriterCalibrated[pool] {
+						gap.Pool = pool
+						gaps = append(gaps, gap)
+					}
+				}
+			}
+		}
+		writersActive, calibratedWriters = active, snapshot.WriterCalibrated
 		rows := c.processes.rows(snapshot)
 		excluded := c.exclusions()
 		rows = slices.DeleteFunc(rows, func(row Row) bool { return excluded[row.Pool] })
@@ -242,6 +286,11 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 			rows = nil
 		}
 		c.feed.record(rows, started.UnixMilli()+1, through, snapshot.At.Add(-feedAge).UnixMilli(), gaps, dropped, reset)
+		var settled int64
+		if active && !reset && !snapshot.WritersSettled.IsZero() {
+			settled = snapshot.WritersSettled.UnixMilli() - 1 // a sync in the same millisecond may be later
+		}
+		c.feed.settleWriters(settled)
 		c.publish(report, devResult, "", true)
 		select {
 		case <-ctx.Done():
@@ -294,6 +343,9 @@ func commonThrough(snapshot ebpf.Snapshot, limit time.Time) int64 {
 
 func snapshotLoss(snapshot ebpf.Snapshot, gaps []Gap, from int64) ([]Gap, uint64) {
 	var dropped uint64
+	if !snapshot.WriterLossFrom.IsZero() {
+		gaps = append(gaps, Gap{FromMS: snapshot.WriterLossFrom.UnixMilli(), ToMS: snapshot.WriterLossTo.UnixMilli(), Stream: ebpf.StreamTxgWriters})
+	}
 	for stream, n := range snapshot.Dropped {
 		if n == 0 {
 			continue
@@ -329,11 +381,20 @@ func (c *Collector) publish(report ebpf.Report, dev ebpf.CheckResult, reason str
 	for _, hook := range report.Missing {
 		status.MissingHooks = append(status.MissingHooks, hook.String())
 	}
-	if i := slices.IndexFunc(report.Units, func(unit ebpf.UnitStatus) bool { return unit.Unit == ebpf.UnitTxgWriters }); i >= 0 {
-		status.TxgWriters = active && report.Units[i].On
-		status.WriterReason = report.Units[i].Reason
+	prior := c.status.Load()
+	state, writerReason := ebpf.WriterUnsupported, reason
+	if active {
+		state, writerReason = report.WriterState, report.WriterReason
+		if state == "" {
+			state = ebpf.WriterOff
+		}
 	}
-	prior := c.status.Swap(status)
+	since := prior.Enhanced.SinceMS
+	if state != prior.Enhanced.State {
+		since = c.now().UnixMilli()
+	}
+	status.Enhanced = EnhancedTracing{State: state, SinceMS: since, Reason: writerReason}
+	c.status.Store(status)
 	if prior.Available != active && c.cfg.OnActive != nil {
 		c.cfg.OnActive(active)
 	}

@@ -178,7 +178,9 @@ same. Choose the earliest eligible candidate inside that pool bracket.
 Attribute at detection with the existing wake rows, source and confidence
 fields. The cause is pool-level. If loss or a missing power observation leaves
 the bracket unusable, show attribution as unavailable. If rig replay finds
-late evidence, retry once on the next tick. Retain ZFS, journal, SMB and
+late evidence, retry once on the next tick. Revisit a write cause until the
+probe reports its writers settled, since a writer row arrives when its call
+returns. Retain ZFS, journal, SMB and
 platform context for their existing uses.
 
 Feed the existing activity-seconds and `io_sessions` pipeline. Union seconds

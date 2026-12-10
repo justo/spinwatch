@@ -1,6 +1,7 @@
 import type {
 	ChangeComparison,
 	DiagnosticReportRequest,
+	EnhancedTracingSetting,
 	DriveIo,
 	DrivePower,
 	FleetPower,
@@ -393,6 +394,14 @@ export const api = {
 		return request<LogsPage>(`/api/logs${qs ? '?' + qs : ''}`);
 	},
 	logsDownloadUrl: (source?: LogService) => `/api/logs/download${source ? `?source=${source}` : ''}`,
+	getEnhancedTracing: () => request<EnhancedTracingSetting>('/api/enhanced-tracing'),
+	setEnhancedTracing: (enabled: boolean) =>
+		requestWithReason<EnhancedTracingSetting>('/api/enhanced-tracing', {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ enabled }),
+		}),
+	clearEnhancedTracing: () => requestWithReason<EnhancedTracingSetting>('/api/enhanced-tracing', { method: 'DELETE' }),
 	getLogLevels: () => request<LogLevels>('/api/log-levels'),
 	setLogLevel: (service: LogService, level: LogLevelName) =>
 		requestWithReason<LogLevelSaveResult>(`/api/log-levels/${service}`, {

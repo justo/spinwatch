@@ -14,6 +14,8 @@ import { keysRoutes } from './keys';
 import { systemRoutes } from './system';
 import { controlRoutes } from './control';
 import { logsRoutes } from './logs';
+import { EnhancedTracingSync } from '../../enhancedTracing';
+import { enhancedTracingRoutes } from './enhancedTracing';
 import { debugRoutes } from './debug';
 import { streamRoutes } from './stream';
 import { alertsRoutes } from './alerts';
@@ -44,6 +46,7 @@ export function apiRoutes(
 	onDatabaseReplaced?: () => void,
 	// The poller's effective interval; absent, readers fall back to the stored setting.
 	pollIntervalSeconds?: () => number,
+	enhancedTracing = new EnhancedTracingSync(db, probe),
 ) {
 	const app = new Hono();
 
@@ -60,6 +63,7 @@ export function apiRoutes(
 	app.route('/', systemRoutes(db));
 	app.route('/', controlRoutes(db, probe));
 	app.route('/', logsRoutes(db, probe));
+	app.route('/', enhancedTracingRoutes(enhancedTracing));
 	app.route('/', debugRoutes(db));
 	app.route('/', streamRoutes(stream, auth));
 	app.route('/', alertsRoutes(db, stream));

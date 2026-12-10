@@ -335,6 +335,14 @@ paths:
           required: true
           description: End in Unix milliseconds, at or after from.
           schema: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        - name: writer_from
+          in: query
+          description: Optional start for TXG writer rows only. Supply both writer bounds together.
+          schema: { type: integer, minimum: 0, maximum: 9007199254740991 }
+        - name: writer_to
+          in: query
+          description: Optional end for TXG writer rows only, at or after writer_from.
+          schema: { type: integer, minimum: 0, maximum: 9007199254740991 }
       responses:
         "200":
           $ref: "#/components/responses/IOCaptureFeed"
@@ -354,7 +362,7 @@ paths:
           in: query
           description: >-
             Pass the previous response's next_seq. Omit or pass 0 to read
-            all retained rows. A cursor outside the current probe's range
+            all retained rows. A cursor outside the current probe's baseline retention range
             also resumes from the retained rows.
           schema: { type: integer, minimum: 0, maximum: 9007199254740991, default: 0 }
       responses:
@@ -945,6 +953,25 @@ paths:
                       attribution reads the journal). Install it on the host
         "401":
           $ref: "#/components/responses/Unauthorized"
+
+  /enhanced-tracing:
+    post:
+      operationId: setEnhancedTracing
+      summary: Request runtime TXG writer capture
+      parameters:
+        - name: enabled
+          in: query
+          required: true
+          schema: { type: boolean }
+      responses:
+        "204":
+          description: Request accepted. GET /info reports effective state.
+        "400":
+          description: Missing or invalid enabled parameter.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: This probe does not expose runtime tracing control.
 
   /loglevel:
     post:
@@ -1687,29 +1714,38 @@ components:
             $ref: "#/components/schemas/IOCaptureRow"
         next_seq:
           type: integer
-          description: Opaque cursor for the latest buffered row.
+          description: Opaque cursor shared by baseline and TXG writer rows.
         cursor_reset:
           type: boolean
-          description: Present on a drain when the requested cursor fell outside retained coverage.
+          description: Present on a drain when the requested cursor fell outside retained baseline coverage.
         dropped:
           type: integer
           description: Cumulative known kernel-stream drops and buffer capacity evictions.
         from_ms:
           type: integer
           description: >-
-            Start of retained coverage in Unix milliseconds, or 0 before
-            coverage is established. Retention age and row or gap capacity can advance it.
+            Start of retained baseline coverage in Unix milliseconds, or 0 before
+            coverage is established. Retention age and baseline row or gap capacity can advance it.
         through_ms:
           type: integer
           description: >-
             Last fully drained wall-clock millisecond common to activity, read
             misses and TXG syncs, or 0 before coverage is established. Retained
             rows can be newer than this point. Fallback stops advancing it.
+        writers_settled_ms:
+          type: integer
+          description: >-
+            Present while TXG writer capture runs. Writer rows are complete, outside
+            writer gaps, for TXGs whose sync started at or before this millisecond.
+            A writer row arrives when its call returns, which can be after the sync starts.
         gaps:
           type: array
           description: >-
             Inclusive Unix millisecond intervals with incomplete capture. Intervals for
             different scopes can overlap. A gap with no stream applies to all streams.
+            Evicted writer rows and forgotten writer gaps are reported on the writer stream.
+            A writer loss gap starts at the previous writers_settled_ms, where any call it
+            could have dropped started.
           items:
             type: object
             required: [from_ms, to_ms]
@@ -1719,7 +1755,14 @@ components:
               stream:
                 type: string
                 enum: [activity, disk_reads, txg_syncs, execs, txg_writers, bytes]
-                description: Stream affected by drops or a drain error. Omitted for collector-wide gaps.
+                description: Affected stream. Omitted for collector-wide gaps.
+              pool:
+                type: string
+                description: Affected pool. Omitted when the gap applies to all pools.
+              reason:
+                type: string
+                enum: [inactive]
+                description: Writer capture was off, unavailable, or calibrating during an inactive gap. A gap without a reason indicates possible data loss.
 
     IOCaptureRow:
       type: object
@@ -1762,8 +1805,21 @@ components:
           type: array
           items: { type: string }
         dev_check: { type: string, enum: [pending, confirmed, failed] }
-        txg_writers: { type: boolean, description: Whether the optional TXG writer unit is active. }
-        txg_writer_reason: { type: string }
+
+    EnhancedTracing:
+      type: object
+      required: [requested, state, since_ms]
+      properties:
+        requested: { type: boolean }
+        state:
+          type: string
+          enum: ["off", "on", unsupported, failed, partial]
+          description: Partial means hooks are attached and verification is pending.
+        since_ms:
+          type: integer
+          format: int64
+          description: When the effective state last changed, in Unix milliseconds.
+        reason: { type: string }
 
     Drive:
       type: object
@@ -2189,6 +2245,10 @@ components:
           format: int64
           description: Transaction group number.
           example: 3680301
+        birth_ms:
+          type: integer
+          format: int64
+          description: On outcome samples, when the TXG opened in Unix milliseconds, if the clocks were readable.
         ndirty:
           type: integer
           format: int64
@@ -2339,6 +2399,8 @@ components:
                 type: boolean
         capture:
           $ref: "#/components/schemas/CaptureStatus"
+        enhanced_tracing:
+          $ref: "#/components/schemas/EnhancedTracing"
         power_poll:
           description: The drive power command used per poll.
           type: string

@@ -12,10 +12,12 @@ const committed = "C"
 
 type txgRow struct {
 	Txg      uint64
+	BirthNS  uint64
 	State    string
 	Ndirty   uint64
 	Nwritten uint64
 	Birth    uint64
+	BirthMS  int64 // wall-clock birth, filled by the sensor when the clocks are readable
 	// Complete is a row with exactly the header's columns and every needed one
 	// parsed. Only a complete row may prove a txg idle, since a missing nwritten reads as 0.
 	Complete bool
