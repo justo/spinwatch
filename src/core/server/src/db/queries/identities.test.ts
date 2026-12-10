@@ -400,3 +400,53 @@ describe('process groups (#573)', () => {
 		expect(getIdentityDetail(db, ia)!.groupSize).toBe(2);
 	});
 });
+
+describe('capture provenance', () => {
+	function seeded() {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		const legacy = fields({ rawProcess: 'rsync', process: 'rsync', commandLine: 'rsync -a', knownCause: 'rsync' });
+		const fresh = fields({ ...legacy, parentProcess: '', userId: null, runtime: '' });
+		const wake = (identity: IdentityFields, source: 'file' | 'disk_read') => ({
+			process_name: 'rsync',
+			read_count: 1,
+			write_count: 0,
+			first_event_at: NOW - 101,
+			last_event_at: NOW - 101,
+			confidence: 'high' as const,
+			pool: 'tank',
+			source,
+			identity,
+		});
+		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 100, attributions: [wake(legacy, 'file')] });
+		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 50, attributions: [wake(fresh, 'disk_read')] });
+		const ids = {
+			legacy: upsertIdentity(db, legacy, NOW),
+			fresh: upsertIdentity(db, fresh, NOW),
+			activityOnly: upsertIdentity(db, fields({ rawProcess: 'restic', process: 'restic', userId: null }), NOW),
+			none: upsertIdentity(db, fields({ rawProcess: 'idle', process: 'idle' }), NOW),
+		};
+		attachSession(db, ids.activityOnly, { capture_kind: 'ebpf_activity' });
+		return { db, ids };
+	}
+
+	test('each identity says which capture recorded it', () => {
+		const { db, ids } = seeded();
+		expect(getIdentityDetail(db, ids.legacy)!.captured_by).toEqual(['file_events']);
+		expect(getIdentityDetail(db, ids.fresh)!.captured_by).toEqual(['ebpf']);
+		expect(getIdentityDetail(db, ids.activityOnly)!.captured_by).toEqual(['ebpf']);
+		expect(getIdentityDetail(db, ids.none)!.captured_by).toEqual([]);
+	});
+
+	test('one program seen by both backends groups under one name with labelled members', () => {
+		const { db, ids } = seeded();
+		const members = getProcessGroupDetail(db, 'rsync')!.members;
+		const byId = new Map(members.map(m => [m.id, m.captured_by]));
+		expect(byId).toEqual(
+			new Map([
+				[ids.legacy, ['file_events' as const]],
+				[ids.fresh, ['ebpf' as const]],
+			]),
+		);
+	});
+});

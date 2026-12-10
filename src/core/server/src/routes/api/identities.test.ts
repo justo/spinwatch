@@ -124,3 +124,16 @@ describe('GET /process-groups (#573)', () => {
 		expect(res.status).toBe(200);
 	});
 });
+
+describe('capture provenance', () => {
+	test('an identity and each group member say which capture recorded them', async () => {
+		const a = app();
+		const id = identity(a.db);
+		event(a.db, id, T);
+
+		const detail = (await (await get(a, `/identities/${id}`)).json()) as { captured_by: string[] };
+		expect(detail.captured_by).toEqual(['file_events']);
+		const group = (await (await get(a, '/process-groups/restic')).json()) as { members: { captured_by: string[] }[] };
+		expect(group.members.map(m => m.captured_by)).toEqual([['file_events']]);
+	});
+});

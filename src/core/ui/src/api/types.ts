@@ -539,10 +539,13 @@ export type ProcessGroupItem = {
 	programs: { id: string; label: string }[];
 };
 
+export type CaptureBackend = 'file_events' | 'ebpf';
+
 export type ProcessGroupMember = IdentityListItem & {
 	command_line: string;
 	user_id: number | null;
 	cgroup_path: string;
+	captured_by?: CaptureBackend[];
 };
 
 export type ProcessGroupDetail = {
@@ -618,6 +621,8 @@ export type IdentityDetail = {
 	stale_cause: string | null;
 	// Identities listed under this one's name, itself included (#573).
 	group_size?: number;
+	// Which captures recorded it, from retained evidence.
+	captured_by?: CaptureBackend[];
 	audit: IdentityAuditEntry[];
 	activity: IdentityActivity;
 };

@@ -327,6 +327,9 @@ export type IoCaptureProcess = {
 	cgroup_path?: string;
 	container_id?: string;
 	container?: string;
+	container_image?: string;
+	compose_project?: string;
+	compose_service?: string;
 	cmdline?: string;
 	kernel_thread?: boolean;
 };

@@ -13,7 +13,7 @@ import (
 
 type InstanceAttributor interface {
 	ReadInstance(pid int, startTicks uint64, comm string, cgroupID uint64, command, container bool) attribution.InstanceMetadata
-	ContainerName(id string) string
+	Container(id string) attribution.ContainerInfo
 	ContainerCgroups() map[uint64]attribution.ContainerCgroup
 }
 
@@ -38,8 +38,9 @@ type commandInfo struct {
 }
 
 type containerInfo struct {
-	id, name, path string
-	retryAt        time.Time
+	id, path string
+	app      attribution.ContainerInfo
+	retryAt  time.Time
 }
 
 type procRetry struct {
@@ -206,15 +207,16 @@ func (p *processCache) setGroup(proc *Process, group *containerInfo, now time.Ti
 	}
 	proc.CgroupPath = group.path
 	proc.ContainerID = group.id
-	proc.Container = p.containerName(group, now)
+	app := p.containerApp(group, now)
+	proc.Container, proc.ContainerImage, proc.ComposeProject, proc.ComposeService = app.Name, app.Image, app.Project, app.Service
 }
 
-func (p *processCache) containerName(group *containerInfo, now time.Time) string {
-	if group.id != "" && group.name == "" && !now.Before(group.retryAt) {
-		group.name = p.attributor.ContainerName(group.id)
+func (p *processCache) containerApp(group *containerInfo, now time.Time) attribution.ContainerInfo {
+	if group.id != "" && group.app.Name == "" && !now.Before(group.retryAt) {
+		group.app = p.attributor.Container(group.id)
 		group.retryAt = now.Add(identityRetry)
 	}
-	return group.name
+	return group.app
 }
 
 func (c *commandInfo) commandAt(first, last time.Time, comm string) (string, time.Time, bool) {

@@ -5,6 +5,7 @@ import { api, type CauseDetail, type IdentityEvent, type ProcessGroupMember } fr
 import { Card } from '../components/ui/Card';
 import { useTimeFormat } from '../hooks/useTimeFormat';
 import {
+	captureLabel,
 	DurationCell,
 	Facts,
 	EventTableWrap,
@@ -265,6 +266,7 @@ function Members({ members, hour12 }: { members: ProcessGroupMember[]; hour12: b
 					<th>Command line</th>
 					<th>User</th>
 					<th>App</th>
+					<th>Capture</th>
 					<th>Wakes</th>
 					<th>Events</th>
 					<th>Last seen</th>
@@ -285,6 +287,7 @@ function Members({ members, hour12 }: { members: ProcessGroupMember[]; hour12: b
 							{m.user_id ?? '—'}
 						</td>
 						<td data-label="App">{appOf(m) ?? '—'}</td>
+						<td data-label="Capture">{captureLabel(m.captured_by) ?? '—'}</td>
 						<td className="sw-mono" data-label="Wakes">
 							{m.wakes.toLocaleString()}
 						</td>
