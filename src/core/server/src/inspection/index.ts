@@ -501,13 +501,17 @@ function poolAwakeIo(ctx: Ctx, pool: string): InspectionCheck {
 		});
 	}
 	const identities = observedPoolIo(ctx.db, pool, window).slice(0, 6);
+	const caveat =
+		writers < reads
+			? ' Writers were not captured for all of it, so a writer keeping the pool awake may be missing.'
+			: '';
 	return check({
 		...base,
 		verdict: identities.length > 0 ? 'info' : 'unknown',
 		summary:
-			identities.length > 0
+			(identities.length > 0
 				? 'Seconds with a named read miss or a verified writer’s flush while the pool was awake. The I/O that woke it is wake evidence, not counted here.'
-				: 'No named read misses or verified writer flushes while the pool was awake in the captured time.',
+				: 'No named read misses or verified writer flushes while the pool was awake in the captured time.') + caveat,
 		facts: [
 			...facts,
 			...identities.map(({ name, isContainer, seconds }) => ({

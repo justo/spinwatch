@@ -3,6 +3,7 @@ package iocapture
 import (
 	"cmp"
 	"slices"
+	"sort"
 	"sync"
 	"time"
 
@@ -39,16 +40,19 @@ type Gap struct {
 	FromMS int64       `json:"from_ms"`
 	ToMS   int64       `json:"to_ms"`
 	Stream ebpf.Stream `json:"stream,omitempty"`
+	Pool   string      `json:"pool,omitempty"`
+	Reason string      `json:"reason,omitempty"`
 }
 
 type Feed struct {
-	Rows        []Row  `json:"rows"`
-	NextSeq     uint64 `json:"next_seq"`
-	CursorReset bool   `json:"cursor_reset,omitempty"`
-	Dropped     uint64 `json:"dropped"`
-	FromMS      int64  `json:"from_ms"`
-	ThroughMS   int64  `json:"through_ms"`
-	Gaps        []Gap  `json:"gaps"`
+	Rows             []Row  `json:"rows"`
+	NextSeq          uint64 `json:"next_seq"`
+	CursorReset      bool   `json:"cursor_reset,omitempty"`
+	Dropped          uint64 `json:"dropped"`
+	FromMS           int64  `json:"from_ms"`
+	ThroughMS        int64  `json:"through_ms"`
+	WritersSettledMS int64  `json:"writers_settled_ms,omitempty"`
+	Gaps             []Gap  `json:"gaps"`
 }
 
 const (
@@ -57,19 +61,48 @@ const (
 	gapCapacity  = 1024
 )
 
+type sequencedRow struct {
+	row Row
+	seq uint64
+}
+
+type feedRows struct {
+	rows         []sequencedRow
+	first, count int
+}
+
+func (r *feedRows) at(i int) sequencedRow {
+	return r.rows[(r.first+i)%len(r.rows)]
+}
+
+func (r *feedRows) removeOldest() sequencedRow {
+	old := r.rows[r.first]
+	r.rows[r.first] = sequencedRow{}
+	r.first = (r.first + 1) % len(r.rows)
+	r.count--
+	return old
+}
+
+func (r *feedRows) append(row sequencedRow) {
+	r.rows[(r.first+r.count)%len(r.rows)] = row
+	r.count++
+}
+
 type feedBuffer struct {
-	mu            sync.RWMutex
-	rows          []Row
-	first, count  int
-	next          uint64
-	dropped       uint64
-	from, through int64
-	gaps          []Gap
+	mu                sync.RWMutex
+	baseline, writers feedRows
+	next, cursorFloor uint64
+	dropped           uint64
+	from, through     int64
+	gaps, writerGaps  []Gap
+	writerGapThrough  int64
+	writersSettled    int64
 }
 
 func newFeed(capacity int, now time.Time) *feedBuffer {
 	// A fresh process starts beyond its predecessor's usual cursor range, still within JS integer precision.
-	return &feedBuffer{rows: make([]Row, capacity), next: uint64(now.UnixMicro())}
+	seed := uint64(now.UnixMicro())
+	return &feedBuffer{baseline: feedRows{rows: make([]sequencedRow, capacity)}, next: seed, cursorFloor: seed}
 }
 
 func (b *feedBuffer) record(rows []Row, from, through, cutoff int64, gaps []Gap, dropped uint64, reset bool) {
@@ -77,11 +110,14 @@ func (b *feedBuffer) record(rows []Row, from, through, cutoff int64, gaps []Gap,
 	defer b.mu.Unlock()
 
 	if reset {
-		clear(b.rows)
-		b.dropped += uint64(b.count)
-		b.first, b.count = 0, 0
-		b.from, b.through, b.gaps = 0, 0, nil
+		b.dropped += uint64(b.baseline.count + b.writers.count)
+		for _, r := range []*feedRows{&b.baseline, &b.writers} {
+			clear(r.rows)
+			r.first, r.count = 0, 0
+		}
+		b.from, b.through, b.gaps, b.writerGaps, b.writerGapThrough, b.writersSettled = 0, 0, nil, nil, 0, 0
 		b.next++
+		b.cursorFloor = b.next
 	}
 	if b.from == 0 {
 		b.from = from
@@ -89,64 +125,100 @@ func (b *feedBuffer) record(rows []Row, from, through, cutoff int64, gaps []Gap,
 	b.through = max(b.through, through)
 	b.dropped += dropped
 	b.from = max(b.from, cutoff)
-	for b.count > 0 && b.rows[b.first].LastMS < cutoff {
-		b.removeOldest()
+	for b.baseline.count > 0 && b.baseline.at(0).row.LastMS < cutoff {
+		b.cursorFloor = b.baseline.removeOldest().seq
+	}
+	for b.writers.count > 0 && b.writers.at(0).row.LastMS < cutoff {
+		b.writers.removeOldest()
 	}
 	for _, row := range rows {
 		if row.LastMS < cutoff {
 			continue
 		}
-		if b.count == len(b.rows) {
-			b.from = max(b.from, b.rows[b.first].LastMS+1)
-			b.removeOldest()
+		r := &b.baseline
+		if row.Kind == "txg_writer" {
+			r = &b.writers
+			if r.rows == nil {
+				r.rows = make([]sequencedRow, len(b.baseline.rows))
+			}
+		}
+		if r.count == len(r.rows) {
+			evicted := r.removeOldest()
+			if r == &b.writers {
+				// Every older writer row went with it, whatever TXG it was for.
+				b.writerGapThrough = max(b.writerGapThrough, evicted.row.LastMS)
+			} else {
+				b.from = max(b.from, evicted.row.LastMS+1)
+				b.cursorFloor = evicted.seq
+			}
 			b.dropped++
 		}
-		b.rows[(b.first+b.count)%len(b.rows)] = row
-		b.count++
 		b.next++
+		r.append(sequencedRow{row: row, seq: b.next})
 	}
 
-	b.gaps = append(b.gaps, gaps...)
-	slices.SortFunc(b.gaps, func(a, b Gap) int {
-		if order := cmp.Compare(a.FromMS, b.FromMS); order != 0 {
-			return order
+	for _, gap := range gaps {
+		if gap.Stream == ebpf.StreamTxgWriters {
+			b.writerGaps = append(b.writerGaps, gap)
+		} else {
+			b.gaps = append(b.gaps, gap)
 		}
-		return cmp.Compare(a.Stream, b.Stream)
-	})
-	merged := b.gaps[:0]
-	lastByStream := map[ebpf.Stream]int{}
-	for _, gap := range b.gaps {
-		if gap.ToMS < b.from {
+	}
+	b.gaps, b.from = retainGaps(b.gaps, b.from)
+	// Forgotten writer gaps become one conservative writer-only interval.
+	writerFrom := max(b.from, b.writerGapThrough+1)
+	b.writerGaps, writerFrom = retainGaps(b.writerGaps, writerFrom)
+	b.writerGapThrough = writerFrom - 1
+}
+
+// settleWriters publishes the probe's writer watermark. Call it after the rows it covers are recorded.
+func (b *feedBuffer) settleWriters(ms int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.writersSettled = ms
+}
+
+func compareGaps(a, b Gap) int {
+	return cmp.Or(cmp.Compare(a.FromMS, b.FromMS), cmp.Compare(a.Stream, b.Stream),
+		cmp.Compare(a.Reason, b.Reason), cmp.Compare(a.Pool, b.Pool))
+}
+
+func retainGaps(gaps []Gap, from int64) ([]Gap, int64) {
+	slices.SortFunc(gaps, compareGaps)
+	merged := gaps[:0]
+	type gapKind struct {
+		stream ebpf.Stream
+		reason string
+		pool   string
+	}
+	lastByKind := map[gapKind]int{}
+	for _, gap := range gaps {
+		if gap.ToMS < from {
 			continue
 		}
-		if last, ok := lastByStream[gap.Stream]; ok && gap.FromMS <= merged[last].ToMS+1 {
+		kind := gapKind{gap.Stream, gap.Reason, gap.Pool}
+		if last, ok := lastByKind[kind]; ok && gap.FromMS <= merged[last].ToMS+1 {
 			merged[last].ToMS = max(merged[last].ToMS, gap.ToMS)
 		} else {
-			lastByStream[gap.Stream] = len(merged)
+			lastByKind[kind] = len(merged)
 			merged = append(merged, gap)
 		}
 	}
 	if excess := len(merged) - gapCapacity; excess > 0 {
-		// Forget the gaps that end first, not those that start first: a long gap on one stream
-		// would otherwise move the boundary to its end and discard nearly all coverage.
+		// Expire by end time so a long overlapping gap cannot remove newer history.
 		ends := make([]int64, len(merged))
 		for i, gap := range merged {
 			ends[i] = gap.ToMS
 		}
 		slices.Sort(ends)
-		b.from = max(b.from, ends[excess-1]+1)
-		merged = slices.DeleteFunc(merged, func(gap Gap) bool { return gap.ToMS < b.from })
+		from = max(from, ends[excess-1]+1)
+		merged = slices.DeleteFunc(merged, func(gap Gap) bool { return gap.ToMS < from })
 	}
-	b.gaps = merged
+	clear(gaps[len(merged):])
+	return merged, from
 }
 
-func (b *feedBuffer) removeOldest() {
-	b.rows[b.first] = Row{}
-	b.first = (b.first + 1) % len(b.rows)
-	b.count--
-}
-
-func (b *feedBuffer) read(since uint64, bounds *Gap, cutoff int64, excluded map[string]bool) Feed {
+func (b *feedBuffer) read(since uint64, bounds *Gap, cutoff int64, excluded map[string]bool, writerBounds ...Gap) Feed {
 	out := Feed{Rows: []Row{}, Gaps: []Gap{}}
 	if b == nil {
 		return out
@@ -154,30 +226,49 @@ func (b *feedBuffer) read(since uint64, bounds *Gap, cutoff int64, excluded map[
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 
-	out.NextSeq, out.Dropped = b.next, b.dropped
+	out.NextSeq, out.Dropped, out.WritersSettledMS = b.next, b.dropped, b.writersSettled
 	from := max(b.from, cutoff)
 	if b.from > 0 && from <= b.through {
 		out.FromMS, out.ThroughMS = from, b.through
 	}
 	for _, gap := range b.gaps {
-		if gap.ToMS >= from {
+		if gap.ToMS >= from && !excluded[gap.Pool] {
 			gap.FromMS = max(gap.FromMS, from)
 			out.Gaps = append(out.Gaps, gap)
 		}
 	}
-	// Row sequences are implicit: the retained rows are a contiguous suffix.
-	precedingSeq := b.next - uint64(b.count)
-	offset := 0
-	if bounds == nil && since != 0 && (since < precedingSeq || since > b.next) {
+	if b.writerGapThrough > 0 && b.writerGapThrough >= from {
+		out.Gaps = append(out.Gaps, Gap{FromMS: from, ToMS: b.writerGapThrough, Stream: ebpf.StreamTxgWriters})
+	}
+	writerFrom := max(from, b.writerGapThrough+1)
+	for _, gap := range b.writerGaps {
+		if gap.ToMS >= writerFrom && !excluded[gap.Pool] {
+			gap.FromMS = max(gap.FromMS, writerFrom)
+			out.Gaps = append(out.Gaps, gap)
+		}
+	}
+	slices.SortFunc(out.Gaps, compareGaps)
+
+	if bounds == nil && since != 0 && (since < b.cursorFloor || since > b.next) {
 		out.CursorReset = true
-		since = precedingSeq
+		since = 0
 	}
-	if bounds == nil && since > precedingSeq {
-		offset = int(since - precedingSeq)
-	}
-	for i := offset; i < b.count; i++ {
-		row := b.rows[(b.first+i)%len(b.rows)]
-		if excluded[row.Pool] || row.LastMS < cutoff || bounds != nil && (row.LastMS < bounds.FromMS || row.FirstMS > bounds.ToMS) {
+	i := sort.Search(b.baseline.count, func(i int) bool { return b.baseline.at(i).seq > since })
+	j := sort.Search(b.writers.count, func(j int) bool { return b.writers.at(j).seq > since })
+	for i < b.baseline.count || j < b.writers.count {
+		window := bounds
+		var row Row
+		if j == b.writers.count || i < b.baseline.count && b.baseline.at(i).seq < b.writers.at(j).seq {
+			row = b.baseline.at(i).row
+			i++
+		} else {
+			row = b.writers.at(j).row
+			j++
+			if len(writerBounds) > 0 {
+				window = &writerBounds[0]
+			}
+		}
+		if excluded[row.Pool] || row.LastMS < cutoff || window != nil && (row.LastMS < window.FromMS || row.FirstMS > window.ToMS) {
 			continue
 		}
 		out.Rows = append(out.Rows, row)

@@ -70,6 +70,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.ioCapture != nil {
 		body["capture"] = ioStatus
+		body["enhanced_tracing"] = ioStatus.Enhanced
 	}
 	// Core replays its stored level whenever this differs (#400), so a restart
 	// that came back on LOG_LEVEL is corrected on the next tick.

@@ -393,14 +393,18 @@ export function finishWakeAttribution(
 	wokenAt: number,
 	status: WakeAttributionStatus,
 	attrs: WakeAttribution[],
+	expectedStatus: 'unavailable' | 'confirmed' = 'unavailable',
 ): boolean {
 	return db.transaction(() => {
 		const updated = db
-			.prepare(
-				"UPDATE wake_events SET attribution_status = ? WHERE id = ? AND woken_at = ? AND attribution_status = 'unavailable'",
-			)
-			.run(status, wakeEventId, wokenAt);
+			.prepare('UPDATE wake_events SET attribution_status = ? WHERE id = ? AND woken_at = ? AND attribution_status = ?')
+			.run(status, wakeEventId, wokenAt, expectedStatus);
 		if (updated.changes === 0) return false;
+		if (expectedStatus === 'confirmed') {
+			db.prepare(
+				"DELETE FROM wake_attributions WHERE wake_event_id = ? AND source IN ('disk_read', 'txg', 'txg_writer')",
+			).run(wakeEventId);
+		}
 		insertWakeAttributions(db, wakeEventId, wokenAt, attrs);
 		return true;
 	})();

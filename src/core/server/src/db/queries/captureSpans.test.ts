@@ -31,7 +31,7 @@ test('contiguous drains extend each pool’s span and interruptions leave holes'
 
 test('a writer-only gap leaves read and activity coverage in place', () => {
 	const db = openMemoryDb();
-	const inactive = { from_ms: 100 * S, to_ms: 120 * S, stream: 'txg_writers', reason: 'inactive' };
+	const inactive = { from_ms: 100 * S, to_ms: 120 * S, stream: 'txg_writers', reason: 'inactive' as const };
 	recordCaptureDrain(db, ['tank'], 100, 120, [inactive]);
 	const coverage = captureCoverage(db, 'tank', window);
 	expect(coverage.writers).toEqual([]);

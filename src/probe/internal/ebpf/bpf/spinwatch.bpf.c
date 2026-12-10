@@ -29,7 +29,6 @@ char LICENSE[] SEC("license") = "GPL";
  * loaded and attached only when the unit is on.
  */
 const volatile bool count_bytes = false;
-const volatile bool count_txg_writers = false;
 
 /* Record shapes. bpf2go generates their Go twins; no implicit padding anywhere. */
 
@@ -161,6 +160,7 @@ struct zpl_call {
 	__u64 first_txg;
 	__u32 txg_span; /* highest recorded offset + 1; zero until the first commit */
 	__u32 txg_overflow;
+	__u32 writer_generation;
 	__u32 txg_commits[CALL_TXG_WINDOW]; /* zero for every TXG the call skipped */
 };
 
@@ -274,6 +274,21 @@ struct {
 	__type(value, __u32);
 } dev_sample SEC(".maps");
 
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(map_flags, BPF_F_RDONLY_PROG);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, __u32);
+} writer_control SEC(".maps");
+
+static __always_inline __u32 writer_generation(void)
+{
+	__u32 slot = 0;
+	__u32 *generation = bpf_map_lookup_elem(&writer_control, &slot);
+	return generation ? *generation : 0;
+}
+
 static __always_inline void bump(void *counters, __u32 index)
 {
 	__u64 *n = bpf_map_lookup_elem(counters, &index);
@@ -368,20 +383,6 @@ static __always_inline __u32 watched_pool(const void *spa)
 	return pool_id ? *pool_id : 0;
 }
 
-/* Whether an entry hook's calls go in the stash: only hooks whose return is probed, and only while a unit needs them. */
-static __always_inline bool stashes(enum hook hook)
-{
-	switch (hook) {
-	case HOOK_READ:
-	case HOOK_WRITE:
-		return count_bytes || count_txg_writers;
-	case HOOK_MMAP_WRITE:
-		return false; /* no return probe; it can also fault inside another ZPL call */
-	default:
-		return count_txg_writers;
-	}
-}
-
 static __always_inline enum drop unpaired(__u32 hook)
 {
 	return hook == HOOK_READ || hook == HOOK_WRITE ? DROP_RW_CALL_UNPAIRED : DROP_META_CALL_UNPAIRED;
@@ -394,14 +395,16 @@ static __always_inline enum drop unpaired(__u32 hook)
  */
 static __always_inline void open_call(enum hook hook, __u32 dataset_id)
 {
-	__u32 tid = current_tid();
-	struct zpl_call *stale;
-
-	if (!stashes(hook))
+	if (hook == HOOK_MMAP_WRITE)
 		return;
-	stale = bpf_map_lookup_elem(&zpl_calls, &tid);
+	__u32 generation = writer_generation();
+	if (!generation && !(count_bytes && (hook == HOOK_READ || hook == HOOK_WRITE)))
+		return;
+	__u32 tid = current_tid();
+	struct zpl_call *stale = bpf_map_lookup_elem(&zpl_calls, &tid);
 	if (stale) {
-		bump(&drops, unpaired(stale->hook));
+		if (count_bytes || stale->writer_generation == generation)
+			bump(&drops, unpaired(stale->hook));
 		if (!dataset_id)
 			bpf_map_delete_elem(&zpl_calls, &tid);
 	}
@@ -412,6 +415,7 @@ static __always_inline void open_call(enum hook hook, __u32 dataset_id)
 		.start_ns = bpf_ktime_get_ns(),
 		.dataset_id = dataset_id,
 		.hook = hook,
+		.writer_generation = generation,
 	};
 	if (bpf_map_update_elem(&zpl_calls, &tid, &fresh, BPF_ANY))
 		bump(&drops, unpaired(hook));
@@ -720,10 +724,13 @@ int BPF_KPROBE(dmu_tx_commit, const void *tx)
 	__u32 tid = current_tid();
 	struct zpl_call *call;
 	__u64 txg = 0;
+	__u32 generation = writer_generation();
 
+	if (!generation)
+		return 0;
 	bump(&hook_calls, HOOK_TX_COMMIT);
 	call = bpf_map_lookup_elem(&zpl_calls, &tid);
-	if (!call)
+	if (!call || call->writer_generation != generation)
 		return 0;
 	if (bpf_probe_read_kernel(&txg, sizeof(txg), tx + DMU_TX_TXG_OFFSET))
 		return 0;
@@ -747,13 +754,16 @@ static __always_inline int close_call(enum hook entry_hook, enum hook return_hoo
 	struct zpl_call *open, call;
 	__u32 tid = current_tid(), dataset_id;
 	void *buffer;
+	__u32 generation = writer_generation();
 
+	if (!generation && !count_bytes)
+		return 0;
 	bump(&hook_calls, return_hook);
 	open = bpf_map_lookup_elem(&zpl_calls, &tid);
 	if (!open || open->hook != entry_hook)
 		return 0;
 	dataset_id = open->dataset_id;
-	if (ok && count_txg_writers && open->txg_span)
+	if (ok && generation && open->writer_generation == generation && open->txg_span)
 		call = *open;
 	else
 		call.txg_span = 0;

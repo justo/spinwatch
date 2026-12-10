@@ -521,6 +521,26 @@ describe('buildSleepInspection', () => {
 		]);
 	});
 
+	test('with writer tracing off, writer capture reads 0 s and the row says writers may be missing', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		for (let t = NOW - 12 * H; t < NOW; t += 10) {
+			const inactive = {
+				from_ms: t * 1000 + 1,
+				to_ms: (t + 10) * 1000,
+				stream: 'txg_writers',
+				reason: 'inactive' as const,
+			};
+			recordCaptureDrain(db, ['tank'], t, t + 10, [inactive]);
+		}
+		const awake = find(buildSleepInspection(db, NOW).pools[0]!.checks, 'io_awake');
+		expect(awake.facts).toEqual([
+			{ label: 'Read-miss capture', value: '12 h of 12 h' },
+			{ label: 'Writer capture', value: expect.stringMatching(/^0 .* of 12 h$/) },
+		]);
+		expect(awake.summary).toContain('a writer keeping the pool awake may be missing');
+	});
+
 	test('pool_appdata placement alerts sit on the placement row, not the busy row', () => {
 		const db = setup();
 		member(db, '/dev/sda', 'tank');

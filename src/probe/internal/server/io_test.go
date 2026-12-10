@@ -42,3 +42,25 @@ func TestIOFeedEndpointsRejectInvalidBoundsAndCursor(t *testing.T) {
 		}
 	}
 }
+
+func TestEnhancedTracingRouteReportsRequestedAndEffectiveSeparately(t *testing.T) {
+	opts := defaultOpts()
+	opts.IOCapture = iocapture.New(iocapture.Config{})
+	h := buildServer(opts).Handler()
+	if w := doPost(t, h, "/enhanced-tracing?enabled=true"); w.Code != http.StatusNoContent {
+		t.Fatalf("request status = %d", w.Code)
+	}
+	var info struct {
+		Enhanced iocapture.EnhancedTracing `json:"enhanced_tracing"`
+	}
+	mustDecodeJSON(t, doGet(t, h, "/info"), &info)
+	if !info.Enhanced.Requested || info.Enhanced.State != "unsupported" || info.Enhanced.SinceMS <= 0 {
+		t.Fatalf("enhanced tracing info = %+v", info.Enhanced)
+	}
+	if w := doPost(t, h, "/enhanced-tracing?enabled=1"); w.Code != http.StatusBadRequest {
+		t.Fatalf("invalid request status = %d", w.Code)
+	}
+	if w := doPost(t, buildServer(defaultOpts()).Handler(), "/enhanced-tracing?enabled=true"); w.Code != http.StatusNotFound {
+		t.Fatalf("missing collector status = %d", w.Code)
+	}
+}

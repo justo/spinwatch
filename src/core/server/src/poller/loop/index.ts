@@ -69,6 +69,7 @@ import { CompatTracker } from './compat';
 import { PlatformCredentialSync } from './platform';
 import { RemedyStatusSync } from './remedy-status';
 import { ProbeLogLevelSync } from './logLevel';
+import { EnhancedTracingSync } from '../../enhancedTracing';
 import { errString, failureLatch, log as defaultLogger, type Logger } from '../../log';
 import { createPoolStateWatch } from './poolStateWatch';
 import {
@@ -98,6 +99,9 @@ export const probeNotReady = (e: unknown): boolean =>
 
 // Retention is measured in days, so a finer cadence would only add churn.
 const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1_000;
+const WRITER_LOOKBACK_MS = 300_000;
+// The probe counts a call still open after 10 minutes as lost, so writers settle or gap by then.
+const WRITER_SETTLE_MS = 15 * 60_000;
 
 // A wake transition collected during a tick, before grouping. `pool` is carried
 // so the group can attribute once (attribution is pool-scoped) and record the
@@ -110,12 +114,14 @@ type PendingCaptureWake = {
 	members: WakeMember[];
 	bracket: PowerBracket;
 	mixedVdevs: boolean;
+	flushes?: string[];
 };
 
 export type PollerOptions = {
 	db: Database;
 	stream: EventStream;
 	probe: ProbeClient;
+	enhancedTracing?: EnhancedTracingSync;
 	// POLL_INTERVAL_SECONDS env override; 0/undef = use DB config.
 	intervalOverrideSeconds?: number;
 	log?: Logger;
@@ -144,6 +150,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const compat = new CompatTracker(db, probe, log, ac.signal);
 	const platform = new PlatformCredentialSync(db, probe, log, ac.signal);
 	const probeLogLevel = new ProbeLogLevelSync(db, probe, log, ac.signal);
+	const enhancedTracing = opts.enhancedTracing ?? new EnhancedTracingSync(db, probe, log);
 	const remedyStatus = new RemedyStatusSync(db, probe, log, ac.signal);
 	// Consecutive-failure counters for the probe's attribution endpoints,
 	// stamped to config for the attribution_failing rule (#124).
@@ -173,7 +180,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	let sampler: SamplerHandle | null = null;
 	let captureBackend: 'ebpf' | 'fanotify' = 'fanotify';
 	let captureBackendStamped = false;
-	let captureWriters = false;
+	let legacyWriterQuery = false;
 	const standbyChecks = new Map<string, { at: number; pool: string | undefined }>();
 	const reliablePower = new Map<string, { raw: string; tier: ReturnType<typeof resolveTier>; at: number }>();
 	const pendingCaptureWakes: PendingCaptureWake[] = [];
@@ -730,7 +737,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			return;
 		}
 		infoFetch.ok();
-		captureWriters = info.capture?.txg_writers === true;
+		legacyWriterQuery = !info.enhanced_tracing && info.capture?.txg_writers === true;
 		const backend = info.capture?.backend === 'ebpf' ? 'ebpf' : 'fanotify';
 		if (backend !== captureBackend) {
 			endPowerObservations();
@@ -759,6 +766,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		await platform.reconcile(info);
 		// Ungated on the probe too: diagnostic mode is when debug lines matter most.
 		await probeLogLevel.reconcile(info);
+		await enhancedTracing.reconcile(info, ac.signal);
 
 		// A probe that failed preflight serves 503 on every functional endpoint.
 		// Polling them anyway would log a failure per endpoint per tick and record
@@ -960,7 +968,15 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			}
 			void attachSmbSample(db, wakeEventId, smb, log, current);
 			if (capture?.retry && pool && bracket) {
-				pendingCaptureWakes.push({ id: wakeEventId, pool, wokenAt, members: group, bracket, mixedVdevs });
+				pendingCaptureWakes.push({
+					id: wakeEventId,
+					pool,
+					wokenAt,
+					members: group,
+					bracket,
+					mixedVdevs,
+					...(capture.status === 'confirmed' ? { flushes: capture.flushes } : {}),
+				});
 			}
 
 			// `platter: idle` means a command woke it, not data (#229).
@@ -1031,15 +1047,19 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		bracket: PowerBracket | null,
 		mixedVdevs: boolean,
 		lastAttempt: boolean,
+		writersFinal = false,
 	): Promise<CaptureAttribution> => {
 		if (!pool || !bracket) return { attrs: [], status: 'unavailable', retry: false };
 		let feed;
+		const writerFrom = Math.max(1, bracket.from - WRITER_LOOKBACK_MS);
 		try {
-			feed = await probe.ioQuery(
-				captureWriters ? Math.max(1, bracket.from - 300_000) : bracket.from,
-				captureWriters && lastAttempt ? bracket.to + 300_000 : bracket.to,
-				ac.signal,
-			);
+			// An older probe ignores writer bounds, so it keeps the query widened for writers.
+			feed = legacyWriterQuery
+				? await probe.ioQuery(writerFrom, lastAttempt ? bracket.to + WRITER_LOOKBACK_MS : bracket.to, ac.signal)
+				: await probe.ioQuery(bracket.from, bracket.to, ac.signal, {
+						from: writerFrom,
+						to: Math.max(bracket.to, Date.now()),
+					});
 			if (!Array.isArray(feed.rows)) throw new Error('Missing eBPF capture rows');
 			ioQuery.ok();
 		} catch (e) {
@@ -1061,19 +1081,34 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				attributionHealth.record('txg', false);
 			}
 		}
-		return buildCaptureAttribution(feed, pool, bracket, outcomes, lastAttempt, mixedVdevs);
+		return buildCaptureAttribution(feed, pool, bracket, outcomes, lastAttempt, mixedVdevs, {
+			from: writerFrom,
+			untracked: legacyWriterQuery,
+			final: writersFinal,
+		});
 	};
 
+	// A wake with `flushes` is confirmed and waits for writers of that flush to settle.
 	const retryCaptureWakes = async (disabled: Set<string>) => {
 		const current = sameDb(dbGeneration);
+		const waiting: PendingCaptureWake[] = [];
 		for (const pending of pendingCaptureWakes.splice(0)) {
 			if (!current()) return;
 			if (disabled.has(pending.pool) || abandonedPools.has(pending.pool) || stopped) continue;
 			try {
-				const { id, pool, wokenAt, bracket, mixedVdevs, members } = pending;
-				const { attrs, status } = await attributeCaptureWake(pool, bracket, mixedVdevs, true);
+				const { id, pool, wokenAt, bracket, mixedVdevs, members, flushes } = pending;
+				const final = Date.now() >= bracket.to + WRITER_SETTLE_MS;
+				const result = await attributeCaptureWake(pool, bracket, mixedVdevs, true, final);
+				const { attrs, status } = result;
 				if (status === 'unavailable' || stopped || !current()) continue;
-				const persist = () => finishWakeAttribution(db, id, wokenAt, status, attrs);
+				if (flushes && JSON.stringify(flushes) !== JSON.stringify(result.flushes)) continue;
+				const revisit = result.retry ? { ...pending, flushes: result.flushes } : null;
+				if (flushes && revisit) {
+					waiting.push(revisit);
+					continue;
+				}
+				const persist = () =>
+					finishWakeAttribution(db, id, wokenAt, status, attrs, flushes ? 'confirmed' : 'unavailable');
 				let updated: boolean;
 				try {
 					updated = persist();
@@ -1084,11 +1119,13 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					updated = !stopped && current() && persist();
 				}
 				if (!updated) continue;
+				if (revisit) waiting.push(revisit);
 				stream.emit('wake-attribution', wakeStreamPayload(id, pool, wokenAt, labelledMembers(members), attrs, status));
 			} catch (e) {
 				log.warn('wake attribution retry failed', { wake_id: pending.id, err: errString(e) });
 			}
 		}
+		if (current() && !stopped) pendingCaptureWakes.push(...waiting);
 	};
 
 	const labelledMembers = (group: WakeMember[]) => {

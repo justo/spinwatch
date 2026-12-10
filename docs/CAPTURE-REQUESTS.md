@@ -431,6 +431,11 @@ same loop for 20 minutes in every 2 hours), and a writer every 5 s. Run each for
 12 hours with continuous attribution on, then compare the logical active seconds
 with the drive's standby observations. These writers keep the drive awake.
 
+| Validation | What to capture | Wakes a drive? |
+|---|---|---|
+| Runtime enhanced tracing (#649) | Toggle off → on → off on the 25.04, 25.10 and 27 rigs during cached and cold reads, buffered writes and a TXG opened before the toggle. Save the authenticated `/info` status, `/io/drain` rows and gaps, raw `txgs` kstats and `/zfs/txgs/outcomes` birth times. Compare baseline continuity, writer rows after disable, stale/duplicate writer rows and off/on workload cost. Repeat the write-wake case on the physical NAS. | The cold read and write flush can wake the test drive. |
+| Late TXG writers (#649) | During a buffered write and a large single `write(2)` spanning a TXG sync, save `/io/drain` rows, `writers_settled_ms` and gaps with the matching `txg_sync` rows. Check that no `txg_writer` row for a TXG arrives once `writers_settled_ms` passes that TXG's sync start, and that each `birth_ms` precedes its TXG's first writer commit. | The write flush can wake the test drive. |
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

@@ -125,7 +125,7 @@ func TestObjectMatchesTheGoTwins(t *testing.T) {
 	if k, v := spec.Maps["zpl_calls"].KeySize, spec.Maps["zpl_calls"].ValueSize; k != 4 || int(v) != binary.Size(spinwatchZplCall{}) {
 		t.Errorf("zpl_calls key %d value %d, Go twin %d", k, v, binary.Size(spinwatchZplCall{}))
 	}
-	for _, v := range []string{"count_bytes", "count_txg_writers"} {
+	for _, v := range []string{"count_bytes"} {
 		if spec.Variables[v] == nil {
 			t.Errorf("unit switch %s missing", v)
 		}

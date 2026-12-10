@@ -567,6 +567,16 @@ export const migrations: Migration[] = [
 		},
 	},
 	{
+		id: 31,
+		name: 'requested enhanced tracing (#654)',
+		up(db) {
+			db.exec(`CREATE TABLE IF NOT EXISTS enhanced_tracing (
+				id INTEGER PRIMARY KEY CHECK (id = 1),
+				enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+			)`);
+		},
+	},
+	{
 		id: 32,
 		name: 'eBPF capture coverage by stream and pool, legacy activity in the hourly rollup',
 		up(db) {

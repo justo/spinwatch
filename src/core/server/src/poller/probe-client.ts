@@ -1,3 +1,4 @@
+import type { EnhancedTracingEffective } from '@spinwatch/shared';
 // HTTP client for the spinwatch-probe.
 //
 // Two transports are supported:
@@ -270,6 +271,7 @@ export type ProbeDatasetAttachments = {
 // discloses nothing but "the process is up".
 export type ProbeInfo = {
 	capture?: { backend: 'ebpf' | 'fanotify'; txg_writers?: boolean };
+	enhanced_tracing?: EnhancedTracingEffective & { requested: boolean };
 	watch_paths: string[];
 	mount_table?: Record<string, string>; // mountpoint → ZFS dataset
 	monitored_devices: string[];
@@ -350,12 +352,14 @@ export type IoCaptureGap = {
 	from_ms: number;
 	to_ms: number;
 	stream?: CaptureStream | (string & {});
+	reason?: 'inactive';
 	pool?: string;
-	reason?: string;
 };
 
 export type IoCaptureResult = {
 	rows: IoCaptureRow[];
+	// Writer rows are complete, outside writer gaps, for syncs that began by this time.
+	writers_settled_ms?: number;
 	next_seq: number;
 	cursor_reset?: boolean;
 	dropped: number;
@@ -391,6 +395,7 @@ export type ZfsSnapshotBatch = {
 export type TxgSample = {
 	pool: string;
 	txg: number;
+	birth_ms?: number;
 	ndirty: number; // bytes of dirty data the txg flushed
 	nwritten: number; // bytes written committing it
 	at: string; // RFC3339 (wall-clock sample time, not the txg's monotonic birth)
@@ -571,8 +576,18 @@ export class ProbeClient {
 		return this.get<DrainResult>('/events/drain', params, signal);
 	}
 
-	ioQuery(from: number, to: number, signal?: AbortSignal): Promise<IoCaptureResult> {
-		return this.get<IoCaptureResult>('/io/query', new URLSearchParams({ from: String(from), to: String(to) }), signal);
+	ioQuery(
+		from: number,
+		to: number,
+		signal?: AbortSignal,
+		writers?: { from: number; to: number },
+	): Promise<IoCaptureResult> {
+		const params = new URLSearchParams({ from: String(from), to: String(to) });
+		if (writers) {
+			params.set('writer_from', String(writers.from));
+			params.set('writer_to', String(writers.to));
+		}
+		return this.get<IoCaptureResult>('/io/query', params, signal);
 	}
 
 	ioDrain(sinceSeq: number, signal?: AbortSignal): Promise<IoCaptureResult> {
@@ -666,6 +681,10 @@ export class ProbeClient {
 		params.set('woken_at', String(wokenAtUnix));
 		params.set('window_seconds', String(windowSeconds));
 		return this.getList<JournalEntry>('/journal/query', params, signal);
+	}
+
+	async setEnhancedTracing(enabled: boolean, signal?: AbortSignal): Promise<void> {
+		await this.post('/enhanced-tracing', new URLSearchParams({ enabled: String(enabled) }), signal);
 	}
 
 	async setLogLevel(level: string, signal?: AbortSignal): Promise<void> {

@@ -214,6 +214,24 @@ func attachPart(p part, attached map[Hook]string, attach attachFunc) ([]io.Close
 	return links, nil
 }
 
+func attachWriterParts(attached map[Hook]string, existing map[part][]io.Closer, attach attachFunc) (map[part][]io.Closer, error) {
+	added := map[part][]io.Closer{}
+	for _, p := range unitParts[UnitTxgWriters] {
+		if len(existing[p]) != 0 {
+			continue
+		}
+		links, err := attachPart(p, attached, attach)
+		if err != nil {
+			for _, links := range added {
+				_ = closeAll(links)
+			}
+			return nil, err
+		}
+		added[p] = links
+	}
+	return added, nil
+}
+
 func closeAll(links []io.Closer) error {
 	var errs []error
 	for _, l := range links {
@@ -254,6 +272,8 @@ type Report struct {
 	Missing      []Hook // optional core hooks that did not attach
 	Units        []UnitStatus
 	ReturnProbes []ReturnProbeStatus
+	WriterState  WriterState
+	WriterReason string
 }
 
 // clone copies r so a Report handed out never changes under its holder.

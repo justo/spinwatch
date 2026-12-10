@@ -86,6 +86,7 @@ describe('the consolidated baseline', () => {
 			'disabled_pools',
 			'disk_states',
 			'disks',
+			'enhanced_tracing',
 			'hdddb_state',
 			'io_rollup_hourly',
 			'io_sessions',

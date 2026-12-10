@@ -10,6 +10,7 @@ import { PlatformCard } from '../components/PlatformCard';
 import { DatabaseCard } from '../components/DatabaseCard';
 import { DiagnosticsCard } from '../components/DiagnosticsCard';
 import { PoolsCard } from '../components/PoolsCard';
+import { EnhancedTracingCard } from '../components/EnhancedTracingCard';
 import { LogLevelCard } from '../components/LogLevelCard';
 import { StoredWriteKey } from '../components/remedies/StoredWriteKey';
 import { SYSTEM_CHANGES_KEY, systemChangesEnabled } from '@spinwatch/shared';
@@ -384,6 +385,7 @@ export default function Settings() {
 				{status === 'error' && <ActionError>Save failed</ActionError>}
 			</div>
 
+			<EnhancedTracingCard />
 			<PoolsCard />
 			<PlatformCard onConnectionChange={() => setConnectionRevision(revision => revision + 1)} />
 			<LogLevelCard />
