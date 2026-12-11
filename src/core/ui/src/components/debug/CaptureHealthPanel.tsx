@@ -141,13 +141,15 @@ function HooksCard({ health, live }: { health: CaptureHealth; live: boolean }) {
 		return (
 			<tr key={hook} className={state === 'off' ? 'sw-ebpf__row--off' : undefined}>
 				<td>
-					<span className="sw-ebpf__hook">{hook}</span>
-					{shown && state !== 'attached' && <Badge tone={live ? shown.tone : 'neutral'}>{shown.label}</Badge>}
-					{release && (
-						<span title={`Only available on TrueNAS ${release} and later`}>
-							<Badge tone="neutral">{release}+</Badge>
-						</span>
-					)}
+					<div className="sw-ebpf__name">
+						<span className="sw-ebpf__hook">{hook}</span>
+						{shown && state !== 'attached' && <Badge tone={live ? shown.tone : 'neutral'}>{shown.label}</Badge>}
+						{release && (
+							<span title={`Only available on TrueNAS ${release} and later`}>
+								<Badge tone="neutral">{release}+</Badge>
+							</span>
+						)}
+					</div>
 				</td>
 				<td className="sw-ebpf__num sw-num">{fmtRate(perSecond(summaries, s => s.hook_calls[hook] ?? 0))}</td>
 				<td className="sw-ebpf__sparkcol">

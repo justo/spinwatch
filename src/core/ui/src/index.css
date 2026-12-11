@@ -5489,7 +5489,7 @@ a:focus-visible {
 .sw-ebpf__table th {
 	padding: 5px 12px;
 }
-.sw-ebpf__table td:first-child {
+.sw-ebpf__name {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
