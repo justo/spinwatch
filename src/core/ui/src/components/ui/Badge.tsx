@@ -4,13 +4,15 @@ type Tone = 'ok' | 'warn' | 'alert' | 'info' | 'neutral';
 
 interface BadgeProps {
 	tone?: Tone;
+	/** Replaces the tone dot. */
+	icon?: ReactNode;
 	children: ReactNode;
 }
 
-export function Badge({ tone = 'neutral', children }: BadgeProps) {
+export function Badge({ tone = 'neutral', icon, children }: BadgeProps) {
 	return (
 		<span className={'sw-badge sw-badge--' + tone}>
-			{tone !== 'neutral' && <span className="sw-badge-dot" />}
+			{icon ?? (tone !== 'neutral' && <span className="sw-badge-dot" />)}
 			{children}
 		</span>
 	);

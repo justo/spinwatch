@@ -5090,6 +5090,31 @@ a:focus-visible {
 .sw-remedy__list--costs li::marker {
 	color: var(--warn);
 }
+.sw-remedy__warnings {
+	list-style: none;
+	padding-left: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+.sw-remedy__iconline {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+}
+/* One line-height tall, so the icon centres on the first line of a wrapped note. */
+.sw-remedy__icon {
+	display: inline-flex;
+	align-items: center;
+	height: 1.55em;
+	flex-shrink: 0;
+}
+.sw-remedy__icon--ok {
+	color: var(--ok);
+}
+.sw-remedy__icon--warn {
+	color: var(--warn);
+}
 .sw-remedy__path {
 	border-top: var(--border-1);
 	padding-top: 12px;
