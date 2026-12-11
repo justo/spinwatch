@@ -160,7 +160,7 @@ describe('rematchIdentities', () => {
 	test('chunking does not change the outcome', () => {
 		const db = openMemoryDb();
 		for (let i = 0; i < 7; i++) {
-			seedUnjudged(db, fields({ commandLine: `/usr/bin/python3 /usr/local/bin/middlewared --n=${i}` }));
+			seedUnjudged(db, fields({ containerId: `ctr${i}` }));
 		}
 		const result = rematchIdentities(db, { trigger: 'manual', now: 2000, chunkSize: 2 });
 		expect(result.evaluated).toBe(7);
@@ -175,7 +175,7 @@ describe('rematchIdentities', () => {
 	test('an interrupted run resumes rather than restarting', () => {
 		const db = openMemoryDb();
 		for (let i = 0; i < 4; i++) {
-			seedUnjudged(db, fields({ commandLine: `/usr/bin/python3 /usr/local/bin/middlewared --n=${i}` }));
+			seedUnjudged(db, fields({ containerId: `ctr${i}` }));
 		}
 		// First pass handles everything; simulate a crash having left two rows stale.
 		rematchIdentities(db, { trigger: 'boot', now: 2000 });

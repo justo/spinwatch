@@ -13,6 +13,7 @@ import { platformPrograms } from './platform';
 import { sharingPrograms } from './sharing';
 import { appsPrograms } from './apps';
 import { clientsPrograms } from './clients';
+import { spinwatchPrograms } from './spinwatch';
 
 // Keyed so a coverage report can name a program's group without re-deriving it
 // from the file path.
@@ -22,6 +23,7 @@ export const programGroups = {
 	sharing: sharingPrograms,
 	apps: appsPrograms,
 	clients: clientsPrograms,
+	spinwatch: spinwatchPrograms,
 } satisfies Record<string, Program[]>;
 
 export type ProgramGroup = keyof typeof programGroups;

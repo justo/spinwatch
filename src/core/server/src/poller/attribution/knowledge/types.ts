@@ -37,6 +37,8 @@ export type Signature = {
 	commandLine?: RegExp;
 	parentProcess?: string | string[];
 	containerName?: StringMatch;
+	// The image TrueNAS's app registry reports for the container; empty when it named none.
+	containerImage?: RegExp;
 	// Canonicalised by `stages/normalize`; for a systemd service,
 	// `/system.slice/<unit>.service`. A stronger anchor than `process` wherever
 	// the software runs under a unit: not capped at 15 characters, unmoved when a
@@ -69,6 +71,7 @@ export const SIGNATURE_MATCH_KEYS = [
 	'commandLine',
 	'parentProcess',
 	'containerName',
+	'containerImage',
 	'cgroupPath',
 	'runtime',
 	'userId',
@@ -88,6 +91,7 @@ export type MatchInput = {
 	commandLine: string;
 	parentProcess: string;
 	containerName: string;
+	containerImage: string;
 	cgroupPath: string;
 	runtime: string;
 	userId: number | null;
@@ -160,6 +164,7 @@ export function toMatchInput(partial: MatchFixture): MatchInput {
 		commandLine: '',
 		parentProcess: '',
 		containerName: '',
+		containerImage: '',
 		cgroupPath: '',
 		runtime: '',
 		userId: null,

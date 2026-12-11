@@ -40,6 +40,7 @@ export function enrich(events: NormalizedEvent[], ctx: PipelineContext): Enriche
 			commandLine: e.commandLine,
 			parentProcess: e.parentProcess,
 			containerName: e.containerName,
+			containerImage: e.containerImage,
 			cgroupPath: e.cgroupPath,
 			runtime: e.runtime,
 			userId: e.userId,
