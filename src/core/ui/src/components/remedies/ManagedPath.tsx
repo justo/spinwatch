@@ -8,11 +8,42 @@ import { ActionError } from '../ui/RequestError';
 // The managed path (#430): SpinWatch makes the TrueNAS entries itself, after the
 // operator has seen them exactly and confirmed.
 
+// TrueNAS 27.0.0 refuses a privilege granting anything but its group roles (Full,
+// Read-only, Sharing, Replication Admin), so System Cron Write alone cannot be given
+// there; the probe accepts a Full Admin key instead (#488).
+const onlyGroupRoles = (nas: string | null) => {
+	const m = /(?:^|\D)(\d{2})\.\d/.exec(nas ?? '');
+	return m !== null && Number(m[1]) >= 27;
+};
+
+function KeyStepsFullAdmin() {
+	return (
+		<>
+			<p>
+				TrueNAS 27 no longer grants System Cron Write on its own, so this key needs Full Admin. Give it a user of its
+				own:
+			</p>
+			<ol className="sw-remedy__how-steps">
+				<li>
+					<strong>Credentials → Users → Add</strong>: name it, e.g. <code>spinwatch-cron</code>, and tick{' '}
+					<strong>Disable Password</strong>. Turn on <strong>TrueNAS Access</strong> with the role{' '}
+					<strong>Full Admin</strong>, and leave the other access toggles off.
+				</li>
+				<li>
+					Select that user → <strong>Add API Key</strong>. Copy the key, which TrueNAS shows once, and paste it here
+					with that username.
+				</li>
+			</ol>
+		</>
+	);
+}
+
 // Under the actions, whatever the fix's state. The steps for a key are offered
 // only while one could be entered.
 function Warnings({ remedy, howTo }: { remedy: RemedyView; howTo: boolean }) {
 	const [open, setOpen] = useState(false);
 	const close = () => setOpen(false);
+	const fullAdmin = onlyGroupRoles(remedy.version.nas);
 	return (
 		<>
 			<ul className="sw-remedy__list sw-remedy__warnings" data-section="warnings">
@@ -35,29 +66,36 @@ function Warnings({ remedy, howTo }: { remedy: RemedyView; howTo: boolean }) {
 			</ul>
 			<Modal
 				open={open}
-				title="Create a SYSTEM_CRON_WRITE key"
+				title={fullAdmin ? 'Create a Full Admin key' : 'Create a SYSTEM_CRON_WRITE key'}
 				confirmLabel="Done"
 				hideCancel
 				onConfirm={close}
 				onCancel={close}
 			>
-				<p>A key carries its user's roles, so give it a user of its own:</p>
-				<ol className="sw-remedy__how-steps">
-					<li>
-						<strong>Credentials → Users → Add</strong>: name it, e.g. <code>spinwatch-cron</code>, and tick{' '}
-						<strong>Disable Password</strong>. Leave the access toggles off and the group as <strong>New group</strong>.
-					</li>
-					<li>
-						<strong>Credentials → Privileges → Add</strong> (on 25.10,{' '}
-						<strong>Credentials → Groups → Privileges</strong>
-						): choose that group under <strong>Local Groups</strong>, add the role <strong>System Cron Write</strong>,
-						and leave <strong>Web Shell Access</strong> off.
-					</li>
-					<li>
-						Back in <strong>Credentials → Users</strong>, select that user → <strong>Add API Key</strong>. Copy the key,
-						which TrueNAS shows once, and paste it here with that username.
-					</li>
-				</ol>
+				{fullAdmin ? (
+					<KeyStepsFullAdmin />
+				) : (
+					<>
+						<p>A key carries its user's roles, so give it a user of its own:</p>
+						<ol className="sw-remedy__how-steps">
+							<li>
+								<strong>Credentials → Users → Add</strong>: name it, e.g. <code>spinwatch-cron</code>, and tick{' '}
+								<strong>Disable Password</strong>. Leave the access toggles off and the group as{' '}
+								<strong>New group</strong>.
+							</li>
+							<li>
+								<strong>Credentials → Privileges → Add</strong> (on 25.10,{' '}
+								<strong>Credentials → Groups → Privileges</strong>
+								): choose that group under <strong>Local Groups</strong>, add the role{' '}
+								<strong>System Cron Write</strong>, and leave <strong>Web Shell Access</strong> off.
+							</li>
+							<li>
+								Back in <strong>Credentials → Users</strong>, select that user → <strong>Add API Key</strong>. Copy the
+								key, which TrueNAS shows once, and paste it here with that username.
+							</li>
+						</ol>
+					</>
+				)}
 			</Modal>
 		</>
 	);
@@ -116,7 +154,7 @@ function WriteKey({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => 
 						/>
 					</label>
 					<label>
-						<span>API key (SYSTEM_CRON_WRITE)</span>
+						<span>API key ({onlyGroupRoles(remedy.version.nas) ? 'Full Admin' : 'SYSTEM_CRON_WRITE'})</span>
 						<input
 							className="sw-input sw-platform-input"
 							type="password"
