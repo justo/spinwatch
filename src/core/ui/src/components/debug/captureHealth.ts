@@ -7,6 +7,14 @@ const RATE_DRAINS = 10;
 // A drain this much later than the one before it did not keep up with the one-second ticker.
 const LATE_MS = 1_500;
 
+// Hooks the Settings enhanced tracing control turns on: the return probes and the TXG commit hook.
+export function isEnhancedHook(hook: string): boolean {
+	return hook === 'tx_commit' || hook.endsWith('_return');
+}
+
+// Hooks whose kernel function only exists from this TrueNAS release on.
+export const HOOK_MIN_RELEASE: Record<string, string> = { mmap_write: '27.0' };
+
 export const STREAM_ORDER = ['activity', 'disk_reads', 'txg_syncs', 'execs', 'bytes', 'txg_writers'];
 
 // Rate per second of pick() over the last few drains; each summary counts since the previous drain.

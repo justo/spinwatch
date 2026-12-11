@@ -75,6 +75,11 @@ describe('CaptureHealthPanel', () => {
 		expect(within(hooks).getByText('1 missing')).toBeTruthy();
 		const mmap = within(hooks).getByText('mmap_write').closest('tr')!;
 		expect(within(mmap).getByText('Missing')).toBeTruthy();
+		expect(within(mmap).getByText('27.0+')).toBeTruthy();
+		expect(within(within(hooks).getByText('read').closest('tr')!).queryByText(/\+$/)).toBeNull();
+		const enhanced = within(hooks).getByText('Enhanced tracing').closest('tbody')!;
+		expect(within(enhanced).getByText('tx_commit')).toBeTruthy();
+		expect(within(enhanced).queryByText('read')).toBeNull();
 		const read = within(hooks).getByText('read').closest('tr')!;
 		expect(within(read).getByText('50')).toBeTruthy();
 		expect(within(read).getByRole('img', { name: 'read calls per drain' })).toBeTruthy();
