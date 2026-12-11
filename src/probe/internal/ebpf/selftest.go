@@ -2,6 +2,7 @@ package ebpf
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -128,39 +129,39 @@ func zplCalls(calls map[Hook]uint64) uint64 {
 const (
 	txgAhead          = 3
 	txgBehind         = 64
-	txgCheckBlock     = 20 // rows per pool judged together
+	txgCheckBlock     = 20 // rows per pool counted together for the failure check
 	txgCheckMaxBadPct = 10
-	txgCheckWaiting   = 256 // rows kept per pool until its first sync is seen
+	txgCheckWaiting   = 256 // rows held per pool until its first sync is seen
 )
 
-// TxgCheck judges txg_writers per pool for as long as it runs: each block of writer txgs must sit
-// next to that pool's spa_sync txgs (README, "Self-checks"). The reason names evidence, not a cause.
+// TxgCheck verifies each txg_writers row against its own pool's spa_sync txgs, and fails the unit
+// when a block of a pool's rows is too often outside them (README, "Self-checks"). The reason
+// names evidence, not a cause.
 type TxgCheck struct {
 	pools  map[string]*poolTxgs
 	failed string
 }
 
 type poolTxgs struct {
-	synced     uint64   // latest spa_sync txg seen; 0 until one is
-	waiting    []uint64 // writer txgs seen before the first sync, judged when it comes
-	judged     int
-	bad        int
-	result     CheckResult
-	everJudged bool
+	synced  uint64      // latest spa_sync txg seen; 0 until one is
+	waiting []TxgWriter // rows held until the first sync, judged and emitted when it comes
+	judged  int
+	bad     int
 }
 
-// Observe judges one snapshot's writer rows and marks a confirmed pool's Verified. Any pool failing
-// fails it for good; it is confirmed when every pool that had writers is.
-func (c *TxgCheck) Observe(s *Snapshot) (CheckResult, string) {
+// Observe sets each writer row's Verified and keeps back the rows of a pool with no sync yet, which
+// a later call returns once judged. lost counts rows dropped because that hold was full. A failed
+// block fails it for good.
+func (c *TxgCheck) Observe(s *Snapshot) (lost int, failed string) {
 	if c.failed != "" {
-		return CheckFailed, c.failed
+		return 0, c.failed
 	}
 	if c.pools == nil {
 		c.pools = map[string]*poolTxgs{}
 	}
 	pool := func(name string) *poolTxgs {
 		if c.pools[name] == nil {
-			c.pools[name] = &poolTxgs{result: CheckPending}
+			c.pools[name] = &poolTxgs{}
 		}
 		return c.pools[name]
 	}
@@ -168,53 +169,69 @@ func (c *TxgCheck) Observe(s *Snapshot) (CheckResult, string) {
 		p := pool(sync.Pool)
 		p.synced = max(p.synced, sync.Txg)
 	}
+	var judged []TxgWriter
+	for _, name := range slices.Sorted(maps.Keys(c.pools)) {
+		p := c.pools[name]
+		if p.synced == 0 || len(p.waiting) == 0 {
+			continue
+		}
+		for _, w := range p.waiting {
+			if why := p.judge(&w); why != "" {
+				return lost, c.fail(name, why)
+			}
+			judged = append(judged, w)
+		}
+		p.waiting = nil
+	}
 	for _, w := range s.TxgWriters {
-		p := pool(w.Dataset.Pool())
+		name := w.Dataset.Pool()
+		p := pool(name)
 		if p.synced == 0 {
 			if len(p.waiting) < txgCheckWaiting {
-				p.waiting = append(p.waiting, w.Txg)
+				p.waiting = append(p.waiting, w)
+			} else {
+				lost++
 			}
 			continue
 		}
-		p.waiting = append(p.waiting, w.Txg)
-		for _, txg := range p.waiting {
-			if why := p.judge(txg); why != "" {
-				c.failed = fmt.Sprintf("pool %s: %s", w.Dataset.Pool(), why)
-				return CheckFailed, c.failed
-			}
+		if why := p.judge(&w); why != "" {
+			return lost, c.fail(name, why)
 		}
-		p.waiting = p.waiting[:0]
+		judged = append(judged, w)
 	}
-	all := CheckConfirmed
-	for _, p := range c.pools {
-		if p.result != CheckConfirmed && (p.everJudged || len(p.waiting) > 0) {
-			all = CheckPending
-		}
-	}
-	for i := range s.TxgWriters {
-		s.TxgWriters[i].Verified = c.pools[s.TxgWriters[i].Dataset.Pool()].result == CheckConfirmed
-	}
-	return all, ""
+	s.TxgWriters = judged
+	return lost, ""
 }
 
-// judge counts one writer txg against the pool's latest sync; a full block that is too often
-// out of range returns why.
-func (p *poolTxgs) judge(txg uint64) string {
+// Retain forgets every pool not named, so one watched again waits for a fresh sync instead of
+// judging its writers against the txg it last synced before it was unwatched.
+func (c *TxgCheck) Retain(names []string) {
+	for name := range c.pools {
+		if !slices.Contains(names, name) {
+			delete(c.pools, name)
+		}
+	}
+}
+
+func (c *TxgCheck) fail(pool, why string) string {
+	c.failed = fmt.Sprintf("pool %s: %s", pool, why)
+	return c.failed
+}
+
+// judge verifies one row against the pool's latest sync. It returns why as soon as a block has
+// more rows out of range than a full block may hold, so a broken unit stops at its 3rd bad row.
+func (p *poolTxgs) judge(w *TxgWriter) string {
+	w.Verified = w.Txg != 0 && w.Txg <= p.synced+txgAhead && w.Txg+txgBehind >= p.synced
 	p.judged++
-	p.everJudged = true
-	if txg == 0 || txg > p.synced+txgAhead || txg+txgBehind < p.synced {
+	if !w.Verified {
 		p.bad++
 	}
-	if p.judged < txgCheckBlock {
-		return ""
+	if p.bad*100 > txgCheckBlock*txgCheckMaxBadPct {
+		return fmt.Sprintf("%d of %d writer txgs outside [synced-%d, synced+%d] of its spa_sync txgs", p.bad, p.judged, txgBehind, txgAhead)
 	}
-	bad, judged := p.bad, p.judged
-	p.judged, p.bad = 0, 0
-	if bad*100 > judged*txgCheckMaxBadPct {
-		p.result = CheckFailed
-		return fmt.Sprintf("%d of %d writer txgs outside [synced-%d, synced+%d] of its spa_sync txgs", bad, judged, txgBehind, txgAhead)
+	if p.judged == txgCheckBlock {
+		p.judged, p.bad = 0, 0
 	}
-	p.result = CheckConfirmed
 	return ""
 }
 

@@ -63,7 +63,7 @@ func TestRuntimeWriterHooksOnZFS(t *testing.T) {
 	work()
 	check(c.Drain(), false)
 	c.SetTxgWriters(true)
-	if r := c.Report(); r.WriterState != WriterPartial || len(r.ReturnProbes) != 10 {
+	if r := c.Report(); r.WriterState != WriterOn || len(r.ReturnProbes) != 10 {
 		t.Fatalf("writer hooks not attached: state=%s reason=%s return hooks=%d", r.WriterState, r.WriterReason, len(r.ReturnProbes))
 	}
 	work()

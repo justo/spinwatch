@@ -1784,8 +1784,8 @@ components:
           type: object
           required: [state]
           properties:
-            state: { type: string, enum: ["off", "on", unsupported, failed, partial] }
-            calibrated: { type: object, additionalProperties: { type: boolean }, description: Per pool. }
+            state: { type: string, enum: ["off", "on", unsupported, failed] }
+            unverified: { type: integer, description: Writer rows in this drain outside their pool's sync window. }
             settled_ms: { type: integer }
         feed:
           type: object
@@ -1853,7 +1853,7 @@ components:
               reason:
                 type: string
                 enum: [inactive]
-                description: Writer capture was off, unavailable, or calibrating during an inactive gap. A gap without a reason indicates possible data loss.
+                description: Writer capture was off or unavailable during an inactive gap. A gap without a reason indicates possible data loss.
 
     IOCaptureRow:
       type: object
@@ -1867,7 +1867,7 @@ components:
         op: { type: string, enum: [read, write] }
         txg: { type: integer, description: Pool-local transaction group ID. }
         mono_us: { type: integer, description: "txg_sync only: CLOCK_MONOTONIC microseconds of spa_sync's entry, for /zfs/txgs/outcomes." }
-        verified: { type: boolean, description: Whether the optional TXG writer passed its pool's verification. }
+        verified: { type: boolean, description: Whether the TXG writer row's txg fell in its pool's spa_sync window. }
         count: { type: integer, description: Captured event count for this row. }
         bytes: { type: integer, description: Completed logical bytes when available. }
         proc:
@@ -1907,8 +1907,7 @@ components:
         requested: { type: boolean }
         state:
           type: string
-          enum: ["off", "on", unsupported, failed, partial]
-          description: Partial means hooks are attached and verification is pending.
+          enum: ["off", "on", unsupported, failed]
         since_ms:
           type: integer
           format: int64

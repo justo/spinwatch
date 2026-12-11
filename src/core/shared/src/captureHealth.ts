@@ -12,7 +12,8 @@ export type CaptureDrainSummary = {
 	hook_calls: Record<string, number>;
 	streams: Record<string, CaptureStreamHealth>;
 	drops: Record<string, number>;
-	writers: { state: EnhancedTracingEffective['state']; calibrated?: Record<string, boolean>; settled_ms?: number };
+	// unverified: writer rows outside their pool's sync window, which core drops.
+	writers: { state: EnhancedTracingEffective['state']; unverified?: number; settled_ms?: number };
 	feed: { next_seq: number; dropped: number; waiting: number };
 };
 

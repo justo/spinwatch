@@ -186,7 +186,6 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 	uncertain := false
 	requested := false
 	var writersActive bool
-	var calibratedWriters map[string]bool
 	for ctx.Err() == nil {
 		sampledAt := c.now()
 		hdd, current := c.cfg.Topology()
@@ -276,21 +275,11 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		through = max(through, commonThrough(snapshot, limit))
 		gaps, dropped := snapshotLoss(snapshot, gaps, max(started.UnixMilli(), previousThrough+1))
 		writerFrom := max(started.UnixMilli()+1, previousThrough+1)
-		active := report.WriterState == ebpf.WriterOn || report.WriterState == ebpf.WriterPartial
-		if writerFrom <= through {
-			gap := Gap{FromMS: writerFrom, ToMS: through, Stream: ebpf.StreamTxgWriters, Reason: "inactive"}
-			if !writersActive || !active || reset {
-				gaps = append(gaps, gap)
-			} else {
-				for _, pool := range installed.pools {
-					if !calibratedWriters[pool] || !snapshot.WriterCalibrated[pool] {
-						gap.Pool = pool
-						gaps = append(gaps, gap)
-					}
-				}
-			}
+		active := report.WriterState == ebpf.WriterOn
+		if writerFrom <= through && (!writersActive || !active || reset) {
+			gaps = append(gaps, Gap{FromMS: writerFrom, ToMS: through, Stream: ebpf.StreamTxgWriters, Reason: "inactive"})
 		}
-		writersActive, calibratedWriters = active, snapshot.WriterCalibrated
+		writersActive = active
 		rows := c.processes.rows(snapshot)
 		excluded := c.exclusions()
 		rows = slices.DeleteFunc(rows, func(row Row) bool { return excluded[row.Pool] })

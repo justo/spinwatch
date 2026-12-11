@@ -63,7 +63,6 @@ func TestCollectorSummarizesEachDrain(t *testing.T) {
 		snap := testSnapshot(clock)
 		snap.DevSample = ebpf.Dev{Minor: 19}
 		snap.Through[ebpf.StreamTxgWriters] = clock.Add(-time.Millisecond)
-		snap.WriterCalibrated = map[string]bool{"tank": true}
 		snap.WritersSettled = clock.Add(-200 * time.Millisecond)
 		snap.HookCalls = map[ebpf.Hook]uint64{ebpf.HookRead: 40, ebpf.HookSpaSync: 1}
 		snap.Activity = []ebpf.Activity{{Dataset: ebpf.Dataset{Name: "tank"}, Events: 3, First: clock.Add(-500 * time.Millisecond), Last: clock.Add(-400 * time.Millisecond)}}
@@ -95,7 +94,7 @@ func TestCollectorSummarizesEachDrain(t *testing.T) {
 	if got := first.Streams[ebpf.StreamActivity]; got != (StreamHealth{Rows: 1, Capacity: 16384}) {
 		t.Errorf("activity stream = %+v", got)
 	}
-	if first.Writers.State != ebpf.WriterOn || !first.Writers.Calibrated["tank"] || first.Writers.SettledMS == 0 {
+	if first.Writers.State != ebpf.WriterOn || first.Writers.SettledMS == 0 {
 		t.Errorf("writers = %+v", first.Writers)
 	}
 	if first.Feed.Waiting != 1 || first.Feed.NextSeq == 0 {

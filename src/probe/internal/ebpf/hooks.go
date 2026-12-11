@@ -6,6 +6,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 type attachKind int
@@ -303,7 +304,7 @@ func (r Report) HookStates() map[Hook]HookState {
 			on = append(on, u.Unit)
 		}
 	}
-	if r.WriterState == WriterOn || r.WriterState == WriterPartial {
+	if r.WriterState == WriterOn {
 		on = append(on, UnitTxgWriters)
 	}
 	for _, p := range partsFor(on) {
@@ -381,6 +382,22 @@ func failed(r Report, reason string) Report {
 	r.Verdict, r.Reason = VerdictFailed, reason
 	return r
 }
+
+// memlockError names the likely cause of an EPERM: RemoveMemlock's probe map was refused, so bpf(2) is.
+func memlockError(err error) error {
+	if errors.Is(err, syscall.EPERM) {
+		return &bpfDeniedError{err}
+	}
+	return fmt.Errorf("memlock: %w", err)
+}
+
+type bpfDeniedError struct{ err error }
+
+func (e *bpfDeniedError) Error() string {
+	return "bpf() not permitted: check the container's seccomp profile and capabilities"
+}
+
+func (e *bpfDeniedError) Unwrap() error { return e.err }
 
 // OpenError carries the Report of an Open that failed, so the caller can log and serve why.
 type OpenError struct {

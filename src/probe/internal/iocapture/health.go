@@ -25,7 +25,7 @@ type StreamHealth struct {
 
 type WriterHealth struct {
 	State      ebpf.WriterState `json:"state"`
-	Calibrated map[string]bool  `json:"calibrated,omitempty"`
+	Unverified int              `json:"unverified,omitempty"` // rows outside their pool's sync window
 	SettledMS  int64            `json:"settled_ms,omitempty"`
 }
 
@@ -64,7 +64,12 @@ func summarize(snapshot ebpf.Snapshot, writers ebpf.WriterState, took time.Durat
 		HookCalls:  map[string]uint64{},
 		Streams:    map[ebpf.Stream]StreamHealth{},
 		Drops:      map[string]uint64{},
-		Writers:    WriterHealth{State: writers, Calibrated: maps.Clone(snapshot.WriterCalibrated)},
+		Writers:    WriterHealth{State: writers},
+	}
+	for _, w := range snapshot.TxgWriters {
+		if !w.Verified {
+			s.Writers.Unverified++
+		}
 	}
 	for hook, n := range snapshot.HookCalls {
 		s.HookCalls[hook.String()] = n

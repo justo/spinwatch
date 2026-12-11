@@ -49,7 +49,6 @@ function streamState(
 	if (stream === 'writers') {
 		const off = status?.writer_tracing ? WRITERS_OFF[status.writer_tracing] : 'Unknown';
 		if (off) return { label: off, tone: 'neutral', expected: false };
-		if (status?.writer_tracing === 'partial') return { label: 'Verifying', tone: 'neutral', expected: false };
 	}
 	return { label: 'Not covered', tone: 'alert', expected: true };
 }

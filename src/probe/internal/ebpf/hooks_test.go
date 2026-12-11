@@ -2,10 +2,12 @@ package ebpf
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -101,6 +103,18 @@ func TestVerdictTakesTheFirstFailingStep(t *testing.T) {
 	}
 	if r := verdict(nil, nil, nil, self); r.Verdict != VerdictFailed || r.Reason != "self-test: comm" {
 		t.Error(r.Reason)
+	}
+}
+
+func TestMemlockEPERMNamesDeniedBPF(t *testing.T) {
+	denied := memlockError(fmt.Errorf("failed to set memlock rlimit: %w", syscall.EPERM))
+	r := verdict(denied, nil, nil, nil)
+	if r.Reason != "load: bpf() not permitted: check the container's seccomp profile and capabilities" || !errors.Is(denied, syscall.EPERM) {
+		t.Errorf("EPERM: %q", r.Reason)
+	}
+	other := memlockError(errors.New("getting original memlock rlimit: x"))
+	if got := verdict(other, nil, nil, nil).Reason; got != "load: memlock: getting original memlock rlimit: x" {
+		t.Errorf("other error: %q", got)
 	}
 }
 
@@ -241,9 +255,9 @@ func TestHookStatesFollowAttachmentAndUnits(t *testing.T) {
 	if states[HookRead] != HookAttached || states[HookMmapWrite] != HookMissing || states[HookTxCommit] != HookOff || states[HookReadReturn] != HookOff {
 		t.Errorf("writers off: %v", states)
 	}
-	r.WriterState = WriterPartial
+	r.WriterState = WriterOn
 	if states := r.HookStates(); states[HookTxCommit] != HookAttached || states[HookReadReturn] != HookAttached {
-		t.Errorf("writers verifying: %v", states)
+		t.Errorf("writers on: %v", states)
 	}
 	r.WriterState, r.Units = WriterOff, []UnitStatus{{Unit: UnitBytes, On: true}}
 	if states := r.HookStates(); states[HookReadReturn] != HookAttached || states[HookTxCommit] != HookOff {

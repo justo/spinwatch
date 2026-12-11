@@ -40,7 +40,7 @@ func (c *Capture) SetTxgWriters(enabled bool) {
 		c.writerStatus(state, err.Error())
 		return
 	}
-	c.writerStatus(WriterPartial, "Waiting to verify TXG writer capture")
+	c.writerStatus(WriterOn, "")
 }
 
 func (c *Capture) startWriters() error {
@@ -173,17 +173,7 @@ func (c *Capture) releaseWriterStream() error {
 }
 
 func (c *Capture) writersRunning() bool {
-	return c.report.WriterState == WriterOn || c.report.WriterState == WriterPartial
-}
-
-func (c *Capture) writerCalibration() map[string]bool {
-	calibrated := make(map[string]bool)
-	for dataset := range c.decode.datasets.active {
-		pool := dataset.Pool()
-		p := c.txgCheck.pools[pool]
-		calibrated[pool] = p != nil && p.result == CheckConfirmed
-	}
-	return calibrated
+	return c.report.WriterState == WriterOn
 }
 
 func (c *Capture) writerStatus(state WriterState, reason string) {

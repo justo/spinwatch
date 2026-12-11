@@ -14,7 +14,7 @@ describe('enhanced tracing Settings', () => {
 		});
 		const save = vi.spyOn(api, 'setEnhancedTracing').mockResolvedValue({
 			requested: true,
-			effective: { state: 'partial', since_ms: 1000, reason: 'Waiting to verify TXG writer capture' },
+			effective: { state: 'on', since_ms: 1000 },
 		});
 		const clear = vi.spyOn(api, 'clearEnhancedTracing').mockResolvedValue({
 			requested: false,
@@ -26,9 +26,8 @@ describe('enhanced tracing Settings', () => {
 		expect(toggle).toHaveAttribute('aria-checked', 'false');
 		await userEvent.click(toggle);
 		expect(save).toHaveBeenCalledWith(true);
-		expect(await screen.findByText(/^Requested on · Effective partial/)).toBeInTheDocument();
+		expect(await screen.findByText(/^Requested on · Effective on/)).toBeInTheDocument();
 		expect(toggle).toHaveAttribute('aria-checked', 'true');
-		expect(screen.getByText('Waiting to verify TXG writer capture')).toBeInTheDocument();
 
 		await userEvent.click(toggle);
 		expect(clear).toHaveBeenCalledOnce();

@@ -5547,8 +5547,7 @@ a:focus-visible {
 	font-size: var(--t-lg);
 }
 .sw-ebpf__fills,
-.sw-ebpf__log,
-.sw-ebpf__pools {
+.sw-ebpf__log {
 	list-style: none;
 	margin: 0;
 	padding: 0;
@@ -5597,8 +5596,7 @@ a:focus-visible {
 .sw-ebpf__err {
 	color: var(--alert);
 }
-.sw-ebpf__log li,
-.sw-ebpf__pools li {
+.sw-ebpf__log li {
 	display: flex;
 	align-items: center;
 	gap: var(--sp-3);
@@ -5606,8 +5604,7 @@ a:focus-visible {
 	border-top: 1px solid color-mix(in oklab, var(--ink-4) 50%, transparent);
 	font-size: var(--t-sm);
 }
-.sw-ebpf__log li .sw-num:last-child,
-.sw-ebpf__pools li .sw-badge {
+.sw-ebpf__log li .sw-num:last-child {
 	margin-left: auto;
 }
 @media (max-width: 480px) {

@@ -252,7 +252,7 @@ type TxgWriter struct {
 	Txg         uint64
 	Commits     uint64
 	First, Last time.Time // when those calls returned
-	Verified    bool      // TxgCheck had confirmed this row's pool when it was drained
+	Verified    bool      // its txg sat in its pool's spa_sync window (TxgCheck)
 }
 
 // argvLen is ARGV_LEN in the C source: the bytes of arguments an exec row keeps.
@@ -289,7 +289,6 @@ const (
 	WriterOn          WriterState = "on"
 	WriterUnsupported WriterState = "unsupported"
 	WriterFailed      WriterState = "failed"
-	WriterPartial     WriterState = "partial"
 )
 
 // Snapshot is what one Drain returns. Times are wall-clock, converted from the kernel's
@@ -315,7 +314,6 @@ type Snapshot struct {
 	// could not all be read (lost; the count is unknown), or whose loss counters were unreadable.
 	Errors map[Stream]error
 
-	WriterCalibrated             map[string]bool
 	WriterLossFrom, WriterLossTo time.Time // writer rows possibly lost, reaching back to the last watermark
 	WritersSettled               time.Time // writer rows are complete for TXGs whose sync began by then, outside gaps
 

@@ -276,7 +276,7 @@ func TestRuntimeWriterCoveragePreservesBaselineAndFinalRows(t *testing.T) {
 		case len(toggles) == 3:
 			fake.writerState = ebpf.WriterFailed
 		case on:
-			fake.writerState = ebpf.WriterPartial
+			fake.writerState = ebpf.WriterOn
 		default:
 			fake.writerState = ebpf.WriterOff
 		}
@@ -300,8 +300,6 @@ func TestRuntimeWriterCoveragePreservesBaselineAndFinalRows(t *testing.T) {
 		switch iteration {
 		case 1, 6:
 			c.SetEnhancedTracing(true)
-		case 3:
-			fake.writerState = ebpf.WriterOn
 		case 4:
 			c.SetEnhancedTracing(false)
 		case 5:
@@ -311,22 +309,19 @@ func TestRuntimeWriterCoveragePreservesBaselineAndFinalRows(t *testing.T) {
 		case 8:
 			cancel()
 		}
-		if fake.writerState == ebpf.WriterOn {
-			snap.WriterCalibrated = map[string]bool{"tank": true}
-		}
 		return snap
 	}
 	c.open = func(ebpf.Config) (kernelCapture, error) { return fake, nil }
 	c.run(ctx, ticks)
 
 	wantStates := []ebpf.WriterState{
-		ebpf.WriterOff, ebpf.WriterOff, ebpf.WriterPartial, ebpf.WriterOn,
+		ebpf.WriterOff, ebpf.WriterOff, ebpf.WriterOn, ebpf.WriterOn,
 		ebpf.WriterOn, ebpf.WriterOff, ebpf.WriterOff, ebpf.WriterFailed,
 	}
 	if !slices.Equal(states, wantStates) || !slices.Equal(toggles, []bool{true, false, true}) {
 		t.Fatalf("states=%v toggles=%v", states, toggles)
 	}
-	if since[2] != 12_000 || since[3] != 13_000 || since[4] != since[3] || since[5] != 15_000 || since[7] != 17_000 {
+	if since[2] != 12_000 || since[3] != since[2] || since[4] != since[2] || since[5] != 15_000 || since[7] != 17_000 {
 		t.Fatalf("effective transition times = %v", since[2:])
 	}
 	feed := c.Drain(0)
@@ -338,67 +333,11 @@ func TestRuntimeWriterCoveragePreservesBaselineAndFinalRows(t *testing.T) {
 	}
 	wantGaps := []Gap{
 		{FromMS: 10_001, ToMS: 10_999, Stream: ebpf.StreamTxgWriters, Reason: "inactive"},
-		{FromMS: 11_000, ToMS: 11_999, Stream: ebpf.StreamTxgWriters, Pool: "tank", Reason: "inactive"},
 		{FromMS: 13_000, ToMS: 16_999, Stream: ebpf.StreamTxgWriters, Reason: "inactive"},
 		{FromMS: 17_000, ToMS: 18_000},
 	}
 	if !slices.Equal(feed.Gaps, wantGaps) {
 		t.Fatalf("gaps = %v, want %v", feed.Gaps, wantGaps)
-	}
-}
-
-func TestIdleUncalibratedPoolKeepsWriterHistoryOnCalibratedPools(t *testing.T) {
-	base := time.UnixMilli(10_000)
-	clock := base
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	c := New(Config{Requested: true, Topology: func() (map[string]Rotation, bool) {
-		return map[string]Rotation{"tank": Rotational, "pool2": Rotational}, true
-	}})
-	c.ExcludePools(nil)
-	c.now = func() time.Time { return clock }
-	c.readMounts = func() ([]mounttable.Mount, error) { return nil, nil }
-
-	fake := &fakeKernel{writerState: ebpf.WriterOff}
-	fake.setWriters = func(on bool) { fake.writerState = ebpf.WriterPartial }
-	ticks := make(chan time.Time, 6)
-	for i := range cap(ticks) {
-		ticks <- base.Add(time.Duration(i) * time.Second)
-	}
-	iteration := 0
-	var states []ebpf.WriterState
-	fake.drain = func() ebpf.Snapshot {
-		states = append(states, c.Status().Enhanced.State)
-		switch iteration++; iteration {
-		case 1:
-			c.SetEnhancedTracing(true)
-		case 6:
-			cancel()
-		}
-		clock = clock.Add(time.Second)
-		snap := testSnapshot(clock)
-		snap.WriterCalibrated = map[string]bool{"tank": true}
-		return snap
-	}
-	c.open = func(ebpf.Config) (kernelCapture, error) { return fake, nil }
-	c.run(ctx, ticks)
-
-	if states[len(states)-1] != ebpf.WriterPartial {
-		t.Errorf("collector-wide states = %v, want partial while pool2 is uncalibrated", states)
-	}
-	feed := c.Drain(0)
-	var writerGaps []Gap
-	for _, gap := range feed.Gaps {
-		if gap.Stream == ebpf.StreamTxgWriters {
-			writerGaps = append(writerGaps, gap)
-		}
-	}
-	want := []Gap{
-		{FromMS: 10_001, ToMS: 10_999, Stream: ebpf.StreamTxgWriters, Reason: "inactive"},
-		{FromMS: 11_000, ToMS: 14_999, Stream: ebpf.StreamTxgWriters, Pool: "pool2", Reason: "inactive"},
-	}
-	if !slices.Equal(writerGaps, want) {
-		t.Fatalf("writer gaps = %v, want %v", writerGaps, want)
 	}
 }
 
