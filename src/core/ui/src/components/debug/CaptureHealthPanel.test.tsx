@@ -18,7 +18,7 @@ function summary(i: number, over: Partial<CaptureDrainSummary> = {}): CaptureDra
 			txg_syncs: { rows: 1, capacity: 1024 },
 		},
 		drops: {},
-		writers: { state: 'on', calibrated: { tank: true, pool2: false }, settled_ms: T0 + i * 1_000 - 250 },
+		writers: { state: 'on', unverified: i === 1 ? 2 : 0, settled_ms: T0 + i * 1_000 - 250 },
 		feed: { next_seq: 5_000 + i * 20, dropped: 0, waiting: (i % 10) * 20 },
 		...over,
 	};
@@ -99,7 +99,7 @@ describe('CaptureHealthPanel', () => {
 
 		const writers = card('Writer tracing');
 		expect(within(writers).getByText('On')).toBeTruthy();
-		expect(within(writers).getByText('Calibrating')).toBeTruthy();
+		expect(within(writers).getByText('Unverified rows (10 min)').nextElementSibling?.textContent).toBe('2');
 		expect(within(writers).getByText('250 ms')).toBeTruthy();
 	});
 
@@ -144,11 +144,7 @@ describe('CaptureHealthPanel', () => {
 		);
 		expect(screen.getByText('eBPF off')).toBeTruthy();
 		expect(screen.getByText(/probe preflight failed.*before capture stopped/)).toBeTruthy();
-		const held = [
-			within(card('Hooks')).getByText('Missing'),
-			within(card('Writer tracing')).getByText('On'),
-			within(card('Writer tracing')).getByText('Calibrated'),
-		];
+		const held = [within(card('Hooks')).getByText('Missing'), within(card('Writer tracing')).getByText('On')];
 		for (const badge of held) expect(badge.className).toContain('sw-badge--neutral');
 	});
 });

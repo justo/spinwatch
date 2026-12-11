@@ -400,7 +400,6 @@ func TestWatch(t *testing.T) {
 	firstDrops := append([]uint64(nil), c.prevDrops...)
 
 	ms := func(at time.Time) int64 { return at.UnixMilli() }
-	var txg TxgCheck
 	for end := time.Now().Add(time.Duration(seconds) * time.Second); time.Now().Before(end); {
 		time.Sleep(time.Second)
 		s := c.Drain()
@@ -424,12 +423,8 @@ func TestWatch(t *testing.T) {
 		for stream, err := range s.Errors {
 			t.Logf("error stream=%s err=%v", stream, err)
 		}
-		result, why := txg.Observe(&s)
 		for _, r := range s.TxgWriters {
 			t.Logf("txg_writer comm=%q tgid=%d txg=%d commits=%d verified=%v first=%d last=%d", r.Comm, r.TGID, r.Txg, r.Commits, r.Verified, ms(r.First), ms(r.Last))
-		}
-		if result == CheckFailed {
-			t.Logf("txg check failed: %s", why)
 		}
 	}
 	for reason, n := range deltas[Drop](firstDrops, c.prevDrops) {

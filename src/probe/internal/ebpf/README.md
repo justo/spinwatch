@@ -383,15 +383,17 @@ Two checks need real traffic, so they run after `Open`:
   proves one ZPL device lookup. `TestZFS` covers all the hooks. A quiet system
   leaves the check pending. It fails after 60 busy drains without a match.
 - **`TxgCheck`** runs inside `Drain` while `txg_writers` is on, for every
-  pool and for as long as the unit runs. A credited txg must fall between 64
-  behind and 3 ahead of the pool's latest `spa_sync` txg, and must not be 0.
-  The window behind is wide because a txg is credited when its call returns.
-  Each pool's rows are judged in blocks of 20. Rows that arrive before the
-  pool's first sync are judged when it comes. A block with more than 10%
-  outside the window stops the unit, and `Report.Units` records the evidence.
-  Its cause could be a wrong offset, mispaired calls or missed syncs. A row is
-  `Verified` once its pool has passed a block. Exact attribution uses
-  verified rows only.
+  pool and for as long as the unit runs. Each row is judged on its own: it is
+  `Verified` when its txg is not 0 and falls between 64 behind and 3 ahead of
+  its own pool's latest `spa_sync` txg. The window behind is wide because a
+  txg is credited when its call returns. A pool's rows that arrive before its
+  first sync are held back, up to 256, and served once judged; past that they
+  are dropped and reported as writer loss. Each pool's rows are also counted
+  in blocks of 20. The 3rd unverified row in a block, more than 10%, stops
+  the unit at once, and `Report.Units` records the evidence. Its cause could
+  be a wrong offset, mispaired calls or missed syncs. Exact attribution uses
+  verified rows only, so a drain with an unverified row is reported as writer
+  loss. A pool that is unwatched and watched again waits for a fresh sync.
 
 `UseEBPF(report, devCheck)` is the backend decision. It says no when `Open`
 failed or the dev check failed, and gives the reason. While fanotify still

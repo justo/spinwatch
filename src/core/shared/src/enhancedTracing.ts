@@ -1,5 +1,5 @@
 export type EnhancedTracingEffective = {
-	state: 'off' | 'on' | 'unsupported' | 'failed' | 'partial';
+	state: 'off' | 'on' | 'unsupported' | 'failed';
 	since_ms: number | null;
 	reason?: string;
 };

@@ -15,7 +15,6 @@ const HOOK_STATE: Record<CaptureHookState, { label: string; tone: Tone }> = {
 
 const WRITER_STATE: Record<CaptureDrainSummary['writers']['state'], { label: string; tone: Tone }> = {
 	on: { label: 'On', tone: 'ok' },
-	partial: { label: 'Verifying', tone: 'warn' },
 	off: { label: 'Off', tone: 'neutral' },
 	unsupported: { label: 'Unsupported', tone: 'neutral' },
 	failed: { label: 'Failed', tone: 'alert' },
@@ -319,27 +318,20 @@ function WritersCard({
 			</Card>
 		);
 	}
-	const { state, calibrated, settled_ms } = last.writers;
+	const { state, settled_ms } = last.writers;
 	const shown = WRITER_STATE[state] ?? { label: state, tone: 'neutral' as Tone };
-	const pools = Object.entries(calibrated ?? {});
+	const unverified = summaries.reduce((n, s) => n + (s.writers.unverified ?? 0), 0);
 	return (
 		<Card title="Writer tracing" meta={<Badge tone={live ? shown.tone : 'neutral'}>{shown.label}</Badge>}>
 			<dl className="sw-ebpf__stats">
 				<Stat label="Settled" value={settled_ms ? clock(settled_ms) : '—'} />
 				<Stat label="Settle lag" value={settled_ms ? `${fmtMs(last.at_ms - settled_ms)} ms` : '—'} />
+				<Stat
+					label="Unverified rows (10 min)"
+					value={String(unverified)}
+					tone={live && unverified > 0 ? 'warn' : undefined}
+				/>
 			</dl>
-			{pools.length > 0 ? (
-				<ul className="sw-ebpf__pools">
-					{pools.map(([pool, ok]) => (
-						<li key={pool}>
-							<span className="sw-ebpf__hook">{pool}</span>
-							<Badge tone={!live ? 'neutral' : ok ? 'ok' : 'warn'}>{ok ? 'Calibrated' : 'Calibrating'}</Badge>
-						</li>
-					))}
-				</ul>
-			) : (
-				<div className="sw-sysempty">No pool calibration reported.</div>
-			)}
 		</Card>
 	);
 }

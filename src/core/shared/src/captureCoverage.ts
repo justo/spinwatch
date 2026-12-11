@@ -12,7 +12,6 @@ export const WRITER_TRACING_STATES = [
 	'on',
 	'unsupported',
 	'failed',
-	'partial',
 ] as const satisfies readonly EnhancedTracingEffective['state'][];
 
 export type CaptureStatus = {

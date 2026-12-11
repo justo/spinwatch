@@ -107,7 +107,7 @@ func Open(cfg Config) (*Capture, error) {
 // points each stream at its first buffer.
 func (c *Capture) load(cfg Config) error {
 	if err := rlimit.RemoveMemlock(); err != nil {
-		return fmt.Errorf("memlock: %w", err)
+		return memlockError(err)
 	}
 	spec, err := loadSpinwatch()
 	if err != nil {
@@ -325,8 +325,13 @@ func (c *Capture) Drain() Snapshot {
 	if running && (snap.Dropped[StreamTxgWriters] > 0 || snap.Errors[StreamTxgWriters] != nil) {
 		c.loseWriters()
 	}
-	result, why := c.txgCheck.Observe(&snap)
-	if result == CheckFailed {
+	lost, why := c.txgCheck.Observe(&snap)
+	// Core drops unverified rows, so their TXGs' writer sets are incomplete.
+	unverified := slices.ContainsFunc(snap.TxgWriters, func(w TxgWriter) bool { return !w.Verified })
+	if (lost > 0 || unverified) && running {
+		c.loseWriters()
+	}
+	if why != "" {
 		snap.TxgWriters = nil
 		snap.Errors[StreamTxgWriters] = errors.New("unit stopped: " + why)
 		if c.writersRunning() {
@@ -343,16 +348,6 @@ func (c *Capture) Drain() Snapshot {
 			c.writerSettled = max(c.writerSettled, settled)
 		}
 		snap.WritersSettled = at.wallOf(c.writerSettled)
-		snap.WriterCalibrated = c.writerCalibration()
-		allCalibrated := len(snap.WriterCalibrated) != 0
-		for _, calibrated := range snap.WriterCalibrated {
-			allCalibrated = allCalibrated && calibrated
-		}
-		if allCalibrated {
-			c.writerStatus(WriterOn, "")
-		} else {
-			c.writerStatus(WriterPartial, "Waiting to verify TXG writer capture")
-		}
 	} else {
 		c.releaseWriterStream()
 	}
@@ -385,7 +380,11 @@ func (c *Capture) SetWatchedPools(names []string) error {
 	if c.closed {
 		return ErrClosed
 	}
-	return syncFilter(c.decode.pools, names, mustPoolKey, filterMap[[poolNameLen]byte]{c.maps.WatchedPools})
+	if err := syncFilter(c.decode.pools, names, mustPoolKey, filterMap[[poolNameLen]byte]{c.maps.WatchedPools}); err != nil {
+		return err
+	}
+	c.txgCheck.Retain(names)
+	return nil
 }
 
 // Close detaches every hook and frees every map. Safe on a partly opened Capture and while

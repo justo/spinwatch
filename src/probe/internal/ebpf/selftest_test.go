@@ -3,6 +3,7 @@ package ebpf
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -134,55 +135,101 @@ func repeat(txg uint64, n int) []uint64 {
 	return out
 }
 
-func observe(c *TxgCheck, s Snapshot) (CheckResult, Snapshot) {
-	r, _ := c.Observe(&s)
-	return r, s
+func observe(c *TxgCheck, s Snapshot) (string, Snapshot) {
+	_, why := c.Observe(&s)
+	return why, s
 }
 
 func syncOf(pool string, txg uint64) []TxgSync { return []TxgSync{{Pool: pool, Txg: txg}} }
 
-func TestTxgCheckJudgesEachPoolInBlocks(t *testing.T) {
-	var c TxgCheck
-	if got, _ := observe(&c, Snapshot{TxgWriters: writers("tank", repeat(101, 10)...)}); got != CheckPending {
-		t.Fatalf("no sync seen yet: %s", got)
+func verified(rows []TxgWriter) []bool {
+	out := make([]bool, len(rows))
+	for i, r := range rows {
+		out[i] = r.Verified
 	}
-	// The rows that came before the first sync are judged once it comes.
-	got, s := observe(&c, Snapshot{TxgSyncs: syncOf("tank", 100), TxgWriters: writers("tank", 102, 103, 104, 95, 101, 102, 102, 103, 103, 104)})
-	if got != CheckConfirmed || !s.TxgWriters[0].Verified {
-		t.Fatalf("20 plausible rows: %s, verified %v", got, s.TxgWriters[0].Verified)
-	}
+	return out
+}
 
-	// A pool watched later is judged on its own; its rows are not verified by tank's.
-	got, s = observe(&c, Snapshot{TxgSyncs: syncOf("pool2", 7000), TxgWriters: writers("pool2", 7001)})
-	if got != CheckPending || s.TxgWriters[0].Verified {
-		t.Errorf("new pool: %s, verified %v", got, s.TxgWriters[0].Verified)
+func TestTxgCheckVerifiesEachRowAgainstItsPoolsSyncs(t *testing.T) {
+	var c TxgCheck
+	why, s := observe(&c, Snapshot{TxgSyncs: syncOf("tank", 100), TxgWriters: writers("tank", 101, 103, 36, 0, 104)})
+	if want := []bool{true, true, true, false, false}; why != "" || !slices.Equal(verified(s.TxgWriters), want) {
+		t.Fatalf("%q: verified %v, want %v", why, verified(s.TxgWriters), want)
 	}
-	got, _ = observe(&c, Snapshot{TxgWriters: writers("pool2", repeat(0xffff8881_00000000, 19)...)})
-	if got != CheckFailed {
-		t.Errorf("garbage txgs on a second pool after the first confirmed: %s", got)
+	var behind TxgCheck
+	if why, s := observe(&behind, Snapshot{TxgSyncs: syncOf("tank", 100), TxgWriters: writers("tank", 35)}); why != "" || s.TxgWriters[0].Verified {
+		t.Errorf("txg 65 behind the sync: %q, verified %v", why, s.TxgWriters[0].Verified)
 	}
-	if got, why := c.Observe(&Snapshot{}); got != CheckFailed || !strings.Contains(why, "pool2") {
-		t.Errorf("failure is final and names the pool: %s %q", got, why)
+	// A pool's first rows are verified on their own; no other pool has to have proved anything.
+	why, s = observe(&c, Snapshot{TxgSyncs: syncOf("pool2", 7000), TxgWriters: writers("pool2", 7001)})
+	if why != "" || !s.TxgWriters[0].Verified {
+		t.Errorf("first row on pool2: %q, verified %v", why, s.TxgWriters[0].Verified)
+	}
+	// Judged against its own pool only.
+	_, s = observe(&c, Snapshot{TxgWriters: writers("pool2", 101)})
+	if s.TxgWriters[0].Verified {
+		t.Error("pool2 row verified against tank's syncs")
 	}
 }
 
-func TestTxgCheckKeepsJudgingAfterConfirming(t *testing.T) {
+func TestTxgCheckHoldsRowsUntilThePoolsFirstSync(t *testing.T) {
 	var c TxgCheck
-	observe(&c, Snapshot{TxgSyncs: syncOf("tank", 100), TxgWriters: writers("tank", repeat(101, 20)...)})
-	if got, _ := observe(&c, Snapshot{TxgSyncs: syncOf("tank", 110), TxgWriters: writers("tank", repeat(5000, 20)...)}); got != CheckFailed {
-		t.Errorf("a later block out of range: %s", got)
+	first := Snapshot{TxgSyncs: syncOf("tank", 100), TxgWriters: append(writers("pool2", 51, 52), writers("tank", 101)...)}
+	lost, why := c.Observe(&first)
+	if lost != 0 || why != "" || len(first.TxgWriters) != 1 || first.TxgWriters[0].Dataset.Pool() != "tank" {
+		t.Fatalf("lost %d, %q, emitted %v: want only tank's row, pool2's held", lost, why, first.TxgWriters)
+	}
+	s := Snapshot{TxgWriters: writers("pool2", repeat(53, txgCheckWaiting)...)}
+	if lost, _ := c.Observe(&s); lost != 2 || len(s.TxgWriters) != 0 {
+		t.Fatalf("held past its cap: lost %d, emitted %d rows", lost, len(s.TxgWriters))
+	}
+	s = Snapshot{TxgSyncs: syncOf("pool2", 51), TxgWriters: writers("pool2", 54)}
+	c.Observe(&s)
+	if len(s.TxgWriters) != txgCheckWaiting+1 || slices.Contains(verified(s.TxgWriters), false) {
+		t.Errorf("released %d rows, want %d all verified", len(s.TxgWriters), txgCheckWaiting+1)
+	}
+}
+
+func TestTxgCheckFailsABlockTooOftenOutOfRange(t *testing.T) {
+	var c TxgCheck
+	block := append(repeat(5000, 2), repeat(101, 18)...) // 10%: tolerated
+	if why, s := observe(&c, Snapshot{TxgSyncs: syncOf("tank", 100), TxgWriters: writers("tank", block...)}); why != "" || s.TxgWriters[0].Verified {
+		t.Fatalf("2 of 20 out of range: %q", why)
+	}
+	if why, _ := observe(&c, Snapshot{TxgWriters: writers("tank", append(repeat(101, 10), repeat(5000, 2)...)...)}); why != "" {
+		t.Fatalf("2 bad in a new block: %q", why)
+	}
+	// The 3rd bad row of a block fails it at once, without waiting for the block to fill.
+	if why, _ := observe(&c, Snapshot{TxgWriters: writers("tank", 5000)}); !strings.Contains(why, "pool tank: 3 of 13") {
+		t.Fatalf("3rd bad row: %q", why)
+	}
+	if lost, why := c.Observe(&Snapshot{TxgSyncs: syncOf("pool2", 1), TxgWriters: writers("pool2", 2)}); lost != 0 || !strings.Contains(why, "pool tank") {
+		t.Errorf("failure is final: %q", why)
+	}
+}
+
+func TestTxgCheckRetainForgetsAnUnwatchedPoolsSyncs(t *testing.T) {
+	var c TxgCheck
+	observe(&c, Snapshot{TxgSyncs: append(syncOf("tank", 100), syncOf("pool2", 50)...)})
+	c.Retain([]string{"pool2"})
+	// tank was unwatched while its txgs moved on: its rows wait for a fresh sync instead of failing.
+	if why, s := observe(&c, Snapshot{TxgWriters: writers("tank", repeat(400, 5)...)}); why != "" || len(s.TxgWriters) != 0 {
+		t.Fatalf("re-watched tank judged against its old sync: %q, %d emitted", why, len(s.TxgWriters))
+	}
+	if why, s := observe(&c, Snapshot{TxgSyncs: syncOf("tank", 399)}); why != "" || len(s.TxgWriters) != 5 || slices.Contains(verified(s.TxgWriters), false) {
+		t.Errorf("after tank's fresh sync: %q, verified %v", why, verified(s.TxgWriters))
 	}
 }
 
 func TestTxgCheckRejectsTxgZeroAndAnotherPoolsTxgs(t *testing.T) {
 	var zero TxgCheck
-	if got, _ := observe(&zero, Snapshot{TxgSyncs: syncOf("tank", 30), TxgWriters: writers("tank", repeat(0, 20)...)}); got != CheckFailed {
-		t.Errorf("txg 0: %s", got)
+	if why, _ := observe(&zero, Snapshot{TxgSyncs: syncOf("tank", 30), TxgWriters: writers("tank", repeat(0, 20)...)}); why == "" {
+		t.Error("txg 0 passed")
 	}
 	var other TxgCheck
 	observe(&other, Snapshot{TxgSyncs: syncOf("pool2", 100)})
-	if got, _ := observe(&other, Snapshot{TxgWriters: writers("tank", repeat(5, 30)...)}); got != CheckPending {
-		t.Errorf("writers judged against another pool's txgs: %s", got)
+	if why, s := observe(&other, Snapshot{TxgWriters: writers("tank", repeat(5, 30)...)}); why != "" || len(s.TxgWriters) != 0 {
+		t.Errorf("writers judged against another pool's txgs: %q, %d emitted", why, len(s.TxgWriters))
 	}
 }
 
