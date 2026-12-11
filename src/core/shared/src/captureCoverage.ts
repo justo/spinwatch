@@ -24,7 +24,12 @@ export type CaptureStatus = {
 	writer_since?: number;
 };
 
-export type PoolCaptureCoverage = { pool: string; streams: Record<CaptureCoverageStream, StreamCoverage> };
+// `has_zvols`: SpinWatch cannot see zvol I/O (#677); set only when the probe found one.
+export type PoolCaptureCoverage = {
+	pool: string;
+	has_zvols?: true;
+	streams: Record<CaptureCoverageStream, StreamCoverage>;
+};
 
 export type CaptureCoverage = {
 	// null while the probe is not reporting.

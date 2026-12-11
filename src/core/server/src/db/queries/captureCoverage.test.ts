@@ -82,6 +82,19 @@ test('leaves out pools switched off in Settings', () => {
 	expect(getCaptureCoverage(db, now).pools.map(p => p.pool)).toEqual(['tank']);
 });
 
+test('marks a pool the last /pools snapshot says holds zvols (#677)', () => {
+	upsertConfig(db, {
+		pool_status: JSON.stringify({
+			tank: { health: 'ONLINE', has_zvols: true },
+			pool2: { health: 'ONLINE', has_zvols: false },
+		}),
+	});
+	expect(getCaptureCoverage(db, now).pools.map(p => [p.pool, p.has_zvols])).toEqual([
+		['pool2', undefined],
+		['tank', true],
+	]);
+});
+
 test('says when coverage is not being recorded', () => {
 	upsertConfig(db, { continuous_attribution_enabled: 'false' });
 	expect(getCaptureCoverage(db, now).recording).toBe(false);

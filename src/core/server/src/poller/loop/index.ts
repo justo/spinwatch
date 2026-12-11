@@ -55,6 +55,7 @@ import { recordCaptureBackend } from '../../db/queries/changeMarkers';
 import { stampCaptureStatus } from '../../db/queries/captureCoverage';
 import { stampProbeContact } from '../../db/queries/probeSensors';
 import { disabledPools } from '../../db/queries/poolMonitoring';
+import { poolsWithZvols } from '../../db/queries/pools';
 import {
 	ATTACHMENTS_PENDING,
 	readSweep,
@@ -117,6 +118,7 @@ type PendingCaptureWake = {
 	members: WakeMember[];
 	bracket: PowerBracket;
 	mixedVdevs: boolean;
+	zvols: boolean;
 	flushes?: string[];
 };
 
@@ -501,6 +503,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 								status_text: p.status_text ?? '',
 								errors_text: p.errors_text ?? '',
 								vdevs: p.vdevs ?? [],
+								...(typeof p.has_zvols === 'boolean' && { has_zvols: p.has_zvols }),
 							},
 						]),
 					),
@@ -855,7 +858,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					)
 					.map(p => p.name),
 			);
-			await handleWakes(wakeMembers, drives, now, cfg, mixedPools, wakesCurrent);
+			// The stored snapshot, so a tick whose /pools failed keeps the last answer.
+			const zvolPools = poolsWithZvols(db);
+			await handleWakes(wakeMembers, drives, now, cfg, { mixedPools, zvolPools }, wakesCurrent);
 		}
 
 		await recordPlatterIo(drives);
@@ -904,7 +909,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		drives: Drive[],
 		now: Date,
 		cfg: Config,
-		mixedPools: Set<string>,
+		{ mixedPools, zvolPools }: { mixedPools: Set<string>; zvolPools: Set<string> },
 		current: () => boolean,
 	) => {
 		// Started first and never awaited here: the sample may only enrich a wake.
@@ -952,8 +957,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			}
 			const bracket = captureBackend === 'ebpf' && pool ? poolPowerBracket(group.map(m => m.check ?? {})) : null;
 			const mixedVdevs = pool !== null && mixedPools.has(pool);
+			const zvols = pool !== null && zvolPools.has(pool);
 			const [capture, context] = await Promise.all([
-				captureBackend === 'ebpf' ? attributeCaptureWake(pool, bracket, mixedVdevs, false) : null,
+				captureBackend === 'ebpf' ? attributeCaptureWake(pool, bracket, mixedVdevs, zvols, false) : null,
 				attributeWake(pool, wakeAt, cfg),
 			]);
 			const attrs = [...(capture?.attrs ?? []), ...context];
@@ -984,6 +990,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					members: group,
 					bracket,
 					mixedVdevs,
+					zvols,
 					...(capture.status === 'confirmed' ? { flushes: capture.flushes } : {}),
 				});
 			}
@@ -1055,6 +1062,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		pool: string | null,
 		bracket: PowerBracket | null,
 		mixedVdevs: boolean,
+		zvols: boolean,
 		lastAttempt: boolean,
 		writersFinal = false,
 	): Promise<CaptureAttribution> => {
@@ -1094,6 +1102,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			from: writerFrom,
 			untracked: legacyWriterQuery,
 			final: writersFinal,
+			zvols,
 		});
 	};
 
@@ -1105,9 +1114,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			if (!current()) return;
 			if (disabled.has(pending.pool) || abandonedPools.has(pending.pool) || stopped) continue;
 			try {
-				const { id, pool, wokenAt, bracket, mixedVdevs, members, flushes } = pending;
+				const { id, pool, wokenAt, bracket, mixedVdevs, zvols, members, flushes } = pending;
 				const final = Date.now() >= bracket.to + WRITER_SETTLE_MS;
-				const result = await attributeCaptureWake(pool, bracket, mixedVdevs, true, final);
+				const result = await attributeCaptureWake(pool, bracket, mixedVdevs, zvols, true, final);
 				const { attrs, status } = result;
 				if (status === 'unavailable' || stopped || !current()) continue;
 				if (flushes && JSON.stringify(flushes) !== JSON.stringify(result.flushes)) continue;

@@ -246,6 +246,14 @@ the timer a drive actually honours is longer than both reported values, the read
 hold it awake. That is **silent**: the drive simply never sleeps and nothing flags
 it, so it ranks above the loud rows here.
 
+### 16. Every writable zvol is linked under `/dev/zvol` — #677
+
+`zfs.HasZvols` (`src/probe/internal/zfs/zvols.go`) decides a pool holds zvols from
+the links OpenZFS's udev rule makes under `/dev/zvol/<pool>/`. A missing link makes
+a pool with zvols read as having none, and core then names file writers for
+flushes that may have carried zvol writes. That is **silent**: the System page
+simply shows no zvol note.
+
 ## What this does not cover
 
 - **#247**: CI builds the images and never boots one, so nothing here is even

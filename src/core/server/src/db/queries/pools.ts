@@ -51,6 +51,15 @@ function leavesOf(rec: Record<string, unknown> | null): PoolLeaf[] {
 	return out;
 }
 
+// Pools the last `/pools` snapshot says hold a zvol (#677).
+export function poolsWithZvols(db: Database): Set<string> {
+	return new Set(
+		Object.entries(readSnapshot(db))
+			.filter(([, rec]) => rec?.has_zvols === true)
+			.map(([pool]) => pool),
+	);
+}
+
 // Every pool's leaves from the last `/pools` snapshot, keyed by pool.
 export function poolLeaves(db: Database): Map<string, PoolLeaf[]> {
 	return new Map(Object.entries(readSnapshot(db)).map(([pool, rec]) => [pool, leavesOf(rec)]));

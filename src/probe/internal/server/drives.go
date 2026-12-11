@@ -48,6 +48,8 @@ type Pool struct {
 	StatusText string     `json:"status_text,omitempty"`
 	ErrorsText string     `json:"errors_text,omitempty"`
 	Vdevs      []zfs.Vdev `json:"vdevs"`
+	// HasZvols is absent when it could not be read, never false (#677).
+	HasZvols *bool `json:"has_zvols,omitempty"`
 }
 
 // epcMaxAge reads the caller's EPC freshness bound from `?epc_max_age=<seconds>`
@@ -282,12 +284,25 @@ func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
 				StatusText: status.StatusText,
 				ErrorsText: status.ErrorsText,
 				Vdevs:      status.Vdevs,
+				HasZvols:   s.hasZvols(name),
 			})
 		}
 	}
 
 	s.log.Debug("pools query", "found", len(poolList))
 	writeJSON(w, poolList)
+}
+
+func (s *Server) hasZvols(pool string) *bool {
+	if s.zvolsFn == nil {
+		return nil
+	}
+	found, err := s.zvolsFn(pool)
+	if err != nil {
+		s.log.Warn("zvol presence unreadable", "pool", pool, "err", err)
+		return nil
+	}
+	return &found
 }
 
 // handleSleep forces a drive into standby. Returns 204 on success, 400 for a

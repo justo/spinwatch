@@ -456,6 +456,34 @@ func TestHandlePools_HealthFnError_PoolOmitted(t *testing.T) {
 	}
 }
 
+func TestHandlePools_HasZvols(t *testing.T) {
+	opts := defaultOpts()
+	opts.PoolNames = func() []string { return []string{"tank", "pool2", "pool3"} }
+	opts.PoolStatus = func(pool string) (zfs.PoolStatus, error) {
+		return zfs.PoolStatus{Name: pool, Health: "ONLINE"}, nil
+	}
+	opts.Zvols = func(pool string) (bool, error) {
+		if pool == "pool3" {
+			return false, io.ErrUnexpectedEOF
+		}
+		return pool == "tank", nil
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/pools")
+	var pools []map[string]any
+	mustDecodeJSON(t, w, &pools)
+	if len(pools) != 3 {
+		t.Fatalf("got %d pools, want 3", len(pools))
+	}
+	if pools[0]["has_zvols"] != true || pools[1]["has_zvols"] != false {
+		t.Errorf("has_zvols: tank %v, pool2 %v; want true, false", pools[0]["has_zvols"], pools[1]["has_zvols"])
+	}
+	if _, present := pools[2]["has_zvols"]; present {
+		t.Error("an unreadable zvol directory must leave has_zvols out, not report false")
+	}
+}
+
 func TestHandlePools_NoPools_ReturnsEmptyArray(t *testing.T) {
 	opts := defaultOpts()
 	opts.PoolNames = func() []string { return nil }
