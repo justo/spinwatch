@@ -78,7 +78,7 @@ func New(cfg Config) *Collector {
 		readMounts: func() ([]mounttable.Mount, error) { return mounttable.Read("/proc/1/mountinfo") },
 		now:        time.Now, interval: time.Second,
 	}
-	reason := "SPINWATCH_EBPF is disabled"
+	reason := "SPINWATCH_EBPF=0 turned eBPF off"
 	if cfg.Requested {
 		reason = "eBPF waiting for monitored pool discovery"
 		if cfg.PreflightFailed {

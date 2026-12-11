@@ -53,7 +53,8 @@ func main() {
 	// missing the probe boots into diagnostic mode instead: no discovery, no
 	// sensors, functional endpoints 503. Half-running produces empty results
 	// indistinguishable from a genuinely idle NAS, which is what this prevents.
-	ebpfRequested := os.Getenv("SPINWATCH_EBPF") == "1"
+	// eBPF is the default capture backend; SPINWATCH_EBPF=0 keeps fanotify.
+	ebpfRequested := os.Getenv("SPINWATCH_EBPF") != "0"
 	hostDeps := preflight.HostDeps(capture.Supported)
 	hostDeps.FanotifyFallback = ebpfRequested
 	report := preflight.Run(hostDeps)
