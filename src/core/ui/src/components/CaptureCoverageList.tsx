@@ -124,6 +124,11 @@ export function CaptureCoverageList({ coverage }: { coverage: CaptureCoverage })
 									. Capture lost events or was not running.
 								</div>
 							)}
+							{pool.has_zvols && (
+								<div className="sw-compat__detail">
+									Has zvols. SpinWatch can't see zvol I/O, so it may not name what wakes this pool.
+								</div>
+							)}
 						</div>
 					);
 				})}

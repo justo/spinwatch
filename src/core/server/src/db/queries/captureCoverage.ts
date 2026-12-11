@@ -16,6 +16,7 @@ import { readContinuousConfig } from '../../poller/sampler';
 import { probeContactIsFreshAt } from '../../presence';
 import { captureCoverage } from './captureSpans';
 import { deleteConfig, upsertConfig } from './config';
+import { poolsWithZvols } from './pools';
 
 export const CAPTURE_STATUS_KEY = 'capture_status';
 export const COVERAGE_WINDOW_SECONDS = 86_400;
@@ -88,6 +89,7 @@ export function getCaptureCoverage(db: Database, now: number): CaptureCoverage {
 	const fresh = Math.max(3 * continuous.sampleIntervalSeconds, 60);
 	const status = readCaptureStatus(config, now);
 	const window = { from: now - COVERAGE_WINDOW_SECONDS, to: now };
+	const zvols = poolsWithZvols(db);
 	const pools: PoolCaptureCoverage[] = [...monitoredPools(db)].sort().map(pool => {
 		const spans = captureCoverage(db, pool, window);
 		const streams = Object.fromEntries(
@@ -102,7 +104,7 @@ export function getCaptureCoverage(db: Database, now: number): CaptureCoverage {
 				),
 			]),
 		) as PoolCaptureCoverage['streams'];
-		return { pool, streams };
+		return { pool, ...(zvols.has(pool) && { has_zvols: true as const }), streams };
 	});
 	return {
 		status,

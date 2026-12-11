@@ -109,6 +109,8 @@ export type PoolHealth = {
 	status_text?: string;
 	errors_text?: string;
 	vdevs?: Vdev[];
+	// Absent when the probe could not read it, or predates it.
+	has_zvols?: boolean;
 };
 
 // One host-dependency check from the probe's startup preflight (#33).

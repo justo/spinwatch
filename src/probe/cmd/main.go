@@ -248,6 +248,7 @@ func main() {
 			}
 			return status, nil
 		},
+		Zvols: func(pool string) (bool, error) { return zfs.HasZvols(zfs.ZvolRoot, pool) },
 		CachedIdleSpares: func(pool string) ([]string, time.Time, bool) {
 			status, at, ok := zpoolStatus.Cached(pool)
 			for i := range status.IdleSpares {

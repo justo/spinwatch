@@ -25,7 +25,8 @@ export type CaptureAttribution = {
 };
 // `untracked`: writers may be on but the probe reports no settled watermark, so wait one revisit.
 // `final`: stop waiting for unsettled writers and report the set as incomplete.
-export type WriterEvidence = { from: number; untracked: boolean; final: boolean };
+// `zvols`: the pool holds zvols, whose writes no hook sees (#677), so no writer set is complete.
+export type WriterEvidence = { from: number; untracked: boolean; final: boolean; zvols: boolean };
 
 const KSTAT_WINDOW_SECONDS = 300;
 const actorContext: PipelineContext = { wakeAt: new Date(0), windowSeconds: 0, pool: null, mountTable: {} };
@@ -283,7 +284,7 @@ export function buildCaptureAttribution(
 	mixedVdevs: boolean,
 	writerEvidence: Partial<WriterEvidence> = {},
 ): CaptureAttribution {
-	const { from: writerFrom = 0, untracked = false, final = false } = writerEvidence;
+	const { from: writerFrom = 0, untracked = false, final = false, zvols = false } = writerEvidence;
 	let awaitingWriters = false;
 	if (!captureCovers(feed, bracket)) {
 		const noGaps = Array.isArray(feed.gaps) && !intersectsGap(feed, bracket);
@@ -372,6 +373,7 @@ export function buildCaptureAttribution(
 			: !untracked || lastAttempt;
 		if (!settled && !final) awaitingWriters = true;
 		const writersIncomplete =
+			zvols ||
 			!settled ||
 			insufficientHistory ||
 			(birth === null && observedWriters.length === 0) ||
@@ -392,19 +394,21 @@ export function buildCaptureAttribution(
 			}
 		}
 		if (writersIncomplete) {
-			const incomplete = { ...flush, detail: `${flush.detail} · writer capture incomplete` };
+			const why = zvols ? ' (zvol writes are not visible)' : '';
+			const incomplete = { ...flush, detail: `${flush.detail} · writer capture incomplete${why}` };
 			// Likely writers only stand in for verified ones that cannot arrive: none observed, none still settling.
 			const likely =
 				observedWriters.length === 0 && (settled || final) && txg.ndirty > 0
 					? likelyWriters(feed, pool, row.first_ms, birth, txg.txg)
 					: { named: [], rest: [] };
-			if (likely.named.length > 0) {
+			// With zvols the flush may carry no file data at all, so a likely writer is never named as the cause.
+			if (likely.named.length > 0 && !zvols) {
 				attrs.push(...likely.named);
 				details.push(...likely.rest, { ...incomplete, relation: 'flush' });
 				continue;
 			}
 			attrs.push(incomplete);
-			details.push(...Array.from(writers.values(), ({ attr }) => attr), ...likely.rest);
+			details.push(...Array.from(writers.values(), ({ attr }) => attr), ...likely.named, ...likely.rest);
 			continue;
 		}
 		const seen = new Set<string>();

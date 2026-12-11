@@ -81,6 +81,8 @@ type Config struct {
 	Identity   func() map[string]platform.DiskIdentity
 	PoolNames  func() []string
 	PoolStatus func(pool string) (zfs.PoolStatus, error)
+	// Zvols reports whether a pool holds zvols, served on /pools; nil leaves it out.
+	Zvols func(pool string) (bool, error)
 	// CachedIdleSpares is the AVAIL spares in the last zpool status read, never a new one.
 	CachedIdleSpares func(pool string) ([]string, time.Time, bool)
 
@@ -140,6 +142,7 @@ type Server struct {
 	identityFn    func() map[string]platform.DiskIdentity
 	poolNamesFn   func() []string
 	poolStatusFn  func(pool string) (zfs.PoolStatus, error)
+	zvolsFn       func(pool string) (bool, error)
 	cachedSpares  func(pool string) ([]string, time.Time, bool)
 	spares        spareMemory
 	rotationalFn  func(string) bool
@@ -203,6 +206,7 @@ func New(cfg Config) *Server {
 		identityFn:    cfg.Identity,
 		poolNamesFn:   cfg.PoolNames,
 		poolStatusFn:  cfg.PoolStatus,
+		zvolsFn:       cfg.Zvols,
 		cachedSpares:  cfg.CachedIdleSpares,
 		rotationalFn:  rotational,
 		transportFn:   transport,

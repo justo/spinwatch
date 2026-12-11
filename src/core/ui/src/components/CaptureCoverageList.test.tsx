@@ -130,3 +130,20 @@ describe('CaptureCoverageList', () => {
 		expect(screen.queryByText('tank')).not.toBeInTheDocument();
 	});
 });
+
+describe('CaptureCoverageList zvols', () => {
+	const note = /SpinWatch can't see zvol I\/O/;
+
+	test('notes a pool with zvols and only that pool', () => {
+		render(
+			<CaptureCoverageList coverage={coverage({ pools: [{ ...pool('tank'), has_zvols: true }, pool('pool2')] })} />,
+		);
+		expect(screen.getAllByText(note)).toHaveLength(1);
+		expect(screen.getByText(note).closest('.sw-compat__row')?.textContent).toContain('tank');
+	});
+
+	test('says nothing for a pool without zvols', () => {
+		render(<CaptureCoverageList coverage={coverage()} />);
+		expect(screen.queryByText(note)).toBeNull();
+	});
+});

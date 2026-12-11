@@ -34,6 +34,7 @@ function replay(
 		| 'slow-writers'
 		| 'legacy-writers' = 'immediate',
 	beforeQuery?: (call: number) => Promise<void>,
+	{ zvols = false }: { zvols?: boolean } = {},
 ) {
 	const db = openMemoryDb();
 	const settledFrom = mode === 'writers' ? 2 : mode === 'slow-writers' ? 3 : null;
@@ -135,7 +136,7 @@ function replay(
 			if (mode === 'missing' && n === 4) return [df(n, '/dev/sdb', 400)];
 			return [df(n, '/dev/sda', 200), df(n, '/dev/sdb', 400)];
 		},
-		pools: async () => [],
+		pools: async () => (zvols ? [{ name: 'tank', health: 'ONLINE', vdevs: [], has_zvols: true }] : []),
 		zfsActivity: async () =>
 			backend?.backend === 'ebpf' ? [{ pool: 'tank', kind: 'scrub', at: new Date(base + 3_000).toISOString() }] : [],
 		zfsSnapshots: async () => [],
@@ -348,6 +349,28 @@ for (const mode of ['writers', 'slow-writers', 'legacy-writers'] as const) {
 		}
 	});
 }
+
+test('a flush on a pool with zvols keeps the flush primary after its writers settle (#677)', async () => {
+	const fixture = replay({ backend: 'ebpf', txg_writers: true }, true, 'writers', undefined, { zvols: true });
+	try {
+		await fixture.poller.started;
+		await wait(() => fixture.events.some(e => e.type === 'wake-attribution'));
+		const attrs = listAttributions(fixture.db, 1) as (AttributionRow & { detail: string | null })[];
+		const primary = attrs.filter(a => a.is_primary);
+		expect(primary.map(a => [a.source, a.process_name])).toEqual([['txg', 'ZFS txg sync']]);
+		expect(primary[0]!.detail).toContain('writer capture incomplete (zvol writes are not visible)');
+		const writers = attrs.filter(a => a.source === 'txg_writer');
+		expect(writers.map(a => a.process_name).sort()).toEqual(['early-writer', 'late-writer']);
+		expect(writers.every(a => !a.is_primary && a.relation === null)).toBe(true);
+		const now = Math.floor(Date.now() / 1_000);
+		expect(getCaptureCoverage(fixture.db, now).pools).toEqual([
+			expect.objectContaining({ pool: 'tank', has_zvols: true }),
+		]);
+	} finally {
+		await fixture.poller.stop();
+		fixture.db.close();
+	}
+});
 
 test('a writer revisit dequeued before a restore never updates or requeues the restored wake', async () => {
 	let release = () => {};

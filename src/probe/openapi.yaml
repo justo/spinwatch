@@ -2104,6 +2104,13 @@ components:
           enum: [ONLINE, DEGRADED, FAULTED, OFFLINE, UNAVAIL, REMOVED]
           description: Pool health state as reported by `zpool status`.
           example: ONLINE
+        has_zvols:
+          type: boolean
+          description: |
+            Whether the pool holds a zvol, from the links under `/dev/zvol/<pool>`.
+            SpinWatch cannot see zvol I/O (#677). Absent when that directory
+            could not be read.
+          example: false
 
     Event:
       type: object

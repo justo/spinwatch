@@ -437,6 +437,25 @@ with the drive's standby observations. These writers keep the drive awake.
 | Likely TXG writers (#649) | With enhanced tracing off, then on, run a buffered write from a named process and a second writer on another dataset of the same pool, then a writer on another pool. Save `/io/drain` activity and `txg_writer` rows, `txg_sync` rows and `/zfs/txgs/outcomes` with `birth_ms`. Record each write-bearing TXG's sync start minus `birth_ms`, and compare the activity writers inside that window with the verified writers of the same TXG. That settles `LIKELY_WRITER_LOOKBACK_MS` in `attribution/ebpf.ts`. | The write flush can wake the test drive. |
 | Late TXG writers (#649) | During a buffered write and a large single `write(2)` spanning a TXG sync, save `/io/drain` rows, `writers_settled_ms` and gaps with the matching `txg_sync` rows. Check that no `txg_writer` row for a TXG arrives once `writers_settled_ms` passes that TXG's sync start, and that each `birth_ms` precedes its TXG's first writer commit. | The write flush can wake the test drive. |
 
+## 20. Zvol links in the probe's `/dev` — #677
+
+| | |
+|---|---|
+| Source | Either: a rig with one zvol on a monitored pool |
+| Wakes drives | **No** — a readdir on devtmpfs |
+| Run as | root, inside the probe container |
+
+```sh
+zfs list -H -t volume -o name,volmode            # on the host, for comparison
+ls -lR /dev/zvol                                 # in the probe container
+```
+
+`zfs.HasZvols` assumes every zvol a host process can write is linked under
+`/dev/zvol/<pool>/` by OpenZFS's udev rule, and that the probe sees the host's
+links through its `/dev` bind mount. Check that each listed zvol (other than
+`volmode=none`) has a link, on 25.04, 25.10 and 27. If one is missing, its pool
+reads as having no zvols and flushes there keep naming file writers.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

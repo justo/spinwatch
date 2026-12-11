@@ -54,8 +54,14 @@ const kstat = (extras: Partial<TxgSample> = {}): TxgSample => ({
 	...extras,
 });
 
-type Opts = { gaps?: IoCaptureGap[]; txg?: Partial<TxgSample>; feed?: Partial<IoCaptureResult>; final?: boolean };
-function capture(rows: IoCaptureRow[], { gaps = [tracingOff], txg, feed, final = false }: Opts = {}) {
+type Opts = {
+	gaps?: IoCaptureGap[];
+	txg?: Partial<TxgSample>;
+	feed?: Partial<IoCaptureResult>;
+	final?: boolean;
+	zvols?: boolean;
+};
+function capture(rows: IoCaptureRow[], { gaps = [tracingOff], txg, feed, final = false, zvols = false }: Opts = {}) {
 	return buildCaptureAttribution(
 		{
 			rows: [sync, ...rows],
@@ -71,7 +77,7 @@ function capture(rows: IoCaptureRow[], { gaps = [tracingOff], txg, feed, final =
 		{ pool: 'tank', written: [kstat(txg)], idle: [] },
 		true,
 		false,
-		{ from: ms(T - 300), untracked: false, final },
+		{ from: ms(T - 300), untracked: false, final, zvols },
 	);
 }
 const summary = (r: ReturnType<typeof capture>) =>
@@ -355,5 +361,41 @@ describe('a likely writer reads the same on every surface, and never as verified
 		const events = await get<Row[]>('/events');
 		expect(events[0]).toMatchObject({ waker_process: 'ZFS txg sync', attribution_source: 'txg' });
 		expect(events[0]!.scheduled).toMatchObject({ kind: 'snapshot', name: 'hourly' });
+	});
+});
+
+describe('a flush on a pool with zvols never names a file writer as complete (#677)', () => {
+	const zvolFlush = ['txg', 'ZFS txg sync', true, null];
+
+	test('a likely writer stays evidence and the flush says why', () => {
+		const result = capture([write('smbd', 2, ms(T - 7))], { zvols: true });
+		expect(summary(result)).toEqual([zvolFlush, ['txg_candidate', 'smbd', false, null]]);
+		expect(result.attrs[0]!.detail).toBe(
+			'txg 41 · 4.0 KiB flushed · writer capture incomplete (zvol writes are not visible)',
+		);
+	});
+
+	test('a verified writer is kept as evidence, not as the cause', () => {
+		const result = capture([verified('smbd', 2)], { gaps: [], zvols: true });
+		expect(summary(result)).toEqual([zvolFlush, ['txg_writer', 'smbd', false, null]]);
+		expect(result.attrs[1]).toMatchObject({ confidence: 'medium', detail: 'Verified writer in TXG 41' });
+	});
+
+	test('complete file coverage that saw no writer still says the set is incomplete', () => {
+		const result = capture([write('restic', 3, ms(T - 6))], { gaps: [], zvols: true });
+		expect(summary(result)).toEqual([zvolFlush, ['txg_candidate', 'restic', false, null]]);
+		expect(result.attrs[0]!.detail).toContain('zvol writes are not visible');
+	});
+
+	test('a read miss before the flush is unaffected', () => {
+		const read: IoCaptureRow = {
+			kind: 'disk_read',
+			pool: 'tank',
+			first_ms: SYNC - 1,
+			last_ms: SYNC - 1,
+			proc: proc('plex', 4),
+		};
+		const result = capture([read, write('smbd', 2, ms(T - 7))], { zvols: true });
+		expect(summary(result)).toEqual([['disk_read', 'plex', true, null]]);
 	});
 });

@@ -64,6 +64,9 @@ containers in one page, and database backup and restore.
 **Not supported:** TrueNAS CORE, releases older than 25.04, SAS drives
 ([#355](https://github.com/justo/spinwatch/issues/355)), USB drives, hardware RAID
 volumes, and more than one NAS per install. SSDs and NVMe drives are ignored.
+Zvols on a monitored pool aren't attributed: SpinWatch can't see their I/O, so
+flushes on that pool don't name a writer as their cause
+([#677](https://github.com/justo/spinwatch/issues/677)).
 
 ## Install
 
