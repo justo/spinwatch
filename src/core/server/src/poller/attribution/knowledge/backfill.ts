@@ -139,6 +139,7 @@ function matchInputFor(row: IdentityRow) {
 		commandLine: row.command_line,
 		parentProcess: row.parent_process,
 		containerName: row.container_name,
+		containerImage: row.container_image,
 		cgroupPath: row.cgroup_path,
 		runtime: row.runtime,
 		userId: row.user_id,

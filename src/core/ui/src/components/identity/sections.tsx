@@ -355,7 +355,7 @@ export function Facts({
 		<>
 			<Section title={heading}>
 				<div className="sw-detail-field sw-detail-field--stack">
-					<span className="sw-detail-field-label">command line</span>
+					<span className="sw-detail-field-label">first command line seen</span>
 					<CommandLine value={i.command_line} parent={i.parent_process} capturedBy={detail.captured_by} />
 				</div>
 				<Field label="captured comm" mono>

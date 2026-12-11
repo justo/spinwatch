@@ -1094,7 +1094,7 @@ describe('identity_id on the read models (#171)', () => {
 		wakeWithIdentity(db, now - 100);
 		wakeWithIdentity(db, now - 200);
 		wakeWithIdentity(db, now - 300, {
-			identity: { ...IDENTITY, commandLine: '/usr/bin/python3 /usr/local/bin/middlewared --other' },
+			identity: { ...IDENTITY, parentProcess: 'systemd' },
 		});
 
 		const { rows: causes } = (await (await get(app, '/api/stats/causes')).json()) as {
@@ -1108,7 +1108,7 @@ describe('identity_id on the read models (#171)', () => {
 		expect(row.identity_count).toBe(2);
 
 		const dominant = (
-			db.prepare('SELECT id FROM attribution_identities WHERE command_line = ?').get(IDENTITY.commandLine) as {
+			db.prepare('SELECT id FROM attribution_identities WHERE parent_process = ?').get(IDENTITY.parentProcess) as {
 				id: number;
 			}
 		).id;

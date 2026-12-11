@@ -55,6 +55,33 @@ describe('identityHash', () => {
 		expect(identityHash(fields({ userId: 1000 }))).not.toBe(base);
 	});
 
+	test('arguments never split a program', () => {
+		const run = (commandLine: string) => identityHash(fields({ rawProcess: 'foobar', process: 'foobar', commandLine }));
+		expect(run('/usr/local/bin/foobar /mnt/tank/churn/f0')).toBe(run('/usr/local/bin/foobar /mnt/tank/churn/f1'));
+		// An exec's own binary load is seen before its argv.
+		expect(run('')).toBe(run('/usr/local/bin/foobar /mnt/tank/churn/f0'));
+	});
+
+	test('the script an interpreter runs separates programs, its arguments do not', () => {
+		const py = (rawProcess: string, commandLine: string) => identityHash(fields({ rawProcess, commandLine }));
+		expect(py('python3', 'python3 /opt/a.py --in x')).toBe(py('python3', 'python3 /opt/a.py --in y'));
+		expect(py('python3', 'python3 /opt/a.py')).not.toBe(py('python3', 'python3 /opt/b.py'));
+		expect(py('python3', 'python3 -m mod.a x')).not.toBe(py('python3', 'python3 -m mod.b x'));
+		expect(py('sh', 'sh -c i=0; while true')).not.toBe(py('sh', 'sh -c tar cf /mnt/tank/x'));
+		expect(py('sh', 'sh /opt/job.sh /mnt/tank/a')).toBe(py('sh', 'sh /opt/job.sh /mnt/tank/b'));
+		// A thread renamed by its program is still the script its interpreter runs.
+		expect(py('asyncio_loop', '/usr/bin/python3 /usr/local/bin/middlewared')).not.toBe(
+			py('asyncio_loop', '/usr/bin/python3 /app/myapp.py'),
+		);
+	});
+
+	test('the full name behind a clipped comm separates programs, as the enricher names them', () => {
+		const clipped = (commandLine: string) =>
+			identityHash(fields({ rawProcess: 'my-long-daemon-', process: 'my-long-daemon-', commandLine }));
+		expect(clipped('/opt/my-long-daemon-a --x')).not.toBe(clipped('/opt/my-long-daemon-b --x'));
+		expect(clipped('/opt/my-long-daemon-a --x')).toBe(clipped('/opt/my-long-daemon-a --y'));
+	});
+
 	test('uid 0 is distinguished from an unreadable uid', () => {
 		expect(identityHash(fields({ userId: 0 }))).not.toBe(identityHash(fields({ userId: null })));
 	});
@@ -108,6 +135,56 @@ describe('upsertIdentity', () => {
 		expect(row.kb_fingerprint).toBe('new');
 		expect(row.last_seen).toBe(2000);
 		expect(countIdentities(db)).toBe(1);
+	});
+
+	test('argument variants share one row, which keeps the first command line it saw', () => {
+		const db = openMemoryDb();
+		const churn = (commandLine: string) =>
+			fields({ rawProcess: 'foobar', process: 'foobar', commandLine, knownCause: null });
+		const id = upsertIdentity(db, churn(''), 1000);
+		expect(upsertIdentity(db, churn('/usr/local/bin/foobar /mnt/tank/churn/f0'), 1001)).toBe(id);
+		expect(upsertIdentity(db, churn('/usr/local/bin/foobar /mnt/tank/churn/f1'), 1002)).toBe(id);
+		expect(countIdentities(db)).toBe(1);
+		expect(getIdentity(db, id)!.command_line).toBe('/usr/local/bin/foobar /mnt/tank/churn/f0');
+
+		forgetIdentityIds(db);
+		db.run("UPDATE attribution_identities SET command_line = '' WHERE id = ?", [id]);
+		expect(upsertIdentity(db, churn('/usr/local/bin/foobar /mnt/tank/churn/f2'), 1003)).toBe(id);
+		expect(getIdentity(db, id)!.command_line).toBe('/usr/local/bin/foobar /mnt/tank/churn/f2');
+	});
+
+	test('a hit that brings a container image and verdict the row lacked fills them in once', () => {
+		const db = openMemoryDb();
+		const ctr = (containerImage: string, knownCause: string | null) =>
+			fields({ rawProcess: 'bun', process: 'bun', commandLine: '', containerId: 'c1', containerImage, knownCause });
+		const id = upsertIdentity(db, ctr('', null), 1000);
+		expect(upsertIdentity(db, ctr('ghcr.io/justo/spinwatch/core:latest', 'spinwatch'), 1001)).toBe(id);
+		expect(getIdentity(db, id)).toMatchObject({
+			container_image: 'ghcr.io/justo/spinwatch/core:latest',
+			known_cause: 'spinwatch',
+			last_seen: 1001,
+		});
+		// Already filled: a later sighting without them costs no SQL and blanks nothing.
+		upsertIdentity(db, ctr('', null), 1002);
+		expect(getIdentity(db, id)).toMatchObject({ known_cause: 'spinwatch', last_seen: 1001 });
+	});
+
+	test('a hit missing a fact the row holds never blanks it', () => {
+		const db = openMemoryDb();
+		const image = 'ghcr.io/justo/spinwatch/core:latest';
+		const ctr = (commandLine: string, containerImage: string, knownCause: string | null) =>
+			fields({ rawProcess: 'bun', process: 'bun', commandLine, containerId: 'c1', containerImage, knownCause });
+		const id = upsertIdentity(db, ctr('', image, 'spinwatch'), 1000);
+		// Brings a command line but its image lookup missed: not allowed to refresh.
+		upsertIdentity(db, ctr('bun run server', '', null), 1001);
+		expect(getIdentity(db, id)).toMatchObject({ container_image: image, known_cause: 'spinwatch' });
+		// A complete sighting fills the command line in.
+		upsertIdentity(db, ctr('bun run server', image, 'spinwatch'), 1002);
+		expect(getIdentity(db, id)).toMatchObject({
+			command_line: 'bun run server',
+			container_image: image,
+			known_cause: 'spinwatch',
+		});
 	});
 
 	test('the memo avoids SQL entirely on a hit', () => {

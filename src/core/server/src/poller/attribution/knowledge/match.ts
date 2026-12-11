@@ -41,6 +41,7 @@ const SIGNATURE_FIELDS: (keyof Signature)[] = [
 	'commandLine',
 	'parentProcess',
 	'containerName',
+	'containerImage',
 	'cgroupPath',
 	'runtime',
 	'userId',
@@ -133,6 +134,7 @@ function satisfies(sig: Signature, input: MatchInput): boolean {
 	if (sig.commandLine !== undefined && !sig.commandLine.test(input.commandLine)) return false;
 	if (sig.parentProcess !== undefined && !matchesString(sig.parentProcess, input.parentProcess)) return false;
 	if (sig.containerName !== undefined && !matchesString(sig.containerName, input.containerName)) return false;
+	if (sig.containerImage !== undefined && !sig.containerImage.test(input.containerImage)) return false;
 	if (sig.cgroupPath !== undefined && !matchesString(sig.cgroupPath, input.cgroupPath)) return false;
 	if (sig.runtime !== undefined && sig.runtime !== input.runtime) return false;
 	if (sig.userId !== undefined && sig.userId !== input.userId) return false;
@@ -263,5 +265,5 @@ export class Matcher {
 // Identity-stable fields only. \x1f is the ASCII unit separator, so no field
 // value can forge a boundary.
 function cacheKey(i: MatchInput): string {
-	return `${i.process}\x1f${i.rawProcess}\x1f${i.commandLine}\x1f${i.parentProcess}\x1f${i.containerName}\x1f${i.cgroupPath}\x1f${i.runtime}\x1f${i.userId ?? ''}`;
+	return `${i.process}\x1f${i.rawProcess}\x1f${i.commandLine}\x1f${i.parentProcess}\x1f${i.containerName}\x1f${i.containerImage}\x1f${i.cgroupPath}\x1f${i.runtime}\x1f${i.userId ?? ''}`;
 }

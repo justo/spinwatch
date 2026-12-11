@@ -47,6 +47,17 @@ describe('knowledge base in the enrich stage', () => {
 		expect(g!.process_name).toBe('asyncio_loop');
 	});
 
+	test("SpinWatch's own containers are recognised by image, not by the name bun", () => {
+		const [core] = groupsOf([
+			ev({ process: 'bun', container_id: 'c1', container_image: 'ghcr.io/justo/spinwatch/core:latest' }),
+		]);
+		expect(core!.knownCause).toBe('spinwatch');
+		expect(core!.process_name).toBe('spinwatch');
+		const [other] = groupsOf([ev({ process: 'bun', container_id: 'c2', container_image: 'oven/bun:1-alpine' })]);
+		expect(other!.knownCause).toBeNull();
+		expect(other!.process_name).toBe('bun');
+	});
+
 	test('recognition without a displayName annotates but does not rename', () => {
 		// nfsd, not smbd: smbd declares a displayName to collapse its per-client
 		// children, so it no longer demonstrates the no-rename path.
