@@ -3,7 +3,18 @@ import { Card } from '../ui/Card';
 import { Badge } from '../ui/Badge';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import type { CaptureConnection, CaptureHealth } from '../../hooks/useCaptureHealth';
-import { SPARK_DRAINS, dropLog, drainStats, fmtMs, fmtRate, hookSeries, perSecond, streamFill } from './captureHealth';
+import {
+	HOOK_MIN_RELEASE,
+	SPARK_DRAINS,
+	dropLog,
+	drainStats,
+	fmtMs,
+	fmtRate,
+	hookSeries,
+	isEnhancedHook,
+	perSecond,
+	streamFill,
+} from './captureHealth';
 
 type Tone = 'ok' | 'warn' | 'alert' | 'neutral';
 
@@ -122,6 +133,29 @@ function HooksCard({ health, live }: { health: CaptureHealth; live: boolean }) {
 	const names =
 		health.hooks.length > 0 ? health.hooks.map(h => h.hook) : Object.keys(summaries.at(-1)?.hook_calls ?? {});
 	const states = new Map(health.hooks.map(h => [h.hook, h.state]));
+	const enhanced = names.filter(isEnhancedHook);
+	const row = (hook: string) => {
+		const state = states.get(hook);
+		const shown = state ? HOOK_STATE[state] : null;
+		const release = HOOK_MIN_RELEASE[hook];
+		return (
+			<tr key={hook} className={state === 'off' ? 'sw-ebpf__row--off' : undefined}>
+				<td>
+					<span className="sw-ebpf__hook">{hook}</span>
+					{shown && state !== 'attached' && <Badge tone={live ? shown.tone : 'neutral'}>{shown.label}</Badge>}
+					{release && (
+						<span title={`Only available on TrueNAS ${release} and later`}>
+							<Badge tone="neutral">{release}+</Badge>
+						</span>
+					)}
+				</td>
+				<td className="sw-ebpf__num sw-num">{fmtRate(perSecond(summaries, s => s.hook_calls[hook] ?? 0))}</td>
+				<td className="sw-ebpf__sparkcol">
+					<Sparkline values={hookSeries(summaries, hook)} label={`${hook} calls per drain`} />
+				</td>
+			</tr>
+		);
+	};
 	return (
 		<div className="sw-ebpf__hooks">
 			<Card title="Hooks" meta={missing > 0 ? `${missing} missing` : `${names.length} hooks`} flush>
@@ -136,28 +170,17 @@ function HooksCard({ health, live }: { health: CaptureHealth; live: boolean }) {
 								<th className="sw-ebpf__sparkcol">{SPARK_DRAINS} s</th>
 							</tr>
 						</thead>
-						<tbody>
-							{names.map(hook => {
-								const state = states.get(hook);
-								const shown = state ? HOOK_STATE[state] : null;
-								return (
-									<tr key={hook} className={state === 'off' ? 'sw-ebpf__row--off' : undefined}>
-										<td>
-											<span className="sw-ebpf__hook">{hook}</span>
-											{shown && state !== 'attached' && (
-												<Badge tone={live ? shown.tone : 'neutral'}>{shown.label}</Badge>
-											)}
-										</td>
-										<td className="sw-ebpf__num sw-num">
-											{fmtRate(perSecond(summaries, s => s.hook_calls[hook] ?? 0))}
-										</td>
-										<td className="sw-ebpf__sparkcol">
-											<Sparkline values={hookSeries(summaries, hook)} label={`${hook} calls per drain`} />
-										</td>
-									</tr>
-								);
-							})}
-						</tbody>
+						<tbody>{names.filter(h => !isEnhancedHook(h)).map(row)}</tbody>
+						{enhanced.length > 0 && (
+							<tbody>
+								<tr className="sw-ebpf__group">
+									<th colSpan={3} scope="colgroup">
+										Enhanced tracing
+									</th>
+								</tr>
+								{enhanced.map(row)}
+							</tbody>
+						)}
 					</table>
 				)}
 			</Card>
