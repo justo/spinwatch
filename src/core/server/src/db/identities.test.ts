@@ -82,6 +82,16 @@ describe('identityHash', () => {
 		expect(clipped('/opt/my-long-daemon-a --x')).toBe(clipped('/opt/my-long-daemon-a --y'));
 	});
 
+	test('a #! script is one identity with or without its command line', () => {
+		const script = (rawProcess: string, commandLine: string) =>
+			identityHash(fields({ rawProcess, process: rawProcess, commandLine }));
+		expect(script('job.sh', '/bin/sh /opt/job.sh /mnt/tank/a')).toBe(script('job.sh', ''));
+		expect(script('job.sh', '/bin/sh /opt/job.sh /mnt/tank/a')).toBe(
+			script('job.sh', '/bin/sh /opt/job.sh /mnt/tank/b'),
+		);
+		expect(script('a-very-long-job', '/bin/sh /opt/a-very-long-job-name.sh x')).toBe(script('a-very-long-job', ''));
+	});
+
 	test('uid 0 is distinguished from an unreadable uid', () => {
 		expect(identityHash(fields({ userId: 0 }))).not.toBe(identityHash(fields({ userId: null })));
 	});

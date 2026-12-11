@@ -60,7 +60,13 @@ export function truncatedFromCommandLine(comm: string, commandLine: string): str
 // Arguments never split an identity.
 export function commandProgram(comm: string, commandLine: string): string {
 	const argv0 = basename(commandLine.split(/\s+/, 1)[0] ?? '');
-	if (isInterpreter(comm) || INTERPRETERS.has(argv0)) return scriptName(commandLine) ?? '';
+	if (isInterpreter(comm) || INTERPRETERS.has(argv0)) {
+		const script = scriptName(commandLine) ?? '';
+		// A #! script's comm is already its own name, so a sighting before its argv is read hashes
+		// the same as one after.
+		if (!isInterpreter(comm) && (script === comm || (isTruncated(comm) && script.startsWith(comm)))) return '';
+		return script;
+	}
 	if (isTruncated(comm)) return truncatedFromCommandLine(comm, commandLine) ?? '';
 	return '';
 }
