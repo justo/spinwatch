@@ -13,7 +13,6 @@
 
 import type { AlertRule } from '../types';
 import { attributionFailingRule } from './attributionFailing';
-import { attributionNoPathsRule } from './attributionNoPaths';
 import { driveNeverSleepsRule } from './driveNeverSleeps';
 import { driveVanishedRule } from './driveVanished';
 import { newWakerRule } from './newWaker';
@@ -33,7 +32,6 @@ export const rules: AlertRule[] = [
 	probeUnreachableRule,
 	probeIncompatibleRule,
 	probeSensorStoppedRule,
-	attributionNoPathsRule,
 	attributionFailingRule,
 	driveVanishedRule,
 	poolHealthRule,

@@ -5,7 +5,6 @@ import type { DiagnosticAlias } from './aliases';
 import { maskText } from './maskText';
 
 const ATTRIBUTION_ENDPOINTS = [
-	['/events/query', 'file'],
 	['/zfs/activity', 'zfs'],
 	['/zfs/txgs', 'txg'],
 	['/journal/query', 'journal'],
@@ -32,7 +31,6 @@ const messages = {
 		'probe /smb/sessions failed; wake recorded without SMB clients',
 		'probe has not read pool membership yet; drive polling waits for it',
 		'probe is in diagnostic mode; drive polling is suspended',
-		'probe watch paths',
 		'maintenance sampling failed for pool',
 		'drive identity changed under a live device path; pool monitoring stopped until restart',
 		'registerDisk failed',
@@ -80,13 +78,6 @@ const messages = {
 		'pools query',
 		'standby requested',
 		'standby failed',
-		'fanotify_mark skipped: statfs failed',
-		'fanotify_mark failed',
-		'fanotify queue overflowed; events were lost',
-		'mount watch stopped',
-		'wake attribution query',
-		'attribution summary',
-		'attributed event',
 		'diskstats query',
 		'journal query',
 		'journal query failed',
@@ -109,27 +100,8 @@ const MESSAGE_CATALOG = {
 	probe: new Map(messages.probe.map(message => [message, message])),
 };
 
-const SENSORS = [
-	'fanotify',
-	'zfs',
-	'zevents',
-	'zfs-statechange',
-	'txg',
-	'platform',
-	'diskstats',
-	'discovery',
-	'containers',
-];
-const METRICS = [
-	'attributions',
-	'events',
-	'events_found',
-	'dropped',
-	'distinct',
-	'found',
-	'retry_in_ms',
-	'window_seconds',
-];
+const SENSORS = ['zfs', 'zevents', 'zfs-statechange', 'txg', 'platform', 'diskstats', 'discovery', 'containers'];
+const METRICS = ['attributions', 'dropped', 'found', 'retry_in_ms', 'window_seconds'];
 const POWER_STATES = [
 	'ACTIVE',
 	'IDLE',
@@ -149,8 +121,6 @@ const PROBE_ENDPOINTS = [
 	'/diagnostics',
 	'/diskstats/query',
 	'/drives',
-	'/events/drain',
-	'/events/query',
 	'/health',
 	'/info',
 	'/journal/query',

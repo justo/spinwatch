@@ -168,7 +168,6 @@ describe('the consolidated baseline', () => {
 		const db = openMemoryDb();
 		const rows = db.prepare('SELECT key, value FROM config ORDER BY key').all() as { key: string; value: string }[];
 		expect(rows).toEqual([
-			{ key: 'attribution_high_threshold_seconds', value: '2' },
 			{ key: 'attribution_window_seconds', value: '90' },
 			{ key: 'continuous_attribution_enabled', value: 'true' },
 			{ key: 'continuous_retention_days', value: '7' },
@@ -363,5 +362,29 @@ describe('migration 32: capture coverage', () => {
 		expect(objects(db, 'table')).toContain('capture_spans');
 		expect(hasColumn(db, 'capture_spans', 'stream')).toBe(true);
 		expect(hasColumn(db, 'io_rollup_hourly', 'legacy_seconds')).toBe(true);
+	});
+});
+
+describe('migration 33: eBPF-only capture', () => {
+	test('clears the retired watch-path alert and its config, keeping the Settings toggle', () => {
+		const db = new Database(':memory:');
+		runMigrations(
+			db,
+			migrations.filter(m => m.id < 33),
+		);
+		db.prepare(
+			"INSERT INTO alerts (key, rule, severity, title) VALUES ('attribution_no_paths', 'attribution_no_paths', 'warn', 'x')",
+		).run();
+		db.prepare(
+			"INSERT INTO alerts (key, rule, severity, title) VALUES ('probe_unreachable', 'probe_unreachable', 'warn', 'y')",
+		).run();
+		db.prepare("INSERT INTO config (key, value) VALUES ('daemon_fatrace_paths', '[]')").run();
+		runMigrations(db);
+		const active = db.prepare('SELECT rule FROM alerts WHERE cleared_at IS NULL').all() as { rule: string }[];
+		expect(active.map(a => a.rule)).toEqual(['probe_unreachable']);
+		const keys = (db.prepare('SELECT key FROM config').all() as { key: string }[]).map(r => r.key);
+		expect(keys).not.toContain('daemon_fatrace_paths');
+		expect(keys).not.toContain('attribution_high_threshold_seconds');
+		expect(keys).toContain('fatrace_enabled');
 	});
 });

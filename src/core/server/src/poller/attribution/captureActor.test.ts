@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import { identityHash } from '../../db/identities';
 import type { IoCaptureProcess, IoCaptureRow } from '../probe-client';
 import { captureActor } from './ebpf';
-import { runPipeline } from './pipeline';
 
 const row = (proc: IoCaptureProcess): IoCaptureRow => ({
 	kind: 'activity',
@@ -62,37 +61,5 @@ describe('captureActor identity facts', () => {
 	])('%s is recognised without its parent', (comm, cgroup, cause) => {
 		const actor = captureActor(row({ pid: 11, start: '100', comm, cgroup_path: cgroup || undefined }), 'read')!;
 		expect(actor.knownCause).toBe(cause);
-	});
-
-	test('the same program captured by fanotify and eBPF keeps two identities', () => {
-		const ebpf = captureActor(
-			row({
-				pid: 11,
-				start: '100',
-				comm: 'rsync',
-				cmdline: 'rsync -a /mnt/tank/a /mnt/pool2/b',
-				cgroup_path: '/system.slice/cron.service',
-			}),
-			'read',
-		)!;
-		const [fanotify] = runPipeline(
-			[
-				{
-					process: 'rsync',
-					pid: 11,
-					path: '/mnt/tank/a/file',
-					op: 'read',
-					at: new Date(10_000).toISOString(),
-					command_line: 'rsync -a /mnt/tank/a /mnt/pool2/b',
-					parent_process: 'cron',
-					user_id: 0,
-					cgroup_path: '/system.slice/cron.service',
-					runtime: 'systemd',
-				},
-			],
-			{ wakeAt: new Date(10_000), windowSeconds: 60, pool: null, mountTable: {} },
-		);
-		expect(fanotify!.process_name).toBe(ebpf.process_name);
-		expect(identityHash(fanotify!.identity!)).not.toBe(identityHash(ebpf.identity));
 	});
 });

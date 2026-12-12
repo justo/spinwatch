@@ -3,10 +3,9 @@
 
 import { describe, test, expect } from 'bun:test';
 import { normalize, canonicalCgroupPath } from './normalize';
-import type { PipelineContext } from '../pipeline';
-import type { ProbeEvent } from '../../probe-client';
+import type { PipelineContext, RawEvent } from '../pipeline';
 
-const ctx: PipelineContext = { wakeAt: new Date(1000 * 1000), windowSeconds: 30, pool: 'tank', mountTable: {} };
+const ctx: PipelineContext = { wakeAt: new Date(1000 * 1000), windowSeconds: 30, pool: 'tank' };
 
 describe('canonicalCgroupPath', () => {
 	test('an absolute host path is already canonical', () => {
@@ -39,7 +38,7 @@ describe('canonicalCgroupPath', () => {
 });
 
 describe('normalize', () => {
-	function ev(p: Partial<ProbeEvent> = {}): ProbeEvent {
+	function ev(p: Partial<RawEvent> = {}): RawEvent {
 		return {
 			process: 'asyncio_loop',
 			pid: 1,

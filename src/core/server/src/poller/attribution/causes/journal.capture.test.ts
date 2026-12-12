@@ -5,8 +5,6 @@ import type { JournalEntry } from '../../probe-client';
 import { ScheduleMatcher } from '../../../schedules/match';
 import { attributionActivity } from '../../../schedules/annotate';
 import type { StoredTask } from '../../../db/queries/scheduledTasks';
-import { selectPrimary } from '../stages/selectPrimary';
-import type { WakeAttribution } from '../../../db';
 
 // A real SMART-test cron run on the VM rig (#228), as the probe serves it: the
 // probe's own journal test derives this file from the raw capture.
@@ -47,27 +45,9 @@ describe('journal capture: SMART test as a cron job (25.10)', () => {
 		expect(smart.confidence).toBe('medium');
 	});
 
-	test('wins primary over the bare daemon lines of its own run', async () => {
-		const attrs = selectPrimary(buildJournalAttributions(await entries(), WAKE, 'tank'), { wakeAt: WAKE });
-		expect(attrs.find(a => a.is_primary)?.process_name).toBe(SMART_TEST_PROCESS);
-	});
-
-	test('leaves a same-second tie with a file cause to the file cause', async () => {
-		const file: WakeAttribution = {
-			process_name: 'rsync',
-			pool: 'tank',
-			source: 'file',
-			read_count: 3,
-			write_count: 0,
-			first_event_at: 1792379521,
-			last_event_at: 1792379521,
-			confidence: 'medium',
-			score: 0.8,
-		};
-		const attrs = selectPrimary([file, ...buildJournalAttributions(await entries(), WAKE, 'tank')], {
-			wakeAt: WAKE,
-		});
-		expect(attrs.find(a => a.is_primary)?.process_name).toBe('rsync');
+	test('leads the context ahead of the bare daemon lines of its own run', async () => {
+		const attrs = buildJournalAttributions(await entries(), WAKE, 'tank');
+		expect(attrs[0]?.process_name).toBe(SMART_TEST_PROCESS);
 	});
 
 	test('folds only one cron run into the test when another job fires in the same minute', async () => {

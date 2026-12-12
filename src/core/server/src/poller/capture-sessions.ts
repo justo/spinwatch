@@ -57,7 +57,7 @@ export function buildCaptureGroups(rows: IoCaptureRow[], gaps: IoCaptureGap[]): 
 		};
 		g.firstUnix = Math.min(g.firstUnix, ...seconds);
 		g.lastUnix = Math.max(g.lastUnix, ...seconds);
-		for (const second of seconds) g.seconds!.add(second);
+		for (const second of seconds) g.seconds.add(second);
 		const count = row.count ?? 1;
 		if (op === 'read') g.readCount += count;
 		else g.writeCount += count;
@@ -74,7 +74,7 @@ export function physicalSessions(groups: PoolGroup[], op: 'read' | 'write' = 're
 	const count = op === 'read' ? 'read_count' : 'write_count';
 	for (const g of groups) {
 		let run: IoSession | undefined;
-		for (const second of [...(g.seconds ?? [])].sort((a, b) => a - b)) {
+		for (const second of [...g.seconds].sort((a, b) => a - b)) {
 			if (run && second === run.ended_at + 1) {
 				run.ended_at = second;
 				run.active_seconds++;

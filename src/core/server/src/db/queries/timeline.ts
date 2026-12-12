@@ -26,7 +26,7 @@ export function getSessions(db: Database, from: number, to: number): SessionRow[
 // caused the wake and for no other.
 //
 // Only the primary attribution counts. A wake window catches every process that
-// happened to be writing; `is_primary` is the one selectPrimary judged the cause,
+// happened to be writing; `is_primary` is the one attribution judged the cause,
 // and is what the events view reports as the waker — so orange means the same
 // thing in both places.
 export const sessionCarries = (a: string, s: string) => `

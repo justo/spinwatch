@@ -24,7 +24,7 @@ import {
 import { captureCoverage, observedPoolIo, spanSeconds } from '../db/queries/captureSpans';
 import {
 	type BusyObservation,
-	busyBar,
+	MIN_ACTIVITY_SHARE,
 	observeBusy,
 	WINDOW_SECONDS as BUSY_WINDOW,
 } from '../poller/alerts/rules/poolAppData';
@@ -435,10 +435,7 @@ function poolRestart(ctx: Ctx, pool: string, members: Member[]): InspectionCheck
 }
 
 function busyFact(b: BusyObservation): InspectionFact {
-	const label = `${b.identity}${b.isContainer ? ' (container)' : ''}`;
-	return b.measure === 'activity_seconds'
-		? { label, value: `${pct(b.share)} active seconds` }
-		: { label, value: `${pct(b.share)} of ${hours(BUSY_WINDOW)} (file-event span, older measure)` };
+	return { label: `${b.identity}${b.isContainer ? ' (container)' : ''}`, value: `${pct(b.share)} active seconds` };
 }
 
 function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
@@ -463,10 +460,7 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 		c = check({
 			...base,
 			verdict: 'flag',
-			summary:
-				top.measure === 'activity_seconds'
-					? `${top.identity} had logical file activity in ${pct(top.share)} of the last ${hours(BUSY_WINDOW)}. The pool cannot sleep while it does.`
-					: `${top.identity} had file activity across ${pct(top.share)} of the last ${hours(BUSY_WINDOW)}. The pool cannot sleep while it does.`,
+			summary: `${top.identity} had logical file activity in ${pct(top.share)} of the last ${hours(BUSY_WINDOW)}. The pool cannot sleep while it does.`,
 			facts,
 			cost: top.share,
 			remedy: { text: `Move this workload to an SSD pool, or stop it, to let ${pool} sleep.` },
@@ -476,7 +470,7 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 			...base,
 			verdict: top ? 'info' : 'none',
 			summary: top
-				? `Busiest identity was ${top.identity} at ${pct(top.share)}; the bar is ${pct(busyBar(top.measure))}.`
+				? `Busiest identity was ${top.identity} at ${pct(top.share)}; the bar is ${pct(MIN_ACTIVITY_SHARE)}.`
 				: `No file activity in the last ${hours(BUSY_WINDOW)} (none recorded, or continuous attribution is off).`,
 			facts,
 		});

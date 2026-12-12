@@ -1,23 +1,19 @@
 // Continuous IO attribution sampler (issue #84).
 //
-// Runs beside the poll loop on its own cadence. Each tick it drains the probe's
-// event buffer through a monotonic seq cursor (no window-boundary gaps or
-// double-counts), folds the new activity into in-memory activity sessions
-// reusing the wake-agnostic front of the attribution pipeline
-// (normalize → enrich → group), and flushes only the sessions that changed in a
-// single transaction. eBPF drains also record each monitored pool's coverage by stream.
+// Runs beside the poll loop on its own cadence. While eBPF capture is active,
+// each tick drains the probe's `/io/drain` through a monotonic seq cursor (no
+// window-boundary gaps or double-counts), folds the new activity into in-memory
+// activity sessions, flushes only the sessions that changed in a single
+// transaction, and records each monitored pool's coverage by stream.
 //
-// The whole loop is config-gated on continuous_attribution_enabled (default
-// true); when switched off it does nothing but a cheap periodic config check.
+// The whole loop is config-gated on continuous_attribution_enabled; when
+// switched off, or while capture is not active, it does nothing but a cheap
+// periodic check.
 
 import type { Database } from 'bun:sqlite';
-import { ProbeHttpError, type IoCaptureResult, type ProbeClient, type ProbeEvent } from './probe-client';
+import { ProbeHttpError, type IoCaptureResult, type ProbeClient } from './probe-client';
 import { errString, failureLatch, type Logger } from '../log';
-import type { PipelineContext, EnrichedEvent } from './attribution/pipeline';
-import { normalize } from './attribution/stages/normalize';
-import { enrich } from './attribution/stages/enrich';
-import { group } from './attribution/stages/group';
-import { SessionTable, type PoolGroup } from './sessions';
+import { SessionTable } from './sessions';
 import { flushIoSessions, getConfig, type IoSession } from '../db';
 import { disabledPools } from '../db/queries/poolMonitoring';
 import { buildCaptureGroups, CaptureSessions } from './capture-sessions';
@@ -42,8 +38,6 @@ const DEFAULTS = {
 // off feature costs next to nothing; toggling on takes effect within this.
 const DISABLED_POLL_MS = 30_000;
 
-const EPOCH = new Date(0);
-
 export function readContinuousConfig(db: Database): ContinuousConfig {
 	const raw = getConfig(db);
 	return {
@@ -57,41 +51,11 @@ export function readContinuousConfig(db: Database): ContinuousConfig {
 	};
 }
 
-// buildPoolGroups turns a drain batch into per-(identity, dataset) activity groups,
-// reusing the attribution pipeline's wake-agnostic core. Events whose path
-// doesn't resolve to a pool (outside any ZFS mount) are dropped — they can't be
-// attributed to a pool. The pool is the first segment of the dataset: ZFS
-// spreads IO across the whole vdev, so the pool is the right physical grain
-// (this records activity at the pool level, never per individual drive).
-export function buildPoolGroups(events: ProbeEvent[], mountTable: Record<string, string>): PoolGroup[] {
-	if (events.length === 0) return [];
-	const ctx: PipelineContext = { wakeAt: EPOCH, windowSeconds: 0, pool: null, mountTable };
-	const enriched = enrich(normalize(events, ctx), ctx);
-
-	// Bucketed by dataset because `group` keeps one dataset per identity (#423).
-	const byDataset = new Map<string, EnrichedEvent[]>();
-	for (const e of enriched) {
-		if (!e.dataset) continue;
-		const list = byDataset.get(e.dataset);
-		if (list) list.push(e);
-		else byDataset.set(e.dataset, [e]);
-	}
-
-	const out: PoolGroup[] = [];
-	for (const [dataset, evs] of byDataset) {
-		const pool = dataset.split('/')[0]!;
-		for (const g of group(evs, ctx)) out.push({ ...g, pool });
-	}
-	return out;
-}
-
 export type SamplerOptions = {
 	db: Database;
 	probe: ProbeClient;
 	signal: AbortSignal;
-	watchPaths: () => string[];
-	mountTable: () => Record<string, string>;
-	backend?: () => 'ebpf' | 'fanotify';
+	capturing: () => boolean;
 	captureFeed?: CaptureFeedStats;
 	log: Logger;
 };
@@ -107,7 +71,6 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 	let cursor = 0;
 	let dropped = 0;
 	let lastThroughMs = 0;
-	let backend: 'ebpf' | 'fanotify' | undefined;
 	let captureSessions = new CaptureSessions();
 	let epoch = 0;
 	const pending = new Set<IoSession>();
@@ -115,17 +78,12 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		failing: 'continuous TXG lookup failed; will retry',
 		recovered: 'continuous TXG lookup answering again',
 	});
-	const activeBackend = () => opts.backend?.() ?? 'fanotify';
-	const drain = async (mode: 'ebpf' | 'fanotify', since: number) => {
-		if (mode === 'fanotify') {
-			const result = await probe.eventsDrain(since, opts.watchPaths(), signal);
-			return { ...result, capture: null };
-		}
+	const drain = async (since: number): Promise<IoCaptureResult> => {
 		const result: IoCaptureResult = await probe.ioDrain(since, signal);
 		if (!Array.isArray(result.rows) || !Array.isArray(result.gaps) || !Number.isSafeInteger(result.next_seq)) {
 			throw new Error('Missing eBPF drain data');
 		}
-		return { ...result, events: [], capture: result };
+		return result;
 	};
 	const flushPending = (final = false, coverage?: () => void) => {
 		try {
@@ -184,16 +142,16 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		if (stopped) return;
 		const started = epoch;
 		const cfg = readContinuousConfig(db);
-		const mode = activeBackend();
-		if (backend !== mode) {
-			finalizeLive();
-			backend = mode;
-		}
 
 		if (!cfg.enabled) {
 			if (table) log.info('continuous attribution disabled; finalizing sessions', { open: table.openCount() });
 			if (table || pending.size > 0) finalizeLive();
 			schedule(DISABLED_POLL_MS);
+			return;
+		}
+		if (!opts.capturing()) {
+			if (table || pending.size > 0) finalizeLive();
+			schedule(cfg.sampleIntervalSeconds * 1_000);
 			return;
 		}
 
@@ -202,20 +160,20 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		// from "on" forward rather than replaying the whole ring buffer at once.
 		if (!table) {
 			try {
-				const primed = await drain(mode, 0);
+				const primed = await drain(0);
 				if (stopped) return;
 				if (epoch !== started) return schedule(0);
 				drainFailure.ok();
 				cursor = primed.next_seq;
-				if (primed.capture) opts.captureFeed?.record(cursor, 0);
+				opts.captureFeed?.record(cursor, 0);
 				dropped = primed.dropped;
-				lastThroughMs = primed.capture?.through_ms ?? 0;
+				lastThroughMs = primed.through_ms;
 			} catch (e) {
 				drainFailed(e);
 				schedule(cfg.sampleIntervalSeconds * 1_000);
 				return;
 			}
-			table = new SessionTable(cfg.sessionGapSeconds, cfg.sampleIntervalSeconds);
+			table = new SessionTable(cfg.sessionGapSeconds);
 			log.info('continuous attribution enabled', {
 				cursor,
 				gap_seconds: cfg.sessionGapSeconds,
@@ -228,7 +186,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		// Steady state: drain new events, sessionize, flush only what changed.
 		let result;
 		try {
-			result = await drain(mode, cursor);
+			result = await drain(cursor);
 		} catch (e) {
 			drainFailed(e);
 			schedule(cfg.sampleIntervalSeconds * 1_000);
@@ -236,23 +194,20 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		}
 		if (stopped) return;
 		if (epoch !== started) return schedule(0);
-		if (activeBackend() !== mode) {
+		if (!opts.capturing()) {
 			schedule(cfg.sampleIntervalSeconds * 1_000);
 			return;
 		}
 		drainFailure.ok();
-		if (
-			result.capture?.cursor_reset ||
-			(result.capture && (result.next_seq < cursor || result.capture.through_ms < lastThroughMs))
-		) {
+		if (result.cursor_reset || result.next_seq < cursor || result.through_ms < lastThroughMs) {
 			finalizeLive();
 			dropped = result.dropped;
-			table = new SessionTable(cfg.sessionGapSeconds, cfg.sampleIntervalSeconds);
+			table = new SessionTable(cfg.sessionGapSeconds);
 		}
 		const previousThroughMs = lastThroughMs;
 		cursor = result.next_seq;
-		if (result.capture) opts.captureFeed?.record(cursor, result.capture.rows.length);
-		lastThroughMs = result.capture?.through_ms ?? 0;
+		opts.captureFeed?.record(cursor, result.rows.length);
+		lastThroughMs = result.through_ms;
 		if (result.dropped > dropped) {
 			log.warn('probe event buffer overflowed; some continuous activity was lost', {
 				dropped: result.dropped,
@@ -263,30 +218,26 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 
 		const nowUnix = Math.floor(Date.now() / 1_000);
 		const disabled = disabledPools(db);
-		const capture = result.capture;
-		const groups = capture
-			? buildCaptureGroups(
-					capture.rows.filter(r => r.kind === 'activity'),
-					capture.gaps,
-				)
-			: buildPoolGroups(result.events, opts.mountTable());
-		if (capture) {
-			const physical = await captureSessions.ingest(capture, probe, signal, e => {
-				if (signal.aborted) return;
-				if (e === undefined) kstatFailure.ok();
-				else kstatFailure.fail(e);
-			});
-			if (stopped) return;
-			if (epoch !== started || activeBackend() !== mode) return schedule(0);
-			for (const row of physical) if (!disabled.has(row.pool)) pending.add(row);
-		}
+		const capture = result;
+		const groups = buildCaptureGroups(
+			capture.rows.filter(r => r.kind === 'activity'),
+			capture.gaps,
+		);
+		const physical = await captureSessions.ingest(capture, probe, signal, e => {
+			if (signal.aborted) return;
+			if (e === undefined) kstatFailure.ok();
+			else kstatFailure.fail(e);
+		});
+		if (stopped) return;
+		if (epoch !== started || !opts.capturing()) return schedule(0);
+		for (const row of physical) if (!disabled.has(row.pool)) pending.add(row);
 		const dirty = table.ingest(
 			groups.filter(g => !disabled.has(g.pool)),
 			nowUnix,
-			capture ? Math.floor(capture.through_ms / 1_000) : 0,
+			Math.floor(capture.through_ms / 1_000),
 		);
 		for (const row of dirty) pending.add(row);
-		if (capture && capture.through_ms > 0) {
+		if (capture.through_ms > 0) {
 			const to = Math.floor(capture.through_ms / 1_000);
 			const from =
 				previousThroughMs > 0

@@ -23,7 +23,6 @@ function fakeProbe(): ProbeClient {
 			watch_paths: [],
 			monitored_devices: [],
 		}),
-		eventsQuery: async () => [],
 		sleep: async () => {},
 	} as unknown as ProbeClient;
 }
@@ -71,7 +70,6 @@ describe('poller topology safety', () => {
 				watch_paths: [],
 				monitored_devices: [],
 			}),
-			eventsQuery: async () => [],
 			sleep: async () => {},
 		} as unknown as ProbeClient;
 	}
@@ -173,7 +171,6 @@ describe('poller per-pool wake grouping (#23)', () => {
 				watch_paths: [],
 				monitored_devices: [],
 			}),
-			eventsQuery: async () => [],
 			sleep: async () => {},
 		} as unknown as ProbeClient;
 	}
@@ -215,7 +212,6 @@ describe('poller follower wakes', () => {
 			],
 			health: async () => {},
 			info: async () => ({ watch_paths: [], monitored_devices: [] }),
-			eventsQuery: async () => [],
 			sleep: async () => {},
 		} as unknown as ProbeClient;
 	}
@@ -316,7 +312,6 @@ describe('poller drives with no power reading (#204, #356)', () => {
 				drives: async () => [drive],
 				health: async () => {},
 				info: async () => ({ watch_paths: [], monitored_devices: [] }),
-				eventsQuery: async () => [],
 				sleep: async () => {},
 			} as unknown as ProbeClient,
 			log: silent,
@@ -397,7 +392,6 @@ describe('poller platter evidence (#302)', () => {
 			drives: async () => [{ device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S-A' }],
 			health: async () => {},
 			info: async () => ({ watch_paths: [], monitored_devices: [] }),
-			eventsQuery: async () => [],
 			diskStats: async () => windows,
 			sleep: async () => {},
 		} as unknown as ProbeClient;
@@ -482,7 +476,6 @@ describe('poller platter evidence (#302)', () => {
 			drives: async () => [{ device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S-A' }],
 			health: async () => {},
 			info: async () => ({ watch_paths: [], monitored_devices: [] }),
-			eventsQuery: async () => [],
 			diskStats: async () => {
 				throw new Error('no such route');
 			},
@@ -519,7 +512,6 @@ describe('poller continuous platter I/O (#402)', () => {
 			],
 			health: async () => {},
 			info: async () => ({ watch_paths: [], monitored_devices: [] }),
-			eventsQuery: async () => [],
 			diskStats: async (at: number, window: number) =>
 				['sda', 'ata-FAKEMODEL_SERIAL456'].map(device => ({
 					device,
@@ -642,7 +634,6 @@ describe('poller placement facts', () => {
 			health: async () => {},
 			info: async () => info,
 			pools: async () => [],
-			eventsQuery: async () => [],
 			zfsActivity: async () => [],
 			zfsTxgs: async () => [],
 			journalEntries: async () => [],
@@ -703,7 +694,6 @@ describe('poller pool access', () => {
 			health: async () => {},
 			info: async () => info,
 			pools: async () => [],
-			eventsQuery: async () => [],
 			zfsActivity: async () => [],
 			zfsTxgs: async () => [],
 			journalEntries: async () => [],
@@ -770,7 +760,6 @@ describe('poller dataset attachments', () => {
 			info: async () => ({ watch_paths: [], monitored_devices: [], mount_table: {} }),
 			pools: async () => [],
 			datasetAttachments,
-			eventsQuery: async () => [],
 			zfsActivity: async () => [],
 			zfsTxgs: async () => [],
 			journalEntries: async () => [],
@@ -957,7 +946,6 @@ describe('poller dataset atime (#77)', () => {
 			info: async () => ({ watch_paths: [], monitored_devices: [], mount_table: {} }),
 			pools: async () => [],
 			datasetAtime,
-			eventsQuery: async () => [],
 			zfsActivity: async () => [],
 			zfsTxgs: async () => [],
 			journalEntries: async () => [],
@@ -1036,7 +1024,6 @@ describe('poller wake attribution robustness', () => {
 				mount_table: {},
 			}),
 			pools: async () => [],
-			eventsQuery: async () => null,
 			zfsActivity: async () => null,
 			zfsTxgs: async () => null,
 			zfsSnapshots: async () => null,
@@ -1113,7 +1100,6 @@ describe('poller wake attribution robustness', () => {
 				mount_table: {},
 			}),
 			pools: async () => [],
-			eventsQuery: async () => [],
 			zfsActivity: async () => [],
 			// A malformed payload only costs that source, not the wake or the tick.
 			zfsTxgs: async () => [null],
@@ -1183,7 +1169,6 @@ describe('poller probe compatibility (#33)', () => {
 					],
 				};
 			},
-			eventsQuery: async () => [],
 			sleep: async () => {},
 		} as unknown as ProbeClient;
 	}
@@ -1247,7 +1232,6 @@ describe('poller probe compatibility (#33)', () => {
 					},
 				],
 			}),
-			eventsQuery: async () => [],
 			sleep: async () => {},
 		} as unknown as ProbeClient;
 
@@ -1281,7 +1265,6 @@ describe('poller probe compatibility (#33)', () => {
 				watch_paths: [],
 				monitored_devices: [],
 			}),
-			eventsQuery: async () => [],
 			sleep: async () => {},
 		} as unknown as ProbeClient;
 
@@ -1307,7 +1290,6 @@ describe('poller discovery pending (#231)', () => {
 			health: async () => {},
 			info: async () => info(),
 			diagnostics: async () => ({ ok: true, checks: [] }),
-			eventsQuery: async () => [],
 			zfsActivity: async () => [],
 			zfsTxgs: async () => [],
 			journalEntries: async () => [],
@@ -1337,39 +1319,6 @@ describe('poller discovery pending (#231)', () => {
 		expect(cfg('probe_last_contact')).toBeDefined();
 		expect(counts.drives).toBe(0);
 	});
-
-	// At a cold start core reaches the probe before it has discovered anything,
-	// so a watch-path list taken once would stay empty for core's whole life.
-	test('watch paths are taken from every tick, not only the first', async () => {
-		const db = openMemoryDb();
-		let infoCalls = 0;
-		const info = () => ({
-			watch_paths: infoCalls++ === 0 ? [] : ['/mnt/tank'],
-			monitored_devices: [],
-			mount_table: { '/mnt/tank': 'tank' },
-		});
-		const logged: unknown[] = [];
-		const log = {
-			debug() {},
-			info: (msg: string, fields?: unknown) => {
-				if (msg === 'probe watch paths') logged.push(fields);
-			},
-			warn() {},
-			error() {},
-		};
-		const handle = startPoller({
-			db,
-			stream: new EventStream(),
-			probe: probeWith(info, { drives: 0 }),
-			log,
-			intervalOverrideSeconds: 0.01,
-		});
-		await handle.started;
-		await Bun.sleep(80);
-		await handle.stop();
-
-		expect(logged).toContainEqual({ paths: ['/mnt/tank'], datasets: 1 });
-	});
 });
 
 describe('poller compat report caching (#33)', () => {
@@ -1395,7 +1344,6 @@ describe('poller compat report caching (#33)', () => {
 					checks: [{ name: 'zfs', required: '>=2.3.0', found: '2.3.2', status: 'ok', detail: '' }],
 				};
 			},
-			eventsQuery: async () => [],
 			sleep: async () => {},
 		} as unknown as ProbeClient;
 	}
@@ -1453,7 +1401,6 @@ describe('poller maintenance spans', () => {
 			health: async () => {},
 			info: async () => ({ watch_paths: [], monitored_devices: [], mount_table: {} }),
 			pools: async () => [{ name: 'pool2', health: 'ONLINE' }],
-			eventsQuery: async () => [],
 			zfsActivity: async () => [
 				{ pool: 'pool2', kind: 'scrub', at: '2023-11-14T22:13:50Z' },
 				{ pool: 'pool2', kind: 'scrub', at: '2023-11-14T22:13:20Z' },
@@ -1517,7 +1464,6 @@ describe('poller power-poll coverage', () => {
 			health: async () => {},
 			info: async () => ({ watch_paths: [], monitored_devices: [], mount_table: {}, ...info }),
 			pools: async () => [],
-			eventsQuery: async () => [],
 			zfsActivity: async () => [],
 			zfsTxgs: async () => [],
 			journalEntries: async () => [],
@@ -1612,8 +1558,6 @@ describe('poll loop logging (#34, #400)', () => {
 			middlewareJobs: notReady('/platform/jobs', 'jobs not read yet'),
 			datasetAtime: notReady('/zfs/atime', 'atime not read yet'),
 			diskStats: async () => [],
-			eventsQuery: async () => [],
-			eventsDrain: async () => ({ events: [], next_seq: 0, dropped: 0 }),
 			zfsActivity: async () => [],
 			zfsTxgs: async () => [],
 			zfsSnapshots: async () => [],

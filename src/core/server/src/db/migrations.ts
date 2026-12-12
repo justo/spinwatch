@@ -5,6 +5,7 @@ import { matchSpec, resolveTier } from '@spinwatch/hdddb';
 import { recordMarker, standbyMarkerLabel } from './queries/changeMarkers';
 import { backfillRollup } from '../ioRollup/rollup';
 import { maskStoredSecrets } from './maskStoredSecrets';
+import { clearAlertsForRule } from './index';
 
 // Ordered, idempotent migrations applied on boot, each id recorded in
 // `schema_migrations` so it never runs twice.
@@ -596,6 +597,15 @@ export const migrations: Migration[] = [
 				db.exec('ALTER TABLE io_rollup_hourly ADD COLUMN legacy_seconds REAL NOT NULL DEFAULT 0');
 				db.exec('UPDATE io_rollup_hourly SET legacy_seconds = active_seconds');
 			}
+		},
+	},
+	{
+		id: 33,
+		name: 'eBPF-only capture: retire the watch-path rule and fanotify config (#687)',
+		up(db) {
+			// A rule leaving the registry orphans its active alerts unless swept (#125).
+			clearAlertsForRule(db, 'attribution_no_paths');
+			db.exec("DELETE FROM config WHERE key IN ('daemon_fatrace_paths', 'attribution_high_threshold_seconds')");
 		},
 	},
 ];

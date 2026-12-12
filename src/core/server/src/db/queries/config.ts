@@ -27,7 +27,6 @@ const OPERATOR_CONFIG_KEYS = new Map<string, Rule>(
 		ping_interval_seconds: { kind: 'int', min: 1, max: 86_400 },
 		epc_recheck_hours: { kind: 'int', min: 1 },
 		attribution_window_seconds: { kind: 'int', min: 1 },
-		attribution_high_threshold_seconds: { kind: 'int', min: 1 },
 		continuous_sample_interval_seconds: { kind: 'int', min: 1, max: 86_400 },
 		session_gap_seconds: { kind: 'int', min: 1 },
 		retention_days: { kind: 'int', min: 0 },

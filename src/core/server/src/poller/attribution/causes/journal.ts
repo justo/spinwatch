@@ -147,8 +147,7 @@ export function buildJournalAttributions(
 				: journalDetail(g.unit, g.message),
 		});
 	}
-	// selectPrimary keeps the first of a tie, so a test listed first is the
-	// primary of a same-second tie with another daemon, which is marked `tie`.
+	// A SMART test leads the wake's context: it is the more specific cause.
 	return [
 		...attrs.filter(a => a.process_name === SMART_TEST_PROCESS),
 		...attrs.filter(a => a.process_name !== SMART_TEST_PROCESS),

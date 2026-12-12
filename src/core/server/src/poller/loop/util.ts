@@ -51,8 +51,8 @@ export async function waitForProbe(probe: ProbeClient, signal: AbortSignal, log:
 	}
 }
 
-// The primary cause was already chosen across all sources by selectPrimary, so
-// this just surfaces it. `disks` carries every drive that woke for this pool
+// The primary cause was already chosen from the power bracket, so this just
+// surfaces it. `disks` carries every drive that woke for this pool
 // wake (#23).
 export function wakeStreamPayload(
 	id: number,

@@ -8,32 +8,20 @@
 // an idle one. Only the rows that changed are returned for flushing, so an idle
 // tick touches no DB.
 //
-// Identity is process_name + container + pool + dataset — deliberately not pid
+// Identity is the pool plus the captured identity hash — deliberately not pid
 // (smbd forks / transcoder workers would shatter one logical service into many
-// rows). Per dataset since #423: one session per pool named only the first
-// dataset it saw and credited every other dataset's IO to it.
+// rows).
 
 import type { AttributionGroup } from './attribution/pipeline';
 import type { IoSession } from '../db';
 import { identityHash } from '../db/identities';
 
-// PoolGroup is one identity's coalesced activity within a single drain tick,
-// scoped to the pool it touched. It is the AttributionGroup the reused
-// normalize→enrich→group core produces, plus the pool the dataset resolved to.
+// PoolGroup is one identity's eBPF activity within a single drain tick, scoped
+// to the pool it touched: the actor's AttributionGroup plus the wall seconds it was active.
 export type PoolGroup = AttributionGroup & {
 	pool: string;
-	seconds?: Set<number>;
+	seconds: Set<number>;
 };
-
-function identityKey(g: {
-	process_name: string;
-	container_id: string;
-	container_name: string;
-	pool: string;
-	dataset: string | null;
-}): string {
-	return `${g.process_name}\x1f${g.container_id}\x1f${g.container_name}\x1f${g.pool}\x1f${g.dataset ?? ''}`;
-}
 
 export class SessionTable {
 	// key → the live (open) session for that identity. A key has at most one open
@@ -42,13 +30,8 @@ export class SessionTable {
 	private readonly recentSeconds = new Map<string, Set<number>>();
 
 	// gapSeconds: idle gap that closes a session. New IO within the gap extends
-	//   the open session; a larger gap finalizes it and starts a new one.
-	// maxActivePerSample: caps each active tick's active_seconds contribution so
-	//   the duty-cycle figure stays bounded (typically the sample interval).
-	constructor(
-		private readonly gapSeconds: number,
-		private readonly maxActivePerSample: number,
-	) {}
+	// the open session; a larger gap finalizes it and starts a new one.
+	constructor(private readonly gapSeconds: number) {}
 
 	// ingest folds this tick's per-identity activity into the table and returns
 	// the sessions that changed (extended, opened, or finalized) for flushing.
@@ -60,7 +43,7 @@ export class SessionTable {
 		const touched = new Set<string>();
 
 		for (const g of groups) {
-			const key = g.seconds ? JSON.stringify([g.pool, identityHash(g.identity)]) : identityKey(g);
+			const key = JSON.stringify([g.pool, identityHash(g.identity)]);
 			touched.add(key);
 			const existing = this.live.get(key);
 
@@ -143,24 +126,16 @@ export class SessionTable {
 			active_seconds: this.activeContribution(g, key),
 			open: true,
 			identity: g.identity,
-			...(g.seconds && { capture_kind: 'ebpf_activity' }),
+			capture_kind: 'ebpf_activity',
 		};
 	}
 
-	// activeContribution estimates the active time a single drain tick represents
-	// for an identity: the span of its events this tick, floored at 1s (any
-	// activity counts) and capped so a backlog drain can't inflate the duty cycle.
-	// Summed across ticks this distinguishes a 30s-ping trickle from a constant
-	// hammer without storing high-resolution data.
+	// The seconds this tick adds that an earlier drain has not already counted.
 	private activeContribution(g: PoolGroup, key: string): number {
-		if (g.seconds) {
-			const seen = this.recentSeconds.get(key) ?? new Set<number>();
-			const size = seen.size;
-			for (const second of g.seconds) seen.add(second);
-			this.recentSeconds.set(key, seen);
-			return seen.size - size;
-		}
-		const span = Math.max(0, g.lastUnix - g.firstUnix);
-		return Math.min(Math.max(span, 1), this.maxActivePerSample);
+		const seen = this.recentSeconds.get(key) ?? new Set<number>();
+		const size = seen.size;
+		for (const second of g.seconds) seen.add(second);
+		this.recentSeconds.set(key, seen);
+		return seen.size - size;
 	}
 }

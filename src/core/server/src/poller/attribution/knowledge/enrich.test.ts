@@ -2,21 +2,19 @@
 // resolution, and the grouping consequences of both.
 
 import { describe, test, expect } from 'bun:test';
-import { buildAttributions } from '../index';
 import { normalize } from '../stages/normalize';
 import { enrich } from '../stages/enrich';
 import { group } from '../stages/group';
-import type { PipelineContext } from '../pipeline';
-import type { ProbeEvent } from '../../probe-client';
+import type { PipelineContext, RawEvent } from '../pipeline';
 
 const WAKE = new Date('2026-06-09T12:00:00Z');
 const CTX: PipelineContext = { wakeAt: WAKE, windowSeconds: 30, pool: 'tank' };
 
-function ev(p: Partial<ProbeEvent>): ProbeEvent {
+function ev(p: Partial<RawEvent>): RawEvent {
 	return { process: 'x', pid: 1, path: '/mnt/tank/a', op: 'read', at: WAKE.toISOString(), ...p };
 }
 
-function groupsOf(events: ProbeEvent[]) {
+function groupsOf(events: RawEvent[]) {
 	return group(enrich(normalize(events, CTX), CTX), CTX);
 }
 
@@ -24,15 +22,10 @@ const MIDDLEWARED_CMDLINE = '/usr/bin/python3 /usr/local/bin/middlewared';
 
 describe('knowledge base in the enrich stage', () => {
 	test('a renamed asyncio thread resolves to middlewared', () => {
-		const [a] = buildAttributions(
-			[ev({ process: 'asyncio_loop', command_line: MIDDLEWARED_CMDLINE })],
-			WAKE,
-			30,
-			'tank',
-		);
-		expect(a!.process_name).toBe('middlewared');
-		expect(a!.raw_process_name).toBe('asyncio_loop');
-		expect(a!.enrichment_source).toBe('knowledge');
+		const [g] = groupsOf([ev({ process: 'asyncio_loop', command_line: MIDDLEWARED_CMDLINE })]);
+		expect(g!.process_name).toBe('middlewared');
+		expect(g!.rawProcess).toBe('asyncio_loop');
+		expect(g!.enrichmentSource).toBe('knowledge');
 	});
 
 	test('the matched program id is carried as knownCause', () => {
