@@ -44,32 +44,6 @@ export type EpcTimers = {
 	standby_z?: EpcTimer;
 };
 
-export type ProbeEvent = {
-	process: string;
-	pid: number;
-	container_id?: string;
-	container_name?: string;
-	path: string;
-	op?: 'read' | 'write'; // absent on probes that predate op tagging
-	at: string; // RFC3339 timestamp from Go time.Time
-	// Enrichment signals (#53) — all optional/best-effort, absent on older probes.
-	command_line?: string;
-	// argv[0] verbatim (#207). command_line joins argv with spaces, so an
-	// executable path containing a space is unrecoverable from it alone.
-	executable?: string;
-	parent_pid?: number;
-	parent_process?: string;
-	user_id?: number;
-	cgroup_path?: string;
-	runtime?: string;
-	// Container context (#172) — image and compose identity, resolved by the
-	// probe from the same Docker inspect call as container_name. Absent on older
-	// probes, and on containers not managed by compose.
-	container_image?: string;
-	compose_project?: string;
-	compose_service?: string;
-};
-
 // One leaf device in a pool's config block, from GET /pools (#209).
 //
 // `device` is a real path because the probe runs `zpool status -LP`; it is
@@ -274,6 +248,7 @@ export type ProbeDatasetAttachments = {
 export type ProbeInfo = {
 	capture?: {
 		backend: 'ebpf' | 'fanotify';
+		available?: boolean;
 		txg_writers?: boolean;
 		reason?: string;
 		verdict?: 'ok' | 'partial' | 'failed';
@@ -309,22 +284,6 @@ export type ProbeInfo = {
 	// Whether the SATA temperature driver is loaded (#427); absent when unreadable.
 	drivetemp_loaded?: boolean;
 	sensor_failures?: ProbeSensorFailure[];
-};
-
-// Event-buffer counters from GET /metrics (#88). Nothing in the poll loop reads
-// these today — they exist for operators and for whatever surfaces them next.
-export type ProbeMetrics = {
-	event_buffer_size: number;
-	event_buffer_capacity: number;
-	dropped_events: number; // events evicted before any drain read them
-};
-
-// DrainResult is the envelope returned by /events/drain: the events newer than
-// the requested cursor, the next cursor to pass, and the lifetime drop count.
-export type DrainResult = {
-	events: ProbeEvent[];
-	next_seq: number;
-	dropped: number;
 };
 
 export type IoCaptureProcess = {
@@ -561,39 +520,11 @@ export class ProbeClient {
 		return this.get<unknown>('/platform/jobs', new URLSearchParams({ since: String(sinceUnix) }), signal);
 	}
 
-	async metrics(signal?: AbortSignal): Promise<ProbeMetrics> {
-		return this.get<ProbeMetrics>('/metrics', undefined, signal);
-	}
-
 	// Full preflight report. Carries host binary names, versions and command
 	// stderr, so it stays separate from the verdict on /info. Only worth fetching
 	// when /info says compat.ok is false.
 	async diagnostics(signal?: AbortSignal): Promise<ProbeDiagnostics> {
 		return this.get<ProbeDiagnostics>('/diagnostics', undefined, signal);
-	}
-
-	async eventsQuery(
-		wokenAtUnix: number,
-		windowSeconds: number,
-		paths: string[],
-		signal?: AbortSignal,
-	): Promise<ProbeEvent[]> {
-		const params = new URLSearchParams();
-		params.set('woken_at', String(wokenAtUnix));
-		params.set('window_seconds', String(windowSeconds));
-		for (const p of paths) params.append('paths', p);
-		return this.getList<ProbeEvent>('/events/query', params, signal);
-	}
-
-	// eventsDrain reads buffered events with seq greater than sinceSeq, for
-	// wake-independent continuous attribution. The caller persists next_seq and
-	// passes it on the following call so events are read exactly once. `paths`
-	// constrains results to the watch list (same guard as /events/query).
-	async eventsDrain(sinceSeq: number, paths: string[], signal?: AbortSignal): Promise<DrainResult> {
-		const params = new URLSearchParams();
-		params.set('since_seq', String(sinceSeq));
-		for (const p of paths) params.append('paths', p);
-		return this.get<DrainResult>('/events/drain', params, signal);
 	}
 
 	ioQuery(

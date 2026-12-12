@@ -8,7 +8,7 @@ import { probeIsRecording } from './probeUnreachable';
 const FAILURE_THRESHOLD = 3;
 
 const SOURCE_LABEL: Record<AttributionQuerySource, string> = {
-	file: 'file events (fanotify)',
+	capture: 'eBPF capture',
 	zfs: 'ZFS activity',
 	txg: 'ZFS txg',
 	journal: 'journal',

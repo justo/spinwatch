@@ -29,7 +29,7 @@ export type CaptureAttribution = {
 export type WriterEvidence = { from: number; untracked: boolean; final: boolean; zvols: boolean };
 
 const KSTAT_WINDOW_SECONDS = 300;
-const actorContext: PipelineContext = { wakeAt: new Date(0), windowSeconds: 0, pool: null, mountTable: {} };
+const actorContext: PipelineContext = { wakeAt: new Date(0), windowSeconds: 0, pool: null };
 
 export const isWallMs = (ms: unknown): ms is number => typeof ms === 'number' && Number.isSafeInteger(ms) && ms > 0;
 
@@ -220,7 +220,7 @@ export const LIKELY_WRITER_LOOKBACK_MS = 10_000;
 
 type LikelyWriter = { attr: WakeAttribution; lastMs: number; kernelThread: boolean };
 
-// Logical writes to the flushing pool while its TXG was open, as stages/explain.ts reads a fanotify writer.
+// Logical writes to the flushing pool while its TXG was open.
 function likelyWriters(
 	feed: IoCaptureResult,
 	pool: string,

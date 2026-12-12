@@ -1,22 +1,25 @@
 import { describe, test, expect } from 'bun:test';
 import { SessionTable, type PoolGroup } from './sessions';
 
-// A PoolGroup is one identity's coalesced activity within a single drain tick.
+const span = (from: number, to: number) => new Set(Array.from({ length: to - from + 1 }, (_, i) => from + i));
+
+// A PoolGroup is one identity's eBPF activity within a single drain tick.
 function pg(p: Partial<PoolGroup> & { firstUnix: number; lastUnix: number }): PoolGroup {
+	const process = p.process_name ?? 'jellyfin';
 	return {
-		process_name: 'jellyfin',
-		rawProcess: 'jellyfin',
+		process_name: process,
+		rawProcess: process,
 		container_id: '',
 		container_name: '',
 		pid: 100,
-		dataset: 'tank/shared',
+		dataset: null,
 		pool: 'tank',
 		readCount: 1,
 		writeCount: 0,
 		enrichmentSource: null,
 		knownCause: null,
 		identity: {
-			rawProcess: 'jellyfin',
+			rawProcess: process,
 			commandLine: '',
 			parentProcess: '',
 			containerId: '',
@@ -27,44 +30,21 @@ function pg(p: Partial<PoolGroup> & { firstUnix: number; lastUnix: number }): Po
 			cgroupPath: '',
 			runtime: '',
 			userId: null,
-			process: 'jellyfin',
-			samplePath: '/mnt/tank/shared/a.dat',
+			process,
+			samplePath: '',
 			knownCause: null,
 			kbFingerprint: 'test',
 		},
+		seconds: span(p.firstUnix, p.lastUnix),
 		...p,
 	};
 }
 
 const GAP = 120;
-const SAMPLE = 10;
 
 describe('SessionTable', () => {
-	test('keeps one session per dataset, each extended by its own IO (#423)', () => {
-		const t = new SessionTable(GAP, SAMPLE);
-		t.ingest([pg({ firstUnix: 1000, lastUnix: 1000 }), pg({ dataset: 'tank', firstUnix: 1000, lastUnix: 1000 })], 1000);
-		const dirty = t.ingest([pg({ firstUnix: 1030, lastUnix: 1030, readCount: 3 })], 1030);
-		expect(t.openCount()).toBe(2);
-		expect(dirty.map(s => [s.dataset, s.read_count, s.ended_at])).toEqual([['tank/shared', 4, 1030]]);
-	});
-
-	test('alternating datasets can fragment a continuous pool run into one session per access', () => {
-		const t = new SessionTable(GAP, SAMPLE);
-		let opened = 0;
-		for (let i = 0; i < 960; i++) {
-			const at = 1000 + i * 90;
-			const dirty = t.ingest([pg({ dataset: i % 2 ? 'tank/shared' : 'tank', firstUnix: at, lastUnix: at })], at);
-			for (const s of dirty) {
-				if (s.id === null) {
-					s.id = ++opened;
-				}
-			}
-		}
-		expect(opened).toBe(960);
-	});
-
 	test('opens a new session on first activity', () => {
-		const t = new SessionTable(GAP, SAMPLE);
+		const t = new SessionTable(GAP);
 		const dirty = t.ingest([pg({ firstUnix: 1000, lastUnix: 1000 })], 1000);
 		expect(dirty.length).toBe(1);
 		expect(dirty[0]!.open).toBe(true);
@@ -74,7 +54,7 @@ describe('SessionTable', () => {
 	});
 
 	test('activity within the gap extends one session (one row)', () => {
-		const t = new SessionTable(GAP, SAMPLE);
+		const t = new SessionTable(GAP);
 		t.ingest([pg({ firstUnix: 1000, lastUnix: 1000 })], 1000);
 		// Next tick, 60s later — within the 120s gap → same session extended.
 		const dirty = t.ingest([pg({ firstUnix: 1060, lastUnix: 1060, readCount: 2 })], 1060);
@@ -87,7 +67,7 @@ describe('SessionTable', () => {
 	});
 
 	test('a true idle gap splits into two sessions', () => {
-		const t = new SessionTable(GAP, SAMPLE);
+		const t = new SessionTable(GAP);
 		const first = t.ingest([pg({ firstUnix: 1000, lastUnix: 1000 })], 1000)[0]!;
 		// 200s later (> 120s gap): old session finalized, new one opened.
 		const dirty = t.ingest([pg({ firstUnix: 1200, lastUnix: 1200 })], 1200);
@@ -102,7 +82,7 @@ describe('SessionTable', () => {
 	});
 
 	test('idle session is finalized even with no new activity once the gap elapses', () => {
-		const t = new SessionTable(GAP, SAMPLE);
+		const t = new SessionTable(GAP);
 		t.ingest([pg({ firstUnix: 1000, lastUnix: 1000 })], 1000);
 		// A later tick with no activity for this identity, past the gap.
 		const dirty = t.ingest([], 1200);
@@ -112,7 +92,7 @@ describe('SessionTable', () => {
 	});
 
 	test('no change → no dirty rows (idle tick does nothing)', () => {
-		const t = new SessionTable(GAP, SAMPLE);
+		const t = new SessionTable(GAP);
 		t.ingest([pg({ firstUnix: 1000, lastUnix: 1000 })], 1000);
 		// Within the gap, but no activity this tick → session stays open, untouched.
 		const dirty = t.ingest([], 1050);
@@ -120,19 +100,13 @@ describe('SessionTable', () => {
 	});
 
 	test('distinct identities get distinct sessions', () => {
-		const t = new SessionTable(GAP, SAMPLE);
+		const t = new SessionTable(GAP);
 		const dirty = t.ingest(
 			[
 				pg({ process_name: 'jellyfin', firstUnix: 1000, lastUnix: 1000 }),
 				pg({ process_name: 'sonarr', firstUnix: 1000, lastUnix: 1000 }),
 				// same process, different pool → different identity
-				pg({
-					process_name: 'jellyfin',
-					pool: 'tank2',
-					dataset: 'tank2/x',
-					firstUnix: 1000,
-					lastUnix: 1000,
-				}),
+				pg({ process_name: 'jellyfin', pool: 'tank2', firstUnix: 1000, lastUnix: 1000 }),
 			],
 			1000,
 		);
@@ -141,7 +115,7 @@ describe('SessionTable', () => {
 	});
 
 	test('high-throughput single identity stays one session (row count tracks cardinality, not IO)', () => {
-		const t = new SessionTable(GAP, SAMPLE);
+		const t = new SessionTable(GAP);
 		let last = 0;
 		for (let i = 0; i < 1000; i++) {
 			const ts = 1000 + i; // one event per second, always within the gap
@@ -152,18 +126,25 @@ describe('SessionTable', () => {
 		expect(t.openCount()).toBe(1); // still a single session despite 1000 ticks
 	});
 
-	test('active_seconds floors at 1 per active tick and caps at the sample interval', () => {
-		const t = new SessionTable(GAP, 10);
-		// single-instant tick → at least 1s
-		let s = t.ingest([pg({ firstUnix: 1000, lastUnix: 1000 })], 1000)[0]!;
-		expect(s.active_seconds).toBe(1);
-		// wide span within the gap → capped at sample interval (10)
-		s = t.ingest([pg({ firstUnix: 1005, lastUnix: 1100 })], 1100)[0]!;
-		expect(s.active_seconds).toBe(11); // 1 + min(95, 10)
+	test('every session is eBPF activity', () => {
+		const t = new SessionTable(GAP);
+		expect(t.ingest([pg({ firstUnix: 1000, lastUnix: 1000 })], 1000)[0]!.capture_kind).toBe('ebpf_activity');
+	});
+
+	test('active_seconds counts each observed second once, across drains', () => {
+		const t = new SessionTable(GAP);
+		let s = t.ingest([pg({ firstUnix: 1000, lastUnix: 1004 })], 1005)[0]!;
+		expect(s.active_seconds).toBe(5);
+		// A later drain repeating seconds 1003-1004 adds only the new ones.
+		s = t.ingest([pg({ firstUnix: 1003, lastUnix: 1006 })], 1007)[0]!;
+		expect(s.active_seconds).toBe(7);
+		// Gaps between seconds are not active.
+		s = t.ingest([pg({ firstUnix: 1010, lastUnix: 1020, seconds: new Set([1010, 1020]) })], 1021)[0]!;
+		expect(s.active_seconds).toBe(9);
 	});
 
 	test('finalizeAll closes every live session and clears the table', () => {
-		const t = new SessionTable(GAP, SAMPLE);
+		const t = new SessionTable(GAP);
 		t.ingest(
 			[
 				pg({ process_name: 'a', firstUnix: 1000, lastUnix: 1000 }),

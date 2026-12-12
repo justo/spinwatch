@@ -453,7 +453,7 @@ describe('io_sessions helpers (#84)', () => {
 		});
 
 		// A wake window catches every process that happened to be writing; only the
-		// one selectPrimary judged the cause turns orange.
+		// one attribution judged the cause turns orange.
 		test('ignores a non-primary attribution', () => {
 			const db = openMemoryDb();
 			wake(db, 1200, { is_primary: false });

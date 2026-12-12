@@ -3,8 +3,7 @@ import { flushIoSessions, insertState, openMemoryDb, registerDisk } from '../../
 import { captureCoverage, observedPoolIo, recordCaptureDrain } from '../../../db/queries/captureSpans';
 import { buildSleepInspection } from '../../../inspection';
 import { buildCaptureGroups, CaptureSessions } from '../../capture-sessions';
-import type { IoCaptureGap, IoCaptureRow, ProbeClient, ProbeEvent } from '../../probe-client';
-import { buildPoolGroups } from '../../sampler';
+import type { IoCaptureGap, IoCaptureRow, ProbeClient } from '../../probe-client';
 import { SessionTable } from '../../sessions';
 import type { AlertContext } from '../types';
 import { poolAppDataRule } from './poolAppData';
@@ -40,20 +39,25 @@ const isOff = (off: Off[], s: number) => off.some(o => s >= o.from && s < o.to);
 const activeSeconds = (w: Workload, from: number, to: number) =>
 	Array.from({ length: to - from }, (_, i) => from + i).filter(w);
 
-// Fanotify: every write is a file event, drained into SessionTable each sampler tick.
-function replayFanotify(db: Db, w: Workload, from = START, to = NOW, off: Off[] = []) {
-	const table = new SessionTable(120, TICK);
-	for (let t = from; t < to; t += TICK) {
-		if (isOff(off, t)) continue;
-		const events: ProbeEvent[] = activeSeconds(w, t, t + TICK).map(s => ({
-			process: 'writer',
-			pid: 7,
-			op: 'write',
-			path: '/mnt/tank/data/file',
-			at: new Date(s * 1000).toISOString(),
-		}));
-		flushIoSessions(db, table.ingest(buildPoolGroups(events, { '/mnt/tank': 'tank' }), t + TICK));
-	}
+// A file-event session stored by an earlier build: old data the busy measure ignores.
+function storedFileEvents(db: Db, from: number, to: number) {
+	flushIoSessions(db, [
+		{
+			id: null,
+			process_name: 'writer',
+			container_id: '',
+			container_name: '',
+			pool: 'tank',
+			dataset: 'tank/data',
+			started_at: from,
+			ended_at: to,
+			read_count: 0,
+			write_count: to - from,
+			sample_count: (to - from) / TICK,
+			active_seconds: to - from,
+			open: false,
+		},
+	]);
 }
 
 const proc = { pid: 7, start: '800', comm: 'writer' };
@@ -69,7 +73,7 @@ const probe = {
 // eBPF: logical writes every second, each committed into the open TXG, which syncs when it closes.
 async function replayEbpf(db: Db, w: Workload, from = START, to = NOW, off: Off[] = [], gaps: IoCaptureGap[] = []) {
 	const capture = new CaptureSessions();
-	const table = new SessionTable(120, TICK);
+	const table = new SessionTable(120);
 	const signal = new AbortController().signal;
 	for (let t = from; t < to; t += TICK) {
 		if (isOff(off, t)) continue;
@@ -114,16 +118,6 @@ const logicalSeconds = (db: Db) =>
 
 // The pinned file-event release raised tank:writer for the continuous writer and stayed silent for the intermittent one.
 describe('busy replay', () => {
-	test('file events: a continuous writer raises and an intermittent one stays silent', () => {
-		const db = setup();
-		replayFanotify(db, continuous);
-		expect(raised(db)).toEqual(['tank:writer']);
-		expect(check(db, 'io_busy').summary).toMatch(/^writer had file activity across \d+% of the last 12 ?h\./);
-		const quiet = setup();
-		replayFanotify(quiet, intermittent);
-		expect(raised(quiet)).toEqual([]);
-	});
-
 	test(
 		'eBPF: a continuous writer raises on logical active seconds, not on its flush seconds',
 		async () => {
@@ -159,10 +153,10 @@ describe('busy replay', () => {
 	);
 
 	test(
-		'a window split across a capture change raises on neither measure and labels the older one',
+		'file-event sessions stored before eBPF count toward nothing',
 		async () => {
 			const db = setup();
-			replayFanotify(db, continuous, START, START + 6 * H);
+			storedFileEvents(db, START, START + 6 * H);
 			await replayEbpf(db, continuous, START + 6 * H, NOW);
 			expect(raised(db)).toEqual([]);
 			expect(coverage(db)).toEqual([{ from: START + 6 * H, to: NOW }]);
@@ -170,7 +164,6 @@ describe('busy replay', () => {
 			expect(check(db, 'io_busy').facts).toEqual([
 				{ label: 'eBPF activity capture', value: '6 h of 12 h' },
 				{ label: 'writer', value: '50% active seconds' },
-				{ label: 'writer', value: '50% of 12h (file-event span, older measure)' },
 			]);
 		},
 		REPLAY_TIMEOUT,

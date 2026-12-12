@@ -22,7 +22,7 @@ const wait = async (until: () => boolean) => {
 };
 
 function replay(
-	backend: ProbeInfo['capture'],
+	capture: ProbeInfo['capture'] | ((infoCall: number) => ProbeInfo['capture']),
 	checked: boolean,
 	mode:
 		| 'immediate'
@@ -34,9 +34,10 @@ function replay(
 		| 'slow-writers'
 		| 'legacy-writers' = 'immediate',
 	beforeQuery?: (call: number) => Promise<void>,
-	{ zvols = false }: { zvols?: boolean } = {},
+	{ zvols = false, setupDb }: { zvols?: boolean; setupDb?: (db: ReturnType<typeof openMemoryDb>) => void } = {},
 ) {
 	const db = openMemoryDb();
+	setupDb?.(db);
 	const settledFrom = mode === 'writers' ? 2 : mode === 'slow-writers' ? 3 : null;
 	const writerReplay = settledFrom !== null || mode === 'legacy-writers';
 	if (settledFrom !== null) setRequestedTracing(db, true);
@@ -49,12 +50,12 @@ function replay(
 	const calls = {
 		query: [] as number[],
 		args,
-		legacy: 0,
 		txgs: 0,
 		outcomes: [] as [string, TxgSyncStamp[]][],
 		drives: 0,
 		ebpfDrains: 0,
 		drainedSince: [] as number[],
+		info: 0,
 	};
 	const process = { pid: 71, start: '1002', comm: 'reader' };
 	const rows: IoCaptureRow[] = [
@@ -125,7 +126,7 @@ function replay(
 		health: async () => {},
 		describe: () => 'replay',
 		info: async () => ({
-			capture: backend,
+			capture: typeof capture === 'function' ? capture(++calls.info) : capture,
 			enhanced_tracing: settledFrom !== null ? { requested: true, state: 'on', since_ms: base } : undefined,
 			watch_paths: ['/mnt/tank'],
 			mount_table: { '/mnt/tank': 'tank' },
@@ -137,8 +138,7 @@ function replay(
 			return [df(n, '/dev/sda', 200), df(n, '/dev/sdb', 400)];
 		},
 		pools: async () => (zvols ? [{ name: 'tank', health: 'ONLINE', vdevs: [], has_zvols: true }] : []),
-		zfsActivity: async () =>
-			backend?.backend === 'ebpf' ? [{ pool: 'tank', kind: 'scrub', at: new Date(base + 3_000).toISOString() }] : [],
+		zfsActivity: async () => [{ pool: 'tank', kind: 'scrub', at: new Date(base + 3_000).toISOString() }],
 		zfsSnapshots: async () => [],
 		zfsTxgs: async () => {
 			calls.txgs++;
@@ -155,11 +155,6 @@ function replay(
 			};
 		},
 		journalEntries: async () => [],
-		eventsDrain: async () => ({ events: [], next_seq: 0, dropped: 0 }),
-		eventsQuery: async () => {
-			calls.legacy++;
-			return [{ process: 'fanotify-reader', pid: 10, path: '/mnt/tank/a', at: new Date().toISOString(), op: 'read' }];
-		},
 		ioQuery: async (from: number, to: number, _signal: AbortSignal, writers?: Bounds) => {
 			calls.query.push(to);
 			args.push({ from, to, ...(writers ? { writers } : {}) });
@@ -194,7 +189,7 @@ function replay(
 }
 
 test('a drive that disappears closes its awake observation before reappearing', async () => {
-	const fixture = replay({ backend: 'ebpf' }, true, 'missing');
+	const fixture = replay({ backend: 'ebpf', available: true }, true, 'missing');
 	const checks = () =>
 		fixture.db
 			.query<{ checked_at: number | null }, []>(`
@@ -215,7 +210,7 @@ test('a drive that disappears closes its awake observation before reappearing', 
 });
 
 test('a replaced database restarts the continuous eBPF drain from the probe head', async () => {
-	const fixture = replay({ backend: 'ebpf' }, true);
+	const fixture = replay({ backend: 'ebpf', available: true }, true);
 	fixture.db.run("UPDATE config SET value = '1' WHERE key = 'continuous_sample_interval_seconds'");
 	const drained = fixture.calls.drainedSince;
 	const waitLong = async (until: () => boolean) => {
@@ -237,12 +232,11 @@ test('a replaced database restarts the continuous eBPF drain from the probe head
 }, 10_000);
 
 test('the active backend refreshes standby bounds, groups siblings, and dates each power state', async () => {
-	const fixture = replay({ backend: 'ebpf' }, true);
+	const fixture = replay({ backend: 'ebpf', available: true }, true);
 	try {
 		await fixture.poller.started;
 		await wait(() => fixture.events.some(e => e.type === 'wake'));
 		expect(fixture.calls.query).toEqual([fixture.base + 3_200]);
-		expect(fixture.calls.legacy).toBe(0);
 		expect(fixture.calls.ebpfDrains).toBe(1);
 		expect(fixture.wake()).toMatchObject({
 			woken_at: (fixture.base + 3_000) / 1_000,
@@ -263,7 +257,7 @@ test('the active backend refreshes standby bounds, groups siblings, and dates ea
 
 for (const mode of ['drain', 'kstat', 'idle'] as const) {
 	test(`retries a late ${mode} exactly once on the same wake`, async () => {
-		const fixture = replay({ backend: 'ebpf' }, true, mode);
+		const fixture = replay({ backend: 'ebpf', available: true }, true, mode);
 		try {
 			await fixture.poller.started;
 			await wait(() => fixture.events.some(e => e.type === 'wake'));
@@ -291,7 +285,7 @@ for (const mode of ['drain', 'kstat', 'idle'] as const) {
 
 for (const mode of ['writers', 'slow-writers', 'legacy-writers'] as const) {
 	test(`a ${mode} probe revisits the same confirmed flush and adds a writer that returned late`, async () => {
-		const fixture = replay({ backend: 'ebpf', txg_writers: true }, true, mode);
+		const fixture = replay({ backend: 'ebpf', available: true, txg_writers: true }, true, mode);
 		const summary = () => attributions(fixture.db).map(a => [a.source, a.process_name, a.is_primary]);
 		try {
 			await fixture.poller.started;
@@ -351,7 +345,9 @@ for (const mode of ['writers', 'slow-writers', 'legacy-writers'] as const) {
 }
 
 test('a flush on a pool with zvols keeps the flush primary after its writers settle (#677)', async () => {
-	const fixture = replay({ backend: 'ebpf', txg_writers: true }, true, 'writers', undefined, { zvols: true });
+	const fixture = replay({ backend: 'ebpf', available: true, txg_writers: true }, true, 'writers', undefined, {
+		zvols: true,
+	});
 	try {
 		await fixture.poller.started;
 		await wait(() => fixture.events.some(e => e.type === 'wake-attribution'));
@@ -377,7 +373,7 @@ test('a writer revisit dequeued before a restore never updates or requeues the r
 	const held = new Promise<void>(resolve => {
 		release = resolve;
 	});
-	const fixture = replay({ backend: 'ebpf', txg_writers: true }, true, 'slow-writers', async call => {
+	const fixture = replay({ backend: 'ebpf', available: true, txg_writers: true }, true, 'slow-writers', async call => {
 		if (call === 2) await held;
 	});
 	try {
@@ -405,7 +401,7 @@ test('a wake retry dequeued before a restore never updates the restored wake', a
 	const held = new Promise<void>(resolve => {
 		release = resolve;
 	});
-	const fixture = replay({ backend: 'ebpf' }, true, 'drain', async call => {
+	const fixture = replay({ backend: 'ebpf', available: true }, true, 'drain', async call => {
 		if (call === 2) await held;
 	});
 	try {
@@ -444,7 +440,7 @@ test('a wake detected before a restore is never written or announced against res
 	const held = new Promise<void>(resolve => {
 		release = resolve;
 	});
-	const fixture = replay({ backend: 'ebpf' }, true, 'immediate', async call => {
+	const fixture = replay({ backend: 'ebpf', available: true }, true, 'immediate', async call => {
 		if (call === 1) await held;
 	});
 	try {
@@ -466,20 +462,18 @@ test('a wake detected before a restore is never written or announced against res
 	}
 });
 
-for (const backend of [undefined, { backend: 'fanotify' } as const, { backend: 'ebpf' } as const]) {
-	test(`${backend?.backend ?? 'legacy'} handles missing checked_at through its own entry point`, async () => {
-		const fixture = replay(backend, false);
+for (const capture of [
+	undefined,
+	{ backend: 'fanotify', available: false } as const,
+	{ backend: 'ebpf', available: true } as const,
+]) {
+	test(`a wake without checked_at is unavailable and never queried (capture ${capture?.backend ?? 'absent'})`, async () => {
+		const fixture = replay(capture, false);
 		try {
 			await fixture.poller.started;
 			await wait(() => fixture.events.some(e => e.type === 'wake'));
 			expect(fixture.calls.query).toHaveLength(0);
-			if (backend?.backend === 'ebpf') {
-				expect(fixture.wake()).toMatchObject({ waker_process: null, attribution_status: 'unavailable' });
-				expect(fixture.calls.legacy).toBe(0);
-			} else {
-				expect(fixture.wake()).toMatchObject({ waker_process: 'fanotify-reader', attribution_source: 'file' });
-				expect(fixture.calls.legacy).toBe(1);
-			}
+			expect(fixture.wake()).toMatchObject({ waker_process: null, attribution_status: 'unavailable' });
 		} finally {
 			await fixture.poller.stop();
 			fixture.db.close();
@@ -487,8 +481,79 @@ for (const backend of [undefined, { backend: 'fanotify' } as const, { backend: '
 	});
 }
 
+test('capture not active leaves the wake unavailable without querying the probe', async () => {
+	const fixture = replay({ backend: 'fanotify', available: false }, true);
+	try {
+		await fixture.poller.started;
+		await wait(() => fixture.events.some(e => e.type === 'wake'));
+		expect(fixture.calls.query).toHaveLength(0);
+		expect(fixture.calls.ebpfDrains).toBe(0);
+		expect(fixture.wake()).toMatchObject({ waker_process: null, attribution_status: 'unavailable' });
+	} finally {
+		await fixture.poller.stop();
+		fixture.db.close();
+	}
+});
+
+// A probe restart reports capture not yet attached, then attached again.
+test('capture returning after a probe restart writes no change marker and keeps the power bracket', async () => {
+	const fixture = replay(call => ({ backend: call === 2 ? 'fanotify' : 'ebpf', available: call !== 2 }), true);
+	try {
+		await fixture.poller.started;
+		await wait(() => fixture.events.some(e => e.type === 'wake'));
+		expect(fixture.calls.info).toBeGreaterThanOrEqual(3);
+		expect(fixture.calls.query).toEqual([fixture.base + 3_200]);
+		expect(fixture.wake()).toMatchObject({ attribution_status: 'confirmed', waker_process: 'reader' });
+		expect(fixture.db.query('SELECT COUNT(*) AS n FROM change_markers').get()).toEqual({ n: 0 });
+	} finally {
+		await fixture.poller.stop();
+		fixture.db.close();
+	}
+});
+
+test('a failed attribution-health write still records the attributed wake', async () => {
+	// A prior failure makes the success write real; the triggers make every health write fail.
+	const failHealthWrites = (db: ReturnType<typeof openMemoryDb>) => {
+		db.run(`INSERT INTO config (key, value) VALUES ('attribution_failures', '{"capture":1}')`);
+		for (const op of ['INSERT', 'UPDATE'])
+			db.run(`
+				CREATE TRIGGER fail_health_${op.toLowerCase()} BEFORE ${op} ON config
+				WHEN NEW.key = 'attribution_failures'
+				BEGIN SELECT RAISE(ABORT, 'disk full'); END
+			`);
+	};
+	const fixture = replay({ backend: 'ebpf', available: true }, true, 'immediate', undefined, {
+		setupDb: failHealthWrites,
+	});
+	try {
+		await fixture.poller.started;
+		await wait(() => fixture.events.some(e => e.type === 'wake'));
+		expect(fixture.calls.query).toHaveLength(1);
+		expect(fixture.wake()).toMatchObject({ attribution_status: 'confirmed', waker_process: 'reader' });
+	} finally {
+		await fixture.poller.stop();
+		fixture.db.close();
+	}
+});
+
+test('capture stopping drops a pending wake retry without querying the probe', async () => {
+	// The wake (tick 3) needs a retry; capture is gone from the next tick on.
+	const fixture = replay(call => ({ backend: 'ebpf', available: call <= 3 }), true, 'drain');
+	try {
+		await fixture.poller.started;
+		await wait(() => fixture.events.some(e => e.type === 'wake'));
+		await wait(() => fixture.calls.drives >= 6);
+		expect(fixture.calls.query).toHaveLength(1);
+		expect(fixture.events.filter(e => e.type === 'wake-attribution')).toHaveLength(0);
+		expect(fixture.wake()).toMatchObject({ waker_process: null, attribution_status: 'unavailable' });
+	} finally {
+		await fixture.poller.stop();
+		fixture.db.close();
+	}
+});
+
 test('stamps the probe capture status for the System page', async () => {
-	const fixture = replay({ backend: 'ebpf', verdict: 'partial', missing_hooks: ['mmap_write'] }, true);
+	const fixture = replay({ backend: 'ebpf', available: true, verdict: 'partial', missing_hooks: ['mmap_write'] }, true);
 	try {
 		await fixture.poller.started;
 		await wait(() => getCaptureCoverage(fixture.db, Math.floor(Date.now() / 1_000)).status !== null);

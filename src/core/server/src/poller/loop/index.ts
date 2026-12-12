@@ -4,15 +4,14 @@
 // in src/core/server/AGENTS.md.
 //
 // Lifecycle: start the alert schedule (independent of probe readiness — #124),
-// wait for the probe, read watch paths from /info, then run the tick, heartbeat
-// and prune schedules until stop() clears them.
+// wait for the probe, then run the tick, heartbeat and prune schedules until
+// stop() clears them.
 
 import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../../stream';
 import { ProbeHttpError } from '../probe-client';
 import type { ProbeClient, Drive, ProbeInfo } from '../probe-client';
 import { normalizePowerMode, StateTracker, type Transition } from '../state-machine';
-import { selectPrimary } from '../attribution';
 import {
 	buildCaptureAttribution,
 	LIKELY_WRITER_LOOKBACK_MS,
@@ -29,7 +28,7 @@ import { startSampler, readContinuousConfig, type SamplerHandle } from '../sampl
 import { applyVdevState, openPoolMembers, vdevReadingsByDisk } from '../vdevState';
 import { recordMaintenance, closeDanglingMaintenance } from '../maintenance';
 import { runAlertRules } from '../alerts/engine';
-import { createAttributionHealth } from '../attribution-health';
+import { createAttributionHealth, type AttributionHealth } from '../attribution-health';
 import { matchSpec, resolveTier } from '@spinwatch/hdddb';
 import {
 	registerDisk,
@@ -51,7 +50,6 @@ import {
 } from '../../db';
 import { upsertConfig } from '../../db/queries/config';
 import { pruneCaptureSpans } from '../../db/queries/captureSpans';
-import { recordCaptureBackend } from '../../db/queries/changeMarkers';
 import { stampCaptureStatus } from '../../db/queries/captureCoverage';
 import { stampProbeContact } from '../../db/queries/probeSensors';
 import { disabledPools } from '../../db/queries/poolMonitoring';
@@ -77,10 +75,8 @@ import type { CaptureFeedStats } from '../../captureHealth';
 import { errString, failureLatch, log as defaultLogger, type Logger } from '../../log';
 import { createPoolStateWatch } from './poolStateWatch';
 import {
-	fetchFileAttributions,
 	fetchZfsAttributions,
 	fetchSnapshotAttributions,
-	fetchTxgAttributions,
 	fetchJournalAttributions,
 	type SourceContext,
 } from './attribution-sources';
@@ -90,6 +86,11 @@ import { clampPlatterRetentionDays, PLATTER_BUCKET_SECONDS, prunePlatterIo } fro
 import { POWER_POLL_SINCE_KEY, prunePowerPolls, recordPowerPoll } from '../../db/queries/powerPolls';
 import { attachSmbSample, sampleSmbSessions } from './smb-sessions';
 import { poolKeyOf, sleep, unixSeconds, waitForProbe, wakeStreamPayload } from './util';
+
+// The one place that reads whether the probe's eBPF capture is running.
+export const captureActive = (info: ProbeInfo): boolean => info.capture?.available === true;
+
+const CAPTURE_UNAVAILABLE: CaptureAttribution = { attrs: [], status: 'unavailable', retry: false };
 
 // The probe's 503 bodies for a first read still running: not yet, not failed.
 const PROBE_NOT_READY = new Set([
@@ -160,7 +161,17 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const remedyStatus = new RemedyStatusSync(db, probe, log, ac.signal);
 	// Consecutive-failure counters for the probe's attribution endpoints,
 	// stamped to config for the attribution_failing rule (#124).
-	const attributionHealth = createAttributionHealth(db);
+	// Bookkeeping only: a failed write must never cost the wake it was counting.
+	const healthCounters = createAttributionHealth(db);
+	const attributionHealth: AttributionHealth = {
+		record(source, ok) {
+			try {
+				healthCounters.record(source, ok);
+			} catch (e) {
+				log.warn('attribution health write failed', { source, err: errString(e) });
+			}
+		},
+	};
 	const recordPlatter = createPlatterRecorder({ db, probe, signal: ac.signal, log });
 
 	let pollTimer: ReturnType<typeof setTimeout> | null = null;
@@ -181,11 +192,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	let jobsSyncedAt: number | null = null;
 	let jobsPrunedAt = 0;
 	let stopped = false;
-	let watchPaths: string[] = [];
-	let mountTable: Record<string, string> = {};
 	let sampler: SamplerHandle | null = null;
-	let captureBackend: 'ebpf' | 'fanotify' = 'fanotify';
-	let captureBackendStamped = false;
+	let capturing = false;
 	let legacyWriterQuery = false;
 	const standbyChecks = new Map<string, { at: number; pool: string | undefined }>();
 	const reliablePower = new Map<string, { raw: string; tier: ReturnType<typeof resolveTier>; at: number }>();
@@ -266,13 +274,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					`INSERT INTO daemon_status (id, last_ping) VALUES (1, unixepoch())
 					 ON CONFLICT(id) DO UPDATE SET last_ping = excluded.last_ping`,
 				).run();
-
-				// Effective fatrace state (null = disabled, [] = enabled but no pools,
-				// [...] = enabled with paths). Read by /api/daemon and by the
-				// attribution_no_paths rule (#124).
-				const effectivePaths: string[] | null =
-					captureBackend === 'fanotify' && readConfig(db).fatraceEnabled ? watchPaths : null;
-				upsertConfig(db, { daemon_fatrace_paths: JSON.stringify(effectivePaths) });
 
 				// Keeping last_seen_at fresh is what bounds a gap after a hard kill,
 				// where no graceful endSession runs.
@@ -612,7 +613,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		const raw = normalizePowerMode(drive.state);
 		const spec = matchSpec(drive.model);
 		const tier = resolveTier(raw, spec);
-		const checkedAt = captureBackend === 'ebpf' && isWallMs(drive.checked_at) ? drive.checked_at : undefined;
+		const checkedAt = isWallMs(drive.checked_at) ? drive.checked_at : undefined;
 		const observedAt = checkedAt === undefined ? now : new Date(checkedAt);
 
 		try {
@@ -649,7 +650,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		else reliablePower.set(drive.device, { raw, tier, at: checkedAt });
 		const transition = tracker.observe(drive.device, drive.state, observedAt);
 		if (!transition) {
-			if (captureBackend === 'ebpf' && wasReliable !== (checkedAt !== undefined)) {
+			if (wasReliable !== (checkedAt !== undefined)) {
 				try {
 					insertState(db, drive.device, raw, tier, unixSeconds(observedAt), checkedAt);
 				} catch (e) {
@@ -707,17 +708,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		return diskId;
 	};
 
-	// Watch paths constrain /events/query to ZFS mount points, so attribution
-	// does not leak unrelated filesystem activity. Taken every tick: they follow
-	// mounts and pool discovery on the probe (#24, #231), and start out empty.
-	const refreshWatchPaths = (info: ProbeInfo) => {
-		const paths = info.watch_paths ?? [];
-		mountTable = info.mount_table ?? {};
-		if (paths.join('\n') === watchPaths.join('\n')) return;
-		watchPaths = paths;
-		log.info('probe watch paths', { paths: watchPaths, datasets: Object.keys(mountTable).length });
-	};
-
 	const tick = async () => {
 		if (stopped) return;
 		const cfg = readConfig(db);
@@ -745,17 +735,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 		infoFetch.ok();
 		legacyWriterQuery = !info.enhanced_tracing && info.capture?.txg_writers === true;
-		const backend = info.capture?.backend === 'ebpf' ? 'ebpf' : 'fanotify';
-		if (backend !== captureBackend) {
-			endPowerObservations();
-			pendingCaptureWakes.length = 0;
-			captureBackend = backend;
-			captureBackendStamped = false;
-		}
-		if (!captureBackendStamped) {
-			recordCaptureBackend(db, backend, unixSeconds(new Date()));
-			captureBackendStamped = true;
-		}
+		capturing = captureActive(info);
+		// A stopped collector's buffer could still answer a retry, so its wakes stay as stored.
+		if (!capturing) pendingCaptureWakes.length = 0;
 		try {
 			stampCaptureStatus(db, info);
 		} catch (e) {
@@ -770,7 +752,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		stampPowerPoll(info);
 		stampPlacement(info);
 		stampPoolAccess(info);
-		refreshWatchPaths(info);
 
 		// Before the compat gate, not after: the probe's credential route stays
 		// ungated in diagnostic mode because a missing credential is *why* the
@@ -955,14 +936,14 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				}
 				continue;
 			}
-			const bracket = captureBackend === 'ebpf' && pool ? poolPowerBracket(group.map(m => m.check ?? {})) : null;
+			const bracket = capturing && pool ? poolPowerBracket(group.map(m => m.check ?? {})) : null;
 			const mixedVdevs = pool !== null && mixedPools.has(pool);
 			const zvols = pool !== null && zvolPools.has(pool);
 			const [capture, context] = await Promise.all([
-				captureBackend === 'ebpf' ? attributeCaptureWake(pool, bracket, mixedVdevs, zvols, false) : null,
+				capturing ? attributeCaptureWake(pool, bracket, mixedVdevs, zvols, false) : CAPTURE_UNAVAILABLE,
 				attributeWake(pool, wakeAt, cfg),
 			]);
-			const attrs = [...(capture?.attrs ?? []), ...context];
+			const attrs = [...capture.attrs, ...context];
 			if (!current()) return;
 
 			let wokenAt: number;
@@ -973,7 +954,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					woken_at: at,
 					disks: diskIoMembers,
 					attributions: attrs,
-					attributionStatus: capture?.status,
+					attributionStatus: capture.status,
 				});
 				wokenAt = result.wokenAt;
 				wakeEventId = result.wakeEventId;
@@ -982,7 +963,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				continue;
 			}
 			void attachSmbSample(db, wakeEventId, smb, log, current);
-			if (capture?.retry && pool && bracket) {
+			if (capture.retry && pool && bracket) {
 				pendingCaptureWakes.push({
 					id: wakeEventId,
 					pool,
@@ -1001,10 +982,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				attributions: attrs.length,
 				platter: classifyPlatter(group.map(m => ioFor(m.device))),
 			});
-			stream.emit(
-				'wake',
-				wakeStreamPayload(wakeEventId, pool, wokenAt, labelledMembers(group), attrs, capture?.status),
-			);
+			stream.emit('wake', wakeStreamPayload(wakeEventId, pool, wokenAt, labelledMembers(group), attrs, capture.status));
 		}
 	};
 
@@ -1029,8 +1007,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		return peerAwake ? leader.id : null;
 	};
 
-	// eBPF chooses its primary from the power bracket. These independent feeds
-	// remain as context, and still rank together on fanotify.
+	// eBPF chooses the primary from the power bracket; these feeds are context only.
 	const attributeWake = async (pool: string | null, now: Date, cfg: Config): Promise<WakeAttribution[]> => {
 		const ctx: SourceContext = {
 			probe,
@@ -1041,21 +1018,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			log,
 			health: attributionHealth,
 		};
-		const legacy = captureBackend === 'fanotify';
-		const [fileAttrs, zfsAttrs, txgAttrs, journalAttrs, snapshotAttrs] = await Promise.all([
-			legacy && cfg.fatraceEnabled
-				? fetchFileAttributions(ctx, watchPaths, {
-						highThresholdSeconds: cfg.attributionHighThresholdSeconds,
-						mountTable,
-					})
-				: Promise.resolve([] as WakeAttribution[]),
+		const [zfsAttrs, journalAttrs, snapshotAttrs] = await Promise.all([
 			fetchZfsAttributions(ctx),
-			legacy ? fetchTxgAttributions(ctx) : [],
 			fetchJournalAttributions(ctx),
 			fetchSnapshotAttributions(ctx),
 		]);
-		const attrs = [...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs, ...snapshotAttrs];
-		return legacy ? selectPrimary(attrs, { wakeAt: now }) : attrs;
+		return [...zfsAttrs, ...journalAttrs, ...snapshotAttrs];
 	};
 
 	const attributeCaptureWake = async (
@@ -1078,25 +1046,32 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 						to: Math.max(bracket.to, Date.now()),
 					});
 			if (!Array.isArray(feed.rows)) throw new Error('Missing eBPF capture rows');
-			ioQuery.ok();
 		} catch (e) {
-			if (!ac.signal.aborted) ioQuery.fail(e);
+			if (!ac.signal.aborted) {
+				ioQuery.fail(e);
+				attributionHealth.record('capture', false);
+			}
 			return { attrs: [], status: 'unavailable', retry: !lastAttempt };
 		}
+		ioQuery.ok();
+		attributionHealth.record('capture', true);
 
 		let outcomes = null;
+		let kstatError: unknown;
 		const syncs = captureCovers(feed, bracket) ? captureSyncs(feed, pool, bracket) : [];
 		try {
 			outcomes = await readTxgOutcomes(probe, pool, syncs, ac.signal);
-			if (syncs.length > 0) {
-				kstatQuery.ok();
-				attributionHealth.record('txg', true);
-			}
 		} catch (e) {
+			kstatError = e;
+		}
+		if (kstatError !== undefined) {
 			if (!ac.signal.aborted) {
-				kstatQuery.fail(e);
+				kstatQuery.fail(kstatError);
 				attributionHealth.record('txg', false);
 			}
+		} else if (syncs.length > 0) {
+			kstatQuery.ok();
+			attributionHealth.record('txg', true);
 		}
 		return buildCaptureAttribution(feed, pool, bracket, outcomes, lastAttempt, mixedVdevs, {
 			from: writerFrom,
@@ -1209,9 +1184,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				db,
 				probe,
 				signal: ac.signal,
-				watchPaths: () => watchPaths,
-				mountTable: () => mountTable,
-				backend: () => captureBackend,
+				capturing: () => capturing,
 				captureFeed: opts.captureFeed,
 				log,
 			});
@@ -1273,7 +1246,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		pendingCaptureWakes.length = 0;
 		standbyChecks.clear();
 		reliablePower.clear();
-		captureBackendStamped = false;
 		if (sessionId === null) return; // loop hasn't opened one yet; it will
 		try {
 			sessionId = startSession(db);

@@ -79,16 +79,6 @@ function relativeSeconds(value: number | null, reference: number) {
 	return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value - reference : null;
 }
 
-function watchPathCount(raw: string | undefined) {
-	if (!raw) return null;
-	try {
-		const paths: unknown = JSON.parse(raw);
-		return Array.isArray(paths) ? paths.length : paths === null ? 0 : null;
-	} catch {
-		return null;
-	}
-}
-
 export function collectDiagnosticActivity(db: Database, alias: DiagnosticAlias, now: number) {
 	const since = now - DIAGNOSTIC_HISTORY_DAYS * 86_400;
 	const wakes = db
@@ -121,12 +111,10 @@ export function collectDiagnosticActivity(db: Database, alias: DiagnosticAlias, 
 	return {
 		window_days: DIAGNOSTIC_HISTORY_DAYS,
 		collection: {
-			file_attribution_enabled: pollConfig.fatraceEnabled,
 			continuous_attribution_enabled: config.continuous_attribution_enabled === 'true',
 			poll_interval_seconds: pollConfig.pollIntervalSeconds,
 			wake_window_seconds: pollConfig.attributionWindowSeconds,
-			watch_path_count: watchPathCount(config.daemon_fatrace_paths),
-			capture: knownValue(CAPTURE_ENUMS, config.capture_backend ?? null) ?? null,
+			capture: knownValue(CAPTURE_ENUMS, coverage.status?.backend ?? null) ?? null,
 			probe_compatible: config.probe_compat_ok === '1' ? true : config.probe_compat_ok === '0' ? false : null,
 			consecutive_query_failures: readAttributionFailures(config[ATTRIBUTION_FAILURES_KEY]),
 			capture_verdict: knownValue(CAPTURE_VERDICT_ENUMS, coverage.status?.verdict ?? null) ?? null,

@@ -32,7 +32,6 @@ import { setKbState, KB_SIGNATURE_FINGERPRINT, KB_CONTENT_FINGERPRINT } from '..
 import { runAlertRules } from '../src/poller/alerts/engine';
 import { recordRemedyStatuses } from '../src/poller/loop/remedy-status';
 import { upsertIdentity } from '../src/db/identities';
-import { selectPrimary } from '../src/poller/attribution/stages/selectPrimary';
 import { buildCaptureAttribution } from '../src/poller/attribution/ebpf';
 import {
 	signatureFingerprint,
@@ -524,7 +523,7 @@ const WAKE_PHP_1 = hoursAgo(7);
 const WAKE_PHP_2 = hoursAgo(4.2);
 const WAKE_SMBD = hoursAgo(9);
 const WAKE_SMART_TEST = hoursAgo(10.8);
-// `also` rows go through the real selectPrimary, so the demo shows its flush and tie marks.
+// `also` rows carry their flush and tie marks, so the demo shows them.
 const cycles: {
 	sleep: number;
 	wake: number;
@@ -578,7 +577,13 @@ const cycles: {
 		sleep: 10.6,
 		wake: 10,
 		cause: at => fileCause(NFSD_IDENTITY.process, NFSD_IDENTITY, at, 'tank/shared'),
-		also: at => [sourceCause('txg', 'ZFS txg sync', at, 'txg 48302 · 2.1 MiB flushed')],
+		also: at => [
+			{
+				...sourceCause('txg', 'ZFS txg sync', at, 'txg 48302 · 2.1 MiB flushed'),
+				is_primary: false,
+				relation: 'flush',
+			},
+		],
 	},
 	{ sleep: 9.8, wake: 9, cause: at => fileCause('smbd', SMBD_IDENTITY, at, 'tank/shared'), smb: true },
 	{ sleep: 8.5, wake: 7, cause: at => fileCause('apache2', NEXTCLOUD_IDENTITY, at, 'tank/nextcloud') },
@@ -586,7 +591,13 @@ const cycles: {
 		sleep: 6.7,
 		wake: 6.1,
 		cause: at => sourceCause('txg', 'ZFS txg sync', at, 'txg 48377 · 36 KiB flushed (3 syncs)'),
-		also: at => [sourceCause('journal', 'cron', at, 'cron.service · (root) CMD (/usr/local/bin/backup.sh)', 'medium')],
+		also: at => [
+			{
+				...sourceCause('journal', 'cron', at, 'cron.service · (root) CMD (/usr/local/bin/backup.sh)', 'medium'),
+				is_primary: false,
+				relation: 'tie',
+			},
+		],
 	},
 	{ sleep: 5, wake: 4.2, cause: at => fileCause('apache2', NEXTCLOUD_IDENTITY, at, 'tank/nextcloud') },
 	{
@@ -618,11 +629,7 @@ for (const [i, c] of cycles.entries()) {
 		pool: 'tank',
 		woken_at: at,
 		disks: woken.map(device => ({ device })),
-		attributions: c.capture
-			? c.capture(at)
-			: c.also
-				? selectPrimary([c.cause(at), ...c.also(at)], { wakeAt: new Date(at * 1000) })
-				: [c.cause(at)],
+		attributions: c.capture ? c.capture(at) : [c.cause(at), ...(c.also?.(at) ?? [])],
 		...(c.capture && { attributionStatus: 'confirmed' as const }),
 	});
 	// The smbd wakes carry the clients Samba held at detection (#239).

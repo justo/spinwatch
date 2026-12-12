@@ -1,70 +1,13 @@
 import { describe, test, expect } from 'bun:test';
-import { buildPoolGroups, readContinuousConfig, startSampler } from './sampler';
+import { readContinuousConfig, startSampler } from './sampler';
 import { openMemoryDb } from '../db';
-import { ProbeClient, type ProbeEvent } from './probe-client';
+import { ProbeClient } from './probe-client';
 import { CoreLogger } from '../log';
 import { CaptureFeedStats } from '../captureHealth';
 
-const MOUNT_TABLE = {
-	'/mnt/tank': 'tank',
-	'/mnt/tank/shared': 'tank/shared',
-	'/mnt/pool2': 'pool2',
-};
-
-function ev(p: Partial<ProbeEvent> & { path: string }): ProbeEvent {
-	return {
-		process: 'jellyfin',
-		pid: 100,
-		op: 'read',
-		at: new Date(1000 * 1000).toISOString(),
-		...p,
-	};
-}
-
-describe('buildPoolGroups', () => {
-	test('empty input → empty output', () => {
-		expect(buildPoolGroups([], MOUNT_TABLE)).toEqual([]);
-	});
-
-	test('derives pool from dataset and groups by identity+pool', () => {
-		const groups = buildPoolGroups(
-			[
-				ev({ path: '/mnt/tank/shared/a.dat', process: 'jellyfin' }),
-				ev({ path: '/mnt/tank/shared/b.dat', process: 'jellyfin' }),
-				ev({ path: '/mnt/pool2/backup', process: 'rsync' }),
-			],
-			MOUNT_TABLE,
-		);
-
-		expect(groups.length).toBe(2);
-		const jelly = groups.find(g => g.process_name === 'jellyfin')!;
-		expect(jelly.pool).toBe('tank');
-		expect(jelly.readCount).toBe(2); // both reads collapse
-		const rsync = groups.find(g => g.process_name === 'rsync')!;
-		expect(rsync.pool).toBe('pool2');
-	});
-
-	// #423: one group per pool named the first dataset and credited the rest to it.
-	test('a process touching N datasets in one pool is one group per dataset', () => {
-		const groups = buildPoolGroups(
-			[
-				ev({ path: '/mnt/tank/shared/a.dat', process: 'smbd' }),
-				ev({ path: '/mnt/tank/file', process: 'smbd' }),
-				ev({ path: '/mnt/tank/shared/b.dat', process: 'smbd' }),
-			],
-			MOUNT_TABLE,
-		);
-		expect(groups.map(g => [g.pool, g.dataset, g.readCount])).toEqual([
-			['tank', 'tank/shared', 2],
-			['tank', 'tank', 1],
-		]);
-	});
-
-	test('events outside any ZFS mount are dropped (no pool)', () => {
-		const groups = buildPoolGroups([ev({ path: '/var/log/syslog', process: 'rsyslogd' })], MOUNT_TABLE);
-		expect(groups).toEqual([]);
-	});
-});
+const THROUGH_MS = 1_800_000_000_000;
+const emptyDrain = (next_seq: number) =>
+	Response.json({ rows: [], gaps: [], next_seq, dropped: 0, from_ms: 0, through_ms: THROUGH_MS });
 
 describe('readContinuousConfig', () => {
 	test('defaults: feature on', () => {
@@ -110,15 +53,14 @@ describe('sampler drain retries', () => {
 					if (step === 2 || step === 3 || step === 5) {
 						return new Response('middleware unavailable', { status: 503 });
 					}
-					return Response.json({ events: [], next_seq: 42, dropped: 0 });
+					return emptyDrain(42);
 				},
 			});
 			const sampler = startSampler({
 				db,
 				probe: new ProbeClient({ tcpUrl: `http://localhost:${server.port}` }),
 				signal: new AbortController().signal,
-				watchPaths: () => ['/mnt/tank'],
-				mountTable: () => MOUNT_TABLE,
+				capturing: () => true,
 				log,
 			});
 			try {
@@ -156,9 +98,7 @@ describe('sampler capture feed stats', () => {
 			db,
 			probe: new ProbeClient({ tcpUrl: `http://localhost:${server.port}` }),
 			signal: new AbortController().signal,
-			watchPaths: () => ['/mnt/tank'],
-			mountTable: () => MOUNT_TABLE,
-			backend: () => 'ebpf',
+			capturing: () => true,
 			captureFeed: feed,
 			log: new CoreLogger('error', []),
 		});
@@ -173,6 +113,51 @@ describe('sampler capture feed stats', () => {
 			db.prepare("UPDATE config SET value='false' WHERE key='continuous_attribution_enabled'").run();
 			await waitFor(() => feed.consumer(null).cursor === null);
 			expect(feed.consumer(9_000_000_000)).toEqual({ drained_at_ms: null, cursor: null, rows: null, lag: null });
+		} finally {
+			sampler.stop();
+			server.stop(true);
+			db.close();
+		}
+	}, 8_000);
+});
+
+describe('sampler capture gate', () => {
+	test('drains /io/drain only while capture is active', async () => {
+		const db = openMemoryDb();
+		db.prepare("UPDATE config SET value='1' WHERE key='continuous_sample_interval_seconds'").run();
+		const paths: string[] = [];
+		const server = Bun.serve({
+			port: 0,
+			fetch(req) {
+				paths.push(new URL(req.url).pathname);
+				return emptyDrain(7);
+			},
+		});
+		let capturing = false;
+		const feed = new CaptureFeedStats();
+		const sampler = startSampler({
+			db,
+			probe: new ProbeClient({ tcpUrl: `http://localhost:${server.port}` }),
+			signal: new AbortController().signal,
+			capturing: () => capturing,
+			captureFeed: feed,
+			log: new CoreLogger('error', []),
+		});
+		const waitFor = async (done: () => boolean) => {
+			const deadline = Date.now() + 4_000;
+			while (!done() && Date.now() < deadline) await Bun.sleep(10);
+		};
+		try {
+			await Bun.sleep(1_200);
+			expect(paths).toEqual([]);
+
+			capturing = true;
+			await waitFor(() => feed.consumer(null).cursor !== null);
+			expect(new Set(paths)).toEqual(new Set(['/io/drain']));
+
+			capturing = false;
+			await waitFor(() => feed.consumer(null).cursor === null);
+			expect(feed.consumer(null).cursor).toBeNull();
 		} finally {
 			sampler.stop();
 			server.stop(true);

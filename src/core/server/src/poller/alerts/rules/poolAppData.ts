@@ -37,12 +37,9 @@ import { probeIsRecording } from './probeUnreachable';
 // container that is also busy on it would read as a second, competing remedy
 // for a pool where nothing else matters until the dataset moves.
 export const WINDOW_SECONDS = 12 * 3600;
-export const MIN_BUSY_SHARE = 0.8;
 // UNVALIDATED(#649): the bar for eBPF logical active seconds, set to keep the file-event release's verdicts on
 // the controlled continuous and intermittent writers. A writer active every few seconds keeps a pool awake below it.
 export const MIN_ACTIVITY_SHARE = 0.8;
-
-export const busyBar = (measure: BusyMeasure) => (measure === 'activity_seconds' ? MIN_ACTIVITY_SHARE : MIN_BUSY_SHARE);
 
 export type BusyObservation = BusyIdentity & { share: number; standsAside: boolean; raises: boolean };
 
@@ -67,9 +64,9 @@ export function observeBusy(ctx: AlertContext, all = false): BusyObservations {
 		.map(b => {
 			const share = b.seconds / WINDOW_SECONDS;
 			const standsAside = systemDataset.has(b.pool);
-			return { ...b, share, standsAside, raises: recording && !standsAside && share >= busyBar(b.measure) };
+			return { ...b, share, standsAside, raises: recording && !standsAside && share >= MIN_ACTIVITY_SHARE };
 		})
-		.sort((a, b) => b.share - a.share || a.measure.localeCompare(b.measure));
+		.sort((a, b) => b.share - a.share);
 	return { recording, monitored, systemDataset, identities };
 }
 
@@ -113,17 +110,14 @@ export const poolAppDataRule: AlertRule = {
 				key: `${b.pool}:${b.identity}`,
 				severity: 'warn',
 				title: `${b.identity} is keeping ${b.pool} awake`,
-				detail: `${b.identity}${b.isContainer ? ' (container)' : ''} ${
-					b.measure === 'activity_seconds'
-						? `had logical file activity in ~${Math.round(share * 100)}% of the last ${hours}h on ${b.pool}.`
-						: `was busy on ${b.pool} ~${Math.round(share * 100)}% of the last ${hours}h.`
-				} ${cause ? `${cause} ` : ''}${remedy}`,
+				detail: `${b.identity}${b.isContainer ? ' (container)' : ''} had logical file activity in ~${Math.round(
+					share * 100,
+				)}% of the last ${hours}h on ${b.pool}. ${cause ? `${cause} ` : ''}${remedy}`,
 				pool: b.pool,
 				context: {
 					pool: b.pool,
 					identity: b.identity,
 					busy_share: share,
-					measure: b.measure,
 					...(poolFacts.length > 0 ? { placement: poolFacts } : {}),
 				},
 			});
@@ -155,23 +149,15 @@ export const poolAppDataRule: AlertRule = {
 	},
 };
 
-// file_event_span: the union of file-event session spans, the measure released builds used.
-// activity_seconds: eBPF seconds with a logical read or write, spread evenly over each session.
-export type BusyMeasure = 'activity_seconds' | 'file_event_span';
-
+// `seconds`: eBPF seconds with a logical read or write, spread evenly over each session.
 export type BusyIdentity = {
 	pool: string;
 	identity: string;
 	isContainer: boolean;
-	measure: BusyMeasure;
 	seconds: number;
 };
 
 export function busyIdentities(db: Database, from: number, to: number): BusyIdentity[] {
-	return [...fileEventSpans(db, from, to), ...activitySeconds(db, from, to)];
-}
-
-function activitySeconds(db: Database, from: number, to: number): BusyIdentity[] {
 	const rows = db
 		.query<{ pool: string; identity: string; is_container: number; seconds: number }, [number, number]>(`
       SELECT pool, COALESCE(NULLIF(container_name, ''), process_name) AS identity,
@@ -186,53 +172,6 @@ function activitySeconds(db: Database, from: number, to: number): BusyIdentity[]
 		pool: r.pool,
 		identity: r.identity,
 		isContainer: r.is_container === 1,
-		measure: 'activity_seconds' as const,
 		seconds: Math.min(to - from, Math.round(r.seconds)),
 	}));
-}
-
-// Each identity's file-event session spans, unioned and clipped to [from, to).
-function fileEventSpans(db: Database, from: number, to: number): BusyIdentity[] {
-	const rows = db
-		.prepare(`
-      SELECT pool,
-             COALESCE(NULLIF(container_name, ''), process_name) AS identity,
-             MAX(container_name != '') AS is_container,
-             started_at, ended_at
-      FROM io_sessions
-      WHERE ended_at > ?1 AND started_at < ?2 AND pool != '' AND capture_kind = 'fanotify'
-      GROUP BY pool, identity, started_at, ended_at
-      ORDER BY pool, identity, started_at
-    `)
-		.all(from, to) as {
-		pool: string;
-		identity: string;
-		is_container: number;
-		started_at: number;
-		ended_at: number;
-	}[];
-
-	const busy = new Map<string, BusyIdentity & { end: number }>();
-	for (const r of rows) {
-		const key = `${r.pool} ${r.identity}`;
-		const lo = Math.max(r.started_at, from);
-		const hi = Math.min(r.ended_at, to);
-		if (hi <= lo) continue;
-		const cur = busy.get(key);
-		if (!cur) {
-			busy.set(key, {
-				pool: r.pool,
-				identity: r.identity,
-				isContainer: r.is_container === 1,
-				measure: 'file_event_span',
-				seconds: hi - lo,
-				end: hi,
-			});
-		} else {
-			// Rows are start-ordered; only count the part past the union's end.
-			cur.seconds += Math.max(0, hi - Math.max(lo, cur.end));
-			cur.end = Math.max(cur.end, hi);
-		}
-	}
-	return [...busy.values()].map(({ end: _, ...b }) => b);
 }

@@ -79,13 +79,12 @@ describe('reads', () => {
 		expect(new ProbeClient({ tcpUrl: url }).health()).resolves.toBeUndefined();
 	});
 
-	test('sends query parameters, repeating the ones that repeat', async () => {
+	test('sends query parameters', async () => {
 		const { url, seen } = serve(() => json([]));
 
-		await new ProbeClient({ tcpUrl: url }).eventsQuery(1700000000, 5, ['/mnt/tank', '/mnt/pool2']);
+		await new ProbeClient({ tcpUrl: url }).drives(undefined, 3600, ['tank', 'pool2']);
 
-		expect(seen[0]?.path).toContain('woken_at=1700000000');
-		expect(seen[0]?.path).toContain('paths=%2Fmnt%2Ftank&paths=%2Fmnt%2Fpool2');
+		expect(seen[0]?.path).toBe('/drives?epc_max_age=3600&exclude_pools=tank%2Cpool2');
 	});
 });
 

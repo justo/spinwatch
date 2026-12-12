@@ -31,7 +31,7 @@ const feed = (rows: IoCaptureRow[], through = 110): IoCaptureResult => ({
 });
 
 test('activity unions occupied endpoint seconds across datasets and process lifetimes', () => {
-	const table = new SessionTable(120, 10);
+	const table = new SessionTable(120);
 	const rows = [
 		row('activity', 100, { op: 'read', dataset: 'tank/one', last_ms: 102_500, count: 7 }),
 		row('activity', 100, { op: 'read', dataset: 'tank/two', proc: { pid: 2, start: '900', comm: 'reader' } }),
@@ -196,7 +196,7 @@ test('keep-awake reads count only inside the pool’s observed awake span, not a
 	flushIoSessions(db, [
 		...physicalSessions(buildCaptureGroups(physical, [])),
 		...physicalSessions(buildCaptureGroups([row('disk_read', 105, { op: 'read' })], [])),
-		...new SessionTable(120, 10).ingest(buildCaptureGroups(logical, []), 111, 110),
+		...new SessionTable(120).ingest(buildCaptureGroups(logical, []), 111, 110),
 	]);
 	recordCaptureDrain(db, ['tank'], 90, 115, []);
 	expect(observedPoolIo(db, 'tank', { from: 95, to: 115 })).toEqual([
@@ -264,9 +264,6 @@ test('the continuous sampler resets its sessions, joins and loss baseline on cur
 			kstatCalls++;
 			return [];
 		},
-		eventsDrain: () => {
-			throw new Error('unexpected legacy drain');
-		},
 	} as unknown as ProbeClient;
 	const warnings: unknown[] = [];
 	const log = {
@@ -282,9 +279,7 @@ test('the continuous sampler resets its sessions, joins and loss baseline on cur
 		probe,
 		log,
 		signal: new AbortController().signal,
-		backend: () => 'ebpf',
-		watchPaths: () => [],
-		mountTable: () => ({}),
+		capturing: () => true,
 	});
 	try {
 		const count = () => db.query('SELECT COUNT(*) AS n FROM io_sessions').get() as { n: number };
@@ -361,9 +356,7 @@ test('the continuous sampler does not write live sessions into a restored databa
 		probe,
 		log,
 		signal: new AbortController().signal,
-		backend: () => 'ebpf',
-		watchPaths: () => [],
-		mountTable: () => ({}),
+		capturing: () => true,
 	});
 	const restored = () => db.query("SELECT * FROM io_sessions WHERE process_name = 'restored'").get();
 	const waitFor = async (ok: () => boolean) => {
@@ -416,9 +409,7 @@ test('a drain pending across a reset never writes into the fresh database', asyn
 		probe,
 		log,
 		signal: new AbortController().signal,
-		backend: () => 'ebpf',
-		watchPaths: () => [],
-		mountTable: () => ({}),
+		capturing: () => true,
 	});
 	let replacements = 0;
 	let invalidatedBeforeAnyContinuation = false;
