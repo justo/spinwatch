@@ -98,7 +98,7 @@ export function CaptureCoverageList({ coverage }: { coverage: CaptureCoverage })
 					const { streams, gaps, badge } = poolCaptureState(pool, coverage.status);
 					return (
 						<div key={pool.pool} className={'sw-compat__row sw-compat__row--' + ROW[badge.tone]}>
-							<div className="sw-poolaccess__head">
+							<div className="sw-capture__head">
 								<span className="sw-compat__name">{pool.pool}</span>
 								<Badge tone={badge.tone}>{badge.label}</Badge>
 							</div>

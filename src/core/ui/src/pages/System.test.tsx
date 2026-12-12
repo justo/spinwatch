@@ -9,11 +9,8 @@ afterEach(() => {
 
 function stubApi(
 	compat: Awaited<ReturnType<typeof api.getProbeCompat>>,
-	pool_access?: Awaited<ReturnType<typeof api.getDaemonStatus>>['pool_access'],
-	monitoring: Awaited<ReturnType<typeof api.getPoolMonitoring>> = [],
 	sensor_failures?: Awaited<ReturnType<typeof api.getDaemonStatus>>['sensor_failures'],
 ) {
-	vi.spyOn(api, 'getPoolMonitoring').mockResolvedValue(monitoring);
 	vi.spyOn(api, 'getSystemInfo').mockResolvedValue({
 		hostname: 'nas-01',
 		os_version: 'TrueNAS SCALE 24.10',
@@ -24,8 +21,6 @@ function stubApi(
 		online: true,
 		last_seen_at: 1_700_000_000,
 		seconds_ago: 4,
-		fatrace_paths: ['/mnt/tank'],
-		pool_access,
 		sensor_failures,
 	});
 	vi.spyOn(api, 'getProbeCompat').mockResolvedValue(compat);
@@ -49,15 +44,10 @@ describe('System poll loop', () => {
 describe('System page', () => {
 	test('shows stopped and recovered probe sensors with their latest error', async () => {
 		const failure = { failures: 2, last_error_at: 1_700_000_000 };
-		stubApi(
-			{ ok: true, checks: [] },
-			undefined,
-			[],
-			[
-				{ ...failure, name: 'fanotify', last_error: 'example read failed', running: false },
-				{ ...failure, name: 'txg', last_error: 'example temporary error', running: true },
-			],
-		);
+		stubApi({ ok: true, checks: [] }, [
+			{ ...failure, name: 'fanotify', last_error: 'example read failed', running: false },
+			{ ...failure, name: 'txg', last_error: 'example temporary error', running: true },
+		]);
 		render(<System />);
 
 		expect(await screen.findByText('fanotify')).toBeInTheDocument();
@@ -71,73 +61,9 @@ describe('System page', () => {
 		[[], 'No sensor failures reported.'],
 		[undefined, 'Sensor status unavailable.'],
 	])('shows the status of an empty or missing report', async (report, message) => {
-		stubApi({ ok: true, checks: [] }, undefined, [], report);
+		stubApi({ ok: true, checks: [] }, report);
 		render(<System />);
 		expect(await screen.findByText(message)).toBeInTheDocument();
-	});
-
-	test('lists every pool with what SpinWatch was given', async () => {
-		stubApi({ ok: true, checks: [] }, [
-			{
-				pool: 'boot-pool',
-				status: 'unavailable',
-				unwatched: [{ dataset: 'boot-pool/ROOT', mountpoint: '/', grantable: false }],
-			},
-			{
-				pool: 'pool2',
-				status: 'not_added',
-				unwatched: [{ dataset: 'pool2', mountpoint: '/mnt/pool2', grantable: true }],
-			},
-			{
-				pool: 'tank',
-				status: 'partial',
-				unwatched: [
-					{ dataset: 'tank/new', mountpoint: '/mnt/tank/new', grantable: true },
-					{ dataset: 'tank/.system', mountpoint: '/var/db/system', grantable: false },
-					{ dataset: 'tank/.system/nfs', mountpoint: '/var/db/system/nfs', grantable: false },
-				],
-			},
-		]);
-		render(<System />);
-
-		await waitFor(() => expect(screen.getByText('2 need attention')).toBeTruthy());
-		expect(screen.getByText('Not added')).toBeTruthy();
-		expect(screen.getByText(/Add \/mnt\/pool2 to SpinWatch's storage/)).toBeTruthy();
-		expect(screen.getByText('Partly watched')).toBeTruthy();
-		expect(screen.getByText('tank/new')).toBeTruthy();
-		expect(screen.getByText('+1 inside')).toBeTruthy();
-		expect(screen.queryByText('tank/.system/nfs')).toBeNull();
-		expect(screen.getByText('Cannot be watched')).toBeTruthy();
-		expect(screen.queryByText('boot-pool/ROOT')).toBeNull();
-	});
-
-	test('does not call an unmonitored pool watched', async () => {
-		stubApi(
-			{ ok: true, checks: [] },
-			[
-				{ pool: 'flash', status: 'watched', unwatched: [] },
-				{ pool: 'pool2', status: 'not_added', unwatched: [] },
-				{ pool: 'tank', status: 'watched', unwatched: [] },
-			],
-			[
-				{ pool: 'flash', state: 'flash_only', drives: 0, health: 'ONLINE', access: 'watched' },
-				{ pool: 'pool2', state: 'disabled', drives: 2, health: 'ONLINE', access: 'not_added' },
-				{ pool: 'tank', state: 'monitored', drives: 2, health: 'ONLINE', access: 'watched' },
-			],
-		);
-		render(<System />);
-
-		await waitFor(() => expect(screen.getAllByText('Not monitored')).toHaveLength(2));
-		expect(screen.getByText(/SSD pools are never monitored/)).toBeTruthy();
-		expect(screen.getByText(/switched off for this pool/)).toBeTruthy();
-		expect(screen.getAllByText('Watched')).toHaveLength(1);
-		expect(screen.getByText('All watched')).toBeTruthy();
-	});
-
-	test('says so when the probe has not reported pool access', async () => {
-		stubApi({ ok: true, checks: [] });
-		render(<System />);
-		await waitFor(() => expect(screen.getByText(/Waiting for the probe to report which pools/)).toBeTruthy());
 	});
 
 	test('shows host identity and poll-loop state', async () => {

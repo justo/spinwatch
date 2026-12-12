@@ -1,4 +1,4 @@
-import type { ActorSource, CauseSource, DriveProfile, PoolAccess, ProbeSensorFailure } from '@spinwatch/shared';
+import type { ActorSource, CauseSource, DriveProfile, ProbeSensorFailure } from '@spinwatch/shared';
 
 // Wire types for the browser API. Mirrors what src/core/server/src/routes/api
 // serves; the request layer that fetches them is in ./index.ts.
@@ -223,10 +223,6 @@ export type DaemonStatus = {
 	online: boolean;
 	last_seen_at: number | null;
 	seconds_ago: number | null;
-	// undefined = poll loop hasn't reported yet; null = fatrace disabled; string[] = enabled
-	fatrace_paths: string[] | null | undefined;
-	// undefined = the probe has not reported which datasets it was given
-	pool_access: PoolAccess[] | undefined;
 	sensor_failures?: ProbeSensorFailure[];
 };
 

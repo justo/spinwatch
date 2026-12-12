@@ -1,7 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type { PoolMonitoring } from '@spinwatch/shared';
 import { listPoolStatus } from './pools';
-import { readPoolAccess } from './daemon';
 
 // Stamped on each member when its pool is switched off. The timeline knows no such
 // state, so the span draws as NO DATA rather than the last real state stretched over it.
@@ -24,15 +23,14 @@ function memberCounts(db: Database): Map<string, number> {
 export function listPoolMonitoring(db: Database): PoolMonitoring[] {
 	const members = memberCounts(db);
 	const disabled = disabledPools(db);
-	const access = new Map((readPoolAccess(db) ?? []).map(a => [a.pool, a.status]));
 	const health = new Map(listPoolStatus(db).map(p => [p.name, p.health || null]));
-	const names = new Set([...members.keys(), ...disabled, ...health.keys(), ...access.keys()]);
+	const names = new Set([...members.keys(), ...disabled, ...health.keys()]);
 	return [...names]
 		.sort((a, b) => a.localeCompare(b))
 		.map(pool => {
 			const drives = members.get(pool) ?? 0;
 			const state = disabled.has(pool) ? 'disabled' : drives > 0 ? 'monitored' : 'flash_only';
-			return { pool, state, drives, health: health.get(pool) ?? null, access: access.get(pool) ?? null };
+			return { pool, state, drives, health: health.get(pool) ?? null };
 		});
 }
 

@@ -608,6 +608,13 @@ export const migrations: Migration[] = [
 			db.exec("DELETE FROM config WHERE key IN ('daemon_fatrace_paths', 'attribution_high_threshold_seconds')");
 		},
 	},
+	{
+		id: 34,
+		name: 'eBPF-only capture: drop the fatrace toggle and pool-access snapshot (#687)',
+		up(db) {
+			db.exec("DELETE FROM config WHERE key IN ('fatrace_enabled', 'pool_access')");
+		},
+	},
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations

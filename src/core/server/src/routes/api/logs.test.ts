@@ -22,7 +22,7 @@ function makeApp(opts: { probe?: 'none' | 'ok' | 'failing' } = {}) {
 			: ({
 					info: async () => {
 						if (state.failing) throw new Error('probe /info: connect ENOENT');
-						return { watch_paths: [], monitored_devices: [], log_level: state.level, log_level_boot: state.boot };
+						return { monitored_devices: [], log_level: state.level, log_level_boot: state.boot };
 					},
 					setLogLevel: async (level: string) => {
 						if (state.failing) throw new Error('probe /loglevel: connect ENOENT');

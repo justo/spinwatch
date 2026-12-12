@@ -6,7 +6,6 @@ import { EnhancedTracingSync } from '../../enhancedTracing';
 import { ProbeHttpError, type ProbeClient, type ProbeInfo } from '../probe-client';
 
 const info = (requested: boolean | undefined, state: 'off' | 'on' | 'failed' = 'off'): ProbeInfo => ({
-	watch_paths: [],
 	monitored_devices: [],
 	log_level: 'info',
 	log_level_boot: 'info',

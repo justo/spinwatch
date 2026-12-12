@@ -32,7 +32,6 @@ const OPERATOR_CONFIG_KEYS = new Map<string, Rule>(
 		retention_days: { kind: 'int', min: 0 },
 		continuous_retention_days: { kind: 'int', min: 0 },
 		platter_io_retention_days: { kind: 'int', min: 0 },
-		fatrace_enabled: { kind: 'bool' },
 		continuous_attribution_enabled: { kind: 'bool' },
 		system_changes_enabled: { kind: 'bool' },
 	} satisfies Record<string, Rule>),

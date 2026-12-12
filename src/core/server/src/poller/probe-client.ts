@@ -8,7 +8,7 @@ import type { CaptureDrainSummary, CaptureHookState, CaptureState, EnhancedTraci
 // All endpoints are best-effort: callers should tolerate transient failures
 // and not crash the loop on a single error.
 
-import type { ManagedPlan, PoolAccess, ProbeSensorFailure, RemedyActionResult, Transport } from '@spinwatch/shared';
+import type { ManagedPlan, ProbeSensorFailure, RemedyActionResult, Transport } from '@spinwatch/shared';
 
 export type Drive = {
 	device: string;
@@ -255,8 +255,6 @@ export type ProbeInfo = {
 		missing_hooks?: string[];
 	};
 	enhanced_tracing?: EnhancedTracingEffective & { requested: boolean };
-	watch_paths: string[];
-	mount_table?: Record<string, string>; // mountpoint → ZFS dataset
 	monitored_devices: string[];
 	// Continuously-written data the probe found on a monitored pool (#130).
 	// Absent on probes predating it — which is not the same as an empty array:
@@ -274,8 +272,6 @@ export type ProbeInfo = {
 	// Pool membership from disk.query (#231). `pending` is the probe's own gate:
 	// true while its functional endpoints answer 503 "discovery pending".
 	discovery?: { last_refresh?: string; stale: boolean; error?: string; pending?: boolean };
-	// Absent when the probe cannot compare the host's datasets with its own.
-	pool_access?: PoolAccess[];
 	// The per-tick power command; absent on a probe predating #414's light poll.
 	power_poll?: string;
 	// The probe's running log level and the one LOG_LEVEL gave it (#400).
@@ -484,8 +480,8 @@ export class ProbeClient {
 		await this.getVoid('/health', signal);
 	}
 
-	// Bootstrap handshake: watch paths, mount table, monitored devices, and the
-	// preflight verdict. This is what the poll loop stamps contact from — the
+	// Bootstrap handshake: monitored devices, capture state, and the preflight
+	// verdict. This is what the poll loop stamps contact from — the
 	// probe keeps serving it in diagnostic mode for exactly that reason.
 	async info(signal?: AbortSignal): Promise<ProbeInfo> {
 		return this.get<ProbeInfo>('/info', undefined, signal);

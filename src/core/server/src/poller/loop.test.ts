@@ -1,5 +1,4 @@
 import { matchSpec } from '@spinwatch/hdddb';
-import type { PoolAccess } from '@spinwatch/shared';
 import { getDaemonStatus } from '../db/queries/daemon';
 import { upsertConfig } from '../db/queries/config';
 import { describe, test, expect, setSystemTime } from 'bun:test';
@@ -20,7 +19,6 @@ function fakeProbe(): ProbeClient {
 		// /health is a bare 200 with no body (#88).
 		health: async () => {},
 		info: async () => ({
-			watch_paths: [],
 			monitored_devices: [],
 		}),
 		sleep: async () => {},
@@ -67,7 +65,6 @@ describe('poller topology safety', () => {
 			// /health is a bare 200 with no body (#88).
 			health: async () => {},
 			info: async () => ({
-				watch_paths: [],
 				monitored_devices: [],
 			}),
 			sleep: async () => {},
@@ -168,7 +165,6 @@ describe('poller per-pool wake grouping (#23)', () => {
 			// /health is a bare 200 with no body (#88).
 			health: async () => {},
 			info: async () => ({
-				watch_paths: [],
 				monitored_devices: [],
 			}),
 			sleep: async () => {},
@@ -211,7 +207,7 @@ describe('poller follower wakes', () => {
 				{ device: '/dev/sdb', pool: 'tank', model, state: b.current, serial: 'S-B' },
 			],
 			health: async () => {},
-			info: async () => ({ watch_paths: [], monitored_devices: [] }),
+			info: async () => ({ monitored_devices: [] }),
 			sleep: async () => {},
 		} as unknown as ProbeClient;
 	}
@@ -311,7 +307,7 @@ describe('poller drives with no power reading (#204, #356)', () => {
 				describe: () => 'fake',
 				drives: async () => [drive],
 				health: async () => {},
-				info: async () => ({ watch_paths: [], monitored_devices: [] }),
+				info: async () => ({ monitored_devices: [] }),
 				sleep: async () => {},
 			} as unknown as ProbeClient,
 			log: silent,
@@ -391,7 +387,7 @@ describe('poller platter evidence (#302)', () => {
 			describe: () => 'fake',
 			drives: async () => [{ device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S-A' }],
 			health: async () => {},
-			info: async () => ({ watch_paths: [], monitored_devices: [] }),
+			info: async () => ({ monitored_devices: [] }),
 			diskStats: async () => windows,
 			sleep: async () => {},
 		} as unknown as ProbeClient;
@@ -475,7 +471,7 @@ describe('poller platter evidence (#302)', () => {
 			describe: () => 'fake',
 			drives: async () => [{ device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S-A' }],
 			health: async () => {},
-			info: async () => ({ watch_paths: [], monitored_devices: [] }),
+			info: async () => ({ monitored_devices: [] }),
 			diskStats: async () => {
 				throw new Error('no such route');
 			},
@@ -511,7 +507,7 @@ describe('poller continuous platter I/O (#402)', () => {
 				},
 			],
 			health: async () => {},
-			info: async () => ({ watch_paths: [], monitored_devices: [] }),
+			info: async () => ({ monitored_devices: [] }),
 			diskStats: async (at: number, window: number) =>
 				['sda', 'ata-FAKEMODEL_SERIAL456'].map(device => ({
 					device,
@@ -658,13 +654,13 @@ describe('poller placement facts', () => {
 	test('stamps the placement array reported by /info', async () => {
 		const db = openMemoryDb();
 		const facts = [{ kind: 'system_dataset', pool: 'pool2', dataset: 'pool2/.system', path: '/var/db/system' }];
-		await runOneTick(db, probeWithInfo({ watch_paths: [], monitored_devices: [], mount_table: {}, placement: facts }));
+		await runOneTick(db, probeWithInfo({ monitored_devices: [], placement: facts }));
 		expect(JSON.parse(storedPlacement(db)!)).toEqual(facts);
 	});
 
 	test('an empty array is stamped as such — "looked, found nothing" is a real answer', async () => {
 		const db = openMemoryDb();
-		await runOneTick(db, probeWithInfo({ watch_paths: [], monitored_devices: [], mount_table: {}, placement: [] }));
+		await runOneTick(db, probeWithInfo({ monitored_devices: [], placement: [] }));
 		expect(storedPlacement(db)).toBe('[]');
 	});
 
@@ -673,54 +669,8 @@ describe('poller placement facts', () => {
 		db.prepare("INSERT INTO config (key, value, updated_at) VALUES ('pool_placement', ?, unixepoch())").run(
 			JSON.stringify([{ kind: 'docker_root', pool: 'pool2', dataset: 'pool2/docker', path: '/mnt/pool2/docker' }]),
 		);
-		await runOneTick(db, probeWithInfo({ watch_paths: [], monitored_devices: [], mount_table: {} }));
+		await runOneTick(db, probeWithInfo({ monitored_devices: [] }));
 		expect(storedPlacement(db)).toBeUndefined();
-	});
-});
-
-// Pool access (#249) is stamped like placement and served on /api/daemon.
-describe('poller pool access', () => {
-	const access: PoolAccess[] = [
-		{
-			pool: 'pool2',
-			status: 'not_added',
-			unwatched: [{ dataset: 'pool2', mountpoint: '/mnt/pool2', grantable: true }],
-		},
-	];
-	function probeWithInfo(info: Record<string, unknown>): ProbeClient {
-		return {
-			describe: () => 'fake',
-			drives: async () => [{ device: '/dev/sda', pool: 'pool2', model: 'WD', state: 'ACTIVE', serial: 'S1' }],
-			health: async () => {},
-			info: async () => info,
-			pools: async () => [],
-			zfsActivity: async () => [],
-			zfsTxgs: async () => [],
-			journalEntries: async () => [],
-			sleep: async () => {},
-		} as unknown as ProbeClient;
-	}
-	async function runOneTick(db: ReturnType<typeof openMemoryDb>, probe: ProbeClient): Promise<void> {
-		const handle = startPoller({ db, stream: new EventStream(), probe, log: silent, intervalOverrideSeconds: 0.01 });
-		await handle.started;
-		await Bun.sleep(60);
-		await handle.stop();
-	}
-	const base = { watch_paths: [], monitored_devices: [], mount_table: {} };
-
-	test('stamps the pool access reported by /info and serves it on the daemon status', async () => {
-		const db = openMemoryDb();
-		await runOneTick(db, probeWithInfo({ ...base, pool_access: access }));
-		expect(getDaemonStatus(db).pool_access).toEqual(access);
-	});
-
-	test('a probe that cannot report pool access clears a stale stamp', async () => {
-		const db = openMemoryDb();
-		db.prepare("INSERT INTO config (key, value, updated_at) VALUES ('pool_access', ?, unixepoch())").run(
-			JSON.stringify(access),
-		);
-		await runOneTick(db, probeWithInfo(base));
-		expect(getDaemonStatus(db).pool_access).toBeUndefined();
 	});
 });
 
@@ -757,7 +707,7 @@ describe('poller dataset attachments', () => {
 			describe: () => 'fake',
 			drives: async () => [{ device: '/dev/sda', pool: 'pool2', model: 'WD', state: 'ACTIVE', serial: 'S1' }],
 			health: async () => {},
-			info: async () => ({ watch_paths: [], monitored_devices: [], mount_table: {} }),
+			info: async () => ({ monitored_devices: [] }),
 			pools: async () => [],
 			datasetAttachments,
 			zfsActivity: async () => [],
@@ -943,7 +893,7 @@ describe('poller dataset atime (#77)', () => {
 			describe: () => 'fake',
 			drives: async () => [{ device: '/dev/sda', pool: 'pool2', model: 'WD', state: 'ACTIVE', serial: 'S1' }],
 			health: async () => {},
-			info: async () => ({ watch_paths: [], monitored_devices: [], mount_table: {} }),
+			info: async () => ({ monitored_devices: [] }),
 			pools: async () => [],
 			datasetAtime,
 			zfsActivity: async () => [],
@@ -1019,9 +969,7 @@ describe('poller wake attribution robustness', () => {
 			// /health is a bare 200 with no body (#88).
 			health: async () => {},
 			info: async () => ({
-				watch_paths: ['/mnt/tank'],
 				monitored_devices: [],
-				mount_table: {},
 			}),
 			pools: async () => [],
 			zfsActivity: async () => null,
@@ -1095,9 +1043,7 @@ describe('poller wake attribution robustness', () => {
 			// /health is a bare 200 with no body (#88).
 			health: async () => {},
 			info: async () => ({
-				watch_paths: ['/mnt/tank'],
 				monitored_devices: [],
-				mount_table: {},
 			}),
 			pools: async () => [],
 			zfsActivity: async () => [],
@@ -1150,7 +1096,6 @@ describe('poller probe compatibility (#33)', () => {
 			// /health is a bare 200 with no body (#88).
 			health: async () => {},
 			info: async () => ({
-				watch_paths: [],
 				monitored_devices: [],
 				compat: { ok: false, warn: false },
 			}),
@@ -1216,7 +1161,6 @@ describe('poller probe compatibility (#33)', () => {
 			// /health is a bare 200 with no body (#88).
 			health: async () => {},
 			info: async () => ({
-				watch_paths: [],
 				monitored_devices: [],
 				compat: { ok: true, warn: true },
 			}),
@@ -1262,7 +1206,6 @@ describe('poller probe compatibility (#33)', () => {
 			// /health is a bare 200 with no body (#88).
 			health: async () => {},
 			info: async () => ({
-				watch_paths: [],
 				monitored_devices: [],
 			}),
 			sleep: async () => {},
@@ -1303,7 +1246,6 @@ describe('poller discovery pending (#231)', () => {
 		const db = openMemoryDb();
 		const counts = { drives: 0 };
 		const info = () => ({
-			watch_paths: [],
 			monitored_devices: [],
 			compat: { ok: true, warn: false },
 			discovery: { stale: true, pending: true },
@@ -1333,7 +1275,6 @@ describe('poller compat report caching (#33)', () => {
 			// /health is a bare 200 with no body (#88).
 			health: async () => {},
 			info: async () => ({
-				watch_paths: [],
 				monitored_devices: [],
 				compat,
 			}),
@@ -1399,7 +1340,7 @@ describe('poller maintenance spans', () => {
 			describe: () => 'fake',
 			drives: async () => [{ device: '/dev/sda', pool: 'pool2', model: 'WD', state: 'ACTIVE', serial: 'S1' }],
 			health: async () => {},
-			info: async () => ({ watch_paths: [], monitored_devices: [], mount_table: {} }),
+			info: async () => ({ monitored_devices: [] }),
 			pools: async () => [{ name: 'pool2', health: 'ONLINE' }],
 			zfsActivity: async () => [
 				{ pool: 'pool2', kind: 'scrub', at: '2023-11-14T22:13:50Z' },
@@ -1462,7 +1403,7 @@ describe('poller power-poll coverage', () => {
 				return [{ device: '/dev/sda', pool: 'pool2', model: 'WD', state: 'ACTIVE', serial: 'S1' }];
 			},
 			health: async () => {},
-			info: async () => ({ watch_paths: [], monitored_devices: [], mount_table: {}, ...info }),
+			info: async () => ({ monitored_devices: [], ...info }),
 			pools: async () => [],
 			zfsActivity: async () => [],
 			zfsTxgs: async () => [],
@@ -1545,7 +1486,6 @@ describe('poll loop logging (#34, #400)', () => {
 		const base: Record<string, (...args: unknown[]) => Promise<unknown>> = {
 			health: async () => {},
 			info: async () => ({
-				watch_paths: [],
 				monitored_devices: [],
 				compat: { ok: true, warn: false },
 				platform: { state: 'disabled', key_configured: false, capabilities: [] },
@@ -1616,7 +1556,6 @@ describe('poll loop logging (#34, #400)', () => {
 		db.prepare("INSERT INTO log_levels (service, level) VALUES ('probe', 'debug')").run();
 		const calls: string[] = [];
 		const info = async () => ({
-			watch_paths: [],
 			monitored_devices: [],
 			compat: { ok: false, warn: false },
 			log_level: 'info',

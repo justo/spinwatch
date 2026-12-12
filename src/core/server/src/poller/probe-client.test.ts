@@ -36,11 +36,11 @@ const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 
 
 describe('reads', () => {
 	test('parses a JSON object body', async () => {
-		const { url } = serve(() => json({ watch_paths: ['/mnt/tank'], monitored_devices: [] }));
+		const { url } = serve(() => json({ monitored_devices: ['/dev/sda'] }));
 
 		const info = await new ProbeClient({ tcpUrl: url }).info();
 
-		expect(info.watch_paths).toEqual(['/mnt/tank']);
+		expect(info.monitored_devices).toEqual(['/dev/sda']);
 	});
 
 	test('normalises a null list to an empty array', async () => {
@@ -138,7 +138,7 @@ describe('writes', () => {
 
 describe('the TCP API key', () => {
 	test('is sent on every method when configured', async () => {
-		const { url, seen } = serve(() => json({ watch_paths: [], monitored_devices: [] }));
+		const { url, seen } = serve(() => json({ monitored_devices: [] }));
 		const probe = new ProbeClient({ tcpUrl: url, apiKey: 'probe-token' });
 
 		await probe.info();
@@ -157,7 +157,7 @@ describe('the TCP API key', () => {
 	});
 
 	test('is absent when none is configured', async () => {
-		const { url, seen } = serve(() => json({ watch_paths: [], monitored_devices: [] }));
+		const { url, seen } = serve(() => json({ monitored_devices: [] }));
 
 		await new ProbeClient({ tcpUrl: url }).info();
 
@@ -251,7 +251,7 @@ describe('failures', () => {
 describe('cancellation', () => {
 	test('a long-lived caller signal keeps no listener per request', async () => {
 		let fail = false;
-		const { url } = serve(() => (fail ? new Response('busy', { status: 503 }) : json({ watch_paths: [] })));
+		const { url } = serve(() => (fail ? new Response('busy', { status: 503 }) : json({ monitored_devices: [] })));
 		const signal = new AbortController().signal;
 		const live = new Set<unknown>();
 		const add = signal.addEventListener.bind(signal);

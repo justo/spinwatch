@@ -547,7 +547,7 @@ describe('PATCH /api/config validation (#491)', () => {
 		[{ poll_interval_seconds: 60 }, 'a non-string value'],
 		[{ poll_interval_seconds: '-5' }, 'a negative interval'],
 		[{ poll_interval_seconds: '0' }, 'a zero interval'],
-		[{ fatrace_enabled: 'yes' }, 'a boolean that is not true or false'],
+		[{ continuous_attribution_enabled: 'yes' }, 'a boolean that is not true or false'],
 		[[], 'an array'],
 	])('%j is refused (%s) and nothing is stored', async (body, _why) => {
 		const { app, db } = makeApp();
