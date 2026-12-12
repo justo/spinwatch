@@ -61,7 +61,7 @@ func (s *Server) handleIOHealth(w http.ResponseWriter, r *http.Request) {
 		since = parsed
 	}
 	if s.ioCapture == nil {
-		writeJSON(w, iocapture.Health{Backend: "fanotify", Reason: "eBPF capture is not configured",
+		writeJSON(w, iocapture.Health{State: iocapture.StateUnavailable, Reason: "eBPF capture is not configured",
 			Hooks: []iocapture.HookHealth{}, Summaries: []iocapture.DrainSummary{}})
 		return
 	}

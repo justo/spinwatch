@@ -14,9 +14,18 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/mounttable"
 )
 
+// Capture states. Starting covers waiting for pool discovery and the attach;
+// unavailable lasts until the probe restarts.
+const (
+	StateStarting    = "starting"
+	StateActive      = "active"
+	StateUnavailable = "unavailable"
+)
+
 type Status struct {
-	Backend      string           `json:"backend"`
-	Available    bool             `json:"available"`
+	State string `json:"state"`
+	// SinceMS is when State last changed, so core can time a start that never finishes.
+	SinceMS      int64            `json:"since_ms"`
 	Reason       string           `json:"reason,omitempty"`
 	Verdict      ebpf.Verdict     `json:"verdict,omitempty"`
 	MissingHooks []string         `json:"missing_hooks,omitempty"`
@@ -42,12 +51,10 @@ type kernelCapture interface {
 }
 
 type Config struct {
-	Requested       bool
 	PreflightFailed bool
 	// Topology lists imported pools and whether discovery is current.
 	Topology   func() (pools map[string]Rotation, current bool)
 	Attributor InstanceAttributor
-	OnActive   func(bool)
 	Log        *slog.Logger
 }
 
@@ -78,23 +85,15 @@ func New(cfg Config) *Collector {
 		readMounts: func() ([]mounttable.Mount, error) { return mounttable.Read("/proc/1/mountinfo") },
 		now:        time.Now, interval: time.Second,
 	}
-	reason := "SPINWATCH_EBPF is disabled"
-	if cfg.Requested {
-		reason = "eBPF waiting for monitored pool discovery"
-		if cfg.PreflightFailed {
-			reason = "probe preflight failed"
-		} else {
-			c.feed = newFeed(feedCapacity, time.Now())
-			c.health = newHealthRing(healthCapacity, time.Now())
-		}
-	}
-	state := ebpf.WriterUnsupported
-	if c.feed != nil {
-		state = ebpf.WriterOff
+	state, reason, writers := StateUnavailable, "probe preflight failed", ebpf.WriterUnsupported
+	if !cfg.PreflightFailed {
+		state, reason, writers = StateStarting, "eBPF waiting for monitored pool discovery", ebpf.WriterOff
+		c.feed = newFeed(feedCapacity, time.Now())
+		c.health = newHealthRing(healthCapacity, time.Now())
 	}
 	c.status.Store(&Status{
-		Backend: "fanotify", Reason: reason,
-		Enhanced: EnhancedTracing{State: state, SinceMS: c.now().UnixMilli(), Reason: reason},
+		State: state, SinceMS: c.now().UnixMilli(), Reason: reason,
+		Enhanced: EnhancedTracing{State: writers, SinceMS: c.now().UnixMilli(), Reason: reason},
 	})
 	return c
 }
@@ -376,12 +375,12 @@ func clockChanged(before, after time.Time) bool {
 }
 
 func (c *Collector) publish(report ebpf.Report, dev ebpf.CheckResult, reason string, active bool) {
-	backend := "fanotify"
+	state := StateUnavailable
 	if active {
-		backend = "ebpf"
+		state = StateActive
 		reason = report.Reason
 	}
-	status := &Status{Backend: backend, Available: active, Reason: reason, Verdict: report.Verdict, DevCheck: dev}
+	status := &Status{State: state, Reason: reason, Verdict: report.Verdict, DevCheck: dev}
 	status.hooks = hookHealth(ebpf.Report{})
 	if active {
 		status.hooks = hookHealth(report)
@@ -390,20 +389,21 @@ func (c *Collector) publish(report ebpf.Report, dev ebpf.CheckResult, reason str
 		status.MissingHooks = append(status.MissingHooks, hook.String())
 	}
 	prior := c.status.Load()
-	state, writerReason := ebpf.WriterUnsupported, reason
+	status.SinceMS = prior.SinceMS
+	if state != prior.State {
+		status.SinceMS = c.now().UnixMilli()
+	}
+	writers, writerReason := ebpf.WriterUnsupported, reason
 	if active {
-		state, writerReason = report.WriterState, report.WriterReason
-		if state == "" {
-			state = ebpf.WriterOff
+		writers, writerReason = report.WriterState, report.WriterReason
+		if writers == "" {
+			writers = ebpf.WriterOff
 		}
 	}
 	since := prior.Enhanced.SinceMS
-	if state != prior.Enhanced.State {
+	if writers != prior.Enhanced.State {
 		since = c.now().UnixMilli()
 	}
-	status.Enhanced = EnhancedTracing{State: state, SinceMS: since, Reason: writerReason}
+	status.Enhanced = EnhancedTracing{State: writers, SinceMS: since, Reason: writerReason}
 	c.status.Store(status)
-	if prior.Available != active && c.cfg.OnActive != nil {
-		c.cfg.OnActive(active)
-	}
 }

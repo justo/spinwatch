@@ -78,7 +78,7 @@ test('exports only selected evidence and links it without exposing stored identi
 	// An older build's change-marker key: the export follows the stamped status instead.
 	db.run("INSERT INTO config (key, value) VALUES ('capture_backend', 'fanotify')");
 	stampCaptureStatus(db, {
-		capture: { backend: 'ebpf', verdict: 'partial', reason, missing_hooks: ['mmap_write'] },
+		capture: { state: 'active', verdict: 'partial', reason, missing_hooks: ['mmap_write'] },
 		enhanced_tracing: { requested: true, state: 'on', since_ms: 0 },
 	});
 	recordCaptureDrain(db, [pool], now - 600, now - 5, [{ from_ms: (now - 300) * 1000, to_ms: (now - 241) * 1000 }]);
@@ -96,7 +96,7 @@ test('exports only selected evidence and links it without exposing stored identi
 			drives: { disks: [{ id: 'disk-1', pool: 'pool-1', model_present: true, catalog_spec: null }] },
 			activity: {
 				collection: {
-					capture: 'ebpf',
+					capture: 'active',
 					capture_verdict: 'partial',
 					missing_hook_count: 1,
 					writer_tracing: 'on',

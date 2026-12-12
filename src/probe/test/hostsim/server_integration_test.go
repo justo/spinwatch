@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/drives"
-	"github.com/justo/spinwatch/src/probe/internal/events"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
 	"github.com/justo/spinwatch/src/probe/internal/platform"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
@@ -57,9 +56,6 @@ func serveProbeWith(t *testing.T, report preflight.Report, configure func(*serve
 	socketPath := filepath.Join(dir, "p.sock")
 
 	cfg := server.Config{
-		Buffer:      events.NewBuffer(10),
-		WatchPaths:  func() []string { return nil },
-		MountTable:  func() map[string]string { return nil },
 		ZFSActivity: func(string, time.Time, time.Time) []zfs.Activity { return nil },
 		TxgActivity: func(string, time.Time, time.Time) []txg.Sample { return nil },
 		Journal: func(from, to time.Time) ([]journal.Entry, error) {
@@ -250,7 +246,7 @@ func TestServer_OverSocket_MissingZpoolEntersDiagnosticMode(t *testing.T) {
 	}
 
 	// Every functional endpoint 503s and names the failure.
-	for _, path := range []string{"/drives", "/pools", "/events/drain"} {
+	for _, path := range []string{"/drives", "/pools", "/io/drain"} {
 		var body struct {
 			Error        string   `json:"error"`
 			FailedChecks []string `json:"failed_checks"`

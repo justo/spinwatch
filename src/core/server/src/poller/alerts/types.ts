@@ -44,5 +44,7 @@ export type AlertRule = {
 	id: string; // stable id; namespaces this rule's alert keys and owns them for reconcile
 	// Active alerts from these rules take precedence for the same drive. Register them first.
 	supersededBy?: readonly string[];
+	// Clear as soon as undeclared, for a rule whose own state already moves only on probe samples.
+	clearWithoutDwell?: boolean;
 	evaluate: (ctx: AlertContext) => RuleDraft[];
 };

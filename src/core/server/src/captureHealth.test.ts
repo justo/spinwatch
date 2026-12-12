@@ -30,7 +30,7 @@ function fakeProbe(opts: { fail?: () => boolean } = {}) {
 			calls.push(since);
 			if (opts.fail?.()) throw new Error('probe /io/health: connect ECONNREFUSED');
 			const health: IoHealth = {
-				backend: 'ebpf',
+				state: 'active',
 				hooks: [{ hook: 'read', state: 'attached' }],
 				summaries: ring.filter(s => s.seq > since),
 				next_seq: ring.at(-1)!.seq,
@@ -82,7 +82,7 @@ describe('CaptureHealthHub', () => {
 		await Bun.sleep(POLL_MS * 3);
 
 		const [backlog, next] = first.events;
-		expect(backlog).toMatchObject({ reset: true, state: 'ebpf', hooks: [{ hook: 'read', state: 'attached' }] });
+		expect(backlog).toMatchObject({ reset: true, state: 'active', hooks: [{ hook: 'read', state: 'attached' }] });
 		expect(backlog!.summaries.map(s => s.seq)).toEqual([1, 2]);
 		expect(backlog!.core).toEqual({ drained_at_ms: 5_000, cursor: 1_001, rows: 7, lag: 1 });
 		expect(next!.reset).toBe(false);
@@ -112,7 +112,7 @@ describe('CaptureHealthHub', () => {
 		expect(sub.events.length).toBeGreaterThan(1);
 		down = false;
 		await Bun.sleep(POLL_MS * 3);
-		expect(sub.events.find(e => e.state === 'ebpf')?.summaries.length).toBeGreaterThan(0);
+		expect(sub.events.find(e => e.state === 'active')?.summaries.length).toBeGreaterThan(0);
 		sub.unsub();
 
 		const none = collect(new CaptureHealthHub(null, new CaptureFeedStats(), POLL_MS));

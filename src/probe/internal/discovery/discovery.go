@@ -55,7 +55,6 @@ type Source struct {
 
 	disks    func(context.Context) ([]platform.Disk, error)
 	aliases  func() (map[string]string, error)
-	onChange func()
 	interval time.Duration
 	retry    time.Duration
 	log      *slog.Logger
@@ -65,11 +64,8 @@ type Source struct {
 }
 
 type Options struct {
-	Disks   func(context.Context) ([]platform.Disk, error)
-	Aliases func() (map[string]string, error)
-	// OnChange fires after the monitored device set changes, so watch paths
-	// derived from it can be re-derived without waiting for a mount event.
-	OnChange func()
+	Disks    func(context.Context) ([]platform.Disk, error)
+	Aliases  func() (map[string]string, error)
 	Interval time.Duration
 	// InitialRetry is the backoff floor before the first success; tests set it
 	// short so they do not wait out a real one.
@@ -90,7 +86,6 @@ func New(opts Options) *Source {
 	return &Source{
 		disks:    opts.Disks,
 		aliases:  opts.Aliases,
-		onChange: opts.OnChange,
 		interval: opts.Interval,
 		retry:    opts.InitialRetry,
 		log:      opts.Log,
@@ -186,9 +181,6 @@ func (s *Source) Refresh(ctx context.Context) error {
 
 	if changed {
 		s.log.Info("pool topology changed", "pools", layout.Names, "member_devices", len(pools))
-		if s.onChange != nil {
-			s.onChange()
-		}
 	}
 	return nil
 }

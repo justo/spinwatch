@@ -60,11 +60,11 @@ Shortcuts: `task lint` runs probe vet + ui eslint; `task test` runs all suites.
 Two containers:
 
 ```
-probe  (privileged)     CAP_SYS_ADMIN + CAP_SYS_RAWIO + CAP_SYS_PTRACE + apparmor:unconfined + pid:host + /dev + /mnt
+probe  (privileged)     CAP_SYS_ADMIN + CAP_SYS_RAWIO + CAP_SYS_PTRACE + apparmor:unconfined + pid:host + /dev
 core   (unprivileged)   poll loop + SQLite + REST/SSE + UI static files
 ```
 
-`probe` exposes `GET /drives`, `GET /events/query`, `GET /info`, `GET /health` over a Unix socket. `core` owns the poll loop, SQLite, browser API, and UI static files. See `src/probe/openapi.yaml` for the Probe API spec.
+`probe` exposes `GET /drives`, `GET /io/drain`, `GET /info`, `GET /health` and more over a Unix socket. `core` owns the poll loop, SQLite, browser API, and UI static files. See `src/probe/openapi.yaml` for the Probe API spec.
 
 ## Issue tracking
 

@@ -85,7 +85,7 @@ export class CaptureHealthHub {
 			const reset = health.reset === true || this.latest === null;
 			this.summaries = (reset ? health.summaries : [...this.summaries, ...health.summaries]).slice(-KEEP);
 			this.cursor = health.next_seq;
-			this.latest = { state: health.backend, reason: health.reason ?? null, hooks: health.hooks };
+			this.latest = { state: health.state, reason: health.reason ?? null, hooks: health.hooks };
 			event = { ...this.latest, reset, summaries: reset ? this.summaries : health.summaries, core: this.core() };
 		} catch (e) {
 			if (generation !== this.generation) return;

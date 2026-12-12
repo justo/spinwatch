@@ -48,7 +48,7 @@ test('reports each monitored pool and stream as covered now, with gap time since
 const tankCoverage = () => getCaptureCoverage(db, now).pools.find(p => p.pool === 'tank')!;
 const ebpf = (enhanced?: { state: 'off' | 'on'; since_ms: number }) =>
 	stampCaptureStatus(db, {
-		capture: { backend: 'ebpf', verdict: 'ok' },
+		capture: { state: 'active', verdict: 'ok' },
 		...(enhanced && { enhanced_tracing: { requested: enhanced.state === 'on', ...enhanced } }),
 	});
 
@@ -58,10 +58,10 @@ test('a stream that stopped is not covered and counts the time since as a gap', 
 	expect(tankCoverage().streams.activity).toEqual({ covered: false, gap_seconds: 600 });
 });
 
-test('after a fallback, or with the probe silent, the time since the last span is not a gap', () => {
+test('once capture is unavailable, or with the probe silent, the time since the last span is not a gap', () => {
 	recordCaptureDrain(db, ['tank'], now - 3_600, now - 600, []);
 	expect(tankCoverage().streams.activity).toEqual({ covered: false, gap_seconds: 0 });
-	stampCaptureStatus(db, { capture: { backend: 'fanotify', verdict: 'failed', reason: 'example' } });
+	stampCaptureStatus(db, { capture: { state: 'unavailable', verdict: 'failed', reason: 'example' } });
 	expect(tankCoverage().streams.activity).toEqual({ covered: false, gap_seconds: 0 });
 });
 
@@ -101,12 +101,23 @@ test('says when coverage is not being recorded', () => {
 });
 
 test('serves the probe capture status only while the probe is in contact', () => {
-	stampCaptureStatus(db, {
-		capture: { backend: 'fanotify', verdict: 'failed', reason: 'attach: example failure' },
-		enhanced_tracing: { requested: false, state: 'unsupported', since_ms: 0 },
-	});
+	stampCaptureStatus(
+		db,
+		{
+			capture: {
+				state: 'unavailable',
+				since_ms: ms(now - 30) + 999,
+				verdict: 'failed',
+				reason: 'attach: example failure',
+			},
+			enhanced_tracing: { requested: false, state: 'unsupported', since_ms: 0 },
+		},
+		now - 2,
+	);
 	expect(getCaptureCoverage(db, now).status).toEqual({
-		backend: 'fanotify',
+		state: 'unavailable',
+		state_since: now - 30,
+		sampled_at: now - 2,
 		verdict: 'failed',
 		reason: 'attach: example failure',
 		missing_hooks: [],
@@ -116,9 +127,10 @@ test('serves the probe capture status only while the probe is in contact', () =>
 });
 
 test('drops the stamp when the probe stops reporting capture', () => {
-	stampCaptureStatus(db, { capture: { backend: 'ebpf', verdict: 'partial', missing_hooks: ['mmap_write'] } });
+	stampCaptureStatus(db, { capture: { state: 'active', verdict: 'partial', missing_hooks: ['mmap_write'] } }, now);
 	expect(getCaptureCoverage(db, now).status).toEqual({
-		backend: 'ebpf',
+		state: 'active',
+		sampled_at: now,
 		verdict: 'partial',
 		missing_hooks: ['mmap_write'],
 	});

@@ -25,11 +25,13 @@ const WRITERS_OFF: Partial<Record<NonNullable<CaptureStatus['writer_tracing']>, 
 	failed: 'Failed',
 };
 
+export const UNAVAILABLE_NOTE =
+	"Wake causes and process activity aren't recorded; power states still are. Fix the cause, then restart SpinWatch.";
+
 export function captureSummary(status: CaptureStatus | null): { tone: Tone; label: string } {
 	if (!status) return { tone: 'neutral', label: 'Not reported' };
-	if (status.backend === 'fanotify') {
-		return status.verdict ? { tone: 'warn', label: 'File events fallback' } : { tone: 'neutral', label: 'File events' };
-	}
+	if (status.state === 'starting') return { tone: 'neutral', label: 'Starting' };
+	if (status.state !== 'active') return { tone: 'alert', label: 'Unavailable' };
 	if (status.verdict === 'partial') return { tone: 'warn', label: 'eBPF · limited hooks' };
 	return { tone: 'ok', label: 'eBPF' };
 }
@@ -40,11 +42,8 @@ function streamState(
 	status: CaptureStatus | null,
 ): StreamState {
 	if (!status) return { label: 'Unknown', tone: 'neutral', expected: false };
-	if (status.backend === 'fanotify') {
-		return stream === 'activity'
-			? { label: 'File events', tone: 'neutral', expected: false }
-			: { label: 'Not captured', tone: 'neutral', expected: false };
-	}
+	if (status.state === 'starting') return { label: 'Starting', tone: 'neutral', expected: false };
+	if (status.state !== 'active') return { label: 'Not captured', tone: 'neutral', expected: false };
 	if (coverage.covered) return { label: 'Covered', tone: 'ok', expected: true };
 	if (stream === 'writers') {
 		const off = status?.writer_tracing ? WRITERS_OFF[status.writer_tracing] : 'Unknown';
@@ -64,7 +63,7 @@ export function poolCaptureState(pool: PoolCaptureCoverage, status: CaptureStatu
 	const missing = expected.filter(s => !s.coverage.covered).length;
 	let badge: { tone: Tone; label: string };
 	if (!status) badge = { tone: 'neutral', label: 'Unknown' };
-	else if (status.backend === 'fanotify') badge = { tone: 'neutral', label: 'File events' };
+	else if (status.state !== 'active') badge = captureSummary(status);
 	else if (expected.length > 0 && missing === expected.length) badge = { tone: 'alert', label: 'Not covered' };
 	else if (missing > 0) badge = { tone: 'warn', label: 'Partly covered' };
 	else if (gaps.length > 0) badge = { tone: 'warn', label: 'Recent gaps' };
@@ -73,12 +72,8 @@ export function poolCaptureState(pool: PoolCaptureCoverage, status: CaptureStatu
 }
 
 function hookNote(status: CaptureStatus | null): string | null {
-	if (status?.backend === 'fanotify') {
-		const why = status.reason ? ` (${status.reason})` : '';
-		const lead = status.verdict
-			? `eBPF capture stopped${why}, so SpinWatch fell back to file events.`
-			: `SpinWatch is recording file events; eBPF capture is not running${why}.`;
-		return `${lead} File access is watched per pool under Pool access. Disk reads and TXG writers are not captured.`;
+	if (status?.state === 'unavailable') {
+		return `eBPF capture is unavailable${status.reason ? `: ${status.reason}` : ''}. ${UNAVAILABLE_NOTE}`;
 	}
 	if (status?.verdict === 'partial' && status.missing_hooks.length > 0) {
 		return `Some kernel hooks did not attach (${status.missing_hooks.join(', ')}). Those file operations are not counted.`;

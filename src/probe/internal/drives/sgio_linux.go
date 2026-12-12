@@ -57,7 +57,7 @@ type sgIOHdr struct {
 
 // checkPowerMode sends CHECK POWER MODE, and nothing else, to a whole-disk
 // /dev/<kernel name> path. It is the probe's one drive command outside hostcmd,
-// a documented exception beside fanotify's (the internal/hostcmd row).
+// a documented exception (the internal/hostcmd row).
 func checkPowerMode(device string) (SGIOResult, error) {
 	if err := hostcmd.ValidateDevice(device); err != nil {
 		return SGIOResult{}, err

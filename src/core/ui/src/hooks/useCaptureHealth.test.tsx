@@ -37,7 +37,7 @@ class FakeEventSource {
 const drain = (seq: number) => ({ seq }) as CaptureDrainSummary;
 const event = (reset: boolean, seqs: number[]): CaptureHealthEvent => ({
 	reset,
-	state: 'ebpf',
+	state: 'active',
 	reason: null,
 	hooks: [],
 	summaries: seqs.map(drain),

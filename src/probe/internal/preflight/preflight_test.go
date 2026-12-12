@@ -3,7 +3,6 @@ package preflight
 import (
 	"fmt"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/justo/spinwatch/src/probe/internal/hostcmd"
@@ -27,7 +26,6 @@ func healthyDeps() Deps {
 		HdparmVersion:       banner("hdparm v9.65\n"),
 		JournalctlVersion:   banner("systemd 257 (257.2-1)\n"),
 		OpenSeaChestVersion: banner("openSeaChest_PowerControl Version: 4.10.0\n"),
-		FanotifySupported:   func() error { return nil },
 	}
 }
 
@@ -40,16 +38,6 @@ func checkByName(t *testing.T, r Report, name string) Check {
 	}
 	t.Fatalf("no check named %q in report (%d checks)", name, len(r.Checks))
 	return Check{}
-}
-
-func TestFanotifyFallbackDoesNotBlockEBPFStartup(t *testing.T) {
-	deps := healthyDeps()
-	deps.FanotifySupported = func() error { return syscall.EPERM }
-	deps.FanotifyFallback = true
-	report := Run(deps)
-	if !report.OK || checkByName(t, report, "fanotify").Status != StatusWarn {
-		t.Fatalf("eBPF preflight blocked by unavailable fallback: %+v", report)
-	}
 }
 
 func TestRun_HealthyHostPassesEverything(t *testing.T) {
@@ -106,18 +94,6 @@ func TestRun_Grading(t *testing.T) {
 			name:   "unreadable zpool banner still passes",
 			break_: func(d *Deps) { d.ZpoolVersion = banner("ZFS: the next generation\n") },
 			check:  "zpool", want: StatusOK, wantOK: true,
-		},
-		{
-			name:   "fanotify denied is fatal",
-			break_: func(d *Deps) { d.FanotifySupported = func() error { return syscall.EPERM } },
-			check:  "fanotify", want: StatusFail, wantOK: false,
-			wantMsg: "CAP_SYS_ADMIN",
-		},
-		{
-			name:   "fanotify unsupported is fatal",
-			break_: func(d *Deps) { d.FanotifySupported = func() error { return syscall.ENOSYS } },
-			check:  "fanotify", want: StatusFail, wantOK: false,
-			wantMsg: "does not implement fanotify",
 		},
 	}
 
@@ -182,10 +158,9 @@ func TestRun_ZeroDepsDoesNotPanic(t *testing.T) {
 func TestReport_Failures(t *testing.T) {
 	d := healthyDeps()
 	d.ZpoolVersion = failing(hostcmd.ErrHostBinaryNotFound)
-	d.FanotifySupported = func() error { return syscall.EPERM }
 
 	got := Run(d).Failures()
-	want := map[string]bool{"zpool": true, "fanotify": true}
+	want := map[string]bool{"zpool": true}
 	if len(got) != len(want) {
 		t.Fatalf("Failures() = %v, want exactly %v", got, want)
 	}

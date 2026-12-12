@@ -49,7 +49,7 @@ type DrainSummary struct {
 
 // Health is GET /io/health. Reset means Summaries is the whole ring, replacing what the caller holds.
 type Health struct {
-	Backend   string         `json:"backend"`
+	State     string         `json:"state"`
 	Reason    string         `json:"reason,omitempty"`
 	Hooks     []HookHealth   `json:"hooks"`
 	Summaries []DrainSummary `json:"summaries"`
@@ -151,7 +151,7 @@ func (r *healthRing) since(seq uint64) ([]DrainSummary, uint64, bool) {
 
 func (c *Collector) Health(since uint64) Health {
 	status := c.Status()
-	out := Health{Backend: status.Backend, Reason: status.Reason, Hooks: status.hooks}
+	out := Health{State: status.State, Reason: status.Reason, Hooks: status.hooks}
 	if out.Hooks == nil {
 		out.Hooks = []HookHealth{}
 	}

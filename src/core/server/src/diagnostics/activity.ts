@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import {
 	ACTOR_SOURCES,
+	CAPTURE_STATES,
 	CAPTURE_VERDICTS,
 	CAUSE_SOURCES,
 	DIAGNOSTIC_HISTORY_DAYS,
@@ -20,7 +21,8 @@ const MAX_SESSIONS = 100;
 const CONFIDENCE = ['high', 'medium', 'low', 'unknown'] as const;
 const SOURCES = [...ACTOR_SOURCES, ...CAUSE_SOURCES] as const;
 const RELATIONS = ['tie', 'flush'] as const;
-export const CAPTURE_ENUMS = ['fanotify', 'ebpf_activity', 'ebpf'] as const;
+// Session capture kinds, then the probe's capture states.
+export const CAPTURE_ENUMS = ['fanotify', 'ebpf_activity', 'ebpf', ...CAPTURE_STATES] as const;
 export const ACTIVITY_ENUMS = [...CONFIDENCE, ...SOURCES, ...RELATIONS] as const;
 export const CAPTURE_VERDICT_ENUMS = CAPTURE_VERDICTS;
 export const WRITER_TRACING_ENUMS = WRITER_TRACING_STATES;
@@ -114,7 +116,7 @@ export function collectDiagnosticActivity(db: Database, alias: DiagnosticAlias, 
 			continuous_attribution_enabled: config.continuous_attribution_enabled === 'true',
 			poll_interval_seconds: pollConfig.pollIntervalSeconds,
 			wake_window_seconds: pollConfig.attributionWindowSeconds,
-			capture: knownValue(CAPTURE_ENUMS, coverage.status?.backend ?? null) ?? null,
+			capture: knownValue(CAPTURE_ENUMS, coverage.status?.state ?? null) ?? null,
 			probe_compatible: config.probe_compat_ok === '1' ? true : config.probe_compat_ok === '0' ? false : null,
 			consecutive_query_failures: readAttributionFailures(config[ATTRIBUTION_FAILURES_KEY]),
 			capture_verdict: knownValue(CAPTURE_VERDICT_ENUMS, coverage.status?.verdict ?? null) ?? null,

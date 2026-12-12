@@ -9,10 +9,10 @@
 //
 // /health is the only route exempt from authentication, and is exactly a
 // liveness ping: an unauthenticated caller learns that the process is up and
-// nothing else. Everything the old combined /health disclosed — host paths in
-// watch_paths, dataset names in mount_table, device names — now sits behind
-// auth on /info, and the preflight report's binary names, versions and command
-// stderr stay on /diagnostics (#88).
+// nothing else. Everything the old combined /health disclosed — host paths,
+// dataset names, device names — now sits behind auth on /info, and the
+// preflight report's binary names, versions and command stderr stay on
+// /diagnostics (#88).
 //
 // Diagnostic mode: when a core dependency fails preflight, functional routes
 // return 503 rather than an empty-but-well-formed result the caller cannot
@@ -31,8 +31,6 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/attachments"
 	"github.com/justo/spinwatch/src/probe/internal/diskstats"
 	"github.com/justo/spinwatch/src/probe/internal/drives"
-	"github.com/justo/spinwatch/src/probe/internal/events"
-	"github.com/justo/spinwatch/src/probe/internal/events/capture"
 	"github.com/justo/spinwatch/src/probe/internal/iocapture"
 	"github.com/justo/spinwatch/src/probe/internal/jobs"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
@@ -48,12 +46,7 @@ import (
 // Config carries everything New needs. Several fields have interchangeable
 // function types, so they are named rather than positional.
 type Config struct {
-	Buffer     *events.Buffer
-	IOCapture  *iocapture.Collector
-	WatchPaths func() []string
-	MountTable func() map[string]string
-	// PoolAccess reports which host datasets the container was not given (#249).
-	PoolAccess func() []capture.PoolAccess
+	IOCapture *iocapture.Collector
 
 	ZFSActivity func(pool string, from, to time.Time) []zfs.Activity
 	TxgActivity func(pool string, from, to time.Time) []txg.Sample
@@ -91,8 +84,8 @@ type Config struct {
 	Rotational func(string) bool
 	Transport  func(string) drives.Transport
 
-	// ExcludedPools receives each /drives request's exclude_pools, so the
-	// watch paths follow core's switched-off set without a push (#390).
+	// ExcludedPools receives each /drives request's exclude_pools, so capture
+	// follows core's switched-off set without a push (#390).
 	ExcludedPools func(map[string]bool)
 
 	// DebugPort empty disables the TCP port; so does an empty APIKey, since the
@@ -107,11 +100,7 @@ type Config struct {
 }
 
 type Server struct {
-	buf           *events.Buffer
 	ioCapture     *iocapture.Collector
-	watchPathsFn  func() []string
-	mountTableFn  func() map[string]string
-	poolAccessFn  func() []capture.PoolAccess
 	placementFn   func() []placement.Fact
 	discoveryFn   func() DiscoveryStatus
 	attachmentsFn func() (attachments.Sweep, error)
@@ -185,11 +174,7 @@ func New(cfg Config) *Server {
 		logLevelBoot = cfg.LogLevel.Level()
 	}
 	return &Server{
-		buf:           cfg.Buffer,
 		ioCapture:     cfg.IOCapture,
-		watchPathsFn:  cfg.WatchPaths,
-		mountTableFn:  cfg.MountTable,
-		poolAccessFn:  cfg.PoolAccess,
 		zfsActivityFn: cfg.ZFSActivity,
 		txgActivityFn: cfg.TxgActivity,
 		txgOutcomesFn: cfg.TxgOutcomes,
@@ -320,8 +305,6 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) registerRoutes(register func(string, func(http.ResponseWriter, *http.Request))) {
 	register("GET /drives", s.gated(s.handleDrives))
 	register("GET /pools", s.gated(s.handlePools))
-	register("GET /events/query", s.gated(s.handleEventsQuery))
-	register("GET /events/drain", s.gated(s.handleEventsDrain))
 	register("GET /io/query", s.gated(s.handleIOQuery))
 	register("GET /io/drain", s.gated(s.handleIODrain))
 	register("GET /io/health", s.handleIOHealth)
@@ -346,7 +329,6 @@ func (s *Server) registerRoutes(register func(string, func(http.ResponseWriter, 
 	register("POST /platform/credential/validate", s.handlePlatformValidate)
 	register("GET /health", s.handleHealth)
 	register("GET /info", s.handleInfo)
-	register("GET /metrics", s.handleMetrics)
 	register("GET /diagnostics", s.handleDiagnostics)
 }
 

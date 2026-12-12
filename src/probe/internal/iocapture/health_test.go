@@ -49,7 +49,7 @@ func TestHealthRingKeepsTheNewestAndResetsUnknownCursors(t *testing.T) {
 func TestCollectorSummarizesEachDrain(t *testing.T) {
 	base := time.UnixMilli(50_000)
 	clock := base
-	c := New(Config{Requested: true})
+	c := New(Config{})
 	c.now = func() time.Time { return clock }
 	c.cfg.Topology = func() (map[string]Rotation, bool) { return map[string]Rotation{"tank": Rotational}, true }
 	c.ExcludePools(nil)
@@ -84,7 +84,7 @@ func TestCollectorSummarizesEachDrain(t *testing.T) {
 	c.run(context.Background(), ticks)
 
 	health := c.Health(0)
-	if health.Backend != "fanotify" || !health.Reset || len(health.Summaries) != 3 || health.NextSeq != health.Summaries[2].Seq {
+	if health.State != StateUnavailable || !health.Reset || len(health.Summaries) != 3 || health.NextSeq != health.Summaries[2].Seq {
 		t.Fatalf("health after a failing drain = %+v", health)
 	}
 	first, second, failed := health.Summaries[0], health.Summaries[1], health.Summaries[2]
@@ -125,7 +125,7 @@ func TestCollectorSummarizesEachDrain(t *testing.T) {
 }
 
 func TestHealthListsHookStates(t *testing.T) {
-	c := New(Config{Requested: true})
+	c := New(Config{})
 	c.publish(ebpf.Report{Verdict: ebpf.VerdictPartial, Hooks: []ebpf.HookResult{
 		{Hook: ebpf.HookRead, Symbol: "zpl_iter_read", Required: true},
 		{Hook: ebpf.HookMmapWrite},
@@ -139,7 +139,7 @@ func TestHealthListsHookStates(t *testing.T) {
 	if hooks := c.Health(0).Hooks; len(hooks) != 25 || hooks[0].State != ebpf.HookOff {
 		t.Errorf("hooks after capture stopped = %+v", hooks)
 	}
-	if empty := New(Config{}).Health(0); empty.Hooks == nil || empty.Summaries == nil || empty.Backend != "fanotify" {
+	if empty := New(Config{PreflightFailed: true}).Health(0); empty.Hooks == nil || empty.Summaries == nil || empty.State != StateUnavailable {
 		t.Errorf("capture off = %+v", empty)
 	}
 }

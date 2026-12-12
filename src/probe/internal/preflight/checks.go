@@ -3,7 +3,6 @@ package preflight
 import (
 	"errors"
 	"fmt"
-	"syscall"
 
 	"github.com/justo/spinwatch/src/probe/internal/hostcmd"
 )
@@ -28,52 +27,6 @@ func presenceCheck(spec presenceSpec) Check {
 	}
 	check.Found = spec.parse(out)
 	check.Status = StatusOK
-	return check
-}
-
-// fanotifyCheck is a real syscall attempt, not a capability read — the kernel
-// can refuse fanotify for reasons a capability mask does not show. Denied and
-// unsupported are kept apart because only one of them is fixed by editing the
-// deploy.
-func fanotifyCheck(deps Deps) Check {
-	check := Check{Name: "fanotify", Required: "supported"}
-	if deps.FanotifyFallback {
-		check.Required = "for fallback"
-	}
-	failure := StatusFail
-	if deps.FanotifyFallback {
-		failure = StatusWarn
-	}
-	if deps.FanotifySupported == nil {
-		check.Found = "unknown"
-		check.Status = failure
-		check.Detail = "fanotify support could not be probed"
-		return check
-	}
-	err := deps.FanotifySupported()
-	if err == nil {
-		check.Found = "supported"
-		check.Status = StatusOK
-		return check
-	}
-	check.Status = failure
-	if deps.FanotifyFallback {
-		check.Found = "unavailable"
-		check.Detail = fmt.Sprintf("fanotify_init failed (%v). The probe can use eBPF, but fanotify fallback is unavailable", err)
-		return check
-	}
-	switch {
-	case errors.Is(err, syscall.EPERM), errors.Is(err, syscall.EACCES):
-		check.Found = "denied"
-		check.Detail = "the kernel refused fanotify_init (permission denied). The probe needs " +
-			"CAP_SYS_ADMIN. Without it no drive-wake events are captured at all"
-	case errors.Is(err, syscall.ENOSYS):
-		check.Found = "unsupported"
-		check.Detail = "this kernel does not implement fanotify, so the probe cannot capture drive-wake events"
-	default:
-		check.Found = "error"
-		check.Detail = fmt.Sprintf("fanotify_init failed (%v), so the probe cannot capture drive-wake events", err)
-	}
 	return check
 }
 

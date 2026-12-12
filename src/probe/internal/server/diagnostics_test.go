@@ -43,8 +43,7 @@ func TestDiagnosticMode_FunctionalEndpointsReturn503(t *testing.T) {
 	gated := []string{
 		"/drives",
 		"/pools",
-		"/events/query?woken_at=2026-07-13T10:00:00Z&window_seconds=60",
-		"/events/drain",
+		"/io/drain",
 		"/zfs/activity?pool=tank&lo=2026-07-13T10:00:00Z&hi=2026-07-13T10:05:00Z",
 		"/zfs/txgs?pool=tank&lo=2026-07-13T10:00:00Z&hi=2026-07-13T10:05:00Z",
 		"/journal/query?woken_at=2026-07-13T10:00:00Z&window_seconds=60",
@@ -100,11 +99,6 @@ func TestDiagnosticMode_DiagnosticEndpointsStayUp(t *testing.T) {
 	w = doGet(t, h, "/info")
 	if w.Code != http.StatusOK {
 		t.Errorf("/info status = %d, want 200", w.Code)
-	}
-
-	w = doGet(t, h, "/metrics")
-	if w.Code != http.StatusOK {
-		t.Errorf("/metrics status = %d, want 200", w.Code)
 	}
 
 	w = doGet(t, h, "/diagnostics")
@@ -278,9 +272,9 @@ func TestDiagnostics_ServesFullReport(t *testing.T) {
 	}
 }
 
-// /health is the only exempt route. Everything else — including /info and
-// /metrics, which carry host paths, dataset names and device names — must sit
-// behind the API key when one is configured.
+// /health is the only exempt route. Everything else — including /info, which
+// carries host paths, dataset names and device names — must sit behind the API
+// key when one is configured.
 func TestDiagnostics_RequiresAuth(t *testing.T) {
 	opts := defaultOpts()
 	opts.APIKey = "secret"
@@ -293,9 +287,6 @@ func TestDiagnostics_RequiresAuth(t *testing.T) {
 	}
 	if w := doGet(t, h, "/info"); w.Code != http.StatusUnauthorized {
 		t.Errorf("unauthenticated /info = %d, want 401", w.Code)
-	}
-	if w := doGet(t, h, "/metrics"); w.Code != http.StatusUnauthorized {
-		t.Errorf("unauthenticated /metrics = %d, want 401", w.Code)
 	}
 	// /health stays exempt so liveness probes keep working without credentials.
 	if w := doGet(t, h, "/health"); w.Code != http.StatusOK {

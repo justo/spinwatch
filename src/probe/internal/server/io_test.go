@@ -8,9 +8,9 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/iocapture"
 )
 
-func TestIOFeedEndpointsWhenCaptureIsDisabled(t *testing.T) {
+func TestIOFeedEndpointsWhenCaptureIsUnavailable(t *testing.T) {
 	opts := defaultOpts()
-	opts.IOCapture = iocapture.New(iocapture.Config{})
+	opts.IOCapture = iocapture.New(iocapture.Config{PreflightFailed: true})
 	handler := buildServer(opts).Handler()
 	for _, path := range []string{"/io/query?from=100&to=100", "/io/drain?since_seq=42"} {
 		var feed iocapture.Feed
@@ -24,8 +24,13 @@ func TestIOFeedEndpointsWhenCaptureIsDisabled(t *testing.T) {
 		Capture iocapture.Status
 	}
 	mustDecodeJSON(t, doGet(t, handler, "/info"), &info)
-	if info.Capture.Backend != "fanotify" || info.Capture.Available || info.Capture.Reason == "" {
-		t.Errorf("disabled capture status = %+v", info.Capture)
+	if info.Capture.State != iocapture.StateUnavailable || info.Capture.Reason == "" {
+		t.Errorf("unavailable capture status = %+v", info.Capture)
+	}
+	opts.IOCapture = iocapture.New(iocapture.Config{})
+	mustDecodeJSON(t, doGet(t, buildServer(opts).Handler(), "/info"), &info)
+	if info.Capture.State != iocapture.StateStarting || info.Capture.SinceMS <= 0 || info.Capture.Reason == "" {
+		t.Errorf("capture waiting for discovery = %+v", info.Capture)
 	}
 }
 
@@ -45,7 +50,7 @@ func TestIOFeedEndpointsRejectInvalidBoundsAndCursor(t *testing.T) {
 
 func TestEnhancedTracingRouteReportsRequestedAndEffectiveSeparately(t *testing.T) {
 	opts := defaultOpts()
-	opts.IOCapture = iocapture.New(iocapture.Config{})
+	opts.IOCapture = iocapture.New(iocapture.Config{PreflightFailed: true})
 	h := buildServer(opts).Handler()
 	if w := doPost(t, h, "/enhanced-tracing?enabled=true"); w.Code != http.StatusNoContent {
 		t.Fatalf("request status = %d", w.Code)
@@ -68,14 +73,14 @@ func TestEnhancedTracingRouteReportsRequestedAndEffectiveSeparately(t *testing.T
 func TestIOHealthServesTheCollectorAndValidatesTheCursor(t *testing.T) {
 	var health iocapture.Health
 	mustDecodeJSON(t, doGet(t, buildServer(defaultOpts()).Handler(), "/io/health"), &health)
-	if health.Backend != "fanotify" || health.Reason == "" || health.Hooks == nil || health.Summaries == nil {
+	if health.State != iocapture.StateUnavailable || health.Reason == "" || health.Hooks == nil || health.Summaries == nil {
 		t.Errorf("without a collector = %+v", health)
 	}
 	opts := defaultOpts()
-	opts.IOCapture = iocapture.New(iocapture.Config{Requested: true})
+	opts.IOCapture = iocapture.New(iocapture.Config{})
 	handler := buildServer(opts).Handler()
 	mustDecodeJSON(t, doGet(t, handler, "/io/health?since=5"), &health)
-	if health.Backend != "fanotify" || !health.Reset || len(health.Summaries) != 0 || health.NextSeq == 0 {
+	if health.State != iocapture.StateStarting || !health.Reset || len(health.Summaries) != 0 || health.NextSeq == 0 {
 		t.Errorf("collector before any drain = %+v", health)
 	}
 	for _, path := range []string{"/io/health?since=-1", "/io/health?since=x", "/io/health?since=9007199254740992"} {
