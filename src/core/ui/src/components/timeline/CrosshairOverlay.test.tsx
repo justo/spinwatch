@@ -1,10 +1,10 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { render } from '@testing-library/react';
 import type { TimelineSegment } from '@spinwatch/shared';
+import { render } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStore } from '../../store';
-import { HOUR } from './lib/timeWindow';
 import { CrosshairOverlay } from './CrosshairOverlay';
 import { seriesFromSegments } from './lib/stateSeries';
+import { HOUR } from './lib/timeWindow';
 
 const win = { start: 0, end: 24 * HOUR };
 const NO_SEGMENTS: TimelineSegment[] = [];
@@ -30,6 +30,31 @@ describe('CrosshairOverlay', () => {
 		expect(line).toBeInTheDocument();
 		// Midway through the window lands midway across the track.
 		expect(parseFloat(line.style.left) / 240).toBeCloseTo(0.5, 1);
+	});
+
+	it('keeps a readout wider than the room on either side inside the track', () => {
+		const spy = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(200);
+		setHover('g', 12 * HOUR);
+		const { getByTestId } = render(
+			<CrosshairOverlay group="g" window={win} width={300} series={seriesFromSegments(NO_SEGMENTS)} now={win.end} />,
+		);
+		// Line at 150, flipped left: 150 - 4 - 200 = -54 would clip, so it shifts 54px right.
+		expect((getByTestId('crosshair').firstChild as HTMLElement).style.transform).toBe('translateX(54px)');
+		spy.mockRestore();
+	});
+
+	it('wraps a readout wider than the whole track to the track’s width', () => {
+		const spy = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(400);
+		setHover('g', 12 * HOUR);
+		const { getByTestId } = render(
+			<CrosshairOverlay group="g" window={win} width={300} series={seriesFromSegments(NO_SEGMENTS)} now={win.end} />,
+		);
+		const readout = getByTestId('crosshair').firstChild as HTMLElement;
+		expect(readout.style.width).toBe('300px');
+		expect(readout.style.flexWrap).toBe('wrap');
+		// Flipped at 150: its left edge would be 150 - 4 - 300; pulled to the track's.
+		expect(readout.style.transform).toBe('translateX(154px)');
+		spy.mockRestore();
 	});
 
 	it('renders nothing when there is no hover time', () => {

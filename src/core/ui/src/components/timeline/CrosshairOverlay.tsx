@@ -1,10 +1,11 @@
 import { POWER_STATE_BY_KEY, UNKNOWN_STATE } from '@spinwatch/shared';
-import { useStore, selectView } from '../../store';
-import { makeScale, type TimeWindow } from './lib/timeWindow';
-import { fmtClock, fmtDay, fmtDur } from './lib/format';
-import { segmentAt, type StateSeries } from './lib/stateSeries';
-import { paletteFor, NODATA_HATCH } from './tracks/powerStatePalette';
+import { useLayoutEffect, useRef } from 'react';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
+import { selectView, useStore } from '../../store';
+import { fmtClock, fmtDay, fmtDur } from './lib/format';
+import { type StateSeries, segmentAt } from './lib/stateSeries';
+import { makeScale, type TimeWindow } from './lib/timeWindow';
+import { NODATA_HATCH, paletteFor } from './tracks/powerStatePalette';
 
 export interface CrosshairOverlayProps {
 	group: string;
@@ -26,8 +27,29 @@ export interface CrosshairOverlayProps {
 export function CrosshairOverlay({ group, window, width, series, now = Date.now() }: CrosshairOverlayProps) {
 	const hoverTime = useStore(s => selectView(group)(s)?.hoverTime ?? null);
 	const { hour12 } = useTimeFormat();
-	if (hoverTime === null || hoverTime < window.start || hoverTime > window.end) return null;
-	const x = makeScale(window, width).xOf(hoverTime);
+	const readout = useRef<HTMLDivElement>(null);
+	const inWindow = hoverTime !== null && hoverTime >= window.start && hoverTime <= window.end;
+	const x = inWindow ? makeScale(window, width).xOf(hoverTime) : 0;
+	// Near the right edge, anchor the readout to the left of the line so it can't clip.
+	const flip = x > width - 210;
+	// On a narrow track it can be wider than the room on either side: pull it back in,
+	// and wrap it if it is wider than the whole track.
+	useLayoutEffect(() => {
+		const el = readout.current;
+		if (!el) return;
+		el.style.width = '';
+		el.style.flexWrap = '';
+		let w = el.offsetWidth;
+		if (w > width) {
+			el.style.width = `${width}px`;
+			el.style.flexWrap = 'wrap';
+			w = width;
+		}
+		const left = flip ? x - 4 - w : x + 4;
+		const shift = Math.max(0, Math.min(left, width - w)) - left;
+		el.style.transform = shift ? `translateX(${shift}px)` : '';
+	});
+	if (!inWindow) return null;
 
 	const segment = segmentAt(series, hoverTime, now);
 	const state = segment?.state ?? UNKNOWN_STATE;
@@ -38,8 +60,6 @@ export function CrosshairOverlay({ group, window, width, series, now = Date.now(
 	const sameDay = new Date(hoverTime).toDateString() === new Date(now).toDateString();
 	const timeLabel = sameDay ? fmtClock(hoverTime, hour12) : `${fmtClock(hoverTime, hour12)}, ${fmtDay(hoverTime)}`;
 	const durLabel = segment ? fmtDur((segment.endedAt ?? now) - segment.startedAt) : null;
-	// Near the right edge, anchor the readout to the left of the line so it can't clip.
-	const flip = x > width - 210;
 
 	return (
 		<div
@@ -56,8 +76,10 @@ export function CrosshairOverlay({ group, window, width, series, now = Date.now(
 			}}
 		>
 			<div
+				ref={readout}
 				style={{
 					position: 'absolute',
+					boxSizing: 'border-box',
 					bottom: 2,
 					left: flip ? undefined : 4,
 					right: flip ? 4 : undefined,
