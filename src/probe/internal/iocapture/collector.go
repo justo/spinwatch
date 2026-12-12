@@ -24,8 +24,9 @@ const (
 
 type Status struct {
 	State string `json:"state"`
-	// SinceMS is when State last changed, so core can time a start that never finishes.
+	// SinceMS marks a state change or a reset of the active feed's wall clock.
 	SinceMS      int64            `json:"since_ms"`
+	Generation   string           `json:"generation,omitempty"`
 	Reason       string           `json:"reason,omitempty"`
 	Verdict      ebpf.Verdict     `json:"verdict,omitempty"`
 	MissingHooks []string         `json:"missing_hooks,omitempty"`
@@ -155,13 +156,14 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		if errors.As(err, &openErr) {
 			report = openErr.Report
 		}
-		c.publish(report, "", report.Reason, false)
+		c.publish(report, "", report.Reason, time.Time{})
 		return
 	}
 
 	var devCheck ebpf.DevCheck
 	devResult := ebpf.CheckPending
 	var installed filters
+	var appliedExclusions map[string]bool
 	var started, lastTopology, lastDrain time.Time
 	var through int64
 	reason := "probe shutting down"
@@ -176,7 +178,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 				[]Gap{{FromMS: from, ToMS: max(from, now.UnixMilli())}}, 0, false)
 			c.feed.settleWriters(0)
 		}
-		c.publish(kernel.Report(), devResult, reason, false)
+		c.publish(kernel.Report(), devResult, reason, time.Time{})
 		if ctx.Err() == nil {
 			c.cfg.Log.Warn("eBPF capture stopped", "reason", reason)
 		}
@@ -200,8 +202,18 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		var devs map[ebpf.Dev]bool
 		reset := false
 		scopeUncertain := !current
+		inactivePools := appliedExclusions
+		var filterChangedAt int64
 		if current {
-			desired, observed, unknown, err := c.topology(hdd)
+			excluded := c.exclusions()
+			if !maps.Equal(excluded, appliedExclusions) {
+				// The transition drain spans both filter sets. Leave the changed pools
+				// uncovered for it, without reporting loss on their unaffected peers.
+				inactivePools = make(map[string]bool, len(excluded)+len(appliedExclusions))
+				maps.Copy(inactivePools, appliedExclusions)
+				maps.Copy(inactivePools, excluded)
+			}
+			desired, observed, unknown, err := c.topology(hdd, excluded)
 			if err != nil {
 				reason = err.Error()
 				return
@@ -213,14 +225,16 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 					reason = err.Error()
 					return
 				}
-				installed = desired
 				now := c.now()
+				filterChangedAt = now.UnixMilli()
 				if started.IsZero() {
 					started = now
-				} else {
+				} else if !installed.without(inactivePools).equal(desired.without(inactivePools)) {
 					gaps = append(gaps, Gap{FromMS: lastTopology.UnixMilli(), ToMS: now.UnixMilli()})
 				}
+				installed = desired
 			}
+			appliedExclusions = excluded
 			if !lastTopology.IsZero() && (scopeUncertain || uncertain) {
 				gaps = append(gaps, Gap{FromMS: lastTopology.UnixMilli(), ToMS: sampledAt.UnixMilli()})
 			}
@@ -274,6 +288,11 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		through = max(through, commonThrough(snapshot, limit))
 		gaps, dropped := snapshotLoss(snapshot, gaps, max(started.UnixMilli(), previousThrough+1))
 		writerFrom := max(started.UnixMilli()+1, previousThrough+1)
+		if inactiveThrough := max(through, filterChangedAt); writerFrom <= inactiveThrough {
+			for pool := range inactivePools {
+				gaps = append(gaps, Gap{FromMS: writerFrom, ToMS: inactiveThrough, Pool: pool, Reason: "inactive"})
+			}
+		}
 		active := report.WriterState == ebpf.WriterOn
 		if writerFrom <= through && (!writersActive || !active || reset) {
 			gaps = append(gaps, Gap{FromMS: writerFrom, ToMS: through, Stream: ebpf.StreamTxgWriters, Reason: "inactive"})
@@ -294,7 +313,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		summary.Writers.SettledMS = settled
 		summary.Feed = c.feed.backlog(c.served.Load())
 		c.health.add(summary)
-		c.publish(report, devResult, "", true)
+		c.publish(report, devResult, "", started)
 		select {
 		case <-ctx.Done():
 			return
@@ -303,12 +322,12 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 	}
 }
 
-func (c *Collector) topology(hdd map[string]Rotation) (filters, map[ebpf.Dev]bool, bool, error) {
+func (c *Collector) topology(hdd map[string]Rotation, excluded map[string]bool) (filters, map[ebpf.Dev]bool, bool, error) {
 	mounts, err := c.readMounts()
 	if err != nil {
 		return filters{}, nil, false, fmt.Errorf("read host mountinfo: %w", err)
 	}
-	return watchedMounts(mounts, hdd, c.exclusions())
+	return watchedMounts(mounts, hdd, excluded)
 }
 
 func installFilters(kernel kernelCapture, desired filters) error {
@@ -374,7 +393,8 @@ func clockChanged(before, after time.Time) bool {
 	return (wall-after.Sub(before)).Abs() > 5*time.Millisecond || wall < 0
 }
 
-func (c *Collector) publish(report ebpf.Report, dev ebpf.CheckResult, reason string, active bool) {
+func (c *Collector) publish(report ebpf.Report, dev ebpf.CheckResult, reason string, started time.Time) {
+	active := !started.IsZero()
 	state := StateUnavailable
 	if active {
 		state = StateActive
@@ -390,7 +410,12 @@ func (c *Collector) publish(report ebpf.Report, dev ebpf.CheckResult, reason str
 	}
 	prior := c.status.Load()
 	status.SinceMS = prior.SinceMS
-	if state != prior.State {
+	if active {
+		status.SinceMS = started.UnixMilli()
+		c.feed.mu.RLock()
+		status.Generation = c.feed.generation
+		c.feed.mu.RUnlock()
+	} else if state != prior.State {
 		status.SinceMS = c.now().UnixMilli()
 	}
 	writers, writerReason := ebpf.WriterUnsupported, reason
@@ -401,7 +426,7 @@ func (c *Collector) publish(report ebpf.Report, dev ebpf.CheckResult, reason str
 		}
 	}
 	since := prior.Enhanced.SinceMS
-	if writers != prior.Enhanced.State {
+	if writers != prior.Enhanced.State || (active && status.SinceMS != prior.SinceMS) {
 		since = c.now().UnixMilli()
 	}
 	status.Enhanced = EnhancedTracing{State: writers, SinceMS: since, Reason: writerReason}

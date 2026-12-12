@@ -126,7 +126,6 @@ func TestCollectorScopesFiltersAndFallsBackOnDrainError(t *testing.T) {
 		t.Fatalf("retained feed after failure = %+v", feed)
 	}
 	wantGaps := []Gap{
-		{FromMS: 10001, ToMS: 11000},
 		{FromMS: 10001, ToMS: 12000, Stream: ebpf.StreamTxgWriters},
 		{FromMS: 10001, ToMS: 11999, Stream: ebpf.StreamTxgWriters, Reason: "inactive"},
 		{FromMS: 11400, ToMS: 11650, Stream: ebpf.StreamDiskReads},
@@ -134,6 +133,76 @@ func TestCollectorScopesFiltersAndFallsBackOnDrainError(t *testing.T) {
 	}
 	if !reflect.DeepEqual(feed.Gaps, wantGaps) {
 		t.Errorf("gaps = %v, want %v", feed.Gaps, wantGaps)
+	}
+}
+
+func TestCollectorPoolResumeLeavesAnInactiveGapOnlyForThatPool(t *testing.T) {
+	clock := time.UnixMilli(10000)
+	tick := 0
+	c := New(Config{})
+	c.now = func() time.Time { return clock }
+	c.cfg.Topology = func() (map[string]Rotation, bool) {
+		return map[string]Rotation{"tank": Rotational, "pool2": Rotational}, true
+	}
+	c.readMounts = func() ([]mounttable.Mount, error) {
+		if tick == 3 {
+			clock = clock.Add(400 * time.Millisecond)
+		}
+		return nil, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ticks := make(chan time.Time, 4)
+	for range cap(ticks) {
+		ticks <- clock
+	}
+	var resumed Feed
+	fake := &fakeKernel{drain: func() ebpf.Snapshot {
+		tick++
+		clock = clock.Add(time.Second)
+		switch tick {
+		case 1:
+			c.ExcludePools(map[string]bool{"pool2": true})
+		case 3:
+			c.ExcludePools(nil)
+		case 5:
+			resumed = c.Drain(0)
+			cancel()
+		}
+		return testSnapshot(clock)
+	}}
+	c.open = func(ebpf.Config) (kernelCapture, error) { return fake, nil }
+	c.run(ctx, ticks)
+	var scope []Gap
+	for _, gap := range resumed.Gaps {
+		if gap.Stream == "" {
+			scope = append(scope, gap)
+		}
+	}
+	want := []Gap{{FromMS: 10001, ToMS: 13400, Pool: "pool2", Reason: "inactive"}}
+	if !reflect.DeepEqual(scope, want) {
+		t.Fatalf("baseline gaps at re-enable = %v, want %v", scope, want)
+	}
+}
+
+func TestPublishRestartsActiveTimestampsWhenTheFeedClockResets(t *testing.T) {
+	for _, shift := range []time.Duration{-2 * time.Minute, 2 * time.Minute} {
+		base := time.UnixMilli(250000)
+		c := New(Config{})
+		c.now = func() time.Time { return base }
+		report := ebpf.Report{Verdict: ebpf.VerdictOK, WriterState: ebpf.WriterOn}
+		c.publish(report, ebpf.CheckConfirmed, "", base)
+		prior := c.Status()
+		base = base.Add(shift)
+		c.feed.record(nil, base.UnixMilli(), base.UnixMilli(), base.Add(-feedAge).UnixMilli(), nil, 0, true)
+		c.publish(report, ebpf.CheckConfirmed, "", base)
+		got := c.Status()
+		if got.State != StateActive || got.SinceMS != base.UnixMilli() || got.Enhanced.SinceMS != base.UnixMilli() {
+			t.Errorf("active status after %s clock adjustment = %+v", shift, got)
+		}
+		if got.Generation == prior.Generation || got.Generation != c.Drain(0).Generation {
+			t.Errorf("active status does not identify the reset feed: old %q, current %q", prior.Generation, got.Generation)
+		}
 	}
 }
 

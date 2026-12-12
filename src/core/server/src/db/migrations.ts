@@ -649,6 +649,26 @@ export const migrations: Migration[] = [
 			}
 		},
 	},
+	{
+		id: 36,
+		name: 'record capture loss separately from watched time',
+		up(db) {
+			db.exec(`
+        ALTER TABLE capture_spans ADD COLUMN generation TEXT;
+        CREATE TABLE IF NOT EXISTS capture_loss_spans (
+          pool       TEXT NOT NULL,
+          stream     TEXT NOT NULL CHECK(stream IN ('activity', 'reads', 'writers')),
+          started_at INTEGER NOT NULL,
+          last_at    INTEGER NOT NULL,
+          PRIMARY KEY (pool, stream, started_at, last_at)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS capture_pool_resumes (
+          pool       TEXT PRIMARY KEY,
+          resumed_at INTEGER NOT NULL
+        ) WITHOUT ROWID;
+      `);
+		},
+	},
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations

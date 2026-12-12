@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, openMemoryDb, registerDisk } from '../../db';
 import { importDatabase } from '../../db/maintenance';
-import { getCaptureCoverage } from '../../db/queries/captureCoverage';
+import { getCaptureCoverage, stampCaptureStatus } from '../../db/queries/captureCoverage';
 import { setRequestedTracing } from '../../db/queries/enhancedTracing';
 import { listAttributions, listWakeEvents } from '../../db/queries/events';
 import { EventStream } from '../../stream';
+import { stampProbeContact } from '../../db/queries/probeSensors';
 import type { Drive, IoCaptureRow, ProbeClient, ProbeInfo, TxgSyncStamp } from '../probe-client';
 import { startPoller } from './index';
 import { LIKELY_WRITER_LOOKBACK_MS } from '../attribution/ebpf';
@@ -34,7 +35,11 @@ function replay(
 		| 'slow-writers'
 		| 'legacy-writers' = 'immediate',
 	beforeQuery?: (call: number) => Promise<void>,
-	{ zvols = false, setupDb }: { zvols?: boolean; setupDb?: (db: ReturnType<typeof openMemoryDb>) => void } = {},
+	{
+		zvols = false,
+		setupDb,
+		gapPool,
+	}: { zvols?: boolean; setupDb?: (db: ReturnType<typeof openMemoryDb>) => void; gapPool?: string } = {},
 ) {
 	const db = openMemoryDb();
 	setupDb?.(db);
@@ -172,7 +177,7 @@ function replay(
 				through_ms: mode === 'drain' && calls.query.length === 1 ? base + 3_150 : base + 5_000,
 				next_seq: rows.length,
 				dropped: 0,
-				gaps: [],
+				gaps: gapPool ? [{ from_ms: base + 2_500, to_ms: base + 3_000, pool: gapPool, reason: 'inactive' }] : [],
 			};
 		},
 		ioDrain: async (since: number) => {
@@ -254,8 +259,11 @@ test('the active backend refreshes standby bounds, groups siblings, and dates ea
 });
 
 for (const mode of ['drain', 'kstat', 'idle'] as const) {
-	test(`retries a late ${mode} exactly once on the same wake`, async () => {
-		const fixture = replay({ state: 'active' }, true, mode);
+	const scenario = mode === 'kstat' ? ' with another pool excluded' : '';
+	test(`retries a late ${mode} exactly once on the same wake${scenario}`, async () => {
+		const fixture = replay({ state: 'active' }, true, mode, undefined, {
+			gapPool: mode === 'kstat' ? 'pool2' : undefined,
+		});
 		try {
 			await fixture.poller.started;
 			await wait(() => fixture.events.some(e => e.type === 'wake'));
@@ -543,6 +551,27 @@ test('capture stopping drops a pending wake retry without querying the probe', a
 	} finally {
 		await fixture.poller.stop();
 		fixture.db.close();
+	}
+});
+
+test('core startup discards the cached capture status while waiting for the new probe sample', async () => {
+	const db = openMemoryDb();
+	const now = Math.floor(Date.now() / 1_000);
+	stampProbeContact(db, now - 1, undefined);
+	stampCaptureStatus(db, { capture: { state: 'active', since_ms: (now - 600) * 1000 } }, now - 1);
+	const probe = {
+		health: async (signal: AbortSignal) => {
+			if (!signal.aborted)
+				await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+		},
+		describe: () => 'replay',
+	} as unknown as ProbeClient;
+	const poller = startPoller({ db, stream: new EventStream(), probe, log: silent });
+	try {
+		expect(getCaptureCoverage(db, now).status).toBeNull();
+	} finally {
+		await poller.stop();
+		db.close();
 	}
 });
 

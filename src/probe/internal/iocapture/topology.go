@@ -19,6 +19,21 @@ func (f filters) equal(other filters) bool {
 	return slices.Equal(f.pools, other.pools) && slices.Equal(f.datasets, other.datasets)
 }
 
+func (f filters) without(excluded map[string]bool) filters {
+	var result filters
+	for _, pool := range f.pools {
+		if !excluded[pool] {
+			result.pools = append(result.pools, pool)
+		}
+	}
+	for _, dataset := range f.datasets {
+		if !excluded[dataset.Pool()] {
+			result.datasets = append(result.datasets, dataset)
+		}
+	}
+	return result
+}
+
 type Rotation uint8
 
 const (

@@ -59,6 +59,7 @@ const FIELD_KEYS = new Set([
 	'writers',
 	'covered',
 	'gap_seconds',
+	'starting',
 	'wakes_truncated',
 	'wakes',
 	'age_minutes',

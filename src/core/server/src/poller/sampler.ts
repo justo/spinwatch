@@ -11,15 +11,15 @@
 // periodic check.
 
 import type { Database } from 'bun:sqlite';
-import { ProbeHttpError, type IoCaptureResult, type ProbeClient } from './probe-client';
-import { errString, failureLatch, type Logger } from '../log';
-import { SessionTable } from './sessions';
-import { flushIoSessions, getConfig, type IoSession } from '../db';
-import { disabledPools } from '../db/queries/poolMonitoring';
-import { buildCaptureGroups, CaptureSessions } from './capture-sessions';
-import { recordCaptureDrain } from '../db/queries/captureSpans';
-import { monitoredPools } from './alerts/monitoredPools';
 import type { CaptureFeedStats } from '../captureHealth';
+import { flushIoSessions, getConfig, type IoSession } from '../db';
+import { type CaptureRetentionLoss, recordCaptureDrain } from '../db/queries/captureSpans';
+import { disabledPools } from '../db/queries/poolMonitoring';
+import { errString, failureLatch, type Logger } from '../log';
+import { monitoredPools } from './alerts/monitoredPools';
+import { buildCaptureGroups, CaptureSessions } from './capture-sessions';
+import { type IoCaptureGap, type IoCaptureResult, type ProbeClient, ProbeHttpError } from './probe-client';
+import { SessionTable } from './sessions';
 
 export type ContinuousConfig = {
 	enabled: boolean;
@@ -37,6 +37,14 @@ const DEFAULTS = {
 // How often to re-check config while the feature is disabled. Coarse so an
 // off feature costs next to nothing; toggling on takes effect within this.
 const DISABLED_POLL_MS = 30_000;
+
+export function continuousEnabledAt(db: Database): number | undefined {
+	return db
+		.query<{ updated_at: number }, []>(
+			"SELECT updated_at FROM config WHERE key = 'continuous_attribution_enabled' AND value = 'true'",
+		)
+		.get()?.updated_at;
+}
 
 export function readContinuousConfig(db: Database): ContinuousConfig {
 	const raw = getConfig(db);
@@ -71,9 +79,13 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 	let cursor = 0;
 	let dropped = 0;
 	let lastThroughMs = 0;
+	let generation: string | undefined;
+	let recordingSince: number | undefined;
+	let lastWatchedPools: Set<string> | undefined;
 	let captureSessions = new CaptureSessions();
 	let epoch = 0;
 	const pending = new Set<IoSession>();
+	const pendingRetentionLosses: CaptureRetentionLoss[] = [];
 	const kstatFailure = failureLatch(log, {
 		failing: 'continuous TXG lookup failed; will retry',
 		recovered: 'continuous TXG lookup answering again',
@@ -85,10 +97,18 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		}
 		return result;
 	};
-	const flushPending = (final = false, coverage?: () => void) => {
+	const flushPending = (
+		final = false,
+		coverage?: { pools: Set<string>; from: number; to: number; gaps: IoCaptureGap[]; generation?: string },
+	) => {
 		try {
-			flushIoSessions(db, [...pending], coverage);
+			flushIoSessions(db, [...pending], () => {
+				if (!coverage && pendingRetentionLosses.length === 0) return;
+				const { pools = [], from = 0, to = 0, gaps = [], generation } = coverage ?? {};
+				recordCaptureDrain(db, pools, from, to, gaps, { retentionLosses: pendingRetentionLosses, generation });
+			});
 			pending.clear();
+			pendingRetentionLosses.length = 0;
 		} catch (e) {
 			log.warn(final ? 'io_sessions final flush failed' : 'io_sessions flush failed', { err: errString(e) });
 		}
@@ -114,10 +134,13 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 	// session is left dangling open in memory.
 	const finalizeLive = () => {
 		for (const row of table?.finalizeAll() ?? []) pending.add(row);
-		if (pending.size > 0) flushPending(true);
+		if (pending.size > 0 || pendingRetentionLosses.length > 0) flushPending(true);
 		table = null;
 		cursor = 0;
 		lastThroughMs = 0;
+		generation = undefined;
+		recordingSince = undefined;
+		lastWatchedPools = undefined;
 		captureSessions = new CaptureSessions();
 		opts.captureFeed?.reset();
 	};
@@ -145,15 +168,18 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 
 		if (!cfg.enabled) {
 			if (table) log.info('continuous attribution disabled; finalizing sessions', { open: table.openCount() });
-			if (table || pending.size > 0) finalizeLive();
+			if (table || pending.size > 0 || pendingRetentionLosses.length > 0) finalizeLive();
 			schedule(DISABLED_POLL_MS);
 			return;
 		}
 		if (!opts.capturing()) {
-			if (table || pending.size > 0) finalizeLive();
+			if (table || pending.size > 0 || pendingRetentionLosses.length > 0) finalizeLive();
 			schedule(cfg.sampleIntervalSeconds * 1_000);
 			return;
 		}
+		const enabledAt = continuousEnabledAt(db);
+		if (table && recordingSince !== enabledAt) finalizeLive();
+		const runChanged = () => epoch !== started || continuousEnabledAt(db) !== enabledAt;
 
 		// First enabled tick (cold start or just toggled on): prime the cursor to
 		// the current buffer head and discard the backlog, so we attribute activity
@@ -162,18 +188,21 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 			try {
 				const primed = await drain(0);
 				if (stopped) return;
-				if (epoch !== started) return schedule(0);
+				if (runChanged()) return schedule(0);
 				drainFailure.ok();
 				cursor = primed.next_seq;
 				opts.captureFeed?.record(cursor, 0);
 				dropped = primed.dropped;
 				lastThroughMs = primed.through_ms;
+				generation = primed.generation;
+				lastWatchedPools = monitoredPools(db);
 			} catch (e) {
 				drainFailed(e);
 				schedule(cfg.sampleIntervalSeconds * 1_000);
 				return;
 			}
 			table = new SessionTable(cfg.sessionGapSeconds);
+			recordingSince = enabledAt;
 			log.info('continuous attribution enabled', {
 				cursor,
 				gap_seconds: cfg.sessionGapSeconds,
@@ -193,21 +222,29 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 			return;
 		}
 		if (stopped) return;
-		if (epoch !== started) return schedule(0);
+		if (runChanged()) return schedule(0);
 		if (!opts.capturing()) {
 			schedule(cfg.sampleIntervalSeconds * 1_000);
 			return;
 		}
 		drainFailure.ok();
-		if (result.cursor_reset || result.next_seq < cursor || result.through_ms < lastThroughMs) {
+		const sameGeneration = !!generation && result.generation === generation;
+		const changedGeneration = !!generation && !!result.generation && !sameGeneration;
+		const retentionReset =
+			result.cursor_reset && sameGeneration && result.next_seq > cursor && result.through_ms >= lastThroughMs;
+		const previousWatchedPools = lastWatchedPools;
+		const beforeResetThroughMs = lastThroughMs;
+		if (result.cursor_reset || changedGeneration || result.next_seq < cursor || result.through_ms < lastThroughMs) {
 			finalizeLive();
 			dropped = result.dropped;
 			table = new SessionTable(cfg.sessionGapSeconds);
+			recordingSince = enabledAt;
 		}
-		const previousThroughMs = lastThroughMs;
+		const previousThroughMs = retentionReset ? beforeResetThroughMs : lastThroughMs;
 		cursor = result.next_seq;
 		opts.captureFeed?.record(cursor, result.rows.length);
 		lastThroughMs = result.through_ms;
+		generation = result.generation;
 		if (result.dropped > dropped) {
 			log.warn('probe event buffer overflowed; some continuous activity was lost', {
 				dropped: result.dropped,
@@ -229,7 +266,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 			else kstatFailure.fail(e);
 		});
 		if (stopped) return;
-		if (epoch !== started || !opts.capturing()) return schedule(0);
+		if (runChanged() || !opts.capturing()) return schedule(0);
 		for (const row of physical) if (!disabled.has(row.pool)) pending.add(row);
 		const dirty = table.ingest(
 			groups.filter(g => !disabled.has(g.pool)),
@@ -237,14 +274,23 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 			Math.floor(capture.through_ms / 1_000),
 		);
 		for (const row of dirty) pending.add(row);
+		const pools = monitoredPools(db);
+		lastWatchedPools = pools;
+		if (retentionReset && previousThroughMs > 0 && capture.from_ms > previousThroughMs + 1) {
+			pendingRetentionLosses.push({
+				pools: [...pools].filter(pool => previousWatchedPools?.has(pool)),
+				from: Math.floor((previousThroughMs + 1) / 1_000),
+				to: Math.ceil(capture.from_ms / 1_000),
+			});
+		}
 		if (capture.through_ms > 0) {
 			const to = Math.floor(capture.through_ms / 1_000);
 			const from =
 				previousThroughMs > 0
 					? Math.max(Math.floor(previousThroughMs / 1_000), Math.ceil(capture.from_ms / 1_000))
 					: to;
-			flushPending(false, () => recordCaptureDrain(db, monitoredPools(db), from, to, capture.gaps));
-		} else if (pending.size > 0) flushPending();
+			flushPending(false, { pools, from, to, gaps: capture.gaps, generation: capture.generation });
+		} else if (pending.size > 0 || pendingRetentionLosses.length > 0) flushPending();
 
 		schedule(cfg.sampleIntervalSeconds * 1_000);
 	};
@@ -263,9 +309,13 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		reset: () => {
 			epoch++;
 			pending.clear();
+			pendingRetentionLosses.length = 0;
 			table = null;
 			cursor = 0;
 			lastThroughMs = 0;
+			generation = undefined;
+			recordingSince = undefined;
+			lastWatchedPools = undefined;
 			captureSessions = new CaptureSessions();
 		},
 	};

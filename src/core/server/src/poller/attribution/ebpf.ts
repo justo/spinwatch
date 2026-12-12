@@ -80,10 +80,11 @@ export function captureActor(row: IoCaptureRow, op: 'read' | 'write'): Attributi
 const CAPTURE_STREAMS = new Set<string>(['activity', 'disk_reads', 'txg_syncs', 'execs', 'txg_writers', 'bytes']);
 const WAKE_STREAMS: CaptureStream[] = ['disk_reads', 'txg_syncs'];
 
-export const gapAffects = (gap: IoCaptureGap, stream: CaptureStream) =>
-	typeof gap.stream !== 'string' || !CAPTURE_STREAMS.has(gap.stream) || gap.stream === stream;
-export const streamGaps = (gaps: IoCaptureGap[], ...streams: CaptureStream[]) =>
-	gaps.filter(gap => streams.some(stream => gapAffects(gap, stream)));
+export const gapAffects = (gap: IoCaptureGap, stream: CaptureStream, pool?: string) =>
+	(pool === undefined || typeof gap.pool !== 'string' || gap.pool === '' || gap.pool === pool) &&
+	(typeof gap.stream !== 'string' || !CAPTURE_STREAMS.has(gap.stream) || gap.stream === stream);
+const streamGaps = (gaps: IoCaptureGap[], pool: string, ...streams: CaptureStream[]) =>
+	gaps.filter(gap => streams.some(stream => gapAffects(gap, stream, pool)));
 const overlaps = (gaps: IoCaptureGap[], from: number, to: number) =>
 	gaps.some(gap => gap.from_ms <= to && gap.to_ms >= from);
 
@@ -93,20 +94,20 @@ export const hasTxg = (r: IoCaptureRow): r is IoCaptureRow & { txg: number } =>
 export const validCaptureRow = (r: IoCaptureRow) =>
 	Boolean(r.pool) && isWallMs(r.first_ms) && isWallMs(r.last_ms) && r.first_ms <= r.last_ms;
 
-export function captureCovers(feed: IoCaptureResult, bracket: PowerBracket): boolean {
+export function captureCovers(feed: IoCaptureResult, pool: string, bracket: PowerBracket): boolean {
 	return (
 		isWallMs(feed.from_ms) &&
 		isWallMs(feed.through_ms) &&
 		feed.from_ms <= bracket.from &&
 		feed.through_ms >= bracket.to &&
 		Array.isArray(feed.gaps) &&
-		!intersectsGap(feed, bracket)
+		!intersectsGap(feed, pool, bracket)
 	);
 }
 
 // Read and sync gaps decide which came first; activity, exec, byte and writer gaps cannot.
-function intersectsGap(feed: IoCaptureResult, bracket: PowerBracket): boolean {
-	return overlaps(streamGaps(feed.gaps, ...WAKE_STREAMS), bracket.from, bracket.to);
+function intersectsGap(feed: IoCaptureResult, pool: string, bracket: PowerBracket): boolean {
+	return overlaps(streamGaps(feed.gaps, pool, ...WAKE_STREAMS), bracket.from, bracket.to);
 }
 
 export type TxgOutcome = 'pending' | 'idle' | 'written';
@@ -285,8 +286,8 @@ export function buildCaptureAttribution(
 ): CaptureAttribution {
 	const { from: writerFrom = 0, untracked = false, final = false, zvols = false } = writerEvidence;
 	let awaitingWriters = false;
-	if (!captureCovers(feed, bracket)) {
-		const noGaps = Array.isArray(feed.gaps) && !intersectsGap(feed, bracket);
+	if (!captureCovers(feed, pool, bracket)) {
+		const noGaps = Array.isArray(feed.gaps) && !intersectsGap(feed, pool, bracket);
 		const late = isWallMs(feed.from_ms)
 			? feed.from_ms <= bracket.from && feed.through_ms < bracket.to
 			: feed.from_ms === 0 && feed.through_ms === 0;
@@ -362,7 +363,7 @@ export function buildCaptureAttribution(
 				w.proc?.comm &&
 				validCaptureRow(w),
 		);
-		const writerGaps = streamGaps(feed.gaps, 'txg_writers').filter(g => !g.pool || g.pool === pool);
+		const writerGaps = streamGaps(feed.gaps, pool, 'txg_writers');
 		const inactive = writerGaps.filter(g => g.reason === 'inactive');
 		const loss = writerGaps.filter(g => g.reason !== 'inactive');
 		const birth = isWallMs(txg.birth_ms) && txg.birth_ms <= row.first_ms ? txg.birth_ms : null;

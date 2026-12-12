@@ -49,19 +49,38 @@ describe('poolCaptureState', () => {
 		);
 	});
 
+	test('waiting for the first drain after startup is neutral', () => {
+		const starting = { covered: false, gap_seconds: 0, starting: true } as const;
+		const state = poolCaptureState(pool('tank', { activity: starting, reads: starting }), {
+			...status,
+			writer_tracing: 'off',
+		});
+		expect(state.badge).toEqual({ tone: 'neutral', label: 'Starting' });
+		expect(state.gaps).toEqual([]);
+	});
+
+	test('confirmed prior loss is still visible while the next drain is starting', () => {
+		const state = poolCaptureState(
+			pool('tank', { reads: { covered: false, starting: true, gap_seconds: 60 } }),
+			status,
+		);
+		expect(state.badge.label).toBe('Recent gaps');
+		expect(state.gaps.map(g => g.stream)).toEqual(['reads']);
+	});
+
 	test('does not count writers against a pool while enhanced tracing is off', () => {
 		const state = poolCaptureState(pool('tank', { writers: off }), { ...status, writer_tracing: 'off' });
 		expect(state.badge.label).toBe('Covered');
 		expect(state.streams.find(s => s.stream === 'writers')?.state.label).toBe('Off');
 	});
 
-	test('an old writer gap from before tracing was turned off is not listed', () => {
+	test('keeps confirmed writer loss visible while tracing is off', () => {
 		const state = poolCaptureState(pool('tank', { writers: { covered: false, gap_seconds: 7_200 } }), {
 			...status,
 			writer_tracing: 'off',
 		});
-		expect(state.badge.label).toBe('Covered');
-		expect(state.gaps).toEqual([]);
+		expect(state.badge.label).toBe('Recent gaps');
+		expect(state.gaps.map(g => g.stream)).toEqual(['writers']);
 	});
 
 	test('claims nothing while the probe is not reporting', () => {
@@ -88,7 +107,7 @@ describe('CaptureCoverageList', () => {
 		expect(screen.getByText('pool2')).toBeInTheDocument();
 		expect(screen.getByText('Recent gaps')).toBeInTheDocument();
 		expect(screen.getByText('Partly covered')).toBeInTheDocument();
-		expect(screen.getByText(/Uncovered in the last 24h:\s*reads 2m/)).toBeInTheDocument();
+		expect(screen.getByText(/Capture loss in the last 24h:\s*reads 2m/)).toBeInTheDocument();
 	});
 
 	test('names hooks that did not attach', () => {
@@ -134,6 +153,22 @@ describe('CaptureCoverageList', () => {
 		expect(screen.getByText('Starting', { selector: '.sw-badge' })).toBeInTheDocument();
 		expect(screen.queryByText('Not covered')).toBeNull();
 	});
+
+	test.each([null, { state: 'starting', missing_hooks: [] }] as const)(
+		'shows prior confirmed loss while waiting for capture status %j',
+		status => {
+			render(
+				<CaptureCoverageList
+					coverage={coverage({
+						status: status && { ...status, missing_hooks: [] },
+						pools: [pool('tank', { activity: off, reads: { covered: false, gap_seconds: 120 }, writers: off })],
+					})}
+				/>,
+			);
+			expect(screen.getByText(status ? 'Starting' : 'Unknown', { selector: '.sw-badge' })).toBeInTheDocument();
+			expect(screen.getByText(/Capture loss in the last 24h:\s*reads 2m/)).toBeInTheDocument();
+		},
+	);
 
 	test('says coverage is not recorded while continuous attribution is off', () => {
 		render(<CaptureCoverageList coverage={coverage({ recording: false })} />);

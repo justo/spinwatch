@@ -19,7 +19,8 @@ func TestFeedCursorAndOverlap(t *testing.T) {
 
 	first := b.read(0, nil, 0, nil)
 	if first.FromMS != 1005 || first.ThroughMS != 1040 || first.Dropped != 4 ||
-		len(first.Rows) != 2 || first.NextSeq != seed+2 || !reflect.DeepEqual(first.Gaps, []Gap{{FromMS: 1020, ToMS: 1028}}) {
+		len(first.Rows) != 2 || first.NextSeq != seed+2 || first.Generation == "" ||
+		!reflect.DeepEqual(first.Gaps, []Gap{{FromMS: 1020, ToMS: 1028}}) {
 		t.Fatalf("first drain = %+v", first)
 	}
 	query := b.read(0, &Gap{FromMS: 1030, ToMS: 1040}, 0, nil)
@@ -33,7 +34,8 @@ func TestFeedCursorAndOverlap(t *testing.T) {
 
 	b.record([]Row{{Kind: "txg_sync", FirstMS: 1060, LastMS: 1060}}, 1005, 1055, 0, nil, 0, false)
 	second := b.read(first.NextSeq, nil, 0, nil)
-	if len(second.Rows) != 1 || second.Rows[0].Kind != "txg_sync" || second.NextSeq != first.NextSeq+1 {
+	if len(second.Rows) != 1 || second.Rows[0].Kind != "txg_sync" || second.NextSeq != first.NextSeq+1 ||
+		second.Generation != first.Generation {
 		t.Fatalf("second drain = %+v", second)
 	}
 	if got := b.read(second.NextSeq, nil, 0, nil); len(got.Rows) != 0 || got.NextSeq != second.NextSeq {
@@ -41,7 +43,8 @@ func TestFeedCursorAndOverlap(t *testing.T) {
 	}
 	restarted := newFeed(3, time.UnixMilli(2000))
 	restarted.record([]Row{{Kind: "disk_read", FirstMS: 2010, LastMS: 2010}}, 2005, 2020, 0, nil, 0, false)
-	if got := restarted.read(second.NextSeq, nil, 0, nil); !got.CursorReset || len(got.Rows) != 1 || got.FromMS != 2005 {
+	if got := restarted.read(second.NextSeq, nil, 0, nil); !got.CursorReset || len(got.Rows) != 1 || got.FromMS != 2005 ||
+		got.Generation == first.Generation {
 		t.Fatalf("cursor from earlier process = %+v", got)
 	}
 	if got := b.read(second.NextSeq+100, nil, 0, nil); len(got.Rows) != 3 || got.NextSeq != second.NextSeq {
@@ -51,7 +54,8 @@ func TestFeedCursorAndOverlap(t *testing.T) {
 
 func TestFeedEvictionAdvancesCoveragePastAggregateEnd(t *testing.T) {
 	b := newFeed(2, time.UnixMilli(1000))
-	seed := b.next
+	primed := b.read(0, nil, 0, nil)
+	seed := primed.NextSeq
 	rows := []Row{
 		{FirstMS: 1010, LastMS: 1030},
 		{FirstMS: 1020, LastMS: 1020},
@@ -59,7 +63,7 @@ func TestFeedEvictionAdvancesCoveragePastAggregateEnd(t *testing.T) {
 	}
 	b.record(rows, 1005, 1040, 0, []Gap{{FromMS: 1011, ToMS: 1034, Stream: ebpf.StreamActivity}}, 1, false)
 	got := b.read(seed, nil, 0, nil)
-	if got.FromMS != 1031 || got.Dropped != 2 || len(got.Rows) != 2 ||
+	if !got.CursorReset || got.Generation != primed.Generation || got.FromMS != 1031 || got.Dropped != 2 || len(got.Rows) != 2 ||
 		!reflect.DeepEqual(got.Gaps, []Gap{{FromMS: 1031, ToMS: 1034, Stream: ebpf.StreamActivity}}) {
 		t.Fatalf("after eviction = %+v", got)
 	}
@@ -69,14 +73,16 @@ func TestFeedEvictionAdvancesCoveragePastAggregateEnd(t *testing.T) {
 	}
 	b.record(nil, 1005, 1080, 1050, nil, 0, false)
 	got = b.read(seed, nil, 0, nil)
-	if got.FromMS != 1050 || got.ThroughMS != 1080 || len(got.Gaps) != 0 || len(got.Rows) != 0 {
+	if !got.CursorReset || got.Generation != primed.Generation || got.FromMS != 1050 || got.ThroughMS != 1080 ||
+		len(got.Gaps) != 0 || len(got.Rows) != 0 {
 		t.Fatalf("after time retention = %+v", got)
 	}
 
 	b.record(nil, 1005, 1080, 1050, []Gap{{FromMS: 1060, ToMS: 1070, Stream: ebpf.StreamDiskReads}}, 0, false)
 	b.record(nil, 901, 900, 0, nil, 0, true)
 	got = b.read(seed, nil, 0, nil)
-	if got.FromMS != 0 || got.ThroughMS != 0 || got.NextSeq != seed+4 || len(got.Gaps) != 0 {
+	if !got.CursorReset || got.Generation == primed.Generation || got.FromMS != 0 || got.ThroughMS != 0 ||
+		got.NextSeq != seed+4 || len(got.Gaps) != 0 {
 		t.Fatalf("after clock reset = %+v", got)
 	}
 }

@@ -11,6 +11,17 @@ export function disabledPools(db: Database): Set<string> {
 	return new Set(rows.map(r => r.pool));
 }
 
+export function poolCaptureStart(db: Database, pool: string): number {
+	return db
+		.query<{ start: number }, [string]>(
+			`SELECT MAX(
+		       COALESCE((SELECT MIN(joined_at) FROM pool_memberships WHERE pool = ?1 AND left_at IS NULL), 0),
+		       COALESCE((SELECT resumed_at FROM capture_pool_resumes WHERE pool = ?1), 0)
+		     ) AS start`,
+		)
+		.get(pool)!.start;
+}
+
 function memberCounts(db: Database): Map<string, number> {
 	const rows = db
 		.prepare("SELECT pool, COUNT(*) AS n FROM pool_memberships WHERE left_at IS NULL AND pool != '' GROUP BY pool")
@@ -41,6 +52,9 @@ export function setPoolMonitored(db: Database, pool: string, monitored: boolean,
 		if (monitored) {
 			const deleted = db.prepare('DELETE FROM disabled_pools WHERE pool = ?').run(pool);
 			if (deleted.changes > 0) {
+				db.prepare(
+					'INSERT INTO capture_pool_resumes (pool, resumed_at) VALUES (?, ?) ON CONFLICT (pool) DO UPDATE SET resumed_at = excluded.resumed_at',
+				).run(pool, now);
 				db.prepare(
 					'UPDATE disks SET last_seen_at = ? WHERE id IN (SELECT disk_id FROM pool_memberships WHERE pool = ? AND left_at IS NULL)',
 				).run(now, pool);

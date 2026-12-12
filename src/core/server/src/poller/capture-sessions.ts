@@ -2,9 +2,9 @@ import type { IoSession } from '../db';
 import { identityHash } from '../db/identities';
 import {
 	captureActor,
+	gapAffects,
 	hasTxg,
 	readCaptureTxgs,
-	streamGaps,
 	txgKey,
 	validCaptureRow,
 	writeBearingTxgs,
@@ -22,11 +22,11 @@ const ROW_STREAM: Partial<Record<IoCaptureRow['kind'], CaptureStream>> = {
 	txg_writer: 'txg_writers',
 };
 
-function observedSeconds(row: IoCaptureRow, gaps: IoCaptureGap[]): number[] {
+function observedSeconds(row: IoCaptureRow, gaps: IoCaptureGap[], stream: CaptureStream): number[] {
 	return [
 		...new Set(
 			[row.first_ms, row.last_ms]
-				.filter(ms => !gaps.some(g => g.from_ms <= ms && ms <= g.to_ms))
+				.filter(ms => !gaps.some(g => g.from_ms <= ms && ms <= g.to_ms && gapAffects(g, stream, row.pool)))
 				.map(ms => Math.floor(ms / SECOND)),
 		),
 	];
@@ -40,7 +40,7 @@ export function buildCaptureGroups(rows: IoCaptureRow[], gaps: IoCaptureGap[]): 
 		const stream = ROW_STREAM[row.kind];
 		if ((op !== 'read' && op !== 'write') || !stream || !validCaptureRow(row)) continue;
 		const seconds =
-			row.kind === 'txg_writer' ? [Math.floor(row.first_ms / SECOND)] : observedSeconds(row, streamGaps(gaps, stream));
+			row.kind === 'txg_writer' ? [Math.floor(row.first_ms / SECOND)] : observedSeconds(row, gaps, stream);
 		if (seconds.length === 0) continue;
 		const actor = captureActor(row, op);
 		if (!actor) continue;
@@ -126,14 +126,13 @@ export class CaptureSessions {
 				pending.lastMs = Math.max(pending.lastMs, row.last_ms);
 				// A gap means rows may be missing; it never invalidates a writer whose TXG was verified.
 				if (row.kind === 'txg_writer') pending.writers.push(row);
-				else if (observedSeconds(row, streamGaps(feed.gaps, 'txg_syncs')).length > 0) pending.sync = row;
+				else if (observedSeconds(row, feed.gaps, 'txg_syncs').length > 0) pending.sync = row;
 				this.txgs.set(key, pending);
 			}
 		}
 		// A drop is reported by the drain that notices it, which can be after the rows it overlaps.
-		const syncGaps = streamGaps(feed.gaps, 'txg_syncs');
 		for (const pending of this.txgs.values()) {
-			if (pending.sync && observedSeconds(pending.sync, syncGaps).length === 0) pending.sync = undefined;
+			if (pending.sync && observedSeconds(pending.sync, feed.gaps, 'txg_syncs').length === 0) pending.sync = undefined;
 		}
 		const syncs = [...this.txgs.values()].flatMap(p => (p.sync && p.writers.length > 0 && !p.wrote ? [p.sync] : []));
 		try {
