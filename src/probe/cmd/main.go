@@ -33,7 +33,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "--healthcheck" {
 		os.Exit(healthcheckMain())
 	}
+	os.Exit(runProbe())
+}
 
+func runProbe() int {
 	log, logCloser, logLevel := newLogger(envOr("LOG_DIR", ""))
 	defer logCloser.Close()
 	slog.SetDefault(log)
@@ -43,7 +46,10 @@ func main() {
 		log.Warn("DEVICES is no longer supported and is ignored; every rotational pool member is monitored (#387)")
 	}
 
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	shutdown, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stopSignals()
+	// In-flight requests can still need middleware while the HTTP servers drain.
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	sensors := newSensorSupervisor(log)
 
@@ -126,8 +132,8 @@ func main() {
 		)
 	}
 
-	// Outside that gate deliberately: diskstats is a procfs read, not a host
-	// command, so it still answers in diagnostic mode when nothing else can.
+	// Diskstats can sample procfs without host commands. Its query route still
+	// returns 503 during diagnostic mode or while discovery is pending.
 	sensors.start(ctx, diskstats.NewSensor(diskStatsStore, func() []string { return nil }, log))
 
 	// Placement facts read the host's live dataset table, so they follow pool
@@ -259,12 +265,13 @@ func main() {
 		go superviseDiscovery(ctx, discovered, func() platform.State { return middleware.Status().State }, srv, report, discoveryGrace, log)
 	}
 
-	if err := srv.ListenAndServe(ctx, envOr("SOCKET_PATH", defaultSocketPath)); err != nil {
+	if err := srv.ListenAndServe(shutdown, envOr("SOCKET_PATH", defaultSocketPath)); err != nil {
 		log.Error("server error", "err", err)
-		os.Exit(1)
+		return 1
 	}
 
 	log.Info("probe stopped")
+	return 0
 }
 
 func logPreflight(report preflight.Report, log *slog.Logger) {
