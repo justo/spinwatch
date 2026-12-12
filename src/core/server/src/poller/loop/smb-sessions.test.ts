@@ -110,7 +110,7 @@ describe('poller SMB enrichment (#239)', () => {
 			describe: () => 'fake',
 			drives: async () => [{ device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S-A' }],
 			health: async () => {},
-			info: async () => ({ watch_paths: [], monitored_devices: [] }),
+			info: async () => ({ monitored_devices: [] }),
 			smbSessions,
 			sleep: async () => {},
 		} as unknown as ProbeClient;

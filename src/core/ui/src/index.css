@@ -3694,27 +3694,11 @@ a:focus-visible {
 .sw-probe-sensors {
 	overflow-wrap: anywhere;
 }
-.sw-poolaccess__head {
+.sw-capture__head {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
-}
-.sw-poolaccess__datasets {
-	list-style: none;
-	margin: 6px 0 0;
-	padding: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 3px;
-	font-family: var(--font-mono);
-	font-size: var(--t-xs);
-}
-.sw-poolaccess__datasets li {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-	word-break: break-word;
 }
 .sw-capture__streams {
 	gap: 4px 14px;

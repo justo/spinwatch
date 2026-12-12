@@ -128,8 +128,6 @@ function replay(
 		info: async () => ({
 			capture: typeof capture === 'function' ? capture(++calls.info) : capture,
 			enhanced_tracing: settledFrom !== null ? { requested: true, state: 'on', since_ms: base } : undefined,
-			watch_paths: ['/mnt/tank'],
-			mount_table: { '/mnt/tank': 'tank' },
 			platform: { state: 'disabled' },
 		}),
 		drives: async () => {

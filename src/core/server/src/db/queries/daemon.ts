@@ -1,13 +1,11 @@
 import type { Database } from 'bun:sqlite';
-import type { PoolAccess, ProbeSensorFailure } from '@spinwatch/shared';
+import type { ProbeSensorFailure } from '@spinwatch/shared';
 import { readProbeSensorFailures } from './probeSensors';
 
 export type DaemonStatus = {
 	online: boolean;
 	last_seen_at: number | null;
 	seconds_ago: number | null;
-	// undefined = the probe has not reported which datasets it was given (#249)
-	pool_access: PoolAccess[] | undefined;
 	sensor_failures?: ProbeSensorFailure[];
 };
 
@@ -33,12 +31,6 @@ export function getDaemonStatus(db: Database): DaemonStatus {
 		online,
 		last_seen_at: lastSeenAt,
 		seconds_ago: secondsAgo,
-		pool_access: readPoolAccess(db),
 		sensor_failures: readProbeSensorFailures(config, now),
 	};
-}
-
-export function readPoolAccess(db: Database): PoolAccess[] | undefined {
-	const row = db.prepare("SELECT value FROM config WHERE key='pool_access'").get() as { value: string } | null;
-	return row ? JSON.parse(row.value) : undefined;
 }

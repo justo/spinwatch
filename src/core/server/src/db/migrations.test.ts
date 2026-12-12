@@ -172,7 +172,6 @@ describe('the consolidated baseline', () => {
 			{ key: 'continuous_attribution_enabled', value: 'true' },
 			{ key: 'continuous_retention_days', value: '7' },
 			{ key: 'continuous_sample_interval_seconds', value: '10' },
-			{ key: 'fatrace_enabled', value: 'true' },
 			{ key: 'ping_interval_seconds', value: '5' },
 			{ key: 'platter_io_retention_days', value: '30' },
 			{ key: 'poll_interval_seconds', value: '30' },
@@ -366,7 +365,7 @@ describe('migration 32: capture coverage', () => {
 });
 
 describe('migration 33: eBPF-only capture', () => {
-	test('clears the retired watch-path alert and its config, keeping the Settings toggle', () => {
+	test('clears the retired watch-path alert and its config', () => {
 		const db = new Database(':memory:');
 		runMigrations(
 			db,
@@ -385,6 +384,22 @@ describe('migration 33: eBPF-only capture', () => {
 		const keys = (db.prepare('SELECT key FROM config').all() as { key: string }[]).map(r => r.key);
 		expect(keys).not.toContain('daemon_fatrace_paths');
 		expect(keys).not.toContain('attribution_high_threshold_seconds');
-		expect(keys).toContain('fatrace_enabled');
+	});
+});
+
+describe('migration 34: eBPF-only settings', () => {
+	test('drops the fatrace toggle and the pool-access snapshot, keeping the attribution window', () => {
+		const db = new Database(':memory:');
+		runMigrations(
+			db,
+			migrations.filter(m => m.id < 34),
+		);
+		db.prepare("INSERT INTO config (key, value) VALUES ('pool_access', '[]')").run();
+		db.prepare("UPDATE config SET value = 'false' WHERE key = 'fatrace_enabled'").run();
+		runMigrations(db);
+		const keys = (db.prepare('SELECT key FROM config').all() as { key: string }[]).map(r => r.key);
+		expect(keys).not.toContain('fatrace_enabled');
+		expect(keys).not.toContain('pool_access');
+		expect(keys).toContain('attribution_window_seconds');
 	});
 });

@@ -21,7 +21,6 @@ type Draft = {
 	poll_interval_seconds: number;
 	ping_interval_seconds: number;
 	epc_recheck_hours: number;
-	fatrace_enabled: boolean;
 	retention_days: number;
 	attribution_window_seconds: number;
 	continuous_attribution_enabled: boolean;
@@ -37,7 +36,6 @@ function parseDraft(cfg: Record<string, string>): Draft {
 		poll_interval_seconds: parseInt(cfg.poll_interval_seconds ?? '30'),
 		ping_interval_seconds: parseInt(cfg.ping_interval_seconds ?? '5'),
 		epc_recheck_hours: parseInt(cfg.epc_recheck_hours ?? '6'),
-		fatrace_enabled: cfg.fatrace_enabled !== 'false',
 		retention_days: parseInt(cfg.retention_days ?? '0'),
 		attribution_window_seconds: parseInt(cfg.attribution_window_seconds ?? '5'),
 		continuous_attribution_enabled: cfg.continuous_attribution_enabled === 'true',
@@ -83,7 +81,6 @@ export default function Settings() {
 				poll_interval_seconds: String(draft.poll_interval_seconds),
 				ping_interval_seconds: String(draft.ping_interval_seconds),
 				epc_recheck_hours: String(draft.epc_recheck_hours),
-				fatrace_enabled: String(draft.fatrace_enabled),
 				retention_days: String(draft.retention_days),
 				attribution_window_seconds: String(draft.attribution_window_seconds),
 				continuous_attribution_enabled: String(draft.continuous_attribution_enabled),
@@ -204,18 +201,11 @@ export default function Settings() {
 			<Card title="Wake Attribution">
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Enable fatrace</div>
-						<div className="sw-set-help">Track which processes wake sleeping drives</div>
-					</div>
-					<div className="sw-set-control">
-						<Toggle checked={draft.fatrace_enabled} onChange={v => set('fatrace_enabled', v)} />
-					</div>
-				</div>
-
-				<div className="sw-set-row">
-					<div>
 						<div className="sw-set-label">Attribution window</div>
-						<div className="sw-set-help">Time around a wake to search</div>
+						<div className="sw-set-help">
+							Time around a wake to read ZFS, journal, snapshot and disk I/O context, and to join drive wakes on one
+							pool
+						</div>
 					</div>
 					<div className="sw-set-control">
 						<input
@@ -226,7 +216,6 @@ export default function Settings() {
 							className="sw-input"
 							value={draft.attribution_window_seconds}
 							onChange={e => set('attribution_window_seconds', parseInt(e.target.value) || 5)}
-							disabled={!draft.fatrace_enabled}
 						/>
 						<span className="sw-unit">seconds</span>
 					</div>
