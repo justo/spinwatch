@@ -1,10 +1,10 @@
 # SpinWatch
 
-**A TrueNAS SCALE app that tracks the power state of your hard drives and identifies what caused each change.**
+**A TrueNAS SCALE app that tracks when your hard drives sleep and helps explain what wakes them.**
 
-SpinWatch records when each drive spins down and when it wakes, and names what woke it:
-the process, file and app, or the ZFS, TrueNAS or system task behind it. It runs as an
-app on the NAS and has a web UI.
+SpinWatch records when each drive spins down and when it wakes. When the evidence
+allows, it names the process, app or ZFS, TrueNAS or system task behind the wake.
+It runs as an app on the NAS and has a web UI.
 
 It only observes. Checking a drive's power state does not wake it, and SpinWatch changes
 nothing on the NAS unless you ask it to.
@@ -18,13 +18,14 @@ nothing on the NAS unless you ask it to.
   (`IDLE_A/B/C`, `STANDBY_Y`) show those too.
 - **A page per drive with its power use.** Estimate energy use and standby savings
   using wattage data for roughly 900 HDD models.
-- **A cause for every wake.** The process that touched the pool, the file it opened, and
-  the TrueNAS app or container it runs in. Wakes with no file access are traced to a
-  scrub, resilver or trim, a snapshot, a SMART test, a host daemon, or a TrueNAS
-  scheduled task (snapshot, replication, cloud sync, rsync, scrub, cron). Each wake also
-  shows whether the drive actually read or wrote data, and which SMB clients were
-  connected.
-- **What keeps drives awake.** Track I/O continuously between wakes.
+- **Wake causes.** See which process, app or container touched the pool or whether
+  a scrub, SMART test, host daemon or TrueNAS scheduled task explains the wake. Each
+  wake also shows whether the drive read or wrote data and which SMB clients were
+  connected, when that information is available.
+- **Activity between wakes.** Process details list the ZFS datasets touched.
+  **Settings → Enhanced tracing** is off by default and can be enabled during an
+  investigation to verify which processes contributed to a ZFS transaction group.
+  I/O samples identify datasets and omit the paths of the files accessed.
 - **Explanations.** Known causes come with what the program is, why it touches disks,
   and what you can do about it.
 - **Sleep inspection.** One page per pool listing everything that decides whether it can
@@ -80,7 +81,17 @@ flushes on that pool don't name a writer as their cause
 ### Updates and version pinning
 
 To update, open the running app under **Apps → Installed → Edit** and save the
-existing YAML. This pulls newer images and keeps history and settings.
+YAML. This pulls newer images and keeps the data volume.
+
+**First update to eBPF-only capture.** Paste the updated
+[`infra/docker-compose.yml`](infra/docker-compose.yml) once, carrying over your
+custom settings. The probe no longer needs `/mnt:/mnt:ro`, `SPINWATCH_EBPF`, or
+watch grants. The upgrade keeps power history and wake records. It clears all
+causes on pre-eBPF wakes, fanotify attributions and sessions, sample file paths,
+and capture-change markers. It also drops hourly totals that include fanotify
+activity, including the eBPF activity in those mixed hours.
+To view the old activity, use the earlier images and YAML with the pre-upgrade
+database backup. [Rollback instructions](docs/RELEASING.md#rolling-back)
 
 `latest` tracks the newest stable release. Set
 `SPINWATCH_TAG=edge` to follow every build instead. **To pin or roll back**, set
@@ -120,10 +131,10 @@ and your history are in `core`, which has none.
 │ probe  (Go, privileged)              │        │ core  (Bun, unprivileged)            │
 │                                      │        │                                      │
 │ SYS_ADMIN, SYS_RAWIO, SYS_PTRACE     │        │ no added capabilities                │
-│ host PID namespace, /dev, /mnt (ro)  │        │ read-only host files                 │
+│ host PID namespace, /dev            │        │ read-only host files                 │
 │                                      │        │                                      │
 │ • Drive power state and disk I/O     │◀───────│ • Detects wakes, finds the cause     │
-│ • File access, by process            │        │ • Alerts and explanations            │
+│ • eBPF activity, by process          │        │ • Alerts and explanations            │
 │ • ZFS pool status and events         │        │ • History in SQLite                  │
 │ • System journal and SMB sessions    │        │ • Web UI and REST API on :7070       │
 │ • TrueNAS API (read-only key)        │        │                                      │
@@ -133,8 +144,8 @@ and your history are in `core`, which has none.
 `core` reaches `probe` over a Unix socket on a shared volume. The probe publishes no
 network port.
 
-- **The probe needs real privilege** to see file access and talk to drives: three added
-  capabilities, the host PID namespace, `/dev`, and `/mnt` read-only. It does not run
+- **The probe needs real privilege** to attach eBPF and talk to drives. It uses
+  three added capabilities, the host PID namespace and `/dev`. It does not run
   `privileged`, and neither container mounts the Docker socket.
 - **TrueNAS access is read-only.** A `READONLY_ADMIN` key can't change anything.
 - **Write access is separate and optional.** Only the 25.10 fix uses it, through a
@@ -168,6 +179,13 @@ More in [`SECURITY.md`](SECURITY.md) and
 Everything else is in the [issue tracker](https://github.com/justo/spinwatch/issues).
 
 ## Report a problem
+
+**System → Capture** shows `Starting` while the probe discovers pools and attaches
+eBPF. An attach or runtime failure, or startup that stays pending past the grace
+period, raises **Activity capture unavailable**. Drive power states and wakes are
+still recorded while the probe can read the drives. eBPF has no fallback, so new
+process activity and I/O-based wake causes are missing until capture resumes. For
+an attach or runtime failure, check the reported reason, fix it and restart SpinWatch.
 
 In **Settings → Diagnostics**, choose what to include, preview the report, and
 download it. Attach it to an [issue](https://github.com/justo/spinwatch/issues/new).
