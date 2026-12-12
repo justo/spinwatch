@@ -50,12 +50,12 @@ async function get(app: Hono, path: string) {
 }
 
 describe('GET /api/stats/causes', () => {
-	test('aggregates primary attributions by process and source', async () => {
+	test('combines read and write wakes for one process', async () => {
 		const { app, db } = makeApp();
 		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
 		const now = Math.floor(Date.now() / 1000);
 
-		// Two wakes caused by smbd (file), one by a scrub (zfs). is_primary marks
+		// A write and a read by smbd, plus one wake from a scrub. is_primary marks
 		// the cause counted per wake.
 		insertWake(db, {
 			device: '/dev/sda',
@@ -63,7 +63,7 @@ describe('GET /api/stats/causes', () => {
 			woken_at: now - 100,
 			attributions: [
 				{
-					source: 'disk_read',
+					source: 'txg_candidate',
 					process_name: 'smbd',
 					read_count: 0,
 					write_count: 1,
@@ -120,9 +120,10 @@ describe('GET /api/stats/causes', () => {
 			}>;
 		};
 
+		expect(causes).toHaveLength(2);
 		expect(causes[0]).toMatchObject({
 			process: 'smbd',
-			source: 'disk_read',
+			source: 'process',
 			wakes: 2,
 			last_wake_at: now - 100,
 			last_wake_pool: 'tank',

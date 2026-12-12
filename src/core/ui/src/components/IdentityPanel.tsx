@@ -99,11 +99,7 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 			</Field>
 			<Field label="woke disk">
 				{session.wokeDisk ? (
-					<span
-						data-testid="event-woke"
-						title={session.wakeEvidence?.detail ?? undefined}
-						style={{ color: 'var(--tier-wake)', fontWeight: 600 }}
-					>
+					<span data-testid="event-woke" style={{ color: 'var(--tier-wake)', fontWeight: 600 }}>
 						{session.wakeEvidence?.likely ? 'likely' : 'yes'}
 						{session.wakeEvidence && ` · via ${session.wakeEvidence.via}`}
 					</span>
@@ -111,6 +107,7 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 					<span style={{ color: 'var(--fg-3)' }}>no</span>
 				)}
 			</Field>
+			{session.wakeEvidence?.detail && <Field label="evidence">{session.wakeEvidence.detail}</Field>}
 		</Section>
 	);
 }

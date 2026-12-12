@@ -24,10 +24,10 @@ const bar = (p: Partial<TimelineProcessEvent>): TimelineProcessEvent => ({
 });
 
 describe('barMatchesCause', () => {
-	test('a verified writer bar answers its Wake Causes row, not the generic flush', () => {
-		const writer = bar({ fromWake: true, wakeSource: 'txg_writer' });
-		expect(barMatchesCause(writer, { process: 'smbd', source: 'txg_writer' })).toBe(true);
-		expect(barMatchesCause(writer, { process: 'smbd', source: 'disk_read' })).toBe(false);
-		expect(barMatchesCause(writer, { process: 'ZFS txg sync', source: 'txg' })).toBe(false);
+	test.each(['disk_read', 'txg_writer', 'txg_candidate'] as const)('%s matches the process row', wakeSource => {
+		const wake = bar({ fromWake: true, wakeSource });
+		expect(barMatchesCause(wake, { process: 'smbd', source: 'process' })).toBe(true);
+		expect(barMatchesCause(wake, { process: 'other', source: 'process' })).toBe(false);
+		expect(barMatchesCause(wake, { process: 'smbd', source: 'txg' })).toBe(false);
 	});
 });

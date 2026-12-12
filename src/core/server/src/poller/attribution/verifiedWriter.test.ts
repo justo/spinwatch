@@ -112,7 +112,7 @@ describe('a verified TXG writer is the actor; its flush is the evidence', () => 
 		const causes = await get<{ rows: Row[]; attributed_wakes: number }>(`/stats/causes?${range}`);
 		expect(causes.attributed_wakes).toBe(1);
 		expect(causes.rows).toEqual([
-			expect.objectContaining({ process: 'smbd', source: 'txg_writer', wakes: 1, identity_id: identityId }),
+			expect.objectContaining({ process: 'smbd', source: 'process', wakes: 1, identity_id: identityId }),
 		]);
 
 		expect(wakeStreamPayload(wakeEventId, 'tank', T, [], attrs, 'confirmed')).toMatchObject({

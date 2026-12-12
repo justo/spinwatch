@@ -2668,18 +2668,6 @@ a:focus-visible {
 	color: var(--ink-4);
 	margin-left: 7px;
 }
-.sw-wake-src {
-	white-space: nowrap;
-	margin-left: 6px;
-	padding: 2px 5px 1px;
-	line-height: 1;
-	border: 1px solid var(--ink-4);
-	border-radius: var(--r-sm);
-	background: var(--ink-0);
-	color: var(--fg-2);
-	font-size: 9px;
-	letter-spacing: 0.06em;
-}
 .sw-table td.sw-wake-last {
 	white-space: nowrap;
 	font-family: var(--font-mono);

@@ -364,7 +364,7 @@ export type Stats = {
 // One aggregated wake cause for the dashboard's Wake Causes card.
 export type WakeCause = {
 	process: string;
-	source: AttributionSource;
+	source: CauseSource | 'process';
 	wakes: number;
 	last_wake_at: number;
 	last_wake_pool: string;

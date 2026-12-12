@@ -246,7 +246,7 @@ describe('IdentityPanel', () => {
 		);
 
 		await waitFor(() => expect(screen.getByTestId('event-woke')).toHaveTextContent('yes · via ZFS txg flush'));
-		expect(screen.getByTestId('event-woke')).toHaveAttribute('title', 'Verified writer in TXG 41');
+		expect(screen.getByText('Verified writer in TXG 41')).toBeVisible();
 	});
 
 	test('a likely writer bar says likely, never yes', async () => {
@@ -260,6 +260,7 @@ describe('IdentityPanel', () => {
 		);
 
 		await waitFor(() => expect(screen.getByTestId('event-woke')).toHaveTextContent('likely · via ZFS txg flush'));
+		expect(screen.getByText('Wrote to tank/share before TXG 41 flushed')).toBeVisible();
 	});
 
 	test('TXG commits are shown apart from write calls, and only when there are some', async () => {

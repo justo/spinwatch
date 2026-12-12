@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { ACTOR_SOURCES } from '@spinwatch/shared';
 
 // Dashboard summary: drive state counts and wake totals over rolling windows,
 // plus the single busiest waker (by distinct wake events) over the last 7 days.
@@ -35,16 +36,10 @@ export function getStats(db: Database): Record<string, unknown> {
 }
 
 // Top wake causes over `from`..`to` (epoch seconds, inclusive), monitored pools
-// only: the primary attribution per wake, grouped by (process, source), with each
-// cause's latest wake. The totals count every wake in the window, so a share is of
-// all attributed wakes, not of the 12 rows shown.
-//
-// Each row also carries an identity, so a cause opens the detail panel (#171).
-// The grouping key is a *name*, and a name is not an identity: two containers can
-// both run `rclone` with different command lines and land in one row. So the row
-// reports the dominant identity (most wakes in the group) and how many distinct
-// ones there are, and the panel says so when there is more than one. `group_name`
-// is that identity's listed name (#573), which an old row's process_name may predate.
+// only. A process has one row across its primary read and write attributions;
+// a process-less cause is still keyed by name and source. Ranking happens after
+// grouping so each of the 12 rows represents a distinct cause.
+// `group_name` is the dominant identity's listed name (#573).
 export function getCauses(db: Database, from: number, to: number) {
 	const totals = db
 		.prepare(`
@@ -61,7 +56,10 @@ export function getCauses(db: Database, from: number, to: number) {
 	const rows = db
 		.prepare(`
     WITH primary_wakes AS MATERIALIZED (
-      SELECT wa.process_name AS process, wa.source, we.woken_at, we.pool,
+      SELECT wa.process_name AS process,
+             CASE WHEN wa.source IN (${ACTOR_SOURCES.map(source => `'${source}'`).join(', ')})
+                  THEN 'process' ELSE wa.source END AS source,
+             we.woken_at, we.pool,
              we.id AS wake_id, wa.identity_id
       FROM wake_events we
       JOIN wake_attributions wa ON wa.wake_event_id = we.id

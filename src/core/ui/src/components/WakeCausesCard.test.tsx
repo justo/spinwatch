@@ -10,7 +10,7 @@ import { TimeFormatProvider } from '../hooks/useTimeFormat';
 function cause(p: Partial<WakeCause> = {}): WakeCause {
 	return {
 		process: 'middlewared',
-		source: 'disk_read',
+		source: 'process',
 		wakes: 12,
 		last_wake_at: 4500,
 		last_wake_pool: 'tank',
@@ -70,13 +70,15 @@ describe('WakeCausesCard', () => {
 		show();
 
 		await waitFor(() => expect(screen.getByText('ZFS scrub')).toBeInTheDocument());
-		expect(screen.getByRole('link', { name: 'ZFS scrub' })).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
+		const link = screen.getByRole('link', { name: 'ZFS scrub' });
+		expect(link).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
+		expect(link.closest('td')).toHaveTextContent(/^ZFS scrub$/);
 	});
 
 	test('a process cause with no identity is inert text, not a dead link', async () => {
 		// Nothing to open, and a dead control is worse than an obviously inert label.
 		vi.spyOn(api, 'getWakeCauses').mockResolvedValue(
-			summary(cause({ process: 'smbd', source: 'disk_read', identity_id: null, identity_count: 0 })),
+			summary(cause({ process: 'smbd', source: 'process', identity_id: null, identity_count: 0 })),
 		);
 		show();
 
@@ -84,33 +86,15 @@ describe('WakeCausesCard', () => {
 		expect(screen.queryByRole('link', { name: 'smbd' })).not.toBeInTheDocument();
 	});
 
-	test('a verified TXG writer links to its process page, badged as the writer', async () => {
-		vi.spyOn(api, 'getWakeCauses').mockResolvedValue(
-			summary(
-				cause({ process: 'smbd', source: 'txg_writer', identity_id: 51 }),
-				cause({ process: 'nfsd', source: 'txg_writer', identity_id: null, identity_count: 0 }),
-			),
-		);
+	test('shows just the cause name alongside its wake totals', async () => {
+		vi.spyOn(api, 'getWakeCauses').mockResolvedValue(summary(cause({ process: 'smbd', wakes: 27, identity_id: 51 })));
 		show();
 
-		await waitFor(() => expect(screen.getByText('smbd')).toBeInTheDocument());
-		expect(screen.getByRole('link', { name: 'smbd' })).toHaveAttribute('href', '/processes/51');
-		expect(screen.queryByRole('link', { name: 'nfsd' })).not.toBeInTheDocument();
-		expect(screen.getAllByText('TXG WRITER')).toHaveLength(2);
-	});
-
-	test('a likely writer is counted apart from the same verified writer', async () => {
-		vi.spyOn(api, 'getWakeCauses').mockResolvedValue(
-			summary(
-				cause({ process: 'smbd', source: 'txg_writer', identity_id: 51 }),
-				cause({ process: 'smbd', source: 'txg_candidate', identity_id: 51 }),
-			),
-		);
-		show();
-
-		await waitFor(() => expect(screen.getAllByText('smbd')).toHaveLength(2));
-		expect(screen.getByText('TXG WRITER')).toBeInTheDocument();
-		expect(screen.getByText('LIKELY WRITER')).toBeInTheDocument();
+		const link = await screen.findByRole('link', { name: 'smbd' });
+		expect(link).toHaveAttribute('href', '/processes/51');
+		const row = link.closest('tr')!;
+		expect(row.cells[0]).toHaveTextContent(/^smbd$/);
+		expect(row.cells[1]).toHaveTextContent(/^27$/);
 	});
 
 	test("asks for the timeline's visible window, and follows it", async () => {
@@ -169,7 +153,7 @@ describe('WakeCausesCard', () => {
 		const row = (await screen.findByText('middlewared')).closest('tr')!;
 
 		fireEvent.pointerEnter(row);
-		expect(useStore.getState().causeHighlight.g).toEqual({ process: 'middlewared', source: 'disk_read' });
+		expect(useStore.getState().causeHighlight.g).toEqual({ process: 'middlewared', source: 'process' });
 		fireEvent.pointerLeave(row);
 		expect(useStore.getState().causeHighlight.g).toBeNull();
 	});

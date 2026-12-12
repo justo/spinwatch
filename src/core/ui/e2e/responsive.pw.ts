@@ -172,7 +172,7 @@ async function stubData(page: Page) {
 				rows: [
 					{
 						process: 'a-process-name-long-enough-to-crowd-a-phone-row',
-						source: 'disk_read',
+						source: 'process',
 						wakes: 1234,
 						last_wake_at: 1_700_000_000,
 						last_wake_pool: 'mypool',

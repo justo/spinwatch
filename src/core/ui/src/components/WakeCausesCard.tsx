@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { isActorSource } from '@spinwatch/shared';
 import { api } from '../api';
-import type { WakeCauses, AttributionSource } from '../api';
+import type { WakeCauses } from '../api';
 import { Link } from 'react-router';
 import { Card } from './ui/Card';
 import { causePath, processGroupPath, processPath } from './identity/route';
@@ -9,22 +8,6 @@ import { useStore, selectView } from '../store';
 import { fmtTimestamp, useTimeFormat } from '../hooks/useTimeFormat';
 import { fmtDur } from './timeline/lib/format';
 import { RequestError } from './ui/RequestError';
-
-// Tooltip text for the badge shown beside non-file wake causes.
-const SOURCE_TITLE: Record<AttributionSource, string> = {
-	disk_read: 'Observed a ZFS read miss on this pool',
-	txg_writer: 'Verified writing data in the ZFS transaction-group flush that reached the disk',
-	txg_candidate: 'Wrote to this pool before the ZFS transaction-group flush that reached the disk; not verified in it',
-	zfs: 'Detected from ZFS pool maintenance (scrub/resilver/trim)',
-	txg: 'Detected from a ZFS transaction-group flush (file writes or a ZFS operation)',
-	journal: 'Detected from host-daemon activity in the system journal',
-};
-
-const SOURCE_LABEL: Partial<Record<AttributionSource, string>> = {
-	disk_read: 'READ MISS',
-	txg_writer: 'TXG WRITER',
-	txg_candidate: 'LIKELY WRITER',
-};
 
 // A wheel-zoom commits a window per step; wait for it to settle before asking.
 const FETCH_DEBOUNCE_MS = 250;
@@ -153,7 +136,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 										    A non-file cause has no identity but has a page of its own
 										    (#210); only a pre-#78 wake, which has neither, stays text. */}
 										{row.identity_id === null ? (
-											isActorSource(row.source) ? (
+											row.source === 'process' ? (
 												<span className="sw-mono" style={{ fontSize: 11, color: 'var(--fg-1)' }}>
 													{row.process}
 												</span>
@@ -177,9 +160,6 @@ export function WakeCausesCard({ group }: { group: string }) {
 												{row.process}
 											</Link>
 										)}
-										<span title={SOURCE_TITLE[row.source]} className="sw-wake-src">
-											{SOURCE_LABEL[row.source] ?? row.source.toUpperCase()}
-										</span>
 									</td>
 									<td
 										className={'sw-tnum' + (hiWake ? ' sw-num--warn' : '')}
