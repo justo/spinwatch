@@ -2,6 +2,7 @@ package iocapture
 
 import (
 	"cmp"
+	"crypto/rand"
 	"slices"
 	"sort"
 	"sync"
@@ -51,6 +52,7 @@ type Feed struct {
 	Rows             []Row  `json:"rows"`
 	NextSeq          uint64 `json:"next_seq"`
 	CursorReset      bool   `json:"cursor_reset,omitempty"`
+	Generation       string `json:"generation,omitempty"`
 	Dropped          uint64 `json:"dropped"`
 	FromMS           int64  `json:"from_ms"`
 	ThroughMS        int64  `json:"through_ms"`
@@ -95,6 +97,7 @@ type feedBuffer struct {
 	mu                sync.RWMutex
 	baseline, writers feedRows
 	next, cursorFloor uint64
+	generation        string
 	dropped           uint64
 	from, through     int64
 	gaps, writerGaps  []Gap
@@ -105,7 +108,12 @@ type feedBuffer struct {
 func newFeed(capacity int, now time.Time) *feedBuffer {
 	// A fresh process starts beyond its predecessor's usual cursor range, still within JS integer precision.
 	seed := uint64(now.UnixMicro())
-	return &feedBuffer{baseline: feedRows{rows: make([]sequencedRow, capacity)}, next: seed, cursorFloor: seed}
+	return &feedBuffer{
+		baseline:    feedRows{rows: make([]sequencedRow, capacity)},
+		next:        seed,
+		cursorFloor: seed,
+		generation:  rand.Text(),
+	}
 }
 
 func (b *feedBuffer) record(rows []Row, from, through, cutoff int64, gaps []Gap, dropped uint64, reset bool) {
@@ -121,6 +129,7 @@ func (b *feedBuffer) record(rows []Row, from, through, cutoff int64, gaps []Gap,
 		b.from, b.through, b.gaps, b.writerGaps, b.writerGapThrough, b.writersSettled = 0, 0, nil, nil, 0, 0
 		b.next++
 		b.cursorFloor = b.next
+		b.generation = rand.Text()
 	}
 	if b.from == 0 {
 		b.from = from
@@ -240,6 +249,7 @@ func (b *feedBuffer) read(since uint64, bounds *Gap, cutoff int64, excluded map[
 	defer b.mu.RUnlock()
 
 	out.NextSeq, out.Dropped, out.WritersSettledMS = b.next, b.dropped, b.writersSettled
+	out.Generation = b.generation
 	from := max(b.from, cutoff)
 	if b.from > 0 && from <= b.through {
 		out.FromMS, out.ThroughMS = from, b.through

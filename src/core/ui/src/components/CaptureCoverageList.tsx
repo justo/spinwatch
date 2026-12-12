@@ -44,11 +44,12 @@ function streamState(
 	if (!status) return { label: 'Unknown', tone: 'neutral', expected: false };
 	if (status.state === 'starting') return { label: 'Starting', tone: 'neutral', expected: false };
 	if (status.state !== 'active') return { label: 'Not captured', tone: 'neutral', expected: false };
-	if (coverage.covered) return { label: 'Covered', tone: 'ok', expected: true };
 	if (stream === 'writers') {
 		const off = status?.writer_tracing ? WRITERS_OFF[status.writer_tracing] : 'Unknown';
 		if (off) return { label: off, tone: 'neutral', expected: false };
 	}
+	if (coverage.starting) return { label: 'Starting', tone: 'neutral', expected: true };
+	if (coverage.covered) return { label: 'Covered', tone: 'ok', expected: true };
 	return { label: 'Not covered', tone: 'alert', expected: true };
 }
 
@@ -58,15 +59,16 @@ export function poolCaptureState(pool: PoolCaptureCoverage, status: CaptureStatu
 		coverage: pool.streams[stream],
 		state: streamState(stream, pool.streams[stream], status),
 	}));
-	const gaps = streams.filter(s => s.state.expected && s.coverage.gap_seconds > 0);
+	const gaps = streams.filter(s => s.coverage.gap_seconds > 0);
 	const expected = streams.filter(s => s.state.expected);
-	const missing = expected.filter(s => !s.coverage.covered).length;
+	const missing = expected.filter(s => !s.coverage.covered && !s.coverage.starting).length;
 	let badge: { tone: Tone; label: string };
 	if (!status) badge = { tone: 'neutral', label: 'Unknown' };
 	else if (status.state !== 'active') badge = captureSummary(status);
 	else if (expected.length > 0 && missing === expected.length) badge = { tone: 'alert', label: 'Not covered' };
 	else if (missing > 0) badge = { tone: 'warn', label: 'Partly covered' };
 	else if (gaps.length > 0) badge = { tone: 'warn', label: 'Recent gaps' };
+	else if (streams.some(({ state }) => state.label === 'Starting')) badge = { tone: 'neutral', label: 'Starting' };
 	else badge = { tone: 'ok', label: 'Covered' };
 	return { streams, gaps, badge };
 }
@@ -112,11 +114,11 @@ export function CaptureCoverageList({ coverage }: { coverage: CaptureCoverage })
 							</div>
 							{gaps.length > 0 && (
 								<div className="sw-compat__detail">
-									Uncovered in the last {window}:{' '}
+									Capture loss in the last {window}:{' '}
 									{gaps
 										.map(g => `${STREAM_NAMES[g.stream].toLowerCase()} ${fmtDur(g.coverage.gap_seconds * 1000)}`)
 										.join(', ')}
-									. Capture lost events or was not running.
+									.
 								</div>
 							)}
 							{pool.has_zvols && (

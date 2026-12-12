@@ -330,6 +330,7 @@ export type IoCaptureResult = {
 	writers_settled_ms?: number;
 	next_seq: number;
 	cursor_reset?: boolean;
+	generation?: string;
 	dropped: number;
 	from_ms: number;
 	through_ms: number;

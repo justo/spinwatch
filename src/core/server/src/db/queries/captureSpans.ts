@@ -2,12 +2,14 @@ import type { Database } from 'bun:sqlite';
 import { clipIntervals, type Interval } from '../../changes/comparison';
 import { gapAffects } from '../../poller/attribution/ebpf';
 import type { CaptureStream, IoCaptureGap } from '../../poller/probe-client';
+import { poolCaptureStart } from './poolMonitoring';
 
 const SECOND = 1_000;
 
 export const COVERAGE_STREAMS = ['activity', 'reads', 'writers'] as const;
 export type CoverageStream = (typeof COVERAGE_STREAMS)[number];
 export type Coverage = Record<CoverageStream, Interval[]>;
+export type CaptureRetentionLoss = Interval & { pools: string[] };
 
 // A flush is credited to a writer only when both its sync and the writer were observed.
 const FEEDS: Record<CoverageStream, CaptureStream[]> = {
@@ -23,6 +25,7 @@ export function recordCaptureDrain(
 	from: number,
 	to: number,
 	gaps: IoCaptureGap[],
+	retentionLosses: CaptureRetentionLoss[] = [],
 ): void {
 	const names = [...pools];
 	db.transaction(() => {
@@ -32,23 +35,48 @@ export function recordCaptureDrain(
 			);
 			const insert = db.prepare('INSERT INTO capture_spans (pool, stream, started_at, last_at) VALUES (?, ?, ?, ?)');
 			for (const pool of names) {
+				const start = Math.max(from, poolCaptureStart(db, pool));
+				if (start >= to) continue;
 				for (const stream of COVERAGE_STREAMS) {
-					if (extend.run(pool, stream, from, to).changes === 0) insert.run(pool, stream, from, to);
+					if (extend.run(pool, stream, start, to).changes === 0) insert.run(pool, stream, start, to);
 				}
 			}
 		}
-		// A later drain can report loss during an interval already written.
-		for (const gap of gaps) {
-			const streams = COVERAGE_STREAMS.filter(s => FEEDS[s].some(feed => gapAffects(gap, feed)));
-			const pool = typeof gap.pool === 'string' && gap.pool !== '' ? gap.pool : null;
-			for (const stream of streams) {
-				uncover(db, pool, stream, Math.floor(gap.from_ms / SECOND), Math.floor(gap.to_ms / SECOND) + 1);
+		// Inactive ranges take precedence when a loss interval also covers time the stream was off.
+		for (const inactive of [true, false]) {
+			for (const gap of gaps) {
+				if ((gap.reason === 'inactive') !== inactive) continue;
+				const streams = COVERAGE_STREAMS.filter(s => FEEDS[s].some(feed => gapAffects(gap, feed)));
+				const pool = typeof gap.pool === 'string' && gap.pool !== '' ? gap.pool : null;
+				for (const stream of streams) {
+					uncover(db, pool, stream, Math.floor(gap.from_ms / SECOND), Math.floor(gap.to_ms / SECOND) + 1, !inactive);
+				}
+			}
+		}
+		if (retentionLosses.length > 0) {
+			// Baseline retention cannot establish whether enhanced writer tracing was active.
+			const recordLoss = db.prepare(
+				`INSERT OR IGNORE INTO capture_loss_spans (pool, stream, started_at, last_at)
+				 VALUES (?1, 'activity', ?2, ?3), (?1, 'reads', ?2, ?3)`,
+			);
+			for (const loss of retentionLosses) {
+				for (const pool of loss.pools) {
+					// A resumed pool may have been off during the eviction.
+					if (poolCaptureStart(db, pool) <= loss.from) recordLoss.run(pool, loss.from, loss.to);
+				}
 			}
 		}
 	})();
 }
 
-function uncover(db: Database, pool: string | null, stream: CoverageStream, from: number, to: number): void {
+function uncover(
+	db: Database,
+	pool: string | null,
+	stream: CoverageStream,
+	from: number,
+	to: number,
+	lost: boolean,
+): void {
 	const hits = db
 		.query<{ id: number; pool: string; started_at: number; last_at: number }, [string, string | null, number, number]>(
 			`SELECT id, pool, started_at, last_at FROM capture_spans
@@ -57,7 +85,11 @@ function uncover(db: Database, pool: string | null, stream: CoverageStream, from
 		.all(stream, pool, from, to);
 	const remove = db.prepare('DELETE FROM capture_spans WHERE id = ?');
 	const insert = db.prepare('INSERT INTO capture_spans (pool, stream, started_at, last_at) VALUES (?, ?, ?, ?)');
+	const recordLoss = db.prepare(
+		'INSERT OR IGNORE INTO capture_loss_spans (pool, stream, started_at, last_at) VALUES (?, ?, ?, ?)',
+	);
 	for (const span of hits) {
+		if (lost) recordLoss.run(span.pool, stream, Math.max(span.started_at, from), Math.min(span.last_at, to));
 		remove.run(span.id);
 		if (span.started_at < from) insert.run(span.pool, stream, span.started_at, from);
 		if (span.last_at > to) insert.run(span.pool, stream, to, span.last_at);
@@ -65,9 +97,22 @@ function uncover(db: Database, pool: string | null, stream: CoverageStream, from
 }
 
 export function captureCoverage(db: Database, pool: string, window: Interval): Coverage {
+	return captureIntervals(db, 'capture_spans', pool, window);
+}
+
+export function captureLoss(db: Database, pool: string, window: Interval): Coverage {
+	return captureIntervals(db, 'capture_loss_spans', pool, window);
+}
+
+function captureIntervals(
+	db: Database,
+	table: 'capture_spans' | 'capture_loss_spans',
+	pool: string,
+	window: Interval,
+): Coverage {
 	const rows = db
 		.query<Interval & { stream: CoverageStream }, [string, number, number]>(
-			`SELECT stream, started_at AS "from", last_at AS "to" FROM capture_spans
+			`SELECT stream, started_at AS "from", last_at AS "to" FROM ${table}
 			 WHERE pool = ?1 AND last_at > ?2 AND started_at < ?3`,
 		)
 		.all(pool, window.from, window.to);
@@ -84,7 +129,10 @@ export function captureCoverage(db: Database, pool: string, window: Interval): C
 export const spanSeconds = (spans: Interval[]) => spans.reduce((n, span) => n + span.to - span.from, 0);
 
 export function pruneCaptureSpans(db: Database, cutoff: number): number {
-	return Number(db.prepare('DELETE FROM capture_spans WHERE last_at <= ?').run(cutoff).changes);
+	return db.transaction(() => {
+		db.prepare('DELETE FROM capture_loss_spans WHERE last_at <= ?').run(cutoff);
+		return Number(db.prepare('DELETE FROM capture_spans WHERE last_at <= ?').run(cutoff).changes);
+	})();
 }
 
 function intersect(a: Interval[], b: Interval[]): Interval[] {

@@ -36,7 +36,7 @@ test('exports only selected evidence and links it without exposing stored identi
 	const command = 'fictional-private-command';
 	const hash = 'fictional-private-identity-hash';
 	const invalidMetric = 'fictional-string-in-numeric-column';
-	const diskId = registerDisk(db, { device, pool, model, serial }, now - 60);
+	const diskId = registerDisk(db, { device, pool, model, serial }, now - 600);
 	db.run(
 		`INSERT INTO attribution_identities (id, identity_hash, raw_process, command_line, first_seen, last_seen)
 		 VALUES (73, ?, ?, ?, ?, ?)`,
@@ -74,6 +74,7 @@ test('exports only selected evidence and links it without exposing stored identi
 		[name, pool, dataset, now - 300, now - 120],
 	);
 	const reason = 'fictional-private-fallback-reason';
+	db.run("UPDATE config SET updated_at = ? WHERE key = 'continuous_attribution_enabled'", [now - 600]);
 	stampProbeContact(db, now, undefined);
 	stampCaptureStatus(db, {
 		capture: { state: 'active', verdict: 'partial', reason, missing_hooks: ['mmap_write'] },

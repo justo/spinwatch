@@ -154,6 +154,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const { db, stream, probe } = opts;
 	const log = opts.log ?? defaultLogger;
 
+	try {
+		stampCaptureStatus(db, {});
+	} catch (e) {
+		log.warn('failed to stamp capture status', { err: errString(e) });
+	}
 	const ac = new AbortController();
 	const tracker = new StateTracker();
 	const compat = new CompatTracker(db, probe, log, ac.signal);
@@ -1223,6 +1228,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		pendingCaptureWakes.length = 0;
 		standbyChecks.clear();
 		reliablePower.clear();
+		try {
+			stampCaptureStatus(db, {});
+		} catch (e) {
+			log.warn('failed to stamp capture status', { err: errString(e) });
+		}
 		if (sessionId === null) return; // loop hasn't opened one yet; it will
 		try {
 			sessionId = startSession(db);

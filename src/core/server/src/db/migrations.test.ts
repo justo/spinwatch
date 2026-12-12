@@ -78,6 +78,8 @@ describe('the consolidated baseline', () => {
 			'attribution_audit',
 			'attribution_identities',
 			'auth_state',
+			'capture_loss_spans',
+			'capture_pool_resumes',
 			'capture_spans',
 			'change_markers',
 			'config',

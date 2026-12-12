@@ -13,10 +13,12 @@ import {
 import { getConfig } from '../index';
 import { monitoredPools } from '../../poller/alerts/monitoredPools';
 import type { ProbeInfo } from '../../poller/probe-client';
-import { readContinuousConfig } from '../../poller/sampler';
-import { probeContactIsFreshAt } from '../../presence';
-import { captureCoverage } from './captureSpans';
+import { continuousEnabledAt, readContinuousConfig } from '../../poller/sampler';
+import { parseIntOr, probeContactIsFreshAt } from '../../presence';
+import { clipIntervals, type Interval } from '../../changes/comparison';
+import { captureCoverage, captureLoss, spanSeconds } from './captureSpans';
 import { deleteConfig, upsertConfig } from './config';
+import { poolCaptureStart } from './poolMonitoring';
 import { poolsWithZvols } from './pools';
 
 export const CAPTURE_STATUS_KEY = 'capture_status';
@@ -53,13 +55,32 @@ export function stampCaptureStatus(
 	sampledAt = Math.floor(Date.now() / 1000),
 ): void {
 	const status = captureStatus(info, sampledAt);
-	if (status) upsertConfig(db, { [CAPTURE_STATUS_KEY]: JSON.stringify(status) });
-	else deleteConfig(db, CAPTURE_STATUS_KEY);
+	if (!status) {
+		deleteConfig(db, CAPTURE_STATUS_KEY);
+		return;
+	}
+	const last = db.query<{ value: string }, [string]>('SELECT value FROM config WHERE key = ?').get(CAPTURE_STATUS_KEY);
+	const previous = readStoredCaptureStatus(last?.value);
+	if (status.state === 'active') {
+		const sameActivation = previous?.state === 'active' && previous.state_since === status.state_since;
+		status.active_observed_at = (sameActivation ? previous.active_observed_at : undefined) ?? sampledAt;
+	}
+	if (status.writer_tracing === 'on') {
+		const sameActivation =
+			previous?.state_since === status.state_since &&
+			previous?.writer_tracing === 'on' &&
+			previous.writer_since === status.writer_since;
+		status.writer_observed_at = (sameActivation ? previous.writer_observed_at : undefined) ?? sampledAt;
+	}
+	upsertConfig(db, { [CAPTURE_STATUS_KEY]: JSON.stringify(status) });
 }
 
 export function readCaptureStatus(config: Record<string, string | undefined>, now: number): CaptureStatus | null {
-	const raw = config[CAPTURE_STATUS_KEY];
-	if (!raw || !probeContactIsFreshAt(config, now)) return null;
+	return probeContactIsFreshAt(config, now) ? readStoredCaptureStatus(config[CAPTURE_STATUS_KEY]) : null;
+}
+
+function readStoredCaptureStatus(raw: string | undefined): CaptureStatus | null {
+	if (!raw) return null;
 	try {
 		return JSON.parse(raw) as CaptureStatus;
 	} catch {
@@ -67,23 +88,29 @@ export function readCaptureStatus(config: Record<string, string | undefined>, no
 	}
 }
 
-// Covered now: the stream's last span reached within a few drains of now. Uncovered time grows to now
-// only while the stream is expected; once capture stops or with writer tracing off it stops at the last span.
 function streamCoverage(
-	spans: { from: number; to: number }[],
-	now: number,
+	spans: Interval[],
+	losses: Interval[],
+	window: Interval,
 	fresh: number,
+	firstDrainGrace: number,
 	expected: boolean,
-	since = Number.NEGATIVE_INFINITY,
+	startedAt: number,
+	firstObservedAt: number,
+	sampledAt: number,
 ): StreamCoverage {
-	const first = spans[0];
-	const last = spans[spans.length - 1];
-	if (!first || !last) return { covered: false, gap_seconds: 0 };
-	const covered = now - last.to <= fresh;
-	const start = Math.max(first.from, since);
-	const end = covered || !expected ? last.to : now;
-	const spanned = spans.reduce((n, s) => n + Math.max(0, Math.min(s.to, end) - Math.max(s.from, start)), 0);
-	return { covered, gap_seconds: Math.max(0, end - start - spanned) };
+	const last = spans.at(-1);
+	const end = last && last.to > startedAt ? last.to : undefined;
+	const covered = end !== undefined && sampledAt - end <= fresh;
+	const firstExpectedAt = Math.max(startedAt, firstObservedAt);
+	const starting = expected && !covered && sampledAt - firstExpectedAt <= (end === undefined ? firstDrainGrace : fresh);
+	const missingFrom = Math.max(end ?? -Infinity, firstExpectedAt);
+	const gaps =
+		expected && !covered && !starting && Number.isFinite(missingFrom)
+			? [...losses, { from: missingFrom, to: sampledAt }]
+			: losses;
+	const gapSeconds = spanSeconds(clipIntervals(gaps, window));
+	return { covered, gap_seconds: gapSeconds, ...(starting && { starting: true as const }) };
 }
 
 function expectedStream(stream: CaptureCoverageStream, status: CaptureStatus | null): boolean {
@@ -95,22 +122,49 @@ export function getCaptureCoverage(db: Database, now: number): CaptureCoverage {
 	const config = getConfig(db);
 	const continuous = readContinuousConfig(db);
 	const fresh = Math.max(3 * continuous.sampleIntervalSeconds, 60);
+	const pollInterval = parseIntOr(config.poll_interval_seconds, 30);
 	const status = readCaptureStatus(config, now);
 	const window = { from: now - COVERAGE_WINDOW_SECONDS, to: now };
+	const session = db
+		.query<{ started_at: number }, [number]>(
+			'SELECT started_at FROM daemon_sessions WHERE started_at <= ? ORDER BY started_at DESC LIMIT 1',
+		)
+		.get(now);
+	const enabledAt = continuousEnabledAt(db);
+	const activatedAt = Math.max(
+		session?.started_at ?? -Infinity,
+		enabledAt !== undefined && enabledAt <= now ? enabledAt : -Infinity,
+		status?.state_since ?? -Infinity,
+	);
+	const sampledAt = status?.state === 'active' ? Math.min(status.sampled_at ?? now, now) : now;
 	const zvols = poolsWithZvols(db);
 	const pools: PoolCaptureCoverage[] = [...monitoredPools(db)].sort().map(pool => {
+		const poolStartedAt = Math.max(activatedAt, poolCaptureStart(db, pool));
 		const spans = captureCoverage(db, pool, window);
+		const losses = captureLoss(db, pool, window);
 		const streams = Object.fromEntries(
-			CAPTURE_COVERAGE_STREAMS.map(stream => [
-				stream,
-				streamCoverage(
-					spans[stream],
-					now,
-					fresh,
-					expectedStream(stream, status),
-					stream === 'writers' ? status?.writer_since : undefined,
-				),
-			]),
+			CAPTURE_COVERAGE_STREAMS.map(stream => {
+				const writer = stream === 'writers';
+				const expected = continuous.enabled && expectedStream(stream, status);
+				return [
+					stream,
+					streamCoverage(
+						spans[stream],
+						losses[stream],
+						window,
+						fresh,
+						// A newly monitored pool must reach the probe in the next /drives poll.
+						poolStartedAt > activatedAt ? pollInterval + fresh : fresh,
+						expected,
+						Math.max(poolStartedAt, writer ? (status?.writer_since ?? -Infinity) : -Infinity),
+						Math.max(
+							status?.active_observed_at ?? -Infinity,
+							writer ? (status?.writer_observed_at ?? -Infinity) : -Infinity,
+						),
+						expected ? sampledAt : now,
+					),
+				];
+			}),
 		) as PoolCaptureCoverage['streams'];
 		return { pool, ...(zvols.has(pool) && { has_zvols: true as const }), streams };
 	});

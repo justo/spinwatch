@@ -129,13 +129,13 @@ func TestHealthListsHookStates(t *testing.T) {
 	c.publish(ebpf.Report{Verdict: ebpf.VerdictPartial, Hooks: []ebpf.HookResult{
 		{Hook: ebpf.HookRead, Symbol: "zpl_iter_read", Required: true},
 		{Hook: ebpf.HookMmapWrite},
-	}, WriterState: ebpf.WriterOff}, ebpf.CheckPending, "", true)
+	}, WriterState: ebpf.WriterOff}, ebpf.CheckPending, "", time.Now())
 	hooks := c.Health(0).Hooks
 	if len(hooks) != 25 || hooks[0] != (HookHealth{Hook: "read", State: ebpf.HookAttached}) ||
 		hooks[10] != (HookHealth{Hook: "mmap_write", State: ebpf.HookMissing}) || hooks[16].State != ebpf.HookOff {
 		t.Errorf("hooks = %+v", hooks)
 	}
-	c.publish(ebpf.Report{Verdict: ebpf.VerdictOK, Hooks: []ebpf.HookResult{{Hook: ebpf.HookRead, Symbol: "zpl_iter_read"}}}, ebpf.CheckPending, "stopped", false)
+	c.publish(ebpf.Report{Verdict: ebpf.VerdictOK, Hooks: []ebpf.HookResult{{Hook: ebpf.HookRead, Symbol: "zpl_iter_read"}}}, ebpf.CheckPending, "stopped", time.Time{})
 	if hooks := c.Health(0).Hooks; len(hooks) != 25 || hooks[0].State != ebpf.HookOff {
 		t.Errorf("hooks after capture stopped = %+v", hooks)
 	}

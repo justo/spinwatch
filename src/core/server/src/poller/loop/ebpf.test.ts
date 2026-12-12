@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, openMemoryDb, registerDisk } from '../../db';
 import { importDatabase } from '../../db/maintenance';
-import { getCaptureCoverage } from '../../db/queries/captureCoverage';
+import { getCaptureCoverage, stampCaptureStatus } from '../../db/queries/captureCoverage';
 import { setRequestedTracing } from '../../db/queries/enhancedTracing';
 import { listAttributions, listWakeEvents } from '../../db/queries/events';
 import { EventStream } from '../../stream';
+import { stampProbeContact } from '../../db/queries/probeSensors';
 import type { Drive, IoCaptureRow, ProbeClient, ProbeInfo, TxgSyncStamp } from '../probe-client';
 import { startPoller } from './index';
 import { LIKELY_WRITER_LOOKBACK_MS } from '../attribution/ebpf';
@@ -543,6 +544,27 @@ test('capture stopping drops a pending wake retry without querying the probe', a
 	} finally {
 		await fixture.poller.stop();
 		fixture.db.close();
+	}
+});
+
+test('core startup discards the cached capture status while waiting for the new probe sample', async () => {
+	const db = openMemoryDb();
+	const now = Math.floor(Date.now() / 1_000);
+	stampProbeContact(db, now - 1, undefined);
+	stampCaptureStatus(db, { capture: { state: 'active', since_ms: (now - 600) * 1000 } }, now - 1);
+	const probe = {
+		health: async (signal: AbortSignal) => {
+			if (!signal.aborted)
+				await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+		},
+		describe: () => 'replay',
+	} as unknown as ProbeClient;
+	const poller = startPoller({ db, stream: new EventStream(), probe, log: silent });
+	try {
+		expect(getCaptureCoverage(db, now).status).toBeNull();
+	} finally {
+		await poller.stop();
+		db.close();
 	}
 });
 

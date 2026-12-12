@@ -934,6 +934,7 @@ insertWake(db, {
 // What the poll loop stamps from /info and each drain (#687): capture active with writer
 // tracing on, tank covered for the day bar a probe restart, backup for its two weeks bar
 // the stretch around its unattributed wake.
+db.run("UPDATE config SET updated_at = ? WHERE key = 'continuous_attribution_enabled'", [now - 15 * DAY]);
 stampCaptureStatus(
 	db,
 	{
@@ -942,9 +943,8 @@ stampCaptureStatus(
 	},
 	now,
 );
-recordCaptureDrain(db, ['tank'], now - 25 * H, now, [
-	{ from_ms: hoursAgo(15.5) * 1000, to_ms: hoursAgo(15.2) * 1000, pool: 'tank' },
-]);
+recordCaptureDrain(db, ['tank'], now - 25 * H, hoursAgo(15.5), []);
+recordCaptureDrain(db, ['tank'], hoursAgo(15.2), now, []);
 recordCaptureDrain(db, ['backup'], now - 15 * DAY, now, [
 	{ from_ms: (now - 3 * H - 120) * 1000, to_ms: (now - 3 * H + 60) * 1000, pool: 'backup' },
 ]);
