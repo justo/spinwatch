@@ -211,6 +211,10 @@ func TestParseScanState_Captured(t *testing.T) {
 		"status-rebuild-finished.txt":            nil,
 		"status-degraded.txt":                    nil,
 		"status-online-spare-still-attached.txt": nil,
+		"status-LP-t-pool2.txt":                  nil,
+		"status-trim-active.txt":                 {Trim},
+		"status-trim-suspended.txt":              nil,
+		"status-trim-completed.txt":              nil,
 		// `resilver (mirror-0) in progress` — OpenZFS 2.3 prints no "rebuild in
 		// progress" line, so matching only that read a rebuild as a healing
 		// resilver and left the Rebuild kind unreachable.
