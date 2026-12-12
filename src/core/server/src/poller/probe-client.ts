@@ -1,4 +1,4 @@
-import type { CaptureDrainSummary, CaptureHookState, EnhancedTracingEffective } from '@spinwatch/shared';
+import type { CaptureDrainSummary, CaptureHookState, CaptureState, EnhancedTracingEffective } from '@spinwatch/shared';
 // HTTP client for the spinwatch-probe.
 //
 // Two transports are supported:
@@ -247,8 +247,8 @@ export type ProbeDatasetAttachments = {
 // discloses nothing but "the process is up".
 export type ProbeInfo = {
 	capture?: {
-		backend: 'ebpf' | 'fanotify';
-		available?: boolean;
+		state: CaptureState;
+		since_ms?: number;
 		txg_writers?: boolean;
 		reason?: string;
 		verdict?: 'ok' | 'partial' | 'failed';
@@ -339,7 +339,7 @@ export type IoCaptureResult = {
 };
 
 export type IoHealth = {
-	backend: 'ebpf' | 'fanotify';
+	state: CaptureState;
 	reason?: string;
 	hooks: { hook: string; state: CaptureHookState }[];
 	summaries: CaptureDrainSummary[];

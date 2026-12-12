@@ -12,6 +12,7 @@
 // that's why there is no wake-count rule here (#131).
 
 import type { AlertRule } from '../types';
+import { captureUnavailableRule } from './captureUnavailable';
 import { attributionFailingRule } from './attributionFailing';
 import { driveNeverSleepsRule } from './driveNeverSleeps';
 import { driveVanishedRule } from './driveVanished';
@@ -31,6 +32,7 @@ import { timerResetRule } from './timerReset';
 export const rules: AlertRule[] = [
 	probeUnreachableRule,
 	probeIncompatibleRule,
+	captureUnavailableRule,
 	probeSensorStoppedRule,
 	attributionFailingRule,
 	driveVanishedRule,

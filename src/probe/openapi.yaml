@@ -144,181 +144,6 @@ paths:
                   - $ref: "#/components/schemas/UnmetDependencies"
                   - $ref: "#/components/schemas/DiscoveryPending"
 
-  /events/query:
-    get:
-      operationId: queryEvents
-      summary: Query the event buffer around a wake time
-      description: |
-        Returns filesystem read and write events captured by fanotify within a
-        sliding window centred on `woken_at`. Only events whose paths fall under one of
-        the provided `paths` prefixes are returned. With no `paths` the answer is
-        always empty: a wake query names what it is attributing, so an
-        unfiltered one is a caller bug. /events/drain is the opposite and returns
-        everything when `paths` is omitted.
-      parameters:
-        - name: woken_at
-          in: query
-          required: true
-          description: Unix timestamp (seconds) of the wake event to query around.
-          schema:
-            type: integer
-            format: int64
-          example: 1714900000
-        - name: window_seconds
-          in: query
-          required: false
-          description: |
-            Half-width of the query window in seconds. Defaults to 30,
-            maximum 300. Events within ±window_seconds of `woken_at` are
-            returned.
-          schema:
-            type: integer
-            default: 30
-            minimum: 1
-            maximum: 300
-          example: 60
-        - name: paths
-          in: query
-          required: false
-          description: |
-            Path prefixes to filter by. Repeat the parameter for multiple
-            prefixes. Events whose path equals a prefix or starts with
-            `{prefix}/` are included. Omit to return all events in the window.
-          style: form
-          explode: true
-          schema:
-            type: array
-            items:
-              type: string
-          example:
-            - /mnt/tank/shared
-            - /mnt/tank/data
-      responses:
-        "200":
-          description: Array of matching events (may be empty)
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/Event"
-              example:
-                - process: jellyfin
-                  pid: 4821
-                  container_id: a3f2b1c
-                  container_name: jellyfin
-                  path: /mnt/tank/shared/projects/file.dat
-                  op: read
-                  at: "2024-05-05T03:14:02.123Z"
-        "400":
-          description: Missing or invalid query parameters
-          content:
-            text/plain:
-              schema:
-                type: string
-              examples:
-                missing_woken_at:
-                  value: "invalid woken_at"
-                invalid_window:
-                  value: "invalid window_seconds"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          description: One or more requested paths are outside the watch list
-          content:
-            text/plain:
-              schema:
-                type: string
-              example: "path not in watch list"
-        "503":
-          description: |
-            The probe is in diagnostic mode (a failed host check, or no pool
-            members), or has not read pool membership from middlewared yet.
-            Deliberately not an empty 200: an empty result is indistinguishable
-            from a NAS whose drives are all asleep and behaving. See GET
-            /diagnostics, and `discovery` on GET /info.
-          content:
-            application/json:
-              schema:
-                oneOf:
-                  - $ref: "#/components/schemas/UnmetDependencies"
-                  - $ref: "#/components/schemas/DiscoveryPending"
-
-  /events/drain:
-    get:
-      operationId: drainEvents
-      summary: Drain new events since a sequence cursor
-      description: |
-        Returns filesystem events with `seq` greater than `since_seq`, ordered
-        oldest-first, for wake-independent continuous attribution. Unlike
-        `/events/query` this is decoupled from any wake time: the caller advances
-        the returned `next_seq` cursor on each call so every event is read exactly
-        once with no window-boundary gaps or double-counts. The same `paths`
-        watch-list guard applies. `dropped` is the lifetime buffer-overflow count;
-        a rising value means draining is not keeping up with capture.
-      parameters:
-        - name: since_seq
-          in: query
-          required: false
-          description: |
-            Return events with seq strictly greater than this. Omit or pass 0 on
-            the first call; thereafter pass the previous response's `next_seq`.
-          schema:
-            type: integer
-            format: int64
-            default: 0
-          example: 10423
-        - name: paths
-          in: query
-          required: false
-          description: |
-            Path prefixes to filter by. Repeat the parameter for multiple
-            prefixes. Omit to return all events.
-          style: form
-          explode: true
-          schema:
-            type: array
-            items:
-              type: string
-          example:
-            - /mnt/tank/shared
-      responses:
-        "200":
-          description: Events since the cursor plus the next cursor
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/DrainResponse"
-        "400":
-          description: Invalid since_seq
-          content:
-            text/plain:
-              schema:
-                type: string
-              example: "invalid since_seq"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          description: One or more requested paths are outside the watch list
-          content:
-            text/plain:
-              schema:
-                type: string
-              example: "path not in watch list"
-        "503":
-          description: |
-            The probe is in diagnostic mode (a failed host check, or no pool
-            members), or has not read pool membership from middlewared yet.
-            Deliberately not an empty 200: an empty result is indistinguishable
-            from a NAS whose drives are all asleep and behaving. See GET
-            /diagnostics, and `discovery` on GET /info.
-          content:
-            application/json:
-              schema:
-                oneOf:
-                  - $ref: "#/components/schemas/UnmetDependencies"
-                  - $ref: "#/components/schemas/DiscoveryPending"
-
   /io/query:
     get:
       operationId: queryIOCapture
@@ -381,8 +206,7 @@ paths:
       summary: eBPF drain summaries for the Debug page
       description: >-
         One summary per collector drain (about one a second), kept for the last ~10 minutes.
-        Ungated: in diagnostic mode nothing captures, and the response says eBPF is off and why.
-        backend is fanotify whenever eBPF is not capturing, whether or not fanotify runs.
+        Ungated: in diagnostic mode nothing captures, and the response says capture is unavailable and why.
       parameters:
         - name: since
           in: query
@@ -392,7 +216,7 @@ paths:
           schema: { type: integer, minimum: 0, maximum: 9007199254740991, default: 0 }
       responses:
         "200":
-          description: Capture backend, hook states and drain summaries.
+          description: Capture state, hook states and drain summaries.
           content:
             application/json:
               schema:
@@ -410,7 +234,7 @@ paths:
         Returns ZFS maintenance activity samples (scrub, resilver, trim) that the
         ZFS sensor observed within ±window_seconds of woken_at. These tasks spin
         drives up without any userspace file event, so they explain wakes that
-        /events/query cannot.
+        file activity cannot.
       parameters:
         - name: woken_at
           in: query
@@ -870,9 +694,8 @@ paths:
 
         This is the only route exempt from API-key auth, so it is also the only
         route reachable without credentials over TCP when the debug port is open.
-        What it discloses is exactly "the process is up": watch paths, mount
-        table, device names and the preflight verdict are on GET /info, and the
-        buffer counters are on GET /metrics.
+        What it discloses is exactly "the process is up": device names, capture
+        state and the preflight verdict are on GET /info.
       responses:
         "200":
           description: The probe is up. Empty body.
@@ -880,15 +703,14 @@ paths:
   /info:
     get:
       operationId: getInfo
-      summary: Bootstrap handshake — watch paths, mount table, compat verdict
+      summary: Bootstrap handshake — monitored devices, capture state, compat verdict
       description: |
-        What the web service needs to start attributing: the paths fanotify is
-        watching, the mountpoint → dataset table used to map event paths onto
-        ZFS datasets, the monitored block devices, and the startup preflight
-        verdict.
+        What the web service needs to start attributing: the monitored block
+        devices, the eBPF capture state, placement facts, and the startup
+        preflight verdict.
 
-        Authenticated, unlike /health — watch paths and the mount table are host
-        filesystem paths and ZFS dataset names.
+        Authenticated, unlike /health — placement carries host filesystem paths
+        and ZFS dataset names.
 
         Served even in diagnostic mode. The web poll loop stamps its
         `probe_last_contact` from this route (it cannot stamp from /drives,
@@ -902,39 +724,16 @@ paths:
               schema:
                 $ref: "#/components/schemas/Info"
               example:
-                watch_paths:
-                  - /mnt/tank
-                  - /mnt/data
-                mount_table:
-                  /mnt/tank: tank
                 monitored_devices:
                   - /dev/sda
                   - /dev/sdb
+                capture:
+                  state: active
+                  since_ms: 1765500000000
+                  verdict: ok
                 compat:
                   ok: true
                   warn: false
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-
-  /metrics:
-    get:
-      operationId: getMetrics
-      summary: Event-buffer counters
-      description: |
-        Diagnostics counters for the sliding event window, as JSON. Served even
-        in diagnostic mode — a probe that failed preflight has an empty buffer,
-        and saying so is more useful than a 503.
-      responses:
-        "200":
-          description: Buffer counters
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Metrics"
-              example:
-                event_buffer_size: 42
-                event_buffer_capacity: 10000
-                dropped_events: 0
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -1733,10 +1532,10 @@ components:
 
     IOHealth:
       type: object
-      required: [backend, hooks, summaries, next_seq]
+      required: [state, hooks, summaries, next_seq]
       properties:
-        backend: { type: string, enum: [ebpf, fanotify] }
-        reason: { type: string, description: Why capture is on fanotify, or which coverage a partial attach lacks. }
+        state: { $ref: "#/components/schemas/CaptureState" }
+        reason: { type: string, description: Why capture is not active, or which coverage a partial attach lacks. }
         hooks:
           type: array
           items:
@@ -1887,13 +1686,23 @@ components:
             cmdline: { type: string, description: Captured exec arguments with secrets masked. }
             kernel_thread: { type: boolean }
 
+    CaptureState:
+      type: string
+      enum: [starting, active, unavailable]
+      description: >-
+        starting while waiting for pool discovery or the eBPF attach; active while eBPF
+        captures; unavailable when it could not attach or stopped, until the probe restarts.
+
     CaptureStatus:
       type: object
-      required: [backend, available]
+      required: [state, since_ms]
       properties:
-        backend: { type: string, enum: [ebpf, fanotify] }
-        available: { type: boolean, description: Whether eBPF capture is active. }
-        reason: { type: string, description: Why eBPF fell back or which coverage is partial. }
+        state: { $ref: "#/components/schemas/CaptureState" }
+        since_ms:
+          type: integer
+          format: int64
+          description: When state last changed, in Unix milliseconds.
+        reason: { type: string, description: Why capture is not active, or which coverage is partial. }
         verdict: { type: string, enum: [ok, partial, failed], description: The eBPF attach verdict. }
         missing_hooks:
           type: array
@@ -2111,100 +1920,6 @@ components:
             SpinWatch cannot see zvol I/O (#677). Absent when that directory
             could not be read.
           example: false
-
-    Event:
-      type: object
-      required:
-        - process
-        - pid
-        - path
-        - op
-        - at
-      properties:
-        seq:
-          type: integer
-          format: int64
-          description: |
-            Monotonic per-event sequence number assigned by the buffer. Used as
-            the drain cursor; 0 if the event was never buffered.
-          example: 10424
-        process:
-          type: string
-          description: Name of the process that triggered the event.
-          example: jellyfin
-        pid:
-          type: integer
-          description: PID of the process at the time of the event.
-          example: 4821
-        container_id:
-          type: string
-          description: Docker container ID, omitted for host processes.
-          example: a3f2b1c
-        container_name:
-          type: string
-          description: Docker container name, omitted for host processes.
-          example: jellyfin
-        path:
-          type: string
-          description: Absolute path of the file that was accessed.
-          example: /mnt/tank/shared/projects/file.dat
-        op:
-          type: string
-          enum: [read, write]
-          description: Whether the file was read or written.
-          example: read
-        at:
-          type: string
-          format: date-time
-          description: RFC 3339 timestamp of the event.
-          example: "2024-05-05T03:14:02.123Z"
-        command_line:
-          type: string
-          description: Full argv of the process, space-joined (best-effort).
-          example: python /app/worker.py --once
-        parent_pid:
-          type: integer
-          description: Parent PID (best-effort).
-          example: 1000
-        parent_process:
-          type: string
-          description: Parent process name (best-effort).
-          example: sonarr
-        user_id:
-          type: integer
-          description: Real UID of the process (best-effort; omitted if unreadable).
-          example: 3000
-        cgroup_path:
-          type: string
-          description: Raw cgroup path of the process (best-effort).
-          example: /system.slice/docker-abc123.scope
-        runtime:
-          type: string
-          description: Detected container runtime (docker, podman, containerd, kubernetes, lxc, systemd).
-          example: docker
-
-    DrainResponse:
-      type: object
-      required:
-        - events
-        - next_seq
-        - dropped
-      properties:
-        events:
-          type: array
-          items:
-            $ref: "#/components/schemas/Event"
-          description: Events with seq greater than the requested since_seq, oldest-first.
-        next_seq:
-          type: integer
-          format: int64
-          description: Cursor to pass as since_seq on the next call.
-          example: 10560
-        dropped:
-          type: integer
-          format: int64
-          description: Lifetime count of events evicted by buffer overflow.
-          example: 0
 
     ZFSSnapshotBatch:
       type: object
@@ -2450,24 +2165,8 @@ components:
     Info:
       type: object
       required:
-        - watch_paths
         - monitored_devices
       properties:
-        watch_paths:
-          type: array
-          items:
-            type: string
-          description: Filesystem paths currently watched by fanotify.
-          example:
-            - /mnt/tank
-        mount_table:
-          type: object
-          additionalProperties:
-            type: string
-          description: Live mountpoint → ZFS dataset table; web maps event paths to datasets.
-          example:
-            /mnt/tank: tank
-            /mnt/tank/shared: tank/shared
         monitored_devices:
           type: array
           items:
@@ -2524,46 +2223,6 @@ components:
                   description: TrueNAS middleware methods the probe has observed to work.
                   type: array
                   items: { type: string }
-        pool_access:
-          type: array
-          description: |
-            Per pool, the host datasets not mounted into the container (#249).
-            mount_table is the host's view and watch_paths the reachable part
-            of it. Absent when the probe cannot compare the two.
-          items:
-            type: object
-            required: [pool, status, unwatched]
-            properties:
-              pool:
-                type: string
-              status:
-                type: string
-                enum: [watched, partial, not_added, unavailable]
-                description: |
-                  `not_added` — none of the pool reached the container.
-                  `partial` — some did; the rest are usually datasets created
-                  since the app started. `unavailable` — nothing in it can be
-                  granted (the boot pool).
-              unwatched:
-                type: array
-                items:
-                  type: object
-                  required: [dataset, mountpoint, grantable]
-                  properties:
-                    dataset:
-                      type: string
-                    mountpoint:
-                      type: string
-                    grantable:
-                      type: boolean
-                      description: False where the catalog refuses the mount (outside /mnt, or /mnt/.ix-apps).
-          example:
-            - pool: tank
-              status: partial
-              unwatched:
-                - dataset: tank/new
-                  mountpoint: /mnt/tank/new
-                  grantable: true
         discovery:
           type: object
           description: |
@@ -2639,29 +2298,6 @@ components:
                 True when some check is degraded but non-fatal. Signals that a
                 passing verdict is still worth fetching in full.
               example: false
-
-    Metrics:
-      type: object
-      required:
-        - event_buffer_size
-        - event_buffer_capacity
-        - dropped_events
-      properties:
-        event_buffer_size:
-          type: integer
-          description: Number of events currently in the circular buffer.
-          example: 42
-        event_buffer_capacity:
-          type: integer
-          description: Maximum capacity of the circular buffer.
-          example: 10000
-        dropped_events:
-          type: integer
-          format: int64
-          description: |
-            Lifetime count of events evicted by buffer overflow. Rises only when
-            capture outpaces draining; a correctness signal under continuous draining.
-          example: 0
 
     CompatCheck:
       type: object

@@ -1,3 +1,4 @@
+import type { CaptureState } from './captureCoverage';
 import type { EnhancedTracingEffective } from './enhancedTracing';
 
 export type CaptureHookState = 'attached' | 'missing' | 'off';
@@ -28,7 +29,7 @@ export type CaptureFeedConsumer = {
 // One SSE `health` event from /api/debug/capture. `reset` replaces the history the page holds.
 export type CaptureHealthEvent = {
 	reset: boolean;
-	state: 'ebpf' | 'fanotify' | 'unreachable';
+	state: CaptureState | 'unreachable';
 	reason: string | null;
 	hooks: { hook: string; state: CaptureHookState }[];
 	summaries: CaptureDrainSummary[];

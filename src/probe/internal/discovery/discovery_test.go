@@ -29,20 +29,19 @@ func awaitDiscovered(src *Source, timeout time.Duration) bool {
 	}
 }
 
-func newTestSource(t *testing.T, disks func(context.Context) ([]platform.Disk, error), onChange func()) *Source {
+func newTestSource(t *testing.T, disks func(context.Context) ([]platform.Disk, error)) *Source {
 	t.Helper()
 	return New(Options{
-		Disks:    disks,
-		Aliases:  func() (map[string]string, error) { return map[string]string{}, nil },
-		OnChange: onChange,
-		Log:      testLog(),
+		Disks:   disks,
+		Aliases: func() (map[string]string, error) { return map[string]string{}, nil },
+		Log:     testLog(),
 	})
 }
 
 func TestRefresh_PublishesMembership(t *testing.T) {
 	src := newTestSource(t, func(context.Context) ([]platform.Disk, error) {
 		return []platform.Disk{disk("sda", "pool1"), disk("sdb", "pool1"), disk("sdk", "")}, nil
-	}, nil)
+	})
 
 	if err := src.Refresh(context.Background()); err != nil {
 		t.Fatalf("Refresh: %v", err)
@@ -66,7 +65,7 @@ func TestRefresh_PublishesIdentity(t *testing.T) {
 		member := disk("sda", "pool1")
 		member.Serial, member.Model = "SERIAL123", "MODEL_X"
 		return []platform.Disk{member, disk("sdb", "pool1")}, nil
-	}, nil)
+	})
 	if err := src.Refresh(context.Background()); err != nil {
 		t.Fatalf("Refresh: %v", err)
 	}
@@ -87,7 +86,7 @@ func TestRefresh_FailureKeepsLastKnownGood(t *testing.T) {
 			return nil, errors.New("middlewared unreachable")
 		}
 		return []platform.Disk{disk("sda", "pool1")}, nil
-	}, nil)
+	})
 
 	if err := src.Refresh(context.Background()); err != nil {
 		t.Fatalf("first Refresh: %v", err)
@@ -111,7 +110,7 @@ func TestRefresh_FailureKeepsLastKnownGood(t *testing.T) {
 func TestRefresh_FirstFailureIsStaleAndEmpty(t *testing.T) {
 	src := newTestSource(t, func(context.Context) ([]platform.Disk, error) {
 		return nil, errors.New("not configured")
-	}, nil)
+	})
 
 	if err := src.Refresh(context.Background()); err == nil {
 		t.Fatal("want an error")
@@ -128,36 +127,20 @@ func TestRefresh_FirstFailureIsStaleAndEmpty(t *testing.T) {
 }
 
 // The whole point of the ticket: a member that appears mid-run is picked up
-// without a restart, and tells the watch-path layer to re-derive.
-func TestRefresh_NewMemberFiresOnChange(t *testing.T) {
+// without a restart.
+func TestRefresh_PicksUpANewMember(t *testing.T) {
 	current := []platform.Disk{disk("sda", "pool1")}
-	changes := 0
 	src := newTestSource(t, func(context.Context) ([]platform.Disk, error) {
 		return current, nil
-	}, func() { changes++ })
+	})
 
 	ctx := context.Background()
 	if err := src.Refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if changes != 1 {
-		t.Fatalf("changes = %d after the first refresh, want 1", changes)
-	}
-
-	// Same topology: no change, no re-derivation.
-	if err := src.Refresh(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if changes != 1 {
-		t.Errorf("changes = %d, want the unchanged refresh to be silent", changes)
-	}
-
 	current = append(current, disk("sdb", "pool1"))
 	if err := src.Refresh(ctx); err != nil {
 		t.Fatal(err)
-	}
-	if changes != 2 {
-		t.Errorf("changes = %d, want the replacement drive to fire one", changes)
 	}
 	if _, found := src.Pools()["/dev/sdb"]; !found {
 		t.Error("the new member is missing from the layout")
@@ -167,7 +150,7 @@ func TestRefresh_NewMemberFiresOnChange(t *testing.T) {
 func TestDiscovered_ClosesOnFirstSuccess(t *testing.T) {
 	src := newTestSource(t, func(context.Context) ([]platform.Disk, error) {
 		return []platform.Disk{disk("sda", "pool1")}, nil
-	}, nil)
+	})
 
 	go func() { _ = src.Refresh(context.Background()) }()
 	if !awaitDiscovered(src, 2*time.Second) {
@@ -185,7 +168,7 @@ func TestRefresh_ExtraIgnoredKeepsLastKnownGood(t *testing.T) {
 			return []platform.Disk{{DevName: "sda", ZFSGuid: &guid}}, nil
 		}
 		return []platform.Disk{disk("sda", "pool1")}, nil
-	}, nil)
+	})
 
 	if err := src.Refresh(context.Background()); err != nil {
 		t.Fatalf("first Refresh: %v", err)

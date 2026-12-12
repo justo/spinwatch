@@ -88,7 +88,7 @@ import { attachSmbSample, sampleSmbSessions } from './smb-sessions';
 import { poolKeyOf, sleep, unixSeconds, waitForProbe, wakeStreamPayload } from './util';
 
 // The one place that reads whether the probe's eBPF capture is running.
-export const captureActive = (info: ProbeInfo): boolean => info.capture?.available === true;
+export const captureActive = (info: ProbeInfo): boolean => info.capture?.state === 'active';
 
 const CAPTURE_UNAVAILABLE: CaptureAttribution = { attrs: [], status: 'unavailable', retry: false };
 

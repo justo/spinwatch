@@ -1,6 +1,7 @@
 import type { CaptureDrainSummary, CaptureHookState } from '@spinwatch/shared';
 import { Card } from '../ui/Card';
 import { Badge } from '../ui/Badge';
+import { UNAVAILABLE_NOTE } from '../CaptureCoverageList';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import type { CaptureConnection, CaptureHealth } from '../../hooks/useCaptureHealth';
 import {
@@ -80,16 +81,20 @@ function statusBadge(
 	if (health.state === 'unreachable') {
 		return { tone: 'alert', label: 'Probe unreachable', note: health.reason };
 	}
-	if (health.state === 'fanotify') {
+	if (health.state === 'starting') return { tone: 'neutral', label: 'Starting', note: health.reason };
+	if (health.state === 'unavailable') {
 		const held = health.summaries.length > 0 ? ' The drains below are from before capture stopped.' : '';
 		return {
-			tone: 'warn',
-			label: 'eBPF off',
-			note: `eBPF capture is not running${health.reason ? ` (${health.reason})` : ''}.${held}`,
+			tone: 'alert',
+			label: 'Unavailable',
+			note: `eBPF capture is unavailable${health.reason ? `: ${health.reason}` : ''}. ${UNAVAILABLE_NOTE}${held}`,
 		};
 	}
 	if (connection === 'connecting') return { tone: 'warn', label: 'Reconnecting', note: null };
-	return { tone: 'ok', label: 'eBPF live', note: health.reason };
+	if (health.hooks.some(h => h.state === 'missing')) {
+		return { tone: 'warn', label: 'eBPF · limited hooks', note: health.reason };
+	}
+	return { tone: 'ok', label: 'eBPF', note: health.reason };
 }
 
 export function CaptureHealthPanel({
@@ -103,7 +108,7 @@ export function CaptureHealthPanel({
 	const status = statusBadge(health, connection);
 	const summaries = health?.summaries ?? [];
 	const last = summaries.at(-1);
-	const live = health?.state === 'ebpf';
+	const live = health?.state === 'active';
 	return (
 		<section className="sw-ebpf" aria-label="eBPF capture health">
 			<div className="sw-ebpf__status">

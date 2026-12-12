@@ -55,8 +55,8 @@ func TestCollectorScopesFiltersAndFallsBackOnDrainError(t *testing.T) {
 	base := time.UnixMilli(10000)
 	clock := base
 	hdd := map[string]Rotation{"tank": Rotational, "pool2": Rotational, "ssd": SolidState}
-	var active []bool
-	c := New(Config{Requested: true, OnActive: func(on bool) { active = append(active, on) }})
+	var states []string
+	c := New(Config{})
 	c.now = func() time.Time { return clock }
 	c.cfg.Topology = func() (map[string]Rotation, bool) {
 		if clock.After(base) {
@@ -76,6 +76,7 @@ func TestCollectorScopesFiltersAndFallsBackOnDrainError(t *testing.T) {
 		return mounts, nil
 	}
 	fake := &fakeKernel{drain: func() ebpf.Snapshot {
+		states = append(states, c.Status().State)
 		clock = clock.Add(time.Second)
 		snap := testSnapshot(clock)
 		switch clock.Sub(base) {
@@ -106,8 +107,8 @@ func TestCollectorScopesFiltersAndFallsBackOnDrainError(t *testing.T) {
 	}
 	c.run(context.Background(), ticks)
 
-	if !fake.closed || !reflect.DeepEqual(active, []bool{true, false}) {
-		t.Fatalf("closed = %v, activation changes = %v", fake.closed, active)
+	if want := []string{StateStarting, StateActive, StateActive, StateActive}; !fake.closed || !reflect.DeepEqual(states, want) {
+		t.Fatalf("closed = %v, states seen while draining = %v, want %v", fake.closed, states, want)
 	}
 	if want := [][]string{{"pool2", "tank"}, {"tank"}}; !reflect.DeepEqual(fake.poolSets, want) {
 		t.Errorf("installed pools = %v, want %v", fake.poolSets, want)
@@ -117,7 +118,7 @@ func TestCollectorScopesFiltersAndFallsBackOnDrainError(t *testing.T) {
 		t.Errorf("installed datasets = %v, want %v", fake.datasetSets, want)
 	}
 	status := c.Status()
-	if status.Backend != "fanotify" || status.Available || status.DevCheck != ebpf.CheckConfirmed || !strings.Contains(status.Reason, "map read failed") {
+	if status.State != StateUnavailable || status.SinceMS != clock.UnixMilli() || status.DevCheck != ebpf.CheckConfirmed || !strings.Contains(status.Reason, "map read failed") {
 		t.Fatalf("status after drain failed = %+v", status)
 	}
 	feed := c.Drain(0)
@@ -173,7 +174,7 @@ func TestSnapshotLossMapsDropsAndNonfatalErrors(t *testing.T) {
 }
 
 func TestCollectorOpenFailureHasNoCoverage(t *testing.T) {
-	c := New(Config{Requested: true, Topology: func() (map[string]Rotation, bool) {
+	c := New(Config{Topology: func() (map[string]Rotation, bool) {
 		return map[string]Rotation{"tank": Rotational}, true
 	}})
 	c.open = func(cfg ebpf.Config) (kernelCapture, error) {
@@ -185,7 +186,7 @@ func TestCollectorOpenFailureHasNoCoverage(t *testing.T) {
 	c.ExcludePools(nil)
 	c.Run(context.Background())
 	status := c.Status()
-	if status.Backend != "fanotify" || status.Available || status.Reason != "attach failed" || status.Verdict != ebpf.VerdictFailed {
+	if status.State != StateUnavailable || status.Reason != "attach failed" || status.Verdict != ebpf.VerdictFailed {
 		t.Fatalf("failed attach status = %+v", status)
 	}
 	if feed := c.Query(0, 20000); feed.FromMS != 0 || feed.ThroughMS != 0 || len(feed.Rows) != 0 {
@@ -219,7 +220,6 @@ func TestCollectorMarksUnknownRotationAsGapAndClosesOnShutdown(t *testing.T) {
 	base := time.UnixMilli(10000)
 	clock := base
 	c := New(Config{
-		Requested: true,
 		Topology: func() (map[string]Rotation, bool) {
 			return map[string]Rotation{"tank": Rotational, "pool2": UnknownRotation}, true
 		},
@@ -239,7 +239,7 @@ func TestCollectorMarksUnknownRotationAsGapAndClosesOnShutdown(t *testing.T) {
 	ticks <- base.Add(time.Second)
 	c.run(ctx, ticks)
 
-	if !kernel.closed || c.Status().Backend != "fanotify" {
+	if !kernel.closed || c.Status().State != StateUnavailable {
 		t.Fatalf("shutdown did not close capture: closed=%v status=%+v", kernel.closed, c.Status())
 	}
 	if !reflect.DeepEqual(kernel.poolSets, [][]string{{"tank"}}) {
@@ -261,8 +261,7 @@ func TestRuntimeWriterCoveragePreservesBaselineAndFinalRows(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New(Config{
-		Requested: true,
-		Topology:  func() (map[string]Rotation, bool) { return map[string]Rotation{"tank": Rotational}, true },
+		Topology: func() (map[string]Rotation, bool) { return map[string]Rotation{"tank": Rotational}, true },
 	})
 	c.ExcludePools(nil)
 	c.now = func() time.Time { return clock }
@@ -346,7 +345,7 @@ func TestFeedPublishesWriterWatermarkOnlyWhileWritersRun(t *testing.T) {
 	clock := base
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	c := New(Config{Requested: true, Topology: func() (map[string]Rotation, bool) {
+	c := New(Config{Topology: func() (map[string]Rotation, bool) {
 		return map[string]Rotation{"tank": Rotational}, true
 	}})
 	c.ExcludePools(nil)

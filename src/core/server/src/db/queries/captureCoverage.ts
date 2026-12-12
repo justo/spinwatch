@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import {
 	CAPTURE_COVERAGE_STREAMS,
+	CAPTURE_STATES,
 	CAPTURE_VERDICTS,
 	type CaptureCoverage,
 	type CaptureCoverageStream,
@@ -23,16 +24,19 @@ export const COVERAGE_WINDOW_SECONDS = 86_400;
 
 const known = <T extends string>(values: readonly T[], value: unknown): T | undefined => values.find(v => v === value);
 
-function captureStatus(info: Pick<ProbeInfo, 'capture' | 'enhanced_tracing'>): CaptureStatus | null {
+function captureStatus(info: Pick<ProbeInfo, 'capture' | 'enhanced_tracing'>, sampledAt: number): CaptureStatus | null {
 	const capture = info.capture;
 	if (!capture) return null;
 	const reason = typeof capture.reason === 'string' && capture.reason !== '' ? capture.reason : undefined;
 	const verdict = known(CAPTURE_VERDICTS, capture.verdict);
 	const writerTracing = known(WRITER_TRACING_STATES, info.enhanced_tracing?.state);
 	const sinceMs = info.enhanced_tracing?.since_ms;
+	const stateSince = typeof capture.since_ms === 'number' ? Math.floor(capture.since_ms / 1000) : undefined;
 	const writerSince = writerTracing === 'on' && typeof sinceMs === 'number' ? Math.floor(sinceMs / 1000) : undefined;
 	return {
-		backend: capture.backend === 'ebpf' ? 'ebpf' : 'fanotify',
+		state: known(CAPTURE_STATES, capture.state) ?? 'unavailable',
+		...(stateSince !== undefined && { state_since: stateSince }),
+		sampled_at: sampledAt,
 		...(verdict && { verdict }),
 		...(reason && { reason }),
 		missing_hooks: Array.isArray(capture.missing_hooks)
@@ -43,8 +47,12 @@ function captureStatus(info: Pick<ProbeInfo, 'capture' | 'enhanced_tracing'>): C
 	};
 }
 
-export function stampCaptureStatus(db: Database, info: Pick<ProbeInfo, 'capture' | 'enhanced_tracing'>): void {
-	const status = captureStatus(info);
+export function stampCaptureStatus(
+	db: Database,
+	info: Pick<ProbeInfo, 'capture' | 'enhanced_tracing'>,
+	sampledAt = Math.floor(Date.now() / 1000),
+): void {
+	const status = captureStatus(info, sampledAt);
 	if (status) upsertConfig(db, { [CAPTURE_STATUS_KEY]: JSON.stringify(status) });
 	else deleteConfig(db, CAPTURE_STATUS_KEY);
 }
@@ -60,7 +68,7 @@ export function readCaptureStatus(config: Record<string, string | undefined>, no
 }
 
 // Covered now: the stream's last span reached within a few drains of now. Uncovered time grows to now
-// only while the stream is expected; after a fallback or with writer tracing off it stops at the last span.
+// only while the stream is expected; once capture stops or with writer tracing off it stops at the last span.
 function streamCoverage(
 	spans: { from: number; to: number }[],
 	now: number,
@@ -79,7 +87,7 @@ function streamCoverage(
 }
 
 function expectedStream(stream: CaptureCoverageStream, status: CaptureStatus | null): boolean {
-	if (status?.backend !== 'ebpf') return false;
+	if (status?.state !== 'active') return false;
 	return stream !== 'writers' || status.writer_tracing === 'on';
 }
 

@@ -2,12 +2,12 @@
 
 This package loads SpinWatch's eBPF programs, attaches them to ZFS and the
 scheduler, checks that they read what they claim to, and drains what they
-counted about once a second. Why the project is moving off fanotify, the rig
-evidence, and the phases are in
+counted about once a second. It is the probe's only activity capture. Why the
+project chose eBPF, the rig evidence, and the phases are in
 [the design page](../../../../docs/2026-12-07-ebpf-capture.md). This file
 explains how the code works.
 
-The package is opt-in. Nothing in the probe calls `Open` yet.
+`internal/iocapture` is the one caller of `Open`.
 
 ## eBPF in ten lines
 
@@ -83,7 +83,7 @@ credentials, judging self-tests, and choosing whether to use eBPF at all.
 
 ```go
 c, err := ebpf.Open(ebpf.Config{Log: log})
-if err != nil { // *OpenError: its Report says why; stay on fanotify
+if err != nil { // *OpenError: its Report says why; capture is unavailable
 	return err
 }
 defer c.Close()
@@ -92,7 +92,7 @@ c.SetWatchedPools(pools)
 var dev ebpf.DevCheck
 for range time.Tick(time.Second) { // one goroutine
 	snap := c.Drain() // also runs TxgCheck
-	if ok, why := ebpf.UseEBPF(c.Report(), dev.Observe(snap, zfsDevs)); !ok { /* fall back, log why */ }
+	if ok, why := ebpf.UseEBPF(c.Report(), dev.Observe(snap, zfsDevs)); !ok { /* stop, report why */ }
 	// serve snap's rows; Dropped and Errors mark gaps, never quiet
 }
 ```
@@ -395,9 +395,9 @@ Two checks need real traffic, so they run after `Open`:
   verified rows only, so a drain with an unverified row is reported as writer
   loss. A pool that is unwatched and watched again waits for a fresh sync.
 
-`UseEBPF(report, devCheck)` is the backend decision. It says no when `Open`
-failed or the dev check failed, and gives the reason. While fanotify still
-exists, it stays in use in that case.
+`UseEBPF(report, devCheck)` decides whether capture may run. It says no when
+`Open` failed or the dev check failed, and gives the reason; the collector then
+reports capture as unavailable until the probe restarts.
 
 ## Loss
 

@@ -247,7 +247,7 @@ type Verdict string
 const (
 	VerdictOK      Verdict = "ok"      // every core hook attached, self-test passed
 	VerdictPartial Verdict = "partial" // optional core hooks missing; see Report.Missing
-	VerdictFailed  Verdict = "failed"  // nothing is attached; stay on fanotify
+	VerdictFailed  Verdict = "failed"  // nothing is attached; capture is unavailable
 )
 
 // UnitStatus says whether an optional unit is counting, and why not.

@@ -1,10 +1,6 @@
 package attribution
 
-import (
-	"os"
-	"runtime"
-	"testing"
-)
+import "testing"
 
 // --- parseCgroupLine ---
 
@@ -161,64 +157,6 @@ func TestNewAttributor_WithResolver(t *testing.T) {
 	a := NewAttributor(r)
 	if a == nil {
 		t.Error("NewAttributor(resolver) returned nil")
-	}
-}
-
-// --- Attributor.Attribute ---
-
-func TestAttributor_Attribute_ZeroPID(t *testing.T) {
-	a := NewAttributor(nil)
-	got := a.Attribute(0)
-	if got.Name != "" || got.ContainerID != "" || got.ContainerName != "" {
-		t.Errorf("pid=0: expected zero ProcessAttribution, got %+v", got)
-	}
-}
-
-func TestAttributor_Attribute_NegativePID(t *testing.T) {
-	a := NewAttributor(nil)
-	for _, pid := range []int{-1, -100} {
-		got := a.Attribute(pid)
-		if got.Name != "" || got.ContainerID != "" || got.ContainerName != "" {
-			t.Errorf("pid=%d: expected zero ProcessAttribution, got %+v", pid, got)
-		}
-	}
-}
-
-func TestAttributor_Attribute_ValidPID_DoesNotPanic(t *testing.T) {
-	// On Linux, /proc/{pid}/comm exists and Name is populated.
-	// On non-Linux (macOS), /proc doesn't exist; all fields gracefully degrade to "".
-	// Either way, Attribute must not panic.
-	a := NewAttributor(nil)
-	got := a.Attribute(os.Getpid())
-	_ = got // result varies by OS; we only verify no panic
-}
-
-func TestAttributor_Attribute_CurrentProcess_OnLinux(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("process name attribution via /proc requires Linux")
-	}
-	a := NewAttributor(nil)
-	got := a.Attribute(os.Getpid())
-	if got.Name == "" {
-		t.Error("expected non-empty process name for current PID on Linux")
-	}
-}
-
-func TestAttributor_Attribute_ContainerNameResolved(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("container ID parsing requires /proc on Linux")
-	}
-	// For a non-container process, ContainerID should be empty and resolver not called.
-	called := false
-	r := &mockResolver{onResolve: func(id string) ContainerInfo {
-		called = true
-		return ContainerInfo{Name: "my-container"}
-	}}
-	a := NewAttributor(r)
-	a.Attribute(os.Getpid())
-	// A bare (non-container) process should not trigger the resolver.
-	if called {
-		t.Error("resolver should not be called for non-container process")
 	}
 }
 

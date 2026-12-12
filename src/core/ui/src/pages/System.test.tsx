@@ -30,7 +30,7 @@ function stubApi(
 	});
 	vi.spyOn(api, 'getProbeCompat').mockResolvedValue(compat);
 	vi.spyOn(api, 'getCaptureCoverage').mockResolvedValue({
-		status: { backend: 'ebpf', verdict: 'ok', missing_hooks: [], writer_tracing: 'off' },
+		status: { state: 'active', verdict: 'ok', missing_hooks: [], writer_tracing: 'off' },
 		recording: true,
 		window_seconds: 86_400,
 		pools: [],
@@ -222,7 +222,7 @@ test('shows a failed host read and retries it', async () => {
 });
 
 describe('System capture', () => {
-	test('shows the capture backend on its card', async () => {
+	test('shows the capture state on its card', async () => {
 		stubApi({ ok: true, checks: [] });
 		render(<System />);
 		expect(await screen.findByText('Capture')).toBeInTheDocument();

@@ -189,7 +189,7 @@ function replay(
 }
 
 test('a drive that disappears closes its awake observation before reappearing', async () => {
-	const fixture = replay({ backend: 'ebpf', available: true }, true, 'missing');
+	const fixture = replay({ state: 'active' }, true, 'missing');
 	const checks = () =>
 		fixture.db
 			.query<{ checked_at: number | null }, []>(`
@@ -210,7 +210,7 @@ test('a drive that disappears closes its awake observation before reappearing', 
 });
 
 test('a replaced database restarts the continuous eBPF drain from the probe head', async () => {
-	const fixture = replay({ backend: 'ebpf', available: true }, true);
+	const fixture = replay({ state: 'active' }, true);
 	fixture.db.run("UPDATE config SET value = '1' WHERE key = 'continuous_sample_interval_seconds'");
 	const drained = fixture.calls.drainedSince;
 	const waitLong = async (until: () => boolean) => {
@@ -232,7 +232,7 @@ test('a replaced database restarts the continuous eBPF drain from the probe head
 }, 10_000);
 
 test('the active backend refreshes standby bounds, groups siblings, and dates each power state', async () => {
-	const fixture = replay({ backend: 'ebpf', available: true }, true);
+	const fixture = replay({ state: 'active' }, true);
 	try {
 		await fixture.poller.started;
 		await wait(() => fixture.events.some(e => e.type === 'wake'));
@@ -257,7 +257,7 @@ test('the active backend refreshes standby bounds, groups siblings, and dates ea
 
 for (const mode of ['drain', 'kstat', 'idle'] as const) {
 	test(`retries a late ${mode} exactly once on the same wake`, async () => {
-		const fixture = replay({ backend: 'ebpf', available: true }, true, mode);
+		const fixture = replay({ state: 'active' }, true, mode);
 		try {
 			await fixture.poller.started;
 			await wait(() => fixture.events.some(e => e.type === 'wake'));
@@ -285,7 +285,7 @@ for (const mode of ['drain', 'kstat', 'idle'] as const) {
 
 for (const mode of ['writers', 'slow-writers', 'legacy-writers'] as const) {
 	test(`a ${mode} probe revisits the same confirmed flush and adds a writer that returned late`, async () => {
-		const fixture = replay({ backend: 'ebpf', available: true, txg_writers: true }, true, mode);
+		const fixture = replay({ state: 'active', txg_writers: true }, true, mode);
 		const summary = () => attributions(fixture.db).map(a => [a.source, a.process_name, a.is_primary]);
 		try {
 			await fixture.poller.started;
@@ -345,7 +345,7 @@ for (const mode of ['writers', 'slow-writers', 'legacy-writers'] as const) {
 }
 
 test('a flush on a pool with zvols keeps the flush primary after its writers settle (#677)', async () => {
-	const fixture = replay({ backend: 'ebpf', available: true, txg_writers: true }, true, 'writers', undefined, {
+	const fixture = replay({ state: 'active', txg_writers: true }, true, 'writers', undefined, {
 		zvols: true,
 	});
 	try {
@@ -373,7 +373,7 @@ test('a writer revisit dequeued before a restore never updates or requeues the r
 	const held = new Promise<void>(resolve => {
 		release = resolve;
 	});
-	const fixture = replay({ backend: 'ebpf', available: true, txg_writers: true }, true, 'slow-writers', async call => {
+	const fixture = replay({ state: 'active', txg_writers: true }, true, 'slow-writers', async call => {
 		if (call === 2) await held;
 	});
 	try {
@@ -401,7 +401,7 @@ test('a wake retry dequeued before a restore never updates the restored wake', a
 	const held = new Promise<void>(resolve => {
 		release = resolve;
 	});
-	const fixture = replay({ backend: 'ebpf', available: true }, true, 'drain', async call => {
+	const fixture = replay({ state: 'active' }, true, 'drain', async call => {
 		if (call === 2) await held;
 	});
 	try {
@@ -440,7 +440,7 @@ test('a wake detected before a restore is never written or announced against res
 	const held = new Promise<void>(resolve => {
 		release = resolve;
 	});
-	const fixture = replay({ backend: 'ebpf', available: true }, true, 'immediate', async call => {
+	const fixture = replay({ state: 'active' }, true, 'immediate', async call => {
 		if (call === 1) await held;
 	});
 	try {
@@ -462,12 +462,8 @@ test('a wake detected before a restore is never written or announced against res
 	}
 });
 
-for (const capture of [
-	undefined,
-	{ backend: 'fanotify', available: false } as const,
-	{ backend: 'ebpf', available: true } as const,
-]) {
-	test(`a wake without checked_at is unavailable and never queried (capture ${capture?.backend ?? 'absent'})`, async () => {
+for (const capture of [undefined, { state: 'starting' } as const, { state: 'active' } as const]) {
+	test(`a wake without checked_at is unavailable and never queried (capture ${capture?.state ?? 'absent'})`, async () => {
 		const fixture = replay(capture, false);
 		try {
 			await fixture.poller.started;
@@ -482,7 +478,7 @@ for (const capture of [
 }
 
 test('capture not active leaves the wake unavailable without querying the probe', async () => {
-	const fixture = replay({ backend: 'fanotify', available: false }, true);
+	const fixture = replay({ state: 'starting' }, true);
 	try {
 		await fixture.poller.started;
 		await wait(() => fixture.events.some(e => e.type === 'wake'));
@@ -497,7 +493,7 @@ test('capture not active leaves the wake unavailable without querying the probe'
 
 // A probe restart reports capture not yet attached, then attached again.
 test('capture returning after a probe restart writes no change marker and keeps the power bracket', async () => {
-	const fixture = replay(call => ({ backend: call === 2 ? 'fanotify' : 'ebpf', available: call !== 2 }), true);
+	const fixture = replay(call => ({ state: call === 2 ? 'starting' : 'active' }), true);
 	try {
 		await fixture.poller.started;
 		await wait(() => fixture.events.some(e => e.type === 'wake'));
@@ -522,7 +518,7 @@ test('a failed attribution-health write still records the attributed wake', asyn
 				BEGIN SELECT RAISE(ABORT, 'disk full'); END
 			`);
 	};
-	const fixture = replay({ backend: 'ebpf', available: true }, true, 'immediate', undefined, {
+	const fixture = replay({ state: 'active' }, true, 'immediate', undefined, {
 		setupDb: failHealthWrites,
 	});
 	try {
@@ -538,7 +534,7 @@ test('a failed attribution-health write still records the attributed wake', asyn
 
 test('capture stopping drops a pending wake retry without querying the probe', async () => {
 	// The wake (tick 3) needs a retry; capture is gone from the next tick on.
-	const fixture = replay(call => ({ backend: 'ebpf', available: call <= 3 }), true, 'drain');
+	const fixture = replay(call => ({ state: call <= 3 ? 'active' : 'unavailable' }), true, 'drain');
 	try {
 		await fixture.poller.started;
 		await wait(() => fixture.events.some(e => e.type === 'wake'));
@@ -553,12 +549,12 @@ test('capture stopping drops a pending wake retry without querying the probe', a
 });
 
 test('stamps the probe capture status for the System page', async () => {
-	const fixture = replay({ backend: 'ebpf', available: true, verdict: 'partial', missing_hooks: ['mmap_write'] }, true);
+	const fixture = replay({ state: 'active', verdict: 'partial', missing_hooks: ['mmap_write'] }, true);
 	try {
 		await fixture.poller.started;
 		await wait(() => getCaptureCoverage(fixture.db, Math.floor(Date.now() / 1_000)).status !== null);
 		expect(getCaptureCoverage(fixture.db, Math.floor(Date.now() / 1_000)).status).toMatchObject({
-			backend: 'ebpf',
+			state: 'active',
 			verdict: 'partial',
 			missing_hooks: ['mmap_write'],
 		});

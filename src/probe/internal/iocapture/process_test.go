@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/justo/spinwatch/src/probe/internal/attribution"
 	"github.com/justo/spinwatch/src/probe/internal/ebpf"
-	"github.com/justo/spinwatch/src/probe/internal/events/attribution"
 )
 
 type instanceAttributor struct {

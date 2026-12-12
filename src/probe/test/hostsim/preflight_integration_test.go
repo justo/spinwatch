@@ -16,7 +16,7 @@ import (
 // this is the only place the two halves are proven to fit.
 
 func deps() preflight.Deps {
-	return preflight.HostDeps(func() error { return nil }) // fanotify: supported
+	return preflight.HostDeps()
 }
 
 func check(t *testing.T, r preflight.Report, name string) preflight.Check {

@@ -34,7 +34,7 @@ function health(over: Partial<CaptureHealth> = {}): CaptureHealth {
 		},
 	});
 	return {
-		state: 'ebpf',
+		state: 'active',
 		reason: null,
 		hooks: [
 			{ hook: 'read', state: 'attached' },
@@ -69,7 +69,7 @@ describe('capture health figures', () => {
 describe('CaptureHealthPanel', () => {
 	test('renders every section from live summaries', () => {
 		render(<CaptureHealthPanel health={health()} connection="open" />);
-		expect(screen.getByText('eBPF live')).toBeTruthy();
+		expect(screen.getByText('eBPF · limited hooks')).toBeTruthy();
 
 		const hooks = card('Hooks');
 		expect(within(hooks).getByText('1 missing')).toBeTruthy();
@@ -145,11 +145,23 @@ describe('CaptureHealthPanel', () => {
 		expect(screen.queryByText('Hooks', { selector: '.eyebrow' })).toBeNull();
 
 		rerender(
-			<CaptureHealthPanel health={health({ state: 'fanotify', reason: 'probe preflight failed' })} connection="open" />,
+			<CaptureHealthPanel
+				health={health({ state: 'unavailable', reason: 'probe preflight failed' })}
+				connection="open"
+			/>,
 		);
-		expect(screen.getByText('eBPF off')).toBeTruthy();
-		expect(screen.getByText(/probe preflight failed.*before capture stopped/)).toBeTruthy();
+		expect(screen.getByText('Unavailable')).toBeTruthy();
+		expect(
+			screen.getByText(/probe preflight failed\. Wake causes.*restart SpinWatch\..*before capture stopped/),
+		).toBeTruthy();
 		const held = [within(card('Hooks')).getByText('Missing'), within(card('Writer tracing')).getByText('On')];
 		for (const badge of held) expect(badge.className).toContain('sw-badge--neutral');
+
+		rerender(<CaptureHealthPanel health={health({ state: 'starting', summaries: [] })} connection="open" />);
+		expect(screen.getByText('Starting')).toBeTruthy();
+
+		const attached = health().hooks.filter(h => h.state !== 'missing');
+		rerender(<CaptureHealthPanel health={health({ hooks: attached })} connection="open" />);
+		expect(screen.getByText('eBPF')).toBeTruthy();
 	});
 });
