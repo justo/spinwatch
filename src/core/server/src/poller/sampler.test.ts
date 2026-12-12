@@ -40,7 +40,7 @@ test.concurrent.each([
 ] as const)(
 	'sampler coverage after %s',
 	async (_name, before, after, cursorReset, retainedFrom, reported, recovered) => {
-		using db = openMemoryDb();
+		const db = openMemoryDb();
 		db.run("UPDATE config SET value = '1' WHERE key = 'continuous_sample_interval_seconds'");
 		registerDisk(db, { device: '/dev/sda', pool: 'tank' }, 90);
 		const drain = (next_seq: number, through: number, extra: Partial<IoCaptureResult>): IoCaptureResult => ({
@@ -91,6 +91,7 @@ test.concurrent.each([
 			expect(captureLoss(db, 'pool2', window)).toEqual({ activity: [], reads: [], writers: [] });
 		} finally {
 			handle.stop();
+			db.close();
 		}
 	},
 	6_000,

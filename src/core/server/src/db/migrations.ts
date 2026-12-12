@@ -653,8 +653,11 @@ export const migrations: Migration[] = [
 		id: 36,
 		name: 'record capture loss separately from watched time',
 		up(db) {
+			const spans = db.query('PRAGMA table_info(capture_spans)').all() as { name: string }[];
+			if (!spans.some(c => c.name === 'generation')) {
+				db.exec('ALTER TABLE capture_spans ADD COLUMN generation TEXT');
+			}
 			db.exec(`
-        ALTER TABLE capture_spans ADD COLUMN generation TEXT;
         CREATE TABLE IF NOT EXISTS capture_loss_spans (
           pool       TEXT NOT NULL,
           stream     TEXT NOT NULL CHECK(stream IN ('activity', 'reads', 'writers')),

@@ -18,7 +18,7 @@ function objects(db: Database, type: 'table' | 'index'): string[] {
 }
 
 test('migration 36 preserves watched capture spans and starts with no classified loss', () => {
-	using db = new Database(':memory:');
+	const db = new Database(':memory:');
 	runMigrations(
 		db,
 		migrations.filter(m => m.id < 36),
@@ -29,6 +29,7 @@ test('migration 36 preserves watched capture spans and starts with no classified
 		{ pool: 'tank', stream: 'reads', started_at: 100, last_at: 110, generation: null },
 	]);
 	expect(db.query('SELECT COUNT(*) AS count FROM capture_loss_spans').get()).toEqual({ count: 0 });
+	db.close();
 });
 
 describe('runMigrations', () => {

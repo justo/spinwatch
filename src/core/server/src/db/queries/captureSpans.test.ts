@@ -77,7 +77,7 @@ test('a later drain can report loss in an interval already written', () => {
 });
 
 test('loss only includes intervals that were being watched and unions repeated gaps', () => {
-	using db = openMemoryDb();
+	const db = openMemoryDb();
 	const gaps = [
 		{ from_ms: 90 * S, to_ms: 139 * S, stream: 'disk_reads' },
 		{ from_ms: 104 * S, to_ms: 106 * S, stream: 'txg_writers' },
@@ -96,10 +96,11 @@ test('loss only includes intervals that were being watched and unions repeated g
 	});
 	pruneCaptureSpans(db, 120);
 	expect(captureLoss(db, 'tank', window).reads).toEqual([{ from: 125, to: 140 }]);
+	db.close();
 });
 
 test('replaying a retention loss keeps one warning interval per affected stream and pool', () => {
-	using db = openMemoryDb();
+	const db = openMemoryDb();
 	recordCaptureDrain(db, ['tank', 'pool2'], 100, 110, []);
 	const loss = { from: 110, to: 114, pools: ['tank'] };
 	recordCaptureDrain(db, ['tank', 'pool2'], 114, 120, [], { retentionLosses: [loss] });
@@ -115,10 +116,11 @@ test('replaying a retention loss keeps one warning interval per affected stream 
 		{ from: 100, to: 110 },
 		{ from: 114, to: 130 },
 	]);
+	db.close();
 });
 
 test('resuming pool monitoring does not backfill watched time or loss', () => {
-	using db = openMemoryDb();
+	const db = openMemoryDb();
 	recordCaptureDrain(db, ['tank'], 100, 110, []);
 	setPoolMonitored(db, 'tank', false, 111);
 	setPoolMonitored(db, 'tank', true, 115);
@@ -136,6 +138,7 @@ test('resuming pool monitoring does not backfill watched time or loss', () => {
 	]);
 	expect(captureCoverage(db, 'pool2', window).reads).toEqual([{ from: 114, to: 120 }]);
 	expect(captureLoss(db, 'tank', window).reads).toEqual([]);
+	db.close();
 });
 
 test('a named read survives a writer-only gap and Sleep Inspection shows it', () => {
