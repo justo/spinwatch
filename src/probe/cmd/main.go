@@ -46,7 +46,10 @@ func runProbe() int {
 		log.Warn("DEVICES is no longer supported and is ignored; every rotational pool member is monitored (#387)")
 	}
 
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	shutdown, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stopSignals()
+	// In-flight requests can still need middleware while the HTTP servers drain.
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	sensors := newSensorSupervisor(log)
 
@@ -262,7 +265,7 @@ func runProbe() int {
 		go superviseDiscovery(ctx, discovered, func() platform.State { return middleware.Status().State }, srv, report, discoveryGrace, log)
 	}
 
-	if err := srv.ListenAndServe(ctx, envOr("SOCKET_PATH", defaultSocketPath)); err != nil {
+	if err := srv.ListenAndServe(shutdown, envOr("SOCKET_PATH", defaultSocketPath)); err != nil {
 		log.Error("server error", "err", err)
 		return 1
 	}

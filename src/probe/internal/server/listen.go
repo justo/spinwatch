@@ -28,7 +28,7 @@ func listenPrivate(socketPath string) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The listener would unlink the staged name; ListenAndServe removes socketPath itself.
+	// The next listener atomically replaces the published name. Unlinking it on exit could remove a replacement socket.
 	listener.(*net.UnixListener).SetUnlinkOnClose(false)
 	if err := os.Chmod(staged, 0o600); err != nil {
 		listener.Close()

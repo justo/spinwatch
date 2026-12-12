@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/justo/spinwatch/src/probe/internal/placement"
 )
 
 func TestServeUntilDoneDrainsBothListeners(t *testing.T) {
@@ -33,7 +35,6 @@ func TestServeUntilDoneDrainsBothListeners(t *testing.T) {
 			awaitShutdownTest(t, debug.started)
 
 			var wantErr error
-			first, second := socket, debug
 			if failListener {
 				if err := socket.listener.Close(); err != nil {
 					t.Fatal(err)
@@ -45,8 +46,8 @@ func TestServeUntilDoneDrainsBothListeners(t *testing.T) {
 			awaitShutdownTest(t, socket.shuttingDown)
 			awaitShutdownTest(t, debug.shuttingDown)
 
-			first.release()
-			if err := awaitShutdownTest(t, first.response); err != nil {
+			socket.release()
+			if err := awaitShutdownTest(t, socket.response); err != nil {
 				t.Fatalf("first response: %v", err)
 			}
 			select {
@@ -54,8 +55,8 @@ func TestServeUntilDoneDrainsBothListeners(t *testing.T) {
 				t.Fatalf("serveUntilDone returned with a request in flight: %v", err)
 			case <-time.After(150 * time.Millisecond):
 			}
-			second.release()
-			if err := awaitShutdownTest(t, second.response); err != nil {
+			debug.release()
+			if err := awaitShutdownTest(t, debug.response); err != nil {
 				t.Fatalf("second response: %v", err)
 			}
 			if err := awaitShutdownTest(t, served); !errors.Is(err, wantErr) {
@@ -103,37 +104,98 @@ func TestListenAndServeKeepsSocketAfterDebugBindError(t *testing.T) {
 	defer cancel()
 	served := make(chan error, 1)
 	go func() { served <- srv.ListenAndServe(ctx, socketPath) }()
-	dialer := &net.Dialer{}
-	transport := &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return dialer.DialContext(ctx, "unix", socketPath)
-		},
-	}
-	defer transport.CloseIdleConnections()
-
-	client := &http.Client{Transport: transport, Timeout: time.Second}
-	dialDeadline := time.Now().Add(time.Second)
-	for {
-		response, err := client.Get("http://probe.test/health")
-		if err == nil {
-			response.Body.Close()
-			if response.StatusCode != http.StatusOK {
-				t.Fatalf("socket health = %d, want 200", response.StatusCode)
-			}
-			break
-		}
-		if time.Now().After(dialDeadline) {
-			t.Fatalf("socket health was unavailable after debug bind error: %v", err)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	client := unixProbeClient(t, socketPath)
+	waitProbeHealth(t, client, func() bool { return true })
 	cancel()
 	if err := awaitShutdownTest(t, served); err != nil {
 		t.Fatalf("ListenAndServe = %v, want nil", err)
 	}
-	if _, err := os.Lstat(socketPath); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("socket path remains after shutdown: %v", err)
+	if conn, err := net.Dial("unix", socketPath); err == nil {
+		conn.Close()
+		t.Fatal("socket listener still accepts connections after shutdown")
 	}
+}
+
+func TestListenAndServeKeepsReplacementSocketAfterDrain(t *testing.T) {
+	socketPath := filepath.Join(t.TempDir(), "s")
+	old := buildServer(defaultOpts())
+	requestStarted, requestReleased := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(requestReleased) })
+	t.Cleanup(release)
+	old.SetPlacement(func() []placement.Fact {
+		close(requestStarted)
+		<-requestReleased
+		return nil
+	})
+	start := func(srv *Server) (func(), <-chan error) {
+		ctx, cancel := context.WithCancel(t.Context())
+		t.Cleanup(cancel)
+		done := make(chan error, 1)
+		go func() { done <- srv.ListenAndServe(ctx, socketPath) }()
+		return cancel, done
+	}
+
+	stopOld, oldDone := start(old)
+	client := unixProbeClient(t, socketPath)
+	waitProbeHealth(t, client, func() bool { return true })
+	firstSocket, err := os.Stat(socketPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		resp, err := client.Get("http://probe.test/info")
+		if err == nil {
+			resp.Body.Close()
+		}
+	}()
+	awaitShutdownTest(t, requestStarted)
+
+	stopOld()
+	stopNew, newDone := start(buildServer(defaultOpts()))
+	waitProbeHealth(t, client, func() bool {
+		file, err := os.Stat(socketPath)
+		return err == nil && !os.SameFile(firstSocket, file)
+	})
+	release()
+	if err := awaitShutdownTest(t, oldDone); err != nil {
+		t.Fatal(err)
+	}
+	waitProbeHealth(t, client, func() bool { return true })
+	stopNew()
+	if err := awaitShutdownTest(t, newDone); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func unixProbeClient(t *testing.T, socketPath string) *http.Client {
+	t.Helper()
+	dialer := &net.Dialer{}
+	transport := &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, "unix", socketPath)
+		},
+	}
+	t.Cleanup(transport.CloseIdleConnections)
+	return &http.Client{Transport: transport, Timeout: 2 * time.Second}
+}
+
+func waitProbeHealth(t *testing.T, client *http.Client, ready func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if ready() {
+			resp, err := client.Get("http://probe.test/health")
+			if err == nil {
+				resp.Body.Close()
+				if resp.StatusCode == http.StatusOK {
+					return
+				}
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("probe Unix socket did not serve health")
 }
 
 type drainRequest struct {

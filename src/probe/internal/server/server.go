@@ -26,7 +26,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -342,13 +341,10 @@ const (
 
 // ListenAndServe serves the probe until cancellation or a socket listener failure.
 func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
-	_ = os.Remove(socketPath)
-
 	listener, err := listenPrivate(socketPath)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(socketPath)
 	defer listener.Close()
 
 	socketServer := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: readHeaderTimeout}
