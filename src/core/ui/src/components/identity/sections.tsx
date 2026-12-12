@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { CaptureBackend, IdentityDetail, KbGuidance } from '../../api';
+import type { IdentityDetail, KbGuidance } from '../../api';
 import { fmtDatetime } from '../../hooks/useTimeFormat';
 import { fmtDur } from '../timeline/lib/format';
 import { containerIdentityLabel, systemdUnitLabel } from '@spinwatch/shared';
@@ -43,47 +43,17 @@ export function UnitField({ cgroupPath }: { cgroupPath: string }): ReactNode {
 	return <span title={cgroupPath}>{unit}</span>;
 }
 
-const CAPTURE_LABEL: Record<CaptureBackend, string> = { file_events: 'file events', ebpf: 'eBPF' };
+// Activity counts every ZFS file-system call.
+export const CALL_LABEL = { read: 'read calls', write: 'write calls' };
 
-// fanotify counts file events with back-to-back repeats merged; eBPF counts every ZFS file-system call.
-export const COUNT_LABEL: Record<'file_events' | 'calls' | 'mixed', { read: string; write: string }> = {
-	file_events: { read: 'read events', write: 'write events' },
-	calls: { read: 'read calls', write: 'write calls' },
-	mixed: { read: 'reads', write: 'writes' },
-};
-
-function countUnit(capturedBy: CaptureBackend[] | undefined): keyof typeof COUNT_LABEL {
-	const file = capturedBy?.includes('file_events');
-	const ebpf = capturedBy?.includes('ebpf');
-	return file && !ebpf ? 'file_events' : ebpf && !file ? 'calls' : 'mixed';
-}
-
-export function captureLabel(capturedBy: CaptureBackend[] | undefined): string | null {
-	return capturedBy?.length ? capturedBy.map(c => CAPTURE_LABEL[c]).join(' and ') : null;
-}
-
-function missingCommand(parent: string, capturedBy: CaptureBackend[] = []): string {
+function missingCommand(parent: string): string {
 	if (parent === 'kthreadd') return 'none: kernel threads have no command line';
-	const ebpf = capturedBy.includes('ebpf');
-	const fileEvents = capturedBy.includes('file_events');
-	if (ebpf && fileEvents) return 'not captured: the process exited before either capture could read it';
-	if (ebpf) return 'not captured: the process exited before eBPF capture could read it, or its exec event was lost';
-	if (fileEvents)
-		return 'not captured: the process exited before file-event capture read it, or the record predates command-line capture';
-	return 'not captured';
+	return 'not captured: the process exited before capture could read it, or its exec event was lost';
 }
 
-export function CommandLine({
-	value,
-	parent = '',
-	capturedBy,
-}: {
-	value: string;
-	parent?: string;
-	capturedBy?: CaptureBackend[];
-}) {
+export function CommandLine({ value, parent = '' }: { value: string; parent?: string }) {
 	if (!value) {
-		return <div className="sw-detail-cmdline sw-detail-empty">{missingCommand(parent, capturedBy)}</div>;
+		return <div className="sw-detail-cmdline sw-detail-empty">{missingCommand(parent)}</div>;
 	}
 	return <code className="sw-detail-cmdline">{value}</code>;
 }
@@ -299,12 +269,12 @@ export function LifetimeActivity({
 	hour12,
 	heading = 'ACTIVITY',
 }: {
-	detail: Pick<IdentityDetail, 'activity' | 'captured_by'>;
+	detail: Pick<IdentityDetail, 'activity'>;
 	hour12: boolean;
 	heading?: string | null;
 }) {
 	const { activity } = detail;
-	const label = COUNT_LABEL[countUnit(detail.captured_by)];
+	const label = CALL_LABEL;
 	return (
 		<Section title={heading}>
 			<div className="sw-detail-stats">
@@ -356,7 +326,7 @@ export function Facts({
 			<Section title={heading}>
 				<div className="sw-detail-field sw-detail-field--stack">
 					<span className="sw-detail-field-label">first command line seen</span>
-					<CommandLine value={i.command_line} parent={i.parent_process} capturedBy={detail.captured_by} />
+					<CommandLine value={i.command_line} parent={i.parent_process} />
 				</div>
 				<Field label="captured comm" mono>
 					{orDash(i.raw_process)}
@@ -373,19 +343,15 @@ export function Facts({
 				<Field label="unit" mono>
 					<UnitField cgroupPath={i.cgroup_path} />
 				</Field>
-				<Field label="uid" mono>
-					{i.user_id === null ? EMPTY : i.user_id}
-				</Field>
 				<ContainerFields identity={i} />
-				<Field label="path" mono>
-					<span className="sw-detail-path">{orDash(i.sample_path)}</span>
+				<Field label="datasets" mono>
+					{detail.datasets?.length ? <span className="sw-detail-path">{detail.datasets.join(', ')}</span> : EMPTY}
 				</Field>
 				<Field label="pools" mono>
 					{detail.activity.pools.length > 0 ? detail.activity.pools.join(', ') : EMPTY}
 				</Field>
 				<Field label="first seen">{fmtDatetime(i.first_seen, hour12)}</Field>
 				<Field label="last seen">{fmtDatetime(i.last_seen, hour12)}</Field>
-				<Field label="captured by">{orDash(captureLabel(detail.captured_by))}</Field>
 			</Section>
 		</>
 	);

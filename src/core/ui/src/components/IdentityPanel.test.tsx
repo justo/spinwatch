@@ -24,7 +24,6 @@ function identity(p: Partial<Identity> = {}): Identity {
 		cgroup_path: '/system.slice/middlewared.service',
 		runtime: '',
 		user_id: 0,
-		sample_path: '/mnt/tank/apps',
 		known_cause: 'truenas-middlewared',
 		kb_fingerprint: 'fp1',
 		first_seen: 1_770_000_000,
@@ -79,7 +78,7 @@ function span(p: Partial<SessionSpan> = {}): SessionSpan {
 		startedAt: 1_770_000_000_000,
 		endedAt: 1_770_000_600_000,
 		activeSeconds: 240,
-		countUnit: 'file_events',
+		countUnit: 'calls',
 		readsCounted: true,
 		readCount: 18,
 		writeCount: 2,
@@ -263,16 +262,16 @@ describe('IdentityPanel', () => {
 		await waitFor(() => expect(screen.getByTestId('event-woke')).toHaveTextContent('likely · via ZFS txg flush'));
 	});
 
-	test('TXG commits are shown apart from write events, and only when there are some', async () => {
+	test('TXG commits are shown apart from write calls, and only when there are some', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
 		openBar(span({ writeCount: 10, commitCount: 2 }));
 
-		await waitFor(() => expect(screen.getByTestId('event-stats')).toHaveTextContent('10write events'));
+		await waitFor(() => expect(screen.getByTestId('event-stats')).toHaveTextContent('10write calls'));
 		expect(screen.getByTestId('event-stats')).toHaveTextContent('2TXG commits');
 	});
 
-	test('eBPF calls, read misses and commits each carry their own label', async () => {
+	test('calls carry their own label', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
 		openBar(span({ countUnit: 'calls', readCount: 7, writeCount: 3 }));
@@ -300,7 +299,7 @@ describe('IdentityPanel', () => {
 
 		const stats = () => screen.getByTestId('event-stats');
 		await waitFor(() => expect(stats()).toHaveTextContent('4read misses'));
-		expect(stats()).not.toHaveTextContent(/read events|read calls|write/);
+		expect(stats()).not.toHaveTextContent(/read calls|write/);
 	});
 
 	test('a container known only by id shows the id, the one fact that names it', async () => {

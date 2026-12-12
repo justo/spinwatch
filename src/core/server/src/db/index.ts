@@ -24,7 +24,7 @@ export type WakeAttribution = {
 	container_id?: string | null;
 	container_name?: string | null;
 	pool?: string | null;
-	source?: 'file' | 'zfs' | 'txg' | 'journal' | 'disk_read' | 'txg_writer' | 'txg_candidate'; // which sensor produced it; defaults to 'file'
+	source: 'zfs' | 'txg' | 'journal' | 'disk_read' | 'txg_writer' | 'txg_candidate'; // which sensor produced it
 	read_count: number;
 	write_count: number;
 	first_event_at: number;
@@ -43,7 +43,7 @@ export type WakeAttribution = {
 	// Knowledge base (#78). The captured facts behind this attribution, so
 	// insertWake can resolve it to a row in attribution_identities — which is
 	// where the recognised cause lives, so a re-match updates one row instead of
-	// every attribution referencing it. Non-file causes (zfs, txg, journal) have
+	// every attribution referencing it. Causes with no process (zfs, txg, journal) have
 	// no process identity and leave this unset.
 	identity?: IdentityFields;
 };
@@ -369,7 +369,7 @@ function insertWakeAttributions(db: Database, wakeEventId: number, wokenAt: numb
 			a.container_id ?? null,
 			a.container_name ?? null,
 			a.pool ?? null,
-			a.source ?? 'file',
+			a.source,
 			a.read_count,
 			a.write_count,
 			a.first_event_at,
@@ -494,7 +494,7 @@ export type IoSession = {
 	sample_count: number;
 	active_seconds: number;
 	open: boolean;
-	capture_kind?: 'fanotify' | 'ebpf_activity' | 'ebpf_io';
+	capture_kind: 'ebpf_activity' | 'ebpf_io';
 	// Captured process facts behind this session, resolved to a row in
 	// attribution_identities on flush (#78).
 	identity?: IdentityFields;
@@ -559,7 +559,7 @@ export function flushIoSessions(db: Database, sessions: IoSession[], writeCovera
 					s.active_seconds,
 					s.open ? 1 : 0,
 					identityId,
-					s.capture_kind ?? 'fanotify',
+					s.capture_kind,
 				);
 				createdIds.set(s, Number(r.lastInsertRowid));
 				if (s.capture_kind !== 'ebpf_io') addSession(db, { ...s, identity_id: identityId });

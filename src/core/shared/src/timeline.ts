@@ -46,13 +46,11 @@ export interface TimelineProcessEvent {
 	activeSeconds: number;
 	readCount: number;
 	writeCount: number;
-	/** Which capture recorded a session; absent on wake bars. */
-	captureKind?: 'fanotify' | 'ebpf_activity';
 	open: boolean;
 	/**
 	 * This session is what spun the pool up: the wake's primary attribution shares
 	 * its identity and overlaps its span. Served by the API (`woke_disk`), which
-	 * derives it in the read model — the two capture paths write independently, so
+	 * derives it in the read model — wakes and sessions are written independently, so
 	 * nothing links them at write time. Optional: absent on responses from an older
 	 * web build, and false is the honest answer when continuous attribution is off.
 	 */
@@ -91,10 +89,10 @@ export interface TimelineMaintenanceEvent extends TimelineBarBase {
 export const CAUSE_SOURCES = ['zfs', 'txg', 'journal'] as const;
 export type CauseSource = (typeof CAUSE_SOURCES)[number];
 
-// Wake causes that name a process: a fanotify file op, an eBPF read miss, a writer the
-// probe verified in the flushing TXG, and a likely writer seen writing to the pool before
-// that flush (unverified). The flush itself stays a `txg` cause.
-export const ACTOR_SOURCES = ['file', 'disk_read', 'txg_writer', 'txg_candidate'] as const;
+// Wake causes that name a process: an eBPF read miss, a writer the probe verified in the
+// flushing TXG, and a likely writer seen writing to the pool before that flush (unverified).
+// The flush itself stays a `txg` cause.
+export const ACTOR_SOURCES = ['disk_read', 'txg_writer', 'txg_candidate'] as const;
 export type ActorSource = (typeof ACTOR_SOURCES)[number];
 export const isActorSource = (source: string | null | undefined): source is ActorSource =>
 	(ACTOR_SOURCES as readonly string[]).includes(source ?? '');
@@ -137,15 +135,13 @@ const isTxgCommitBar = (bar: TimelineProcessEvent) => !!bar.fromWake && bar.wake
 export const fileWrites = (bar: TimelineProcessEvent): number => (isTxgCommitBar(bar) ? 0 : bar.writeCount);
 export const txgCommits = (bar: TimelineProcessEvent): number => (isTxgCommitBar(bar) ? bar.writeCount : 0);
 
-// What a process bar's read and write counts are: fanotify file events with back-to-back repeats merged,
-// eBPF ZFS file-system calls, a likely writer's write calls (reads uncounted), eBPF reads that missed ARC,
-// or a verified writer's TXG commits.
-export type BarCountUnit = 'file_events' | 'calls' | 'write_calls' | 'read_misses' | 'txg_commits';
+// What a process bar's read and write counts are: ZFS file-system calls, a likely writer's write calls
+// (reads uncounted), reads that missed ARC, or a verified writer's TXG commits.
+export type BarCountUnit = 'calls' | 'write_calls' | 'read_misses' | 'txg_commits';
 export function barCountUnit(bar: TimelineProcessEvent): BarCountUnit {
-	if (!bar.fromWake) return bar.captureKind === 'ebpf_activity' ? 'calls' : 'file_events';
+	if (!bar.fromWake) return 'calls';
 	if (bar.wakeSource === 'disk_read') return 'read_misses';
-	if (bar.wakeSource === 'txg_writer') return 'txg_commits';
-	return bar.wakeSource === 'txg_candidate' ? 'write_calls' : 'file_events';
+	return bar.wakeSource === 'txg_writer' ? 'txg_commits' : 'write_calls';
 }
 
 // Human label for a maintenance operation. Falls back to the raw string so an

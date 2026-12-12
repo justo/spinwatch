@@ -50,7 +50,7 @@ test('exports only selected evidence and links it without exposing stored identi
 			{
 				process_name: name,
 				pool,
-				source: 'file',
+				source: 'disk_read',
 				is_primary: true,
 				dataset,
 				confidence: 'high',
@@ -69,14 +69,12 @@ test('exports only selected evidence and links it without exposing stored identi
 		diskId,
 	]);
 	db.run(
-		`INSERT INTO io_sessions (process_name, pool, dataset, identity_id, started_at, ended_at)
-		 VALUES (?, ?, ?, 73, ?, ?)`,
+		`INSERT INTO io_sessions (process_name, pool, dataset, identity_id, started_at, ended_at, capture_kind)
+		 VALUES (?, ?, ?, 73, ?, ?, 'ebpf_activity')`,
 		[name, pool, dataset, now - 300, now - 120],
 	);
 	const reason = 'fictional-private-fallback-reason';
 	stampProbeContact(db, now, undefined);
-	// An older build's change-marker key: the export follows the stamped status instead.
-	db.run("INSERT INTO config (key, value) VALUES ('capture_backend', 'fanotify')");
 	stampCaptureStatus(db, {
 		capture: { state: 'active', verdict: 'partial', reason, missing_hooks: ['mmap_write'] },
 		enhanced_tracing: { requested: true, state: 'on', since_ms: 0 },
@@ -114,7 +112,7 @@ test('exports only selected evidence and links it without exposing stored identi
 						pool: 'pool-1',
 						disks: [{ id: 'disk-1', sampled: false, reads: null }],
 						attributions: [
-							{ source: 'file', dataset: 'dataset-1', process: 'process-1', last_event_offset_seconds: -1 },
+							{ source: 'disk_read', dataset: 'dataset-1', process: 'process-1', last_event_offset_seconds: -1 },
 						],
 					},
 				],

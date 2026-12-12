@@ -10,7 +10,7 @@ import { TimeFormatProvider } from '../hooks/useTimeFormat';
 function cause(p: Partial<WakeCause> = {}): WakeCause {
 	return {
 		process: 'middlewared',
-		source: 'file',
+		source: 'disk_read',
 		wakes: 12,
 		last_wake_at: 4500,
 		last_wake_pool: 'tank',
@@ -73,11 +73,10 @@ describe('WakeCausesCard', () => {
 		expect(screen.getByRole('link', { name: 'ZFS scrub' })).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
 	});
 
-	test('a file cause with no identity is inert text, not a dead link', async () => {
-		// A wake recorded before identities existed (#78): nothing to open, and a
-		// dead control is worse than an obviously inert label.
+	test('a process cause with no identity is inert text, not a dead link', async () => {
+		// Nothing to open, and a dead control is worse than an obviously inert label.
 		vi.spyOn(api, 'getWakeCauses').mockResolvedValue(
-			summary(cause({ process: 'smbd', source: 'file', identity_id: null, identity_count: 0 })),
+			summary(cause({ process: 'smbd', source: 'disk_read', identity_id: null, identity_count: 0 })),
 		);
 		show();
 
@@ -170,7 +169,7 @@ describe('WakeCausesCard', () => {
 		const row = (await screen.findByText('middlewared')).closest('tr')!;
 
 		fireEvent.pointerEnter(row);
-		expect(useStore.getState().causeHighlight.g).toEqual({ process: 'middlewared', source: 'file' });
+		expect(useStore.getState().causeHighlight.g).toEqual({ process: 'middlewared', source: 'disk_read' });
 		fireEvent.pointerLeave(row);
 		expect(useStore.getState().causeHighlight.g).toBeNull();
 	});

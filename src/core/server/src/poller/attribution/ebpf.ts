@@ -54,7 +54,6 @@ export function captureActor(row: IoCaptureRow, op: 'read' | 'write'): Attributi
 				pid: proc.pid,
 				container_id: proc.container_id,
 				container_name: proc.container,
-				path: '',
 				op,
 				at: new Date(row.first_ms).toISOString(),
 				command_line: proc.cmdline,

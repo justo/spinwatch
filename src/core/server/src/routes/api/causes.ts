@@ -17,7 +17,7 @@ export function causesRoutes(db: Database) {
 		const source = c.req.param('source') as CauseSource;
 		if (!(CAUSE_SOURCES as readonly string[]).includes(source)) return c.json({ error: 'unknown source' }, 400);
 
-		// 'file' is excluded above: those have an identity, and /identities/:id.
+		// Process causes are excluded above: those have an identity, and /identities/:id.
 		// Hono's c.req.param() already URI-decodes the segment — decoding again
 		// here throws on a name that legitimately contains a bare '%'.
 		const name = c.req.param('name');

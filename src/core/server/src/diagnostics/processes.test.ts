@@ -10,20 +10,19 @@ describe('diagnostic process observations', () => {
 	test('includes only recent identities and exposes presence, never captured strings or stale IDs', () => {
 		const db = openMemoryDb();
 		const insert = db.prepare(`INSERT INTO attribution_identities
-			(identity_hash, raw_process, command_line, sample_path, container_name, known_cause, first_seen, last_seen)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+			(identity_hash, raw_process, command_line, container_name, known_cause, first_seen, last_seen)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`);
 		insert.run(
 			'hash-secret',
 			'secret-process',
 			'/private/secret --token=secret',
-			'/private/file',
 			'secret-container',
 			programs[0]!.id,
 			now,
 			now,
 		);
-		insert.run('hash-stale', '', '', '', '', 'secret-stale-id', now, now - 1);
-		insert.run('hash-old', 'old-secret', '', '', '', null, 0, now - 7 * 86400 - 1);
+		insert.run('hash-stale', '', '', '', 'secret-stale-id', now, now - 1);
+		insert.run('hash-old', 'old-secret', '', '', null, 0, now - 7 * 86400 - 1);
 		const report = collectDiagnosticProcesses(db, createDiagnosticAliases(), now);
 		expect(report.total).toBe(2);
 		expect(report.truncated).toBe(false);
@@ -31,7 +30,7 @@ describe('diagnostic process observations', () => {
 			id: 'process-1',
 			recognition: 'recognized',
 			program_id: programs[0]!.id,
-			captured: { process: true, command_line: true, sample_path: true, container_name: true, cgroup_path: false },
+			captured: { process: true, command_line: true, container_name: true, cgroup_path: false },
 		});
 		expect(report.items[1]).toMatchObject({ recognition: 'stale', program_id: null });
 		expect(JSON.stringify(report)).not.toContain('secret');

@@ -47,10 +47,7 @@ export type Signature = {
 	cgroupPath?: StringMatch;
 	runtime?: string;
 	userId?: number;
-	// Per-event fields. These vary *within* one identity, so a signature using
-	// them cannot be memoised and only backfills against a sampled path — see
-	// ./match. Use them sparingly.
-	path?: RegExp;
+	// Varies *within* one identity, so a signature using it cannot be memoised — see ./match.
 	op?: 'read' | 'write';
 
 	// ── Metadata below this line. Never tested, never fingerprinted. ──
@@ -75,7 +72,6 @@ export const SIGNATURE_MATCH_KEYS = [
 	'cgroupPath',
 	'runtime',
 	'userId',
-	'path',
 	'op',
 ] as const satisfies readonly (keyof Signature)[];
 
@@ -95,7 +91,6 @@ export type MatchInput = {
 	cgroupPath: string;
 	runtime: string;
 	userId: number | null;
-	path: string;
 	op: 'read' | 'write';
 };
 
@@ -168,7 +163,6 @@ export function toMatchInput(partial: MatchFixture): MatchInput {
 		cgroupPath: '',
 		runtime: '',
 		userId: null,
-		path: '',
 		op: 'read',
 		...partial,
 	};

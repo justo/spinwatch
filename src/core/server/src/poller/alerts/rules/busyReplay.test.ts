@@ -39,27 +39,6 @@ const isOff = (off: Off[], s: number) => off.some(o => s >= o.from && s < o.to);
 const activeSeconds = (w: Workload, from: number, to: number) =>
 	Array.from({ length: to - from }, (_, i) => from + i).filter(w);
 
-// A file-event session stored by an earlier build: old data the busy measure ignores.
-function storedFileEvents(db: Db, from: number, to: number) {
-	flushIoSessions(db, [
-		{
-			id: null,
-			process_name: 'writer',
-			container_id: '',
-			container_name: '',
-			pool: 'tank',
-			dataset: 'tank/data',
-			started_at: from,
-			ended_at: to,
-			read_count: 0,
-			write_count: to - from,
-			sample_count: (to - from) / TICK,
-			active_seconds: to - from,
-			open: false,
-		},
-	]);
-}
-
 const proc = { pid: 7, start: '800', comm: 'writer' };
 const probe = {
 	zfsTxgs: async (center: number, window: number, pool: string | null) =>
@@ -148,23 +127,6 @@ describe('busy replay', () => {
 			expect(writer(db)?.seconds).toBe((NOW - START) / 6 / TXG_SECONDS);
 			expect(raised(db)).toEqual([]);
 			expect(check(db, 'io_busy').verdict).toBe('info');
-		},
-		REPLAY_TIMEOUT,
-	);
-
-	test(
-		'file-event sessions stored before eBPF count toward nothing',
-		async () => {
-			const db = setup();
-			storedFileEvents(db, START, START + 6 * H);
-			await replayEbpf(db, continuous, START + 6 * H, NOW);
-			expect(raised(db)).toEqual([]);
-			expect(coverage(db)).toEqual([{ from: START + 6 * H, to: NOW }]);
-			expect(writer(db)?.seconds).toBe((6 * H) / TXG_SECONDS - 1);
-			expect(check(db, 'io_busy').facts).toEqual([
-				{ label: 'eBPF activity capture', value: '6 h of 12 h' },
-				{ label: 'writer', value: '50% active seconds' },
-			]);
 		},
 		REPLAY_TIMEOUT,
 	);

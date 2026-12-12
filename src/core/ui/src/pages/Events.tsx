@@ -36,9 +36,8 @@ const LIKELY_WRITER_TITLE =
 	'Wrote to this pool before the ZFS transaction-group flush that reached the disk. Not verified in that flush: ' +
 	'a write can fail or land in another flush. Enhanced tracing in Settings verifies writers.';
 
-// Non-file wake sources get a badge so a cause that wasn't a userspace file
-// access is visually distinct. 'file' is the default and shows nothing.
-const SOURCE_BADGE: Record<Exclude<AttributionSource, 'file'>, { label: string; title: string }> = {
+// Every wake source gets a badge naming the evidence behind the cause.
+const SOURCE_BADGE: Record<AttributionSource, { label: string; title: string }> = {
 	disk_read: {
 		label: 'READ MISS',
 		title: 'Observed a ZFS read miss on this pool',
@@ -66,7 +65,6 @@ const SOURCE_BADGE: Record<Exclude<AttributionSource, 'file'>, { label: string; 
 };
 
 function SourceBadge({ source }: { source: AttributionSource }) {
-	if (source === 'file') return null;
 	const badge = SOURCE_BADGE[source];
 	return (
 		<span
@@ -270,7 +268,7 @@ function CauseCount({ source, read, write }: { source: string; read: number; wri
 		);
 	if (read === 0 && write === 0) return <>—</>;
 	return (
-		<span title="File events; back-to-back repeats within a second count once">
+		<span title="Reads and writes recorded with this cause">
 			{read > 0 && `${read}r`}
 			{read > 0 && write > 0 && ' · '}
 			{write > 0 && `${write}w`}

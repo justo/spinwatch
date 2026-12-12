@@ -42,7 +42,6 @@ describe('normalize', () => {
 		return {
 			process: 'asyncio_loop',
 			pid: 1,
-			path: '/mnt/tank/x',
 			op: 'read',
 			at: new Date(1000 * 1000).toISOString(),
 			...p,

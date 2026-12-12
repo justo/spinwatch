@@ -41,7 +41,6 @@ function ev(p: Partial<RawEvent> = {}): RawEvent {
 	return {
 		process: 'asyncio_loop',
 		pid: 100,
-		path: '/mnt/tank/x',
 		op: 'read',
 		at: WAKE.toISOString(),
 		...p,
@@ -62,7 +61,6 @@ function fields(p: Partial<IdentityFields> = {}): IdentityFields {
 		runtime: '',
 		userId: 0,
 		process: 'asyncio_loop',
-		samplePath: '/mnt/tank/x',
 		knownCause: null,
 		kbFingerprint: '',
 		...p,

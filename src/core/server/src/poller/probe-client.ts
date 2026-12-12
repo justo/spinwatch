@@ -89,7 +89,7 @@ export type PoolHealth = {
 
 // One host-dependency check from the probe's startup preflight (#33).
 export type CompatCheck = {
-	name: string; // "zfs", "fanotify", "capabilities", …
+	name: string; // "zfs", "txg", "zevents", "diskstats"
 	required: string; // ">=2.3.0", "present", "CAP_SYS_ADMIN + CAP_SYS_RAWIO"
 	found: string; // "2.2.2", "", "denied"
 	status: 'ok' | 'warn' | 'fail';

@@ -23,7 +23,6 @@ function fields(p: Partial<IdentityFields> = {}): IdentityFields {
 		runtime: '',
 		userId: 0,
 		process: 'middlewared',
-		samplePath: '/mnt/tank/x',
 		knownCause: 'truenas-middlewared',
 		kbFingerprint: 'fp1',
 		...p,
@@ -36,11 +35,11 @@ describe('identityHash', () => {
 	});
 
 	test('ignores the derived fields', () => {
-		// process, samplePath, knownCause and kbFingerprint are all derived from
+		// process, knownCause and kbFingerprint are all derived from
 		// the captured facts — folding them in would fork a new identity every
 		// time enricher or KB logic changed.
 		const a = identityHash(fields());
-		const b = identityHash(fields({ process: 'other', samplePath: '/y', knownCause: null, kbFingerprint: 'fp2' }));
+		const b = identityHash(fields({ process: 'other', knownCause: null, kbFingerprint: 'fp2' }));
 		expect(a).toBe(b);
 	});
 
@@ -218,6 +217,7 @@ describe('persistence wiring', () => {
 			disks: [{ device: '/dev/sda' }],
 			attributions: [
 				{
+					source: 'disk_read',
 					process_name: 'middlewared',
 					pool: 'tank',
 					read_count: 3,
@@ -268,6 +268,7 @@ describe('persistence wiring', () => {
 	test('io sessions sharing an identity reference one row', () => {
 		const db = openMemoryDb();
 		const session = (pool: string): IoSession => ({
+			capture_kind: 'ebpf_activity',
 			id: null,
 			process_name: 'middlewared',
 			container_id: '',

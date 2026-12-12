@@ -5,7 +5,6 @@ import { api, type CauseDetail, type IdentityEvent, type ProcessGroupMember } fr
 import { Card } from '../components/ui/Card';
 import { useTimeFormat } from '../hooks/useTimeFormat';
 import {
-	captureLabel,
 	DurationCell,
 	Facts,
 	EventTableWrap,
@@ -264,9 +263,7 @@ function Members({ members, hour12 }: { members: ProcessGroupMember[]; hour12: b
 				<tr>
 					<th>Captured as</th>
 					<th>Command line</th>
-					<th>User</th>
 					<th>App</th>
-					<th>Capture</th>
 					<th>Wakes</th>
 					<th>Events</th>
 					<th>Last seen</th>
@@ -283,11 +280,7 @@ function Members({ members, hour12 }: { members: ProcessGroupMember[]; hour12: b
 						<td className="sw-mono sw-detail-cmd-cell" data-label="Command line" title={m.command_line}>
 							{m.command_line || '—'}
 						</td>
-						<td className="sw-mono" data-label="User">
-							{m.user_id ?? '—'}
-						</td>
 						<td data-label="App">{appOf(m) ?? '—'}</td>
-						<td data-label="Capture">{captureLabel(m.captured_by) ?? '—'}</td>
 						<td className="sw-mono" data-label="Wakes">
 							{m.wakes.toLocaleString()}
 						</td>
@@ -319,7 +312,6 @@ function GroupTemplate({ name }: { name: string }) {
 	if (detail.members.length === 1) return <ProcessTemplate id={detail.members[0]!.id} />;
 
 	const n = detail.members.length;
-	const capturedBy = [...new Set(detail.members.flatMap(m => m.captured_by ?? []))];
 	return (
 		<Page
 			title={detail.name}
@@ -342,11 +334,7 @@ function GroupTemplate({ name }: { name: string }) {
 			</Card>
 
 			<Card title="ACTIVITY" meta={`all ${n} processes · all retained history`}>
-				<LifetimeActivity
-					detail={{ activity: detail.activity, captured_by: capturedBy }}
-					hour12={hour12}
-					heading={null}
-				/>
+				<LifetimeActivity detail={detail} hour12={hour12} heading={null} />
 				<EventStrip events={events} hour12={hour12} />
 			</Card>
 

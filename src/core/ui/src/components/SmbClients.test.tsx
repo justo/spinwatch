@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 describe('isSmbdAttribution', () => {
-	const a = (process_name: string, raw_process_name: string | null = null, source = 'file' as const) => ({
+	const a = (process_name: string, raw_process_name: string | null = null, source = 'disk_read' as const) => ({
 		process_name,
 		raw_process_name,
 		source,
@@ -52,7 +52,7 @@ describe('isSmbdAttribution', () => {
 		expect(isSmbdAttribution({ ...a('smbd'), source: 'txg_writer', container_id: '', container_name: '' })).toBe(true);
 	});
 
-	test('not a lookalike or a non-file cause', () => {
+	test('not a lookalike or a cause with no process', () => {
 		expect(isSmbdAttribution(a('smbdiagnose'))).toBe(false);
 		expect(isSmbdAttribution(a('nfsd'))).toBe(false);
 		expect(isSmbdAttribution({ ...a('smbd'), source: 'journal' })).toBe(false);

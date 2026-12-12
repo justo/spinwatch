@@ -205,6 +205,7 @@ describe('pruneRetention', () => {
 			woken_at: NOW - 100 * DAY,
 			attributions: [
 				{
+					source: 'disk_read',
 					process_name: 'smbd',
 					pool: 'tank',
 					read_count: 0,
@@ -254,6 +255,7 @@ describe('io_sessions helpers (#84)', () => {
 			sample_count: 1,
 			active_seconds: 1,
 			open: true,
+			capture_kind: 'ebpf_activity',
 			...p,
 		};
 	}
@@ -360,7 +362,6 @@ describe('io_sessions helpers (#84)', () => {
 					runtime: '',
 					userId: 0,
 					process: 'middlewared',
-					samplePath: '/mnt/tank/x',
 					knownCause: 'truenas-middlewared',
 					kbFingerprint: 'fp',
 				},
@@ -397,7 +398,7 @@ describe('io_sessions helpers (#84)', () => {
 						process_name: 'jellyfin',
 						pool: 'tank',
 						dataset: 'tank/shared',
-						source: 'file',
+						source: 'txg_writer',
 						read_count: 1,
 						write_count: 1,
 						first_event_at: at - 5,

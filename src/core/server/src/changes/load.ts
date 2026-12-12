@@ -172,9 +172,6 @@ export function compareAroundMarker(
 	if (plan.seconds === 0) return { ...base, coverage: 'none', subjects: [] };
 
 	const range = { from: marker.at - plan.seconds, to: marker.at + plan.seconds };
-	const captureChanged = [marker, ...others].some(
-		m => m.kind === 'capture_changed' && m.at > range.from && m.at < range.to,
-	);
 	const coverage = observedCoverage(db, range.from, range.to);
 	const wakes = loadWakes(db, range.from, range.to);
 	const states = new Map(drives.map(d => [d.diskId, tierHistory(db, d.diskId, range.from, range.to)]));
@@ -189,7 +186,6 @@ export function compareAroundMarker(
 			covered: coverage.intervals,
 			members,
 			wakes,
-			topN: captureChanged ? 0 : undefined,
 		});
 	const driveRow = (d: Drive) => compare({ kind: 'drive', pool: d.pool, disk_id: d.diskId, name: d.name }, alone(d));
 
@@ -204,5 +200,5 @@ export function compareAroundMarker(
 		for (const d of focus.filter(f => f.pool === pool)) subjects.push(driveRow(d));
 	}
 	for (const d of focus.filter(f => f.pool === null || !pools.has(f.pool))) subjects.push(driveRow(d));
-	return { ...base, coverage: coverage.source, subjects, ...(captureChanged ? { capture_changed: true } : {}) };
+	return { ...base, coverage: coverage.source, subjects };
 }

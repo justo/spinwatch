@@ -275,15 +275,3 @@ describe('poolAppDataRule — placement facts', () => {
 		expect(poolAppDataRule.evaluate(stale)).toEqual([]);
 	});
 });
-
-describe('poolAppDataRule — stored file-event sessions', () => {
-	test('a file-event session from before eBPF raises nothing', () => {
-		const db = openMemoryDb();
-		monitor(db, 'tank');
-		db.prepare(`
-      INSERT INTO io_sessions (process_name, container_id, container_name, pool, started_at, ended_at, open)
-      VALUES ('rsync', '', '', 'tank', ?, ?, 0)
-    `).run(NOW - 13 * H, NOW);
-		expect(poolAppDataRule.evaluate(ctx(db))).toEqual([]);
-	});
-});

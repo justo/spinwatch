@@ -132,7 +132,6 @@ function mockApi(disks: Disk[], f?: FleetPower) {
 			},
 		],
 		others: { processes: 4, active_seconds: 30, wakes: 0 },
-		activity_measure: 'ebpf',
 	});
 	vi.spyOn(api, 'getDisk').mockImplementation(async id => disks.find(d => d.id === id)!);
 	vi.spyOn(api, 'getInspection').mockResolvedValue({ generated_at: 0, recording: true, coverage_24h: 1, pools: [] });
@@ -438,21 +437,6 @@ test('pool activity follows the range and labels activity estimates and wake cou
 	expect(screen.getByRole('columnheader', { name: 'Est. activity' })).toBeInTheDocument();
 	expect(screen.getByRole('columnheader', { name: 'Wakes' })).toBeInTheDocument();
 	expect(io).toHaveBeenLastCalledWith(1, expect.objectContaining({ from: 'all', bin: 'week' }), expect.anything());
-});
-
-test('pool activity names the measures only when a range mixes them', async () => {
-	mockApi([disk()]);
-	const io = vi.mocked(api.getDriveIo);
-	const base = await io(1, {});
-	io.mockResolvedValue({ ...base, activity_measure: 'mixed' });
-	renderAt('/drives?range=all');
-	expect(
-		await screen.findByText(/mixes file-event span estimates from before the capture change with eBPF active seconds/),
-	).toBeInTheDocument();
-	io.mockResolvedValue({ ...base, activity_measure: 'file_events' });
-	renderAt('/drives?range=day');
-	await screen.findAllByRole('link', { name: 'rsync' });
-	expect(screen.queryAllByText(/mixes file-event span estimates/)).toHaveLength(1);
 });
 
 test('IO attribution keeps its rows while a refresh is in flight', async () => {

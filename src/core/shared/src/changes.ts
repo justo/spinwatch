@@ -7,7 +7,6 @@ export const CHANGE_MARKER_KINDS = {
 	operator: 'Marked by the operator',
 	remedy_entered: 'Remedy came into effect',
 	remedy_left: 'Remedy left effect',
-	capture_changed: 'Activity capture changed',
 } as const;
 export type ChangeMarkerKind = keyof typeof CHANGE_MARKER_KINDS;
 
@@ -74,7 +73,6 @@ export type ChangeComparison = {
 	window_seconds: number; // each side; 0 when no comparison is possible
 	requested_seconds: number;
 	limited_by: ComparisonLimit[];
-	capture_changed?: true; // wake cause names are incomparable across this window
 	short: boolean; // under a day each side: too little to read a daily rhythm from
 	coverage: 'power_poll' | 'daemon_sessions' | 'mixed' | 'none';
 	subjects: ComparisonSubject[];

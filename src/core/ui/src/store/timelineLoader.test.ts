@@ -231,7 +231,7 @@ describe('loadTimelineWindow', () => {
 					: [
 							{ type: 'maintenance', id: 1, pool: 'tank', kind: 'scrub', started_at: 10, ended_at: 20, woke_disk: 0 },
 							{ ...wake, source: 'txg', process_name: 'ZFS txg sync', detail: 'txg 9 · 4 KiB flushed' },
-							{ ...wake, id: 8, source: 'file', process_name: 'jellyfin', identity_id: 3, detail: null },
+							{ ...wake, id: 8, source: 'disk_read', process_name: 'jellyfin', identity_id: 3, detail: null },
 							{
 								...wake,
 								id: 9,
@@ -246,7 +246,7 @@ describe('loadTimelineWindow', () => {
 		);
 		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
 
-		const [span, txg, file, writer] = store.getState().activityByPool.tank!;
+		const [span, txg, reader, writer] = store.getState().activityByPool.tank!;
 		expect(span).toMatchObject({ kind: 'maintenance', operation: 'scrub', startedAt: 10_000 });
 		expect(txg).toMatchObject({
 			kind: 'cause',
@@ -256,8 +256,14 @@ describe('loadTimelineWindow', () => {
 			wokeDisk: true,
 			startedAt: 100_000,
 		});
-		expect(file).toMatchObject({ process: 'jellyfin', identityId: 3, wokeDisk: true, fromWake: true });
-		expect(file).not.toHaveProperty('kind');
+		expect(reader).toMatchObject({
+			process: 'jellyfin',
+			identityId: 3,
+			wokeDisk: true,
+			fromWake: true,
+			wakeSource: 'disk_read',
+		});
+		expect(reader).not.toHaveProperty('kind');
 		expect(writer).toMatchObject({
 			process: 'smbd',
 			identityId: 4,

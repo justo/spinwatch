@@ -1,5 +1,4 @@
 import { isActorSource, isTxgWriterSource } from '@spinwatch/shared';
-import { lastCaptureChange } from '../../../db/queries/changeMarkers';
 import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
 import { probeIsRecording } from './probeUnreachable';
@@ -31,9 +30,7 @@ export const newWakerRule: AlertRule = {
 		if (!probeIsRecording(ctx)) return [];
 
 		const candidateFrom = ctx.now - CANDIDATE_WINDOW_SECONDS;
-		// Cause names differ across a capture change, so the baseline starts after it.
-		const captureFrom = lastCaptureChange(ctx.db) ?? 0;
-		const baselineFrom = Math.max(candidateFrom - BASELINE_WINDOW_SECONDS, captureFrom);
+		const baselineFrom = candidateFrom - BASELINE_WINDOW_SECONDS;
 
 		// Identity: container name when the waker ran in one, else process name.
 		// NULLIF folds '' and NULL container names together.
@@ -66,13 +63,13 @@ export const newWakerRule: AlertRule = {
         SELECT we.pool,
                MAX(CASE WHEN we.attribution_status = 'unavailable' THEN we.woken_at END) AS hidden_all,
                MAX(CASE WHEN we.attribution_status = 'unavailable' OR pa.source = 'txg' THEN we.woken_at END) AS hidden_writer,
-               MAX(CASE WHEN we.woken_at < ?3 THEN we.woken_at END) AS latest_old
+               MAX(CASE WHEN we.woken_at < ?2 THEN we.woken_at END) AS latest_old
         FROM wake_events we
         LEFT JOIN wake_attributions pa ON pa.wake_event_id = we.id AND pa.is_primary = 1
-        WHERE we.pool != '' AND we.woken_at >= ?1 AND we.woken_at < ?2
+        WHERE we.pool != '' AND we.woken_at < ?1
         GROUP BY we.pool
       `)
-					.all(captureFrom, candidateFrom, ctx.now - MIN_POOL_HISTORY_SECONDS) as PoolHistory[]
+					.all(candidateFrom, ctx.now - MIN_POOL_HISTORY_SECONDS) as PoolHistory[]
 			).map(h => [h.pool, h]),
 		);
 		const baselineStart = (c: Candidate): number | null => {

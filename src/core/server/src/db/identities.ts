@@ -33,7 +33,6 @@ export type IdentityFields = {
 	cgroupPath: string;
 	// Derived — stored on the row and refreshed, but not part of the hash.
 	process: string;
-	samplePath: string;
 	// Container context (#172). Derived rather than captured on purpose: all
 	// three are properties of the container id, which is already in the hash, so
 	// hashing them could only fork identities that are the same thing. Keeping
@@ -103,7 +102,7 @@ export function forgetIdentityIds(db: Database): void {
 function refreshIdentity(db: Database, id: number, f: IdentityFields, nowUnix: number): void {
 	db.prepare(
 		`UPDATE attribution_identities
-       SET process = ?, sample_path = CASE WHEN sample_path = '' THEN ? ELSE sample_path END,
+       SET process = ?,
            command_line = CASE WHEN command_line = '' THEN ? ELSE command_line END,
            container_image = ?, compose_project = ?, compose_service = ?,
            cgroup_path = ?,
@@ -111,7 +110,6 @@ function refreshIdentity(db: Database, id: number, f: IdentityFields, nowUnix: n
      WHERE id = ?`,
 	).run(
 		f.process,
-		f.samplePath,
 		f.commandLine,
 		f.containerImage,
 		f.composeProject,
@@ -163,9 +161,9 @@ export function upsertIdentity(db: Database, f: IdentityFields, nowUnix: number)
 			`INSERT INTO attribution_identities
          (identity_hash, raw_process, process, command_line, parent_process,
           container_id, container_name, container_image, compose_project,
-          compose_service, cgroup_path, runtime, user_id, sample_path,
+          compose_service, cgroup_path, runtime, user_id,
           known_cause, kb_fingerprint, first_seen, last_seen)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		)
 		.run(
 			hash,
@@ -181,7 +179,6 @@ export function upsertIdentity(db: Database, f: IdentityFields, nowUnix: number)
 			f.cgroupPath,
 			f.runtime,
 			f.userId,
-			f.samplePath,
 			f.knownCause,
 			f.kbFingerprint,
 			nowUnix,
@@ -208,7 +205,6 @@ export type IdentityRow = {
 	cgroup_path: string;
 	runtime: string;
 	user_id: number | null;
-	sample_path: string;
 	known_cause: string | null;
 	kb_fingerprint: string | null;
 	first_seen: number;

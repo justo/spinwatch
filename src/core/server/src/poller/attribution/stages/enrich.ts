@@ -44,7 +44,6 @@ export function enrich(events: NormalizedEvent[], ctx: PipelineContext): Enriche
 			cgroupPath: e.cgroupPath,
 			runtime: e.runtime,
 			userId: e.userId,
-			path: e.path,
 			op: e.op,
 		});
 

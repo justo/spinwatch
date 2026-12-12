@@ -11,7 +11,7 @@ const WAKE = new Date('2026-06-09T12:00:00Z');
 const CTX: PipelineContext = { wakeAt: WAKE, windowSeconds: 30, pool: 'tank' };
 
 function ev(p: Partial<RawEvent>): RawEvent {
-	return { process: 'x', pid: 1, path: '/mnt/tank/a', op: 'read', at: WAKE.toISOString(), ...p };
+	return { process: 'x', pid: 1, op: 'read', at: WAKE.toISOString(), ...p };
 }
 
 function groupsOf(events: RawEvent[]) {

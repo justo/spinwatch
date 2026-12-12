@@ -20,7 +20,6 @@ export type RawEvent = {
 	pid: number;
 	container_id?: string;
 	container_name?: string;
-	path: string;
 	op?: 'read' | 'write';
 	at: string;
 	command_line?: string;
@@ -43,7 +42,6 @@ export type NormalizedEvent = {
 	pid: number;
 	containerId: string;
 	containerName: string;
-	path: string;
 	op: 'read' | 'write';
 	atUnix: number;
 	dataset: string | null;
@@ -97,7 +95,6 @@ export type AttributionGroup = {
 	knownCause: string | null;
 	// The captured facts behind this group, snapshotted from its first event, so
 	// persistence can resolve it to a row in attribution_identities (#78). Every
-	// event in a group shares an identity by construction; only `samplePath`
-	// varies within one, and it is stored as a representative, not a claim.
+	// event in a group shares an identity by construction.
 	identity: IdentityFields;
 };

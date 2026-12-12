@@ -26,7 +26,7 @@ const wake = (at: number, process: string | null = 'smartctl', diskIds = [1]): W
 	pool: 'tank',
 	diskIds,
 	process,
-	source: process ? 'file' : null,
+	source: process ? 'disk_read' : null,
 });
 
 describe('planWindows', () => {
@@ -239,8 +239,8 @@ describe('compareSubject', () => {
 		expect(r.before.wakes_per_day).toBe(12);
 		expect(r.after.wakes_per_day).toBe(3);
 		expect(r.causes).toEqual([
-			{ process: 'middlewared', source: 'file', before: 84, after: 0 },
-			{ process: 'rclone', source: 'file', before: 0, after: 21 },
+			{ process: 'middlewared', source: 'disk_read', before: 84, after: 0 },
+			{ process: 'rclone', source: 'disk_read', before: 0, after: 21 },
 		]);
 	});
 

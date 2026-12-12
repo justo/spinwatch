@@ -31,7 +31,6 @@ function pg(p: Partial<PoolGroup> & { firstUnix: number; lastUnix: number }): Po
 			runtime: '',
 			userId: null,
 			process,
-			samplePath: '',
 			knownCause: null,
 			kbFingerprint: 'test',
 		},
