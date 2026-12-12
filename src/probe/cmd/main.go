@@ -33,7 +33,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "--healthcheck" {
 		os.Exit(healthcheckMain())
 	}
+	os.Exit(runProbe())
+}
 
+func runProbe() int {
 	log, logCloser, logLevel := newLogger(envOr("LOG_DIR", ""))
 	defer logCloser.Close()
 	slog.SetDefault(log)
@@ -126,8 +129,8 @@ func main() {
 		)
 	}
 
-	// Outside that gate deliberately: diskstats is a procfs read, not a host
-	// command, so it still answers in diagnostic mode when nothing else can.
+	// Diskstats can sample procfs without host commands. Its query route still
+	// returns 503 during diagnostic mode or while discovery is pending.
 	sensors.start(ctx, diskstats.NewSensor(diskStatsStore, func() []string { return nil }, log))
 
 	// Placement facts read the host's live dataset table, so they follow pool
@@ -261,10 +264,11 @@ func main() {
 
 	if err := srv.ListenAndServe(ctx, envOr("SOCKET_PATH", defaultSocketPath)); err != nil {
 		log.Error("server error", "err", err)
-		os.Exit(1)
+		return 1
 	}
 
 	log.Info("probe stopped")
+	return 0
 }
 
 func logPreflight(report preflight.Report, log *slog.Logger) {

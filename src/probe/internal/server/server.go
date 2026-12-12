@@ -22,9 +22,12 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -337,7 +340,7 @@ const (
 	readHeaderTimeout = 10 * time.Second
 )
 
-// ListenAndServe listens on socketPath and serves until ctx is cancelled.
+// ListenAndServe serves the probe until cancellation or a socket listener failure.
 func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
 	_ = os.Remove(socketPath)
 
@@ -345,25 +348,72 @@ func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
 	if err != nil {
 		return err
 	}
+	defer os.Remove(socketPath)
+	defer listener.Close()
 
 	socketServer := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: readHeaderTimeout}
+	listeners := []httpListener{{socketServer, listener}}
 	if debugServer := s.newDebugServer(); debugServer != nil {
-		go func() {
+		debugListener, err := net.Listen("tcp", debugServer.Addr)
+		if err != nil {
+			s.log.Warn("debug server error", "err", err)
+		} else {
+			listeners = append(listeners, httpListener{debugServer, debugListener})
 			s.log.Info("debug server listening", "port", s.debugPort)
-			if err := debugServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				s.log.Warn("debug server error", "err", err)
-			}
-		}()
-		go shutdownOnCancel(ctx, debugServer)
+		}
 	}
-	go shutdownOnCancel(ctx, socketServer)
 
 	s.log.Info("probe listening", "socket", socketPath)
-	if err := socketServer.Serve(listener); err != nil && err != http.ErrServerClosed {
-		return err
+	return serveUntilDone(ctx, listeners, s.log)
+}
+
+type httpListener struct {
+	server   *http.Server
+	listener net.Listener
+}
+
+func serveUntilDone(ctx context.Context, listeners []httpListener, log *slog.Logger) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	serveResults := make(chan error, len(listeners))
+	for i, l := range listeners {
+		go func() {
+			err := l.server.Serve(l.listener)
+			if i == 0 {
+				cancel()
+			} else {
+				if !errors.Is(err, http.ErrServerClosed) {
+					log.Warn("debug server error", "err", err)
+				}
+				err = nil
+			}
+			serveResults <- err
+		}()
 	}
-	_ = os.Remove(socketPath)
-	return nil
+	<-ctx.Done()
+
+	// Serve returns as soon as Shutdown closes its listener. Wait for both
+	// Shutdown calls so in-flight requests have the full shared grace (#619).
+	shutdownCtx, stop := context.WithTimeout(context.Background(), shutdownGrace)
+	defer stop()
+	var draining sync.WaitGroup
+	for _, l := range listeners {
+		draining.Go(func() {
+			if err := l.server.Shutdown(shutdownCtx); err != nil {
+				_ = l.server.Close()
+			}
+		})
+	}
+	draining.Wait()
+
+	var serveErr error
+	for range listeners {
+		if err := <-serveResults; !errors.Is(err, http.ErrServerClosed) {
+			serveErr = errors.Join(serveErr, err)
+		}
+	}
+	return serveErr
 }
 
 // newDebugServer is nil unless both DEBUG_PORT and API_KEY are set. A port with
@@ -382,13 +432,6 @@ func (s *Server) newDebugServer() *http.Server {
 		Handler:           s.authMiddleware(s.Handler()),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
-}
-
-func shutdownOnCancel(ctx context.Context, srv *http.Server) {
-	<-ctx.Done()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
-	defer cancel()
-	srv.Shutdown(shutdownCtx) //nolint:errcheck
 }
 
 // resolveDevices returns the devices this probe manages — the rotational pool
