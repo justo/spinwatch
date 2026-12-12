@@ -196,6 +196,8 @@ question does not arise.
 
 Set `SPINWATCH_TAG` to the `sha-<short>` (or `X.Y.Z`) tag of a known-good build
 and redeploy. This pins both images; unset it to return to tracking `latest`.
+For a rollback across the eBPF cutover, use the older build's Compose YAML with
+the pre-upgrade database backup. The old capture needs the mounts in that YAML.
 
 The same pair runs a branch build on a test host: dispatch
 [**Deploy dev images**](../.github/workflows/dev-image.yml) with the branch,

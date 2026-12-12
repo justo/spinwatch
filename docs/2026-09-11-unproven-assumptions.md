@@ -164,6 +164,10 @@ unanchored scan read the copyright year, `2014`, as the version. Retired.
 
 ### 9. The core half — #283
 
+**Retired by #687 on 2026-12-12.** The flush-scoring and tie-break rules below
+describe the file-event pipeline. The [live capture queue](CAPTURE-REQUESTS.md#19-ebpf-pool-wake-evidence--649)
+tracks the evidence still owed for eBPF wake attribution.
+
 A txg flush is treated as the commit of a write seen on its pool by the flush's
 first sample, so the writer is named and the flush marked as its mechanism
 (`stages/explain.ts`, #299). An unseen writer sharing that flush — a path no
