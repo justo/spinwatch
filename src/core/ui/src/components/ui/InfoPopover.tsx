@@ -1,18 +1,13 @@
 import { type ReactNode, type SyntheticEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useEscape } from '../timeline/hooks/useEscape';
+import { type Placement, placePopup, visibleViewport } from './AnchoredPopup';
 
+// Content scrolls within maxHeight, so this much room is enough to stay below.
 const MIN_ROOM_BELOW = 320;
 
-type Placement = { left: number; maxHeight: number; top?: number; bottom?: number };
-
-function place(r: DOMRect, width: number): Placement {
-	const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
-	const below = window.innerHeight - r.bottom - 12;
-	const above = r.top - 12;
-	if (below >= MIN_ROOM_BELOW || below >= above) return { left, top: r.bottom + 4, maxHeight: below };
-	return { left, bottom: window.innerHeight - r.top + 4, maxHeight: above };
-}
+const place = (r: DOMRect, width: number): Placement =>
+	placePopup(r, { width, height: MIN_ROOM_BELOW }, visibleViewport());
 
 // The portal is still a React child of whatever rendered the button — a timeline
 // surface's pointer handlers would otherwise track the crosshair under the popover.
