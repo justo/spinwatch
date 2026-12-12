@@ -44,6 +44,21 @@ import { Button } from './components/ui/Button';
 import { useRequest } from './hooks/useRequest';
 import { RequestError } from './components/ui/RequestError';
 
+// Only these pages draw data the live stream updates; elsewhere the notice is noise.
+const LIVE_ROUTES = ['/', '/drives', '/timeline', '/events'];
+
+export function LiveInterruptedBanner() {
+	const { pathname } = useLocation();
+	const stale = useStore(s => s.connectionStale);
+	const live = LIVE_ROUTES.some(r => pathname === r || (r !== '/' && pathname.startsWith(r + '/')));
+	if (!stale || !live) return null;
+	return (
+		<div className="sw-request-error" role="status">
+			Reconnecting… drive states, wakes and alerts may be out of date.
+		</div>
+	);
+}
+
 // The banner is redundant wherever the full report is already on screen — the
 // dashboard (taken over) and System (its permanent home) — so it shows
 // everywhere else and nowhere there.
@@ -90,7 +105,6 @@ function AuthenticatedApp({ platform, platformError }: { platform: PlatformStatu
 	const [navOpen, setNavOpen] = useState(false);
 	const isDrawer = useMediaQuery(NAV_DRAWER_QUERY);
 	const { data: compat } = useProbeCompat();
-	const liveStale = useStore(s => s.connectionStale);
 
 	// A drawer that is open when the viewport grows back past the breakpoint
 	// leaves the scrim covering a page whose sidebar is already docked.
@@ -169,11 +183,7 @@ function AuthenticatedApp({ platform, platformError }: { platform: PlatformStatu
 						</div>
 						<div className="sw-content">
 							{incompatible && <RouteBanner />}
-							{liveStale && (
-								<div className="sw-request-error" role="status">
-									Reconnecting… drive states, wakes and alerts may be out of date.
-								</div>
-							)}
+							<LiveInterruptedBanner />
 							{platformError}
 							<PlatformExpiryBanner platform={platform} />
 							<RouteBoundary>

@@ -53,9 +53,13 @@ const result = (o: Partial<RemedyActionResult> = {}): RemedyActionResult => ({
 	...o,
 });
 
-function show(managed: Partial<RemedyView['managed']> = {}, state: RemedyView['status']['state'] = 'not_applied') {
+function show(
+	managed: Partial<RemedyView['managed']> = {},
+	state: RemedyView['status']['state'] = 'not_applied',
+	extra: Partial<RemedyView['status']> = {},
+) {
 	const onChanged = vi.fn();
-	const status = { state, summary: '', facts: [], in_effect: null, confirmed: false };
+	const status = { state, summary: '', facts: [], in_effect: null, confirmed: false, ...extra };
 	const view = render(
 		<ManagedPath remedy={remedyFixture({ managed: { ...KEYED, ...managed }, status })} onChanged={onChanged} />,
 	);
@@ -219,12 +223,26 @@ describe('undo', () => {
 	});
 
 	test('an applied managed fix offers remove and delete key, with a root warning and no apply', () => {
-		const { container } = show({ recorded, can_undo: true }, 'applied_by_spinwatch');
+		const { container } = show({ recorded, can_undo: true }, 'applied_by_spinwatch', {
+			in_effect: true,
+			confirmed: true,
+		});
 		expect(screen.getByText('SpinWatch is managing this fix.')).toBeInTheDocument();
 		expect(screen.getByRole('button', { name: 'Remove fix' })).toBeInTheDocument();
 		expect(screen.getByRole('button', { name: 'Delete key' })).toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: /Apply fix/ })).toBeNull();
 		expect(container.querySelector('[data-warning="root"]')).toHaveTextContent(ROOT_WARNING);
+		expect(container.querySelector('[data-section="managed-active"] [data-icon="check"]')).not.toBeNull();
+		expect(container.querySelectorAll('[data-section="warnings"] [data-icon="warning"]')).toHaveLength(2);
+	});
+
+	test.each([
+		['awaiting the hourly run', { in_effect: false, confirmed: true }],
+		['unconfirmed', { in_effect: true, confirmed: false }],
+	])('no check while %s, matching the badge', (_, extra) => {
+		const { container } = show({ recorded, can_undo: true }, 'applied_by_spinwatch', extra);
+		expect(screen.getByText('SpinWatch is managing this fix.')).toBeInTheDocument();
+		expect(container.querySelector('[data-section="managed-active"] [data-icon="check"]')).toBeNull();
 	});
 
 	test('a managed fix not fully in place offers re-apply', () => {

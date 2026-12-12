@@ -3,12 +3,16 @@ import { Link } from 'react-router';
 import { ManagedPath } from './remedies/ManagedPath';
 import { ACTIVE_STATES, type RemedyArtefact, type RemedyState, type RemedyView } from '@spinwatch/shared';
 import { Badge } from './ui/Badge';
+import { CheckIcon } from './ui/StatusIcons';
 import { CopyButton } from './CopyButton';
 
-const STATE: Record<RemedyState, { label: string; tone: 'ok' | 'warn' | 'alert' | 'info' | 'neutral' }> = {
+const STATE: Record<
+	RemedyState,
+	{ label: string; tone: 'ok' | 'warn' | 'alert' | 'info' | 'neutral'; check?: boolean }
+> = {
 	not_applied: { label: 'Not applied', tone: 'neutral' },
 	applied_by_hand: { label: 'Applied by hand', tone: 'ok' },
-	applied_by_spinwatch: { label: 'Applied by SpinWatch', tone: 'ok' },
+	applied_by_spinwatch: { label: 'Fix is active', tone: 'ok', check: true },
 	partial: { label: 'Partly in effect', tone: 'warn' },
 	lapsed: { label: 'Lapsed', tone: 'alert' },
 	drifted: { label: 'Drifted', tone: 'warn' },
@@ -157,7 +161,9 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 			<header className="sw-card__head">
 				<span className="eyebrow">{remedy.title}</span>
 				<span className="sw-card__meta sw-remedy__badges">
-					<Badge tone={state.tone}>{state.label}</Badge>
+					<Badge tone={state.tone} icon={state.check ? <CheckIcon size={10} /> : undefined}>
+						{state.label}
+					</Badge>
 				</span>
 			</header>
 			<div className="sw-card__body">
