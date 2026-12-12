@@ -1,6 +1,7 @@
 package zfs
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"time"
@@ -24,13 +25,21 @@ type StatusReader struct {
 	maxAge time.Duration
 	now    func() time.Time
 
-	mu     sync.Mutex
-	latest map[string]statusRead
+	mu      sync.Mutex
+	latest  map[string]statusRead
+	flights map[string]*statusFlight
 }
 
 type statusRead struct {
 	out string
 	at  time.Time
+}
+
+type statusFlight struct {
+	started time.Time
+	done    chan struct{}
+	out     string
+	err     error
 }
 
 // The slack covers a sample that runs late; past it the sampler is presumed
@@ -39,42 +48,59 @@ const statusReuseSlack = 5 * time.Second
 
 func NewStatusReader() *StatusReader {
 	return &StatusReader{
-		fetch:  zpoolStatus,
-		maxAge: defaultPollInterval + statusReuseSlack,
-		now:    time.Now,
-		latest: map[string]statusRead{},
+		fetch:   zpoolStatus,
+		maxAge:  defaultPollInterval + statusReuseSlack,
+		now:     time.Now,
+		latest:  map[string]statusRead{},
+		flights: map[string]*statusFlight{},
 	}
 }
 
 func (r *StatusReader) refresh(pool string) (string, error) {
-	// Stamped at the start: a slow read describes the pool as it was then.
-	started := r.now()
-	out, err := r.fetch(pool)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	superseded := r.latest[pool].at.After(started)
-	if err != nil {
-		// A failed read must not leave the last good one standing in for it.
-		if !superseded {
-			delete(r.latest, pool)
-		}
-		return "", err
-	}
-	if superseded {
-		return out, nil
-	}
-	r.latest[pool] = statusRead{out: out, at: started}
-	return out, nil
+	return r.read(context.Background(), pool, r.now(), false)
 }
 
-func (r *StatusReader) recent(pool string) (string, error) {
-	r.mu.Lock()
-	read, ok := r.latest[pool]
-	r.mu.Unlock()
-	if ok && r.now().Sub(read.at) <= r.maxAge {
-		return read.out, nil
+func (r *StatusReader) read(ctx context.Context, pool string, notBefore time.Time, reuseCache bool) (string, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		r.mu.Lock()
+		if read, ok := r.latest[pool]; reuseCache && ok && !read.at.Before(notBefore) {
+			r.mu.Unlock()
+			return read.out, nil
+		}
+		flight := r.flights[pool]
+		if flight == nil {
+			// Stamp at the start, before a state change could overtake the read.
+			flight = &statusFlight{started: r.now(), done: make(chan struct{})}
+			r.flights[pool] = flight
+			go r.fetchStatus(pool, flight)
+		}
+		r.mu.Unlock()
+		select {
+		case <-flight.done:
+			if !flight.started.Before(notBefore) {
+				return flight.out, flight.err
+			}
+			reuseCache = true
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
 	}
-	return r.refresh(pool)
+}
+
+func (r *StatusReader) fetchStatus(pool string, flight *statusFlight) {
+	flight.out, flight.err = r.fetch(pool)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.flights, pool)
+	if flight.err != nil {
+		delete(r.latest, pool)
+	} else {
+		r.latest[pool] = statusRead{out: flight.out, at: flight.started}
+	}
+	close(flight.done)
 }
 
 // Cached returns the last successful read and when it was taken, without running zpool.
@@ -92,7 +118,12 @@ func (r *StatusReader) Cached(pool string) (PoolStatus, time.Time, bool) {
 // PoolStatus returns the pool's health and vdev tree (#209), from the sampler's
 // latest read when it is fresh enough.
 func (r *StatusReader) PoolStatus(pool string) (PoolStatus, error) {
-	out, err := r.recent(pool)
+	return r.PoolStatusContext(context.Background(), pool)
+}
+
+// PoolStatusContext bounds the caller's wait. The shared read uses its own deadline.
+func (r *StatusReader) PoolStatusContext(ctx context.Context, pool string) (PoolStatus, error) {
+	out, err := r.read(ctx, pool, r.now().Add(-r.maxAge), true)
 	if err != nil {
 		return PoolStatus{}, err
 	}

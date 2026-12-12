@@ -83,6 +83,8 @@ export type PoolHealth = {
 	status_text?: string;
 	errors_text?: string;
 	vdevs?: Vdev[];
+	// The health and vdev fields are placeholders when this status read failed (#615).
+	unreadable?: boolean;
 	// Absent when the probe could not read it, or predates it.
 	has_zvols?: boolean;
 };

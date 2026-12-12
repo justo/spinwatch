@@ -48,6 +48,7 @@ type Pool struct {
 	StatusText string     `json:"status_text,omitempty"`
 	ErrorsText string     `json:"errors_text,omitempty"`
 	Vdevs      []zfs.Vdev `json:"vdevs"`
+	Unreadable bool       `json:"unreadable,omitempty"`
 	// HasZvols is absent when it could not be read, never false (#677).
 	HasZvols *bool `json:"has_zvols,omitempty"`
 }
@@ -189,7 +190,7 @@ func (s *Server) idleSpares(devices []string, pools map[string]string) map[strin
 		if stale && s.poolStatusFn != nil && !m.inflight[pool] && now.Sub(m.tried[pool]) >= spareRetry {
 			m.inflight[pool], m.tried[pool] = true, now
 			go func() {
-				s.poolStatusFn(pool) //nolint:errcheck // it fills the cache read above
+				s.poolStatusFn(context.Background(), pool) //nolint:errcheck // it fills the cache read above
 				m.mu.Lock()
 				delete(m.inflight, pool)
 				m.mu.Unlock()
@@ -261,36 +262,41 @@ func platformIdentity(device, kernelName string, identity map[string]platform.Di
 	return known, found
 }
 
-// handlePools reads health on demand — one `zpool status` per pool per request
-// — since the web service polls this each tick to alert on non-ONLINE pools. A
-// pool whose status cannot be read is omitted rather than failing the response.
+// Core gives each request five seconds. Leave room to return healthy peers when a pool stalls.
+const poolsReadBudget = 4 * time.Second
+
 func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
 	poolList := []Pool{}
 	if s.poolNamesFn != nil && s.poolStatusFn != nil {
-		for _, name := range s.poolNamesFn() {
-			status, err := s.poolStatusFn(name)
-			if err != nil {
-				// Warn, not Debug: an omitted pool looks identical to a pool
-				// that no longer exists, which is what the web service's
-				// drive-vanished and pool-health alerts key on. Repeats
-				// collapse via logthrottle.
-				s.log.Warn("pool health read failed; pool omitted from /pools",
-					"pool", name, "err", err)
-				continue
-			}
-			poolList = append(poolList, Pool{
-				Name:       status.Name,
-				Health:     status.Health,
-				StatusText: status.StatusText,
-				ErrorsText: status.ErrorsText,
-				Vdevs:      status.Vdevs,
-				HasZvols:   s.hasZvols(name),
-			})
+		ctx, cancel := context.WithTimeout(r.Context(), poolsReadBudget)
+		defer cancel()
+		names := s.poolNamesFn()
+		poolList = make([]Pool, len(names))
+		var reads sync.WaitGroup
+		for i, name := range names {
+			reads.Go(func() { poolList[i] = s.readPool(ctx, name) })
 		}
+		reads.Wait()
 	}
 
 	s.log.Debug("pools query", "found", len(poolList))
 	writeJSON(w, poolList)
+}
+
+func (s *Server) readPool(ctx context.Context, name string) Pool {
+	status, err := s.poolStatusFn(ctx, name)
+	if err != nil {
+		s.log.Warn("pool health read failed; pool listed as unreadable", "pool", name, "err", err)
+		return Pool{Name: name, Health: "UNKNOWN", Vdevs: []zfs.Vdev{}, Unreadable: true}
+	}
+	return Pool{
+		Name:       status.Name,
+		Health:     status.Health,
+		StatusText: status.StatusText,
+		ErrorsText: status.ErrorsText,
+		Vdevs:      status.Vdevs,
+		HasZvols:   s.hasZvols(name),
+	}
 }
 
 func (s *Server) hasZvols(pool string) *bool {

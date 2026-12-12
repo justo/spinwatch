@@ -67,7 +67,7 @@ func serveProbeWith(t *testing.T, report preflight.Report, configure func(*serve
 		Pools:      func() map[string]string { return map[string]string{"/dev/sda": "tank"} },
 		Rotational: func(string) bool { return true },
 		PoolNames:  func() []string { return []string{"tank"} },
-		PoolStatus: zfs.NewStatusReader().PoolStatus,
+		PoolStatus: zfs.NewStatusReader().PoolStatusContext,
 		APIKey:     "", // auth is covered by unit tests
 		Log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}

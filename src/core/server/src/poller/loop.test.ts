@@ -2,11 +2,15 @@ import { matchSpec } from '@spinwatch/hdddb';
 import { getDaemonStatus } from '../db/queries/daemon';
 import { upsertConfig } from '../db/queries/config';
 import { describe, test, expect, setSystemTime } from 'bun:test';
-import { openMemoryDb, registerDisk, insertState } from '../db';
+import { getConfig, openMemoryDb, registerDisk, insertState } from '../db';
+import { listAlerts } from '../db/queries/alerts';
+import { poolsWithZvols } from '../db/queries/pools';
 import { EventStream } from '../stream';
+import { runAlertRules } from './alerts/engine';
+import { poolHealthRule } from './alerts/rules/poolHealth';
 import { startPoller } from './loop';
 import { ProbeHttpError } from './probe-client';
-import type { ProbeClient } from './probe-client';
+import type { PoolHealth, ProbeClient, ZfsActivity } from './probe-client';
 import type { Logger } from '../log';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
@@ -44,6 +48,95 @@ describe('poller coverage sessions', () => {
 		};
 		expect(ended.ended_at).not.toBeNull();
 	});
+});
+
+test('a failed pool status read preserves health, alert detail and maintenance until a valid read', async () => {
+	const db = openMemoryDb();
+	const probe = fakeProbe();
+	const leaf = { device: '/dev/sda1', state: 'FAULTED', read: 3, write: 0, cksum: 0 };
+	const degraded = {
+		name: 'tank',
+		health: 'DEGRADED',
+		status_text: 'A device is faulted.',
+		errors_text: 'No known data errors',
+		vdevs: [leaf],
+		has_zvols: true,
+	};
+	let listed: PoolHealth[] = [degraded];
+	let state = 'ACTIVE';
+	let activity: ZfsActivity[] = [];
+	probe.pools = async () => listed;
+	probe.drives = async () => [{ device: '/dev/sda', pool: 'tank', model: 'WD', serial: 'FIXTURE-A', state }];
+	probe.zfsActivity = async (_at, _window, pool) => (pool === 'tank' ? activity : []);
+
+	const spans = () => db.prepare('SELECT kind, ended_at FROM maintenance_spans ORDER BY kind').all();
+	const vdevState = () => db.prepare('SELECT vdev_state, vdev_read FROM disks').get();
+	const alerts = () => listAlerts(db).filter(alert => alert.rule === poolHealthRule.id);
+	const evaluate = () => runAlertRules(db, { rules: [poolHealthRule], clearDwellSeconds: 0 });
+	const waitFor = async (condition: () => boolean) => {
+		const deadline = performance.now() + 2_000;
+		while (!condition() && performance.now() < deadline) await Bun.sleep(5);
+		expect(condition()).toBe(true);
+	};
+	const at = new Date().toISOString();
+	const handle = startPoller({ db, stream: new EventStream(), probe, log: silent, intervalOverrideSeconds: 0.02 });
+	try {
+		await handle.started;
+		activity = [{ pool: 'tank', kind: 'resilver', at }];
+		await waitFor(() => spans().length === 1);
+		evaluate();
+		expect(alerts()).toHaveLength(1);
+		const alert = alerts()[0]!;
+		expect(alert.detail).toContain('A resilver has been running');
+		const before = getConfig(db);
+
+		listed = [
+			{ name: 'tank', health: 'UNKNOWN', unreadable: true, vdevs: [] },
+			{ name: 'pool2', health: 'UNKNOWN', unreadable: true, vdevs: [] },
+		];
+		activity = [];
+		state = 'STANDBY_Z';
+		await waitFor(() => db.query("SELECT 1 FROM disk_states WHERE raw_state = 'STANDBY_Z'").get() !== null);
+		const failed = getConfig(db);
+		expect(failed.pool_health).toBe(before.pool_health);
+		expect(failed.pool_status).toBe(before.pool_status);
+		expect(vdevState()).toEqual({ vdev_state: 'FAULTED', vdev_read: 3 });
+		expect(spans()).toEqual([{ kind: 'resilver', ended_at: null }]);
+		expect(poolsWithZvols(db)).toEqual(new Set(['tank']));
+		expect(evaluate()).toEqual({ raised: 0, cleared: 0 });
+		expect(alerts()[0]).toMatchObject({ id: alert.id, detail: alert.detail });
+
+		activity = [{ pool: 'tank', kind: 'scrub', at }];
+		await waitFor(() => spans().length === 2);
+		expect(spans()).toEqual([
+			{ kind: 'resilver', ended_at: null },
+			{ kind: 'scrub', ended_at: null },
+		]);
+
+		listed = [{ name: 'tank', health: 'ONLINE', vdevs: [{ ...leaf, state: 'ONLINE', read: 0 }], has_zvols: false }];
+		activity = [];
+		await waitFor(() => getConfig(db).pool_health === '{"tank":"ONLINE"}');
+		expect(vdevState()).toEqual({ vdev_state: 'ONLINE', vdev_read: 0 });
+		const lastSeen = Math.floor(Date.parse(at) / 1000);
+		expect(spans()).toEqual([
+			{ kind: 'resilver', ended_at: lastSeen },
+			{ kind: 'scrub', ended_at: lastSeen },
+		]);
+		expect(poolsWithZvols(db)).toEqual(new Set());
+		evaluate();
+		expect(alerts()).toEqual([]);
+
+		listed = [degraded];
+		await waitFor(() => alerts().length === 1);
+		listed = [];
+		await waitFor(() => getConfig(db).pool_status === '{}');
+		expect(getConfig(db).pool_health).toBe('{}');
+		expect(poolsWithZvols(db)).toEqual(new Set());
+		evaluate();
+		expect(alerts()).toEqual([]);
+	} finally {
+		await handle.stop();
+	}
 });
 
 describe('poller topology safety', () => {

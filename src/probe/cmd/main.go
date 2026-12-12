@@ -208,8 +208,8 @@ func runProbe() int {
 		Transport:     drives.Classify,
 		ExcludedPools: ioCapture.ExcludePools,
 		PoolNames:     poolNames,
-		PoolStatus: func(pool string) (zfs.PoolStatus, error) {
-			status, err := zpoolStatus.PoolStatus(pool)
+		PoolStatus: func(ctx context.Context, pool string) (zfs.PoolStatus, error) {
+			status, err := zpoolStatus.PoolStatusContext(ctx, pool)
 			if err != nil {
 				return status, err
 			}
