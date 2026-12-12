@@ -204,6 +204,7 @@ export function DatabaseCard() {
 					<strong>Erases drives, history, alerts and API tokens, and restores default settings.</strong> A backup is
 					saved first.
 				</p>
+				<p data-note="restart">Afterwards, restart the SpinWatch app in TrueNAS so monitoring starts fresh.</p>
 				{error && <ActionError className="sw-modal__error">{error}</ActionError>}
 			</Modal>
 		</>
