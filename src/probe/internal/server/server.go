@@ -75,7 +75,7 @@ type Config struct {
 	// Identity is disk.query's model and serial, used where smartctl gives none.
 	Identity   func() map[string]platform.DiskIdentity
 	PoolNames  func() []string
-	PoolStatus func(pool string) (zfs.PoolStatus, error)
+	PoolStatus func(context.Context, string) (zfs.PoolStatus, error)
 	// Zvols reports whether a pool holds zvols, served on /pools; nil leaves it out.
 	Zvols func(pool string) (bool, error)
 	// CachedIdleSpares is the AVAIL spares in the last zpool status read, never a new one.
@@ -132,7 +132,7 @@ type Server struct {
 	advPowerFn    func() map[string]string
 	identityFn    func() map[string]platform.DiskIdentity
 	poolNamesFn   func() []string
-	poolStatusFn  func(pool string) (zfs.PoolStatus, error)
+	poolStatusFn  func(context.Context, string) (zfs.PoolStatus, error)
 	zvolsFn       func(pool string) (bool, error)
 	cachedSpares  func(pool string) ([]string, time.Time, bool)
 	spares        spareMemory

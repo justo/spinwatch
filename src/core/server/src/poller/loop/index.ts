@@ -10,7 +10,7 @@
 import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../../stream';
 import { ProbeHttpError } from '../probe-client';
-import type { ProbeClient, Drive, ProbeInfo } from '../probe-client';
+import type { ProbeClient, Drive, PoolHealth, ProbeInfo } from '../probe-client';
 import { normalizePowerMode, StateTracker, type Transition } from '../state-machine';
 import {
 	buildCaptureAttribution,
@@ -38,6 +38,7 @@ import {
 	joinWake,
 	recentPoolWake,
 	getDiskIdByDevice,
+	getConfig,
 	raiseAlert,
 	clearAlertsForRule,
 	startSession,
@@ -74,6 +75,7 @@ import { EnhancedTracingSync } from '../../enhancedTracing';
 import type { CaptureFeedStats } from '../../captureHealth';
 import { errString, failureLatch, log as defaultLogger, type Logger } from '../../log';
 import { createPoolStateWatch } from './poolStateWatch';
+import { mergePoolSnapshot } from './poolSnapshot';
 import {
 	fetchZfsAttributions,
 	fetchSnapshotAttributions,
@@ -473,30 +475,16 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// Best-effort: a probe predating GET /pools 404s here every tick.
 	const stampPoolState = async (cfg: Config) => {
 		try {
-			const pools = await probe.pools(ac.signal);
+			const listed = await probe.pools(ac.signal);
 			const at = unixSeconds(new Date());
+			const { pool_health, pool_status } = getConfig(db);
+			const { health, status } = mergePoolSnapshot(listed, pool_health, pool_status);
 
 			// `pool_health` stays a flat name → state map: it is the #126 rule's
 			// tested contract and predates everything else here.
 			upsertConfig(db, {
-				pool_health: JSON.stringify(Object.fromEntries(pools.map(p => [p.name, p.health]))),
-				// Everything else GET /pools returned, one record per pool (#209):
-				// the prose zpool writes to explain a state, and the leaf devices
-				// behind it.
-				pool_status: JSON.stringify(
-					Object.fromEntries(
-						pools.map(p => [
-							p.name,
-							{
-								health: p.health,
-								status_text: p.status_text ?? '',
-								errors_text: p.errors_text ?? '',
-								vdevs: p.vdevs ?? [],
-								...(typeof p.has_zvols === 'boolean' && { has_zvols: p.has_zvols }),
-							},
-						]),
-					),
-				),
+				pool_health: JSON.stringify(health),
+				pool_status: JSON.stringify(status),
 			});
 
 			// ZFS maintenance as spans (#210). Sampled here rather than in the
@@ -504,11 +492,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			// (default off) — a six-hour scrub with no explanation is exactly what a
 			// default install should not have. One /zfs/activity call per pool per
 			// tick is cheap.
-			await recordMaintenanceForPools(
-				pools.map(p => p.name),
-				cfg.pollIntervalSeconds,
-			);
-			return { pools, at };
+			await recordMaintenanceForPools(listed, cfg.pollIntervalSeconds);
+			return {
+				readable: listed.filter(p => p.unreadable !== true),
+				effective: Object.entries(health).map(([name, health]) => ({ name, health, vdevs: status[name]?.vdevs })),
+				at,
+			};
 		} catch (e) {
 			if (!ac.signal.aborted) poolsFetch.fail(e);
 			return null;
@@ -517,9 +506,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 	// Best-effort per pool: one unreadable pool must not cost the others their
 	// spans.
-	const recordMaintenanceForPools = async (poolNames: string[], windowSeconds: number) => {
+	const recordMaintenanceForPools = async (pools: PoolHealth[], windowSeconds: number) => {
 		const nowUnix = unixSeconds(new Date());
-		for (const pool of poolNames) {
+		for (const { name: pool, unreadable } of pools) {
 			try {
 				const activities = await probe.zfsActivity(nowUnix, Math.max(windowSeconds, 60), pool, ac.signal);
 				// Every sighting per kind, on the sample's own clock: the earliest opens a
@@ -532,7 +521,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					if (times) times.push(at);
 					else timesByKind.set(activity.kind, [at]);
 				}
-				recordMaintenance(db, pool, timesByKind);
+				// A failed status read can hide a running operation from the sampler.
+				recordMaintenance(db, pool, timesByKind, unreadable !== true);
 			} catch (e) {
 				if (!ac.signal.aborted) {
 					log.warn('maintenance sampling failed for pool', { pool, err: errString(e) });
@@ -802,10 +792,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		if (poolState) {
 			try {
 				// Resolve ZFS leaves after the drive snapshot reconciles device paths.
-				const pools = poolState.pools.filter(p => !abandonedPools.has(p.name));
+				const pools = poolState.readable.filter(p => !abandonedPools.has(p.name));
 				applyVdevState(db, vdevReadingsByDisk(pools, openPoolMembers(db)), poolState.at);
 				// Pool health advice also reads the resilver spans recorded above.
-				watchPoolState(poolState.pools);
+				watchPoolState(poolState.effective);
 				poolsFetch.ok();
 			} catch (e) {
 				if (!ac.signal.aborted) poolsFetch.fail(e);
@@ -814,7 +804,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		if (pendingCaptureWakes.length > 0) await retryCaptureWakes(disabledNow);
 		if (wakeMembers.length > 0) {
 			const mixedPools = new Set(
-				poolState?.pools
+				poolState?.effective
 					.filter(p =>
 						p.vdevs?.some(
 							v =>

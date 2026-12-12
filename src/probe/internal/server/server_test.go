@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -257,7 +258,7 @@ func TestHandleDrives_DriveFieldsPopulated(t *testing.T) {
 func TestHandlePools_ReturnsHealthPerPool(t *testing.T) {
 	opts := defaultOpts()
 	opts.PoolNames = func() []string { return []string{"tank", "pool2"} }
-	opts.PoolStatus = func(pool string) (zfs.PoolStatus, error) {
+	opts.PoolStatus = func(_ context.Context, pool string) (zfs.PoolStatus, error) {
 		if pool == "pool2" {
 			return zfs.PoolStatus{
 				Name:       pool,
@@ -307,29 +308,52 @@ func TestHandlePools_ReturnsHealthPerPool(t *testing.T) {
 	}
 }
 
-func TestHandlePools_HealthFnError_PoolOmitted(t *testing.T) {
+func TestHandlePools_HealthFnError_PoolListedAsUnreadable(t *testing.T) {
 	opts := defaultOpts()
-	opts.PoolNames = func() []string { return []string{"tank", "pool2"} }
-	opts.PoolStatus = func(pool string) (zfs.PoolStatus, error) {
+	names := []string{"tank", "pool2"}
+	opts.PoolNames = func() []string { return names }
+	opts.PoolStatus = func(_ context.Context, pool string) (zfs.PoolStatus, error) {
 		if pool == "tank" {
 			return zfs.PoolStatus{}, io.ErrUnexpectedEOF
 		}
 		return zfs.PoolStatus{Name: pool, Health: "ONLINE"}, nil
 	}
+	opts.Zvols = func(string) (bool, error) { return true, nil }
 	h := buildServer(opts).Handler()
 
 	w := doGet(t, h, "/pools")
-	var pools []Pool
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	var pools []map[string]any
 	mustDecodeJSON(t, w, &pools)
-	if len(pools) != 1 || pools[0].Name != "pool2" {
-		t.Errorf("failing pool should be omitted: got %v, want [{pool2 ONLINE}]", pools)
+	if len(pools) != 2 {
+		t.Fatalf("got %v, want one unreadable and one online pool", pools)
+	}
+	failed := pools[0]
+	vdevs, isArray := failed["vdevs"].([]any)
+	if failed["name"] != "tank" || failed["health"] != "UNKNOWN" || failed["unreadable"] != true || !isArray || len(vdevs) != 0 {
+		t.Errorf("failed pool = %v, want tank with UNKNOWN health, unreadable marker and empty vdev array", failed)
+	}
+	if _, present := failed["has_zvols"]; present {
+		t.Error("failed status must leave has_zvols out")
+	}
+	if _, marked := pools[1]["unreadable"]; pools[1]["name"] != "pool2" || pools[1]["health"] != "ONLINE" || marked {
+		t.Errorf("healthy pool = %v, want pool2 ONLINE without a marker", pools[1])
+	}
+
+	names = []string{"pool2"}
+	pools = nil
+	mustDecodeJSON(t, doGet(t, h, "/pools"), &pools)
+	if len(pools) != 1 || pools[0]["name"] != "pool2" {
+		t.Errorf("pool removed from discovery: got %v, want pool2 only", pools)
 	}
 }
 
 func TestHandlePools_HasZvols(t *testing.T) {
 	opts := defaultOpts()
 	opts.PoolNames = func() []string { return []string{"tank", "pool2", "pool3"} }
-	opts.PoolStatus = func(pool string) (zfs.PoolStatus, error) {
+	opts.PoolStatus = func(_ context.Context, pool string) (zfs.PoolStatus, error) {
 		return zfs.PoolStatus{Name: pool, Health: "ONLINE"}, nil
 	}
 	opts.Zvols = func(pool string) (bool, error) {
@@ -357,7 +381,7 @@ func TestHandlePools_HasZvols(t *testing.T) {
 func TestHandlePools_NoPools_ReturnsEmptyArray(t *testing.T) {
 	opts := defaultOpts()
 	opts.PoolNames = func() []string { return nil }
-	opts.PoolStatus = func(p string) (zfs.PoolStatus, error) {
+	opts.PoolStatus = func(_ context.Context, p string) (zfs.PoolStatus, error) {
 		return zfs.PoolStatus{Name: p, Health: "ONLINE"}, nil
 	}
 	h := buildServer(opts).Handler()

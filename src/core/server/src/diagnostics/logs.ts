@@ -74,7 +74,7 @@ const messages = {
 		'sensor exited unexpectedly; restarting',
 		'drive not polled',
 		'power mode unreadable',
-		'pool health read failed; pool omitted from /pools',
+		'pool health read failed; pool listed as unreadable',
 		'pools query',
 		'standby requested',
 		'standby failed',

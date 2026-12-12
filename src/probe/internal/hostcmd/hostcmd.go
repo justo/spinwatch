@@ -27,9 +27,8 @@ func hostCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
 
 // Killing the process is not enough: Output and CombinedOutput wait for
 // stdout/stderr to close, and a grandchild holding those pipes open extends the
-// hang for its full original duration. Note the ceiling — a process in
-// uninterruptible sleep (D state, what a drive retrying a bad sector produces)
-// survives even SIGKILL, so this bounds our waiting, not the process.
+// hang for its full original duration. Wait reaps the child before WaitDelay
+// applies, so a child in uninterruptible sleep can still block Wait (#614).
 const waitDelay = 2 * time.Second
 
 func withWaitLimit(cmd *exec.Cmd) *exec.Cmd {

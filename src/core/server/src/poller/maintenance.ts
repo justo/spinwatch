@@ -32,6 +32,7 @@ export function recordMaintenance(
 	db: Database,
 	pool: string,
 	seen: Map<string, number[]>,
+	closeMissing = true,
 ): { opened: number; closed: number } {
 	let opened = 0;
 	let closed = 0;
@@ -74,7 +75,7 @@ export function recordMaintenance(
 		}
 
 		for (const row of open) {
-			if (seen.has(row.kind)) continue;
+			if (!closeMissing || seen.has(row.kind)) continue;
 			db.prepare('UPDATE maintenance_spans SET ended_at = ? WHERE id = ?').run(row.last_seen_at, row.id);
 			closed++;
 		}

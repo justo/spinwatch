@@ -1,10 +1,13 @@
 package hostcmd
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -95,4 +98,52 @@ func TestTimeoutIsDistinctFromDeploymentFaults(t *testing.T) {
 	if errors.Is(err, ErrHostNamespace) {
 		t.Error("timeout misclassified as ErrHostNamespace")
 	}
+}
+
+func TestZpoolStatus_HoldsOnlyTheUnreapedPoolsSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runner := zpoolStatusRunner{running: make(map[string]struct{})}
+		stuck := make(chan struct{})
+		reap := sync.OnceFunc(func() { close(stuck) })
+		defer reap()
+		start := time.Now()
+		out, err := runner.read("tank", func(context.Context) ([]byte, error) {
+			<-stuck
+			return []byte("late output"), nil
+		})
+		if out != nil || !errors.Is(err, ErrHostTimeout) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("stuck read = %q, %v, want a host timeout", out, err)
+		}
+		if elapsed := time.Since(start); elapsed != timeoutZpool+zpoolReapGrace {
+			t.Fatalf("stuck read took %v", elapsed)
+		}
+		if _, err := runner.read("tank", func(context.Context) ([]byte, error) {
+			t.Error("another status started before the original child was reaped")
+			return nil, nil
+		}); !errors.Is(err, ErrHostTimeout) {
+			t.Fatalf("retry before reap = %v, want a host timeout", err)
+		}
+		readable := func(context.Context) ([]byte, error) { return []byte("new output"), nil }
+		if out, err := runner.read("pool2", readable); string(out) != "new output" || err != nil {
+			t.Fatalf("peer read = %q, %v", out, err)
+		}
+		reap()
+		synctest.Wait()
+		if out, err := runner.read("tank", readable); string(out) != "new output" || err != nil {
+			t.Fatalf("retry after reap = %q, %v", out, err)
+		}
+	})
+}
+
+func TestZpoolStatus_DiscardsOutputThatArrivesAfterDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runner := zpoolStatusRunner{running: make(map[string]struct{})}
+		out, err := runner.read("tank", func(ctx context.Context) ([]byte, error) {
+			<-ctx.Done()
+			return []byte("late output"), nil
+		})
+		if out != nil || !errors.Is(err, ErrHostTimeout) {
+			t.Fatalf("late read = %q, %v, want a host timeout", out, err)
+		}
+	})
 }

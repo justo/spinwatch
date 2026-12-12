@@ -110,10 +110,11 @@ paths:
       operationId: getPools
       summary: List all discovered pools with current health
       description: |
-        Returns every ZFS pool discovered at startup with its current health
-        state, read on demand from `zpool status`. Any pool whose status cannot
-        be read or parsed is silently omitted. The web service polls this each
-        tick to alert on non-ONLINE pools.
+        Returns every currently discovered ZFS pool with its health from
+        `zpool status`. A failed status read returns that pool with
+        `unreadable: true`, health `UNKNOWN`, and an empty vdev array. Core
+        keeps the last known state for marked pools and drops absent pools
+        from its health snapshot.
       responses:
         "200":
           description: Array of pools (may be empty)
@@ -128,6 +129,10 @@ paths:
                   health: ONLINE
                 - name: pool2
                   health: DEGRADED
+                - name: pool3
+                  health: UNKNOWN
+                  unreadable: true
+                  vdevs: []
         "401":
           $ref: "#/components/responses/Unauthorized"
         "503":
@@ -1910,15 +1915,23 @@ components:
           example: tank
         health:
           type: string
-          enum: [ONLINE, DEGRADED, FAULTED, OFFLINE, UNAVAIL, REMOVED]
-          description: Pool health state as reported by `zpool status`.
+          enum: [ONLINE, DEGRADED, FAULTED, OFFLINE, UNAVAIL, REMOVED, UNKNOWN]
+          description: Pool health reported by `zpool status`, or `UNKNOWN` for a failed read.
           example: ONLINE
+        unreadable:
+          type: boolean
+          description: Present and true when this request's pool status read failed.
+        vdevs:
+          type: [array, "null"]
+          items:
+            type: object
+          description: Leaf devices reported by `zpool status`. Empty for a failed read.
         has_zvols:
           type: boolean
           description: |
             Whether the pool holds a zvol, from the links under `/dev/zvol/<pool>`.
-            SpinWatch cannot see zvol I/O (#677). Absent when that directory
-            could not be read.
+            SpinWatch cannot see zvol I/O (#677). Absent when either the pool
+            status or the zvol directory could not be read.
           example: false
 
     ZFSSnapshotBatch:
