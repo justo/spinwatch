@@ -138,19 +138,24 @@ func TestCollectorScopesFiltersAndFallsBackOnDrainError(t *testing.T) {
 
 func TestCollectorPoolResumeLeavesAnInactiveGapOnlyForThatPool(t *testing.T) {
 	clock := time.UnixMilli(10000)
+	tick := 0
 	c := New(Config{})
 	c.now = func() time.Time { return clock }
 	c.cfg.Topology = func() (map[string]Rotation, bool) {
 		return map[string]Rotation{"tank": Rotational, "pool2": Rotational}, true
 	}
-	c.readMounts = func() ([]mounttable.Mount, error) { return nil, nil }
+	c.readMounts = func() ([]mounttable.Mount, error) {
+		if tick == 3 {
+			clock = clock.Add(400 * time.Millisecond)
+		}
+		return nil, nil
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	ticks := make(chan time.Time, 4)
 	for range cap(ticks) {
 		ticks <- clock
 	}
-	tick := 0
 	var resumed Feed
 	fake := &fakeKernel{drain: func() ebpf.Snapshot {
 		tick++
@@ -174,7 +179,7 @@ func TestCollectorPoolResumeLeavesAnInactiveGapOnlyForThatPool(t *testing.T) {
 			scope = append(scope, gap)
 		}
 	}
-	want := []Gap{{FromMS: 10001, ToMS: 12999, Pool: "pool2", Reason: "inactive"}}
+	want := []Gap{{FromMS: 10001, ToMS: 13400, Pool: "pool2", Reason: "inactive"}}
 	if !reflect.DeepEqual(scope, want) {
 		t.Fatalf("baseline gaps at re-enable = %v, want %v", scope, want)
 	}
@@ -187,11 +192,16 @@ func TestPublishRestartsActiveTimestampsWhenTheFeedClockResets(t *testing.T) {
 		c.now = func() time.Time { return base }
 		report := ebpf.Report{Verdict: ebpf.VerdictOK, WriterState: ebpf.WriterOn}
 		c.publish(report, ebpf.CheckConfirmed, "", base)
+		prior := c.Status()
 		base = base.Add(shift)
+		c.feed.record(nil, base.UnixMilli(), base.UnixMilli(), base.Add(-feedAge).UnixMilli(), nil, 0, true)
 		c.publish(report, ebpf.CheckConfirmed, "", base)
 		got := c.Status()
 		if got.State != StateActive || got.SinceMS != base.UnixMilli() || got.Enhanced.SinceMS != base.UnixMilli() {
 			t.Errorf("active status after %s clock adjustment = %+v", shift, got)
+		}
+		if got.Generation == prior.Generation || got.Generation != c.Drain(0).Generation {
+			t.Errorf("active status does not identify the reset feed: old %q, current %q", prior.Generation, got.Generation)
 		}
 	}
 }

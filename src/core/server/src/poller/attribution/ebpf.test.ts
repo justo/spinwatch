@@ -348,6 +348,35 @@ describe('eBPF wake evidence', () => {
 		}
 	});
 
+	test('pool-scoped gaps block only the affected wake and its retries', () => {
+		const rows = [
+			row('disk_read', 11_000, { proc: actor('reader') }),
+			row('disk_read', 11_000, { pool: 'pool2', proc: actor('other-reader') }),
+		];
+		const inactive = { from_ms: 10_500, to_ms: 11_500, pool: 'pool2', reason: 'inactive' } as const;
+		for (const gap of [inactive, { ...inactive, stream: 'disk_reads' }]) {
+			const complete = feed(rows, { gaps: [gap] });
+			const late = { ...complete, through_ms: bracket.to - 1 };
+			expect(buildCaptureAttribution(complete, 'tank', bracket, null, false, false)).toMatchObject({
+				status: 'confirmed',
+				retry: false,
+				attrs: [{ process_name: 'reader', is_primary: true }],
+			});
+			expect(buildCaptureAttribution(late, 'tank', bracket, null, false, false)).toEqual({
+				status: 'unavailable',
+				retry: true,
+				attrs: [],
+			});
+			for (const result of [complete, late]) {
+				expect(buildCaptureAttribution(result, 'pool2', bracket, null, false, false)).toEqual({
+					status: 'unavailable',
+					retry: false,
+					attrs: [],
+				});
+			}
+		}
+	});
+
 	test('a writer gap keeps the flush but withholds writer promotion', () => {
 		const sync = row('txg_sync', 12_000, { last_ms: 12_400, txg: 41 });
 		const writer = row('txg_writer', 6_000, { last_ms: 6_500, txg: 41, proc: actor('writer'), verified: true });

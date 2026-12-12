@@ -1040,7 +1040,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		let outcomes = null;
 		let kstatError: unknown;
-		const syncs = captureCovers(feed, bracket) ? captureSyncs(feed, pool, bracket) : [];
+		const syncs = captureCovers(feed, pool, bracket) ? captureSyncs(feed, pool, bracket) : [];
 		try {
 			outcomes = await readTxgOutcomes(probe, pool, syncs, ac.signal);
 		} catch (e) {

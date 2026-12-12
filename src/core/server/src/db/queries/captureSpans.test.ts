@@ -102,8 +102,8 @@ test('replaying a retention loss keeps one warning interval per affected stream 
 	using db = openMemoryDb();
 	recordCaptureDrain(db, ['tank', 'pool2'], 100, 110, []);
 	const loss = { from: 110, to: 114, pools: ['tank'] };
-	recordCaptureDrain(db, ['tank', 'pool2'], 114, 120, [], [loss]);
-	recordCaptureDrain(db, ['tank', 'pool2'], 120, 130, [], [loss]);
+	recordCaptureDrain(db, ['tank', 'pool2'], 114, 120, [], { retentionLosses: [loss] });
+	recordCaptureDrain(db, ['tank', 'pool2'], 120, 130, [], { retentionLosses: [loss] });
 	expect(db.query('SELECT COUNT(*) AS count FROM capture_loss_spans').get()).toEqual({ count: 2 });
 	expect(captureLoss(db, 'tank', window)).toEqual({
 		activity: [{ from: 110, to: 114 }],
@@ -128,7 +128,7 @@ test('resuming pool monitoring does not backfill watched time or loss', () => {
 		114,
 		120,
 		[{ from_ms: 114 * S, to_ms: 117 * S - 1, pool: 'tank', reason: 'inactive' }],
-		[{ from: 110, to: 114, pools: ['tank'] }],
+		{ retentionLosses: [{ from: 110, to: 114, pools: ['tank'] }] },
 	);
 	expect(captureCoverage(db, 'tank', window).reads).toEqual([
 		{ from: 100, to: 110 },

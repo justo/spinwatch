@@ -38,6 +38,7 @@ function captureStatus(info: Pick<ProbeInfo, 'capture' | 'enhanced_tracing'>, sa
 	return {
 		state: known(CAPTURE_STATES, capture.state) ?? 'unavailable',
 		...(stateSince !== undefined && { state_since: stateSince }),
+		...(typeof capture.generation === 'string' && capture.generation && { generation: capture.generation }),
 		sampled_at: sampledAt,
 		...(verdict && { verdict }),
 		...(reason && { reason }),
@@ -61,15 +62,14 @@ export function stampCaptureStatus(
 	}
 	const last = db.query<{ value: string }, [string]>('SELECT value FROM config WHERE key = ?').get(CAPTURE_STATUS_KEY);
 	const previous = readStoredCaptureStatus(last?.value);
+	const sameFeed = previous?.state_since === status.state_since && previous?.generation === status.generation;
 	if (status.state === 'active') {
-		const sameActivation = previous?.state === 'active' && previous.state_since === status.state_since;
+		const sameActivation = sameFeed && previous?.state === 'active';
 		status.active_observed_at = (sameActivation ? previous.active_observed_at : undefined) ?? sampledAt;
 	}
 	if (status.writer_tracing === 'on') {
 		const sameActivation =
-			previous?.state_since === status.state_since &&
-			previous?.writer_tracing === 'on' &&
-			previous.writer_since === status.writer_since;
+			sameFeed && previous?.writer_tracing === 'on' && previous.writer_since === status.writer_since;
 		status.writer_observed_at = (sameActivation ? previous.writer_observed_at : undefined) ?? sampledAt;
 	}
 	upsertConfig(db, { [CAPTURE_STATUS_KEY]: JSON.stringify(status) });
@@ -140,7 +140,7 @@ export function getCaptureCoverage(db: Database, now: number): CaptureCoverage {
 	const zvols = poolsWithZvols(db);
 	const pools: PoolCaptureCoverage[] = [...monitoredPools(db)].sort().map(pool => {
 		const poolStartedAt = Math.max(activatedAt, poolCaptureStart(db, pool));
-		const spans = captureCoverage(db, pool, window);
+		const spans = captureCoverage(db, pool, window, status?.generation);
 		const losses = captureLoss(db, pool, window);
 		const streams = Object.fromEntries(
 			CAPTURE_COVERAGE_STREAMS.map(stream => {

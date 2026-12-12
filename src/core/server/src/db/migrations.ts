@@ -654,6 +654,7 @@ export const migrations: Migration[] = [
 		name: 'record capture loss separately from watched time',
 		up(db) {
 			db.exec(`
+        ALTER TABLE capture_spans ADD COLUMN generation TEXT;
         CREATE TABLE IF NOT EXISTS capture_loss_spans (
           pool       TEXT NOT NULL,
           stream     TEXT NOT NULL CHECK(stream IN ('activity', 'reads', 'writers')),

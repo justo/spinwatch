@@ -117,6 +117,15 @@ test('activity seconds drop only under an activity or unscoped gap', () => {
 	}
 });
 
+test.each(['activity', 'disk_read'] as const)('a pool exclusion trims %s seconds only for that pool', kind => {
+	const readings = ['tank', 'pool2'].map(pool => row(kind, 100, { pool, op: 'read', last_ms: 101_500 }));
+	const groups = buildCaptureGroups(readings, [{ ...gap(100), pool: 'pool2', reason: 'inactive' }]);
+	expect(groups.map(g => [g.pool, [...g.seconds]])).toEqual([
+		['tank', [100, 101]],
+		['pool2', [101]],
+	]);
+});
+
 test('physical sessions take each gap at the stream and time it was observed', async () => {
 	const probe = { zfsTxgs: async () => [{ pool: 'tank', txg: 41, nwritten: 512 }] } as unknown as ProbeClient;
 	const ingest = (gaps: IoCaptureResult['gaps']) =>
@@ -176,6 +185,31 @@ test('a gap reported by a later drain still withholds a writer waiting for its t
 	expect(await credited([gap(103)])).toBe(1);
 	expect(await credited([gap(108, 'txg_syncs')])).toBe(0);
 	expect(await credited([gap(108)])).toBe(0);
+});
+
+test.each(['same drain', 'later drain'])('a pool exclusion in the %s withholds only its TXG sync', async timing => {
+	const capture = new CaptureSessions();
+	const rows = ['tank', 'pool2'].flatMap(pool => [
+		row('txg_writer', 103, { pool, txg: 41, verified: true }),
+		row('txg_sync', 108, { pool, txg: 41 }),
+	]);
+	let sampled = timing === 'same drain';
+	const probe = {
+		zfsTxgs: async (_at: number, _window: number, pool: string) => (sampled ? [{ pool, txg: 41, nwritten: 512 }] : []),
+	} as unknown as ProbeClient;
+	const signal = new AbortController().signal;
+	if (!sampled) {
+		expect(await capture.ingest(feed(rows), probe, signal, () => {})).toEqual([]);
+		sampled = true;
+	}
+	const gaps = [{ ...gap(108), pool: 'pool2', reason: 'inactive' as const }];
+	const sessions = await capture.ingest(
+		{ ...feed(timing === 'same drain' ? rows : []), gaps },
+		probe,
+		signal,
+		() => {},
+	);
+	expect(sessions.map(s => [s.pool, s.started_at, s.write_count])).toEqual([['tank', 108, 1]]);
 });
 
 test('keep-awake reads count only inside the pool’s observed awake span, not at the wake or after standby', () => {

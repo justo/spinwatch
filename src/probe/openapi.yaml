@@ -1710,6 +1710,9 @@ components:
           type: integer
           format: int64
           description: When the current capture state or active feed epoch began, in Unix milliseconds.
+        generation:
+          type: string
+          description: Opaque identity of the active capture feed, shared with /io/drain.
         reason: { type: string, description: Why capture is not active, or which coverage is partial. }
         verdict: { type: string, enum: [ok, partial, failed], description: The eBPF attach verdict. }
         missing_hooks:

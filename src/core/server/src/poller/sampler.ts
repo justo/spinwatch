@@ -99,13 +99,13 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 	};
 	const flushPending = (
 		final = false,
-		coverage?: { pools: Set<string>; from: number; to: number; gaps: IoCaptureGap[] },
+		coverage?: { pools: Set<string>; from: number; to: number; gaps: IoCaptureGap[]; generation?: string },
 	) => {
 		try {
 			flushIoSessions(db, [...pending], () => {
 				if (!coverage && pendingRetentionLosses.length === 0) return;
-				const { pools = [], from = 0, to = 0, gaps = [] } = coverage ?? {};
-				recordCaptureDrain(db, pools, from, to, gaps, pendingRetentionLosses);
+				const { pools = [], from = 0, to = 0, gaps = [], generation } = coverage ?? {};
+				recordCaptureDrain(db, pools, from, to, gaps, { retentionLosses: pendingRetentionLosses, generation });
 			});
 			pending.clear();
 			pendingRetentionLosses.length = 0;
@@ -289,7 +289,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 				previousThroughMs > 0
 					? Math.max(Math.floor(previousThroughMs / 1_000), Math.ceil(capture.from_ms / 1_000))
 					: to;
-			flushPending(false, { pools, from, to, gaps: capture.gaps });
+			flushPending(false, { pools, from, to, gaps: capture.gaps, generation: capture.generation });
 		} else if (pending.size > 0 || pendingRetentionLosses.length > 0) flushPending();
 
 		schedule(cfg.sampleIntervalSeconds * 1_000);

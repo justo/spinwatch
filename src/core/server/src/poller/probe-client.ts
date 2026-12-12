@@ -251,6 +251,7 @@ export type ProbeInfo = {
 	capture?: {
 		state: CaptureState;
 		since_ms?: number;
+		generation?: string;
 		txg_writers?: boolean;
 		reason?: string;
 		verdict?: 'ok' | 'partial' | 'failed';

@@ -35,7 +35,11 @@ function replay(
 		| 'slow-writers'
 		| 'legacy-writers' = 'immediate',
 	beforeQuery?: (call: number) => Promise<void>,
-	{ zvols = false, setupDb }: { zvols?: boolean; setupDb?: (db: ReturnType<typeof openMemoryDb>) => void } = {},
+	{
+		zvols = false,
+		setupDb,
+		gapPool,
+	}: { zvols?: boolean; setupDb?: (db: ReturnType<typeof openMemoryDb>) => void; gapPool?: string } = {},
 ) {
 	const db = openMemoryDb();
 	setupDb?.(db);
@@ -173,7 +177,7 @@ function replay(
 				through_ms: mode === 'drain' && calls.query.length === 1 ? base + 3_150 : base + 5_000,
 				next_seq: rows.length,
 				dropped: 0,
-				gaps: [],
+				gaps: gapPool ? [{ from_ms: base + 2_500, to_ms: base + 3_000, pool: gapPool, reason: 'inactive' }] : [],
 			};
 		},
 		ioDrain: async (since: number) => {
@@ -255,8 +259,11 @@ test('the active backend refreshes standby bounds, groups siblings, and dates ea
 });
 
 for (const mode of ['drain', 'kstat', 'idle'] as const) {
-	test(`retries a late ${mode} exactly once on the same wake`, async () => {
-		const fixture = replay({ state: 'active' }, true, mode);
+	const scenario = mode === 'kstat' ? ' with another pool excluded' : '';
+	test(`retries a late ${mode} exactly once on the same wake${scenario}`, async () => {
+		const fixture = replay({ state: 'active' }, true, mode, undefined, {
+			gapPool: mode === 'kstat' ? 'pool2' : undefined,
+		});
 		try {
 			await fixture.poller.started;
 			await wait(() => fixture.events.some(e => e.type === 'wake'));

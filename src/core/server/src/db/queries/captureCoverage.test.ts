@@ -155,10 +155,11 @@ test('a re-enabled pool can wait for a long /drives poll before warning', () => 
 });
 
 test('a backward clock reset adopts the earlier feed epoch and its new coverage', () => {
-	stampCaptureStatus(db, { capture: { state: 'active', since_ms: ms(now + 120) } }, now + 150);
-	stampCaptureStatus(db, { capture: { state: 'active', since_ms: ms(now - 30) } }, now - 10);
+	stampCaptureStatus(db, { capture: { state: 'active', since_ms: ms(now - 120), generation: 'old-feed' } }, now + 150);
+	recordCaptureDrain(db, ['tank'], now - 900, now + 120, [], { generation: 'old-feed' });
+	stampCaptureStatus(db, { capture: { state: 'active', since_ms: ms(now - 30), generation: 'new-feed' } }, now - 10);
 	expect(tankCoverage().streams.reads).toEqual({ covered: false, gap_seconds: 0, starting: true });
-	recordCaptureDrain(db, ['tank'], now - 10, now - 5, []);
+	recordCaptureDrain(db, ['tank'], now - 10, now - 5, [], { generation: 'new-feed' });
 	expect(tankCoverage().streams.reads).toEqual({ covered: true, gap_seconds: 0 });
 });
 

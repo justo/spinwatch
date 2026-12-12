@@ -22,6 +22,8 @@ export type CaptureStatus = {
 	state: CaptureState;
 	// Unix seconds the capture state or active feed epoch began, on the probe's clock.
 	state_since?: number;
+	// The active probe feed, so an earlier clock epoch cannot supply current coverage.
+	generation?: string;
 	// Unix seconds core read this status from /info.
 	sampled_at?: number;
 	// When core first observed the current active capture and writer settings.

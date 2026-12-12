@@ -24,8 +24,9 @@ const (
 
 type Status struct {
 	State string `json:"state"`
-	// SinceMS is when State last changed, so core can time a start that never finishes.
+	// SinceMS marks a state change or a reset of the active feed's wall clock.
 	SinceMS      int64            `json:"since_ms"`
+	Generation   string           `json:"generation,omitempty"`
 	Reason       string           `json:"reason,omitempty"`
 	Verdict      ebpf.Verdict     `json:"verdict,omitempty"`
 	MissingHooks []string         `json:"missing_hooks,omitempty"`
@@ -202,6 +203,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		reset := false
 		scopeUncertain := !current
 		inactivePools := appliedExclusions
+		var filterChangedAt int64
 		if current {
 			excluded := c.exclusions()
 			if !maps.Equal(excluded, appliedExclusions) {
@@ -224,6 +226,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 					return
 				}
 				now := c.now()
+				filterChangedAt = now.UnixMilli()
 				if started.IsZero() {
 					started = now
 				} else if !installed.without(inactivePools).equal(desired.without(inactivePools)) {
@@ -285,9 +288,9 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		through = max(through, commonThrough(snapshot, limit))
 		gaps, dropped := snapshotLoss(snapshot, gaps, max(started.UnixMilli(), previousThrough+1))
 		writerFrom := max(started.UnixMilli()+1, previousThrough+1)
-		if writerFrom <= through {
+		if inactiveThrough := max(through, filterChangedAt); writerFrom <= inactiveThrough {
 			for pool := range inactivePools {
-				gaps = append(gaps, Gap{FromMS: writerFrom, ToMS: through, Pool: pool, Reason: "inactive"})
+				gaps = append(gaps, Gap{FromMS: writerFrom, ToMS: inactiveThrough, Pool: pool, Reason: "inactive"})
 			}
 		}
 		active := report.WriterState == ebpf.WriterOn
@@ -409,6 +412,9 @@ func (c *Collector) publish(report ebpf.Report, dev ebpf.CheckResult, reason str
 	status.SinceMS = prior.SinceMS
 	if active {
 		status.SinceMS = started.UnixMilli()
+		c.feed.mu.RLock()
+		status.Generation = c.feed.generation
+		c.feed.mu.RUnlock()
 	} else if state != prior.State {
 		status.SinceMS = c.now().UnixMilli()
 	}

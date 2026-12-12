@@ -17,6 +17,20 @@ function objects(db: Database, type: 'table' | 'index'): string[] {
 	).map(r => r.name);
 }
 
+test('migration 36 preserves watched capture spans and starts with no classified loss', () => {
+	using db = new Database(':memory:');
+	runMigrations(
+		db,
+		migrations.filter(m => m.id < 36),
+	);
+	db.run("INSERT INTO capture_spans (pool, stream, started_at, last_at) VALUES ('tank', 'reads', 100, 110)");
+	runMigrations(db);
+	expect(db.query('SELECT pool, stream, started_at, last_at, generation FROM capture_spans').all()).toEqual([
+		{ pool: 'tank', stream: 'reads', started_at: 100, last_at: 110, generation: null },
+	]);
+	expect(db.query('SELECT COUNT(*) AS count FROM capture_loss_spans').get()).toEqual({ count: 0 });
+});
+
 describe('runMigrations', () => {
 	test('records every migration on a fresh DB', () => {
 		const db = openMemoryDb();

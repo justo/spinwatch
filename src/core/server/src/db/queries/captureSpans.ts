@@ -25,20 +25,26 @@ export function recordCaptureDrain(
 	from: number,
 	to: number,
 	gaps: IoCaptureGap[],
-	retentionLosses: CaptureRetentionLoss[] = [],
+	{
+		generation = null,
+		retentionLosses = [],
+	}: { generation?: string | null; retentionLosses?: CaptureRetentionLoss[] } = {},
 ): void {
 	const names = [...pools];
 	db.transaction(() => {
 		if (to > from) {
 			const extend = db.prepare(
-				'UPDATE capture_spans SET last_at = ?4 WHERE pool = ?1 AND stream = ?2 AND last_at = ?3',
+				'UPDATE capture_spans SET last_at = ?4 WHERE pool = ?1 AND stream = ?2 AND last_at = ?3 AND generation IS ?5',
 			);
-			const insert = db.prepare('INSERT INTO capture_spans (pool, stream, started_at, last_at) VALUES (?, ?, ?, ?)');
+			const insert = db.prepare(
+				'INSERT INTO capture_spans (pool, stream, started_at, last_at, generation) VALUES (?, ?, ?, ?, ?)',
+			);
 			for (const pool of names) {
 				const start = Math.max(from, poolCaptureStart(db, pool));
 				if (start >= to) continue;
 				for (const stream of COVERAGE_STREAMS) {
-					if (extend.run(pool, stream, start, to).changes === 0) insert.run(pool, stream, start, to);
+					if (extend.run(pool, stream, start, to, generation).changes === 0)
+						insert.run(pool, stream, start, to, generation);
 				}
 			}
 		}
@@ -49,7 +55,15 @@ export function recordCaptureDrain(
 				const streams = COVERAGE_STREAMS.filter(s => FEEDS[s].some(feed => gapAffects(gap, feed)));
 				const pool = typeof gap.pool === 'string' && gap.pool !== '' ? gap.pool : null;
 				for (const stream of streams) {
-					uncover(db, pool, stream, Math.floor(gap.from_ms / SECOND), Math.floor(gap.to_ms / SECOND) + 1, !inactive);
+					uncover(
+						db,
+						pool,
+						stream,
+						Math.floor(gap.from_ms / SECOND),
+						Math.floor(gap.to_ms / SECOND) + 1,
+						!inactive,
+						generation,
+					);
 				}
 			}
 		}
@@ -76,28 +90,34 @@ function uncover(
 	from: number,
 	to: number,
 	lost: boolean,
+	generation: string | null,
 ): void {
 	const hits = db
-		.query<{ id: number; pool: string; started_at: number; last_at: number }, [string, string | null, number, number]>(
+		.query<
+			{ id: number; pool: string; started_at: number; last_at: number },
+			[string, string | null, number, number, string | null]
+		>(
 			`SELECT id, pool, started_at, last_at FROM capture_spans
-			 WHERE stream = ?1 AND (?2 IS NULL OR pool = ?2) AND last_at > ?3 AND started_at < ?4`,
+			 WHERE stream = ?1 AND (?2 IS NULL OR pool = ?2) AND last_at > ?3 AND started_at < ?4 AND generation IS ?5`,
 		)
-		.all(stream, pool, from, to);
+		.all(stream, pool, from, to, generation);
 	const remove = db.prepare('DELETE FROM capture_spans WHERE id = ?');
-	const insert = db.prepare('INSERT INTO capture_spans (pool, stream, started_at, last_at) VALUES (?, ?, ?, ?)');
+	const insert = db.prepare(
+		'INSERT INTO capture_spans (pool, stream, started_at, last_at, generation) VALUES (?, ?, ?, ?, ?)',
+	);
 	const recordLoss = db.prepare(
 		'INSERT OR IGNORE INTO capture_loss_spans (pool, stream, started_at, last_at) VALUES (?, ?, ?, ?)',
 	);
 	for (const span of hits) {
 		if (lost) recordLoss.run(span.pool, stream, Math.max(span.started_at, from), Math.min(span.last_at, to));
 		remove.run(span.id);
-		if (span.started_at < from) insert.run(span.pool, stream, span.started_at, from);
-		if (span.last_at > to) insert.run(span.pool, stream, to, span.last_at);
+		if (span.started_at < from) insert.run(span.pool, stream, span.started_at, from, generation);
+		if (span.last_at > to) insert.run(span.pool, stream, to, span.last_at, generation);
 	}
 }
 
-export function captureCoverage(db: Database, pool: string, window: Interval): Coverage {
-	return captureIntervals(db, 'capture_spans', pool, window);
+export function captureCoverage(db: Database, pool: string, window: Interval, generation?: string): Coverage {
+	return captureIntervals(db, 'capture_spans', pool, window, generation);
 }
 
 export function captureLoss(db: Database, pool: string, window: Interval): Coverage {
@@ -109,13 +129,15 @@ function captureIntervals(
 	table: 'capture_spans' | 'capture_loss_spans',
 	pool: string,
 	window: Interval,
+	generation?: string,
 ): Coverage {
+	const activeFeed = generation === undefined ? [] : [generation];
 	const rows = db
-		.query<Interval & { stream: CoverageStream }, [string, number, number]>(
+		.query<Interval & { stream: CoverageStream }, [string, number, number, ...string[]]>(
 			`SELECT stream, started_at AS "from", last_at AS "to" FROM ${table}
-			 WHERE pool = ?1 AND last_at > ?2 AND started_at < ?3`,
+			 WHERE pool = ?1 AND last_at > ?2 AND started_at < ?3${activeFeed.length ? ' AND generation = ?4' : ''}`,
 		)
-		.all(pool, window.from, window.to);
+		.all(pool, window.from, window.to, ...activeFeed);
 	const coverage: Coverage = { activity: [], reads: [], writers: [] };
 	for (const stream of COVERAGE_STREAMS) {
 		coverage[stream] = clipIntervals(
