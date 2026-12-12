@@ -21,6 +21,7 @@ import { identityHash } from '../db/identities';
 export type PoolGroup = AttributionGroup & {
 	pool: string;
 	seconds: Set<number>;
+	datasets?: Map<string, number>;
 };
 
 export class SessionTable {
@@ -54,6 +55,10 @@ export class SessionTable {
 				existing.write_count += g.writeCount;
 				existing.sample_count += 1;
 				existing.active_seconds += this.activeContribution(g, key);
+				if (g.datasets) {
+					const pending = (existing.pendingDatasets ??= new Map());
+					for (const [dataset, at] of g.datasets) pending.set(dataset, Math.max(pending.get(dataset) ?? at, at));
+				}
 				dirty.push(existing);
 				continue;
 			}
@@ -118,6 +123,7 @@ export class SessionTable {
 			container_name: g.container_name,
 			pool: g.pool,
 			dataset: g.dataset,
+			pendingDatasets: g.datasets && new Map(g.datasets),
 			started_at: g.firstUnix,
 			ended_at: g.lastUnix,
 			read_count: g.readCount,

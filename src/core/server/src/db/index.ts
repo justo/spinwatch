@@ -4,7 +4,7 @@ import type { AlertSeverity, AlertSurface } from '@spinwatch/shared';
 import { runMigrations } from './migrations';
 import { prepareMigration, type MigrationBackup } from './premigrate';
 import { prepareDatabaseFile, restrictBackupDirectory } from './files';
-import { upsertIdentity, type IdentityFields } from './identities';
+import { forgetIdentityIds, upsertIdentity, type IdentityFields } from './identities';
 import { recordStandbyChange } from './queries/changeMarkers';
 import { addGrowth, addSession, pruneRollup, storedSession } from '../ioRollup/rollup';
 
@@ -487,6 +487,8 @@ export type IoSession = {
 	container_name: string;
 	pool: string;
 	dataset: string | null;
+	// Dataset observations waiting for this session's next successful flush.
+	pendingDatasets?: Map<string, number>;
 	started_at: number;
 	ended_at: number;
 	read_count: number;
@@ -505,7 +507,7 @@ export type IoSession = {
 // joining the session to the wake attributions that overlap it, and joins
 // attribution_identities for the captured comm and recognised program (#78), so
 // the timeline gets both without working either out from unrelated lists.
-export type IoSessionRow = Omit<IoSession, 'id' | 'open' | 'identity'> & {
+export type IoSessionRow = Omit<IoSession, 'id' | 'open' | 'identity' | 'pendingDatasets'> & {
 	id: number;
 	open: number;
 	woke_disk?: number;
@@ -527,7 +529,7 @@ export function flushIoSessions(db: Database, sessions: IoSession[], writeCovera
 		return 0;
 	}
 	const createdIds = new Map<IoSession, number>();
-	db.transaction(() => {
+	const writeSessions = db.transaction(() => {
 		const insert = db.prepare(`
       INSERT INTO io_sessions
         (process_name, container_id, container_name, pool, dataset,
@@ -541,8 +543,19 @@ export function flushIoSessions(db: Database, sessions: IoSession[], writeCovera
         sample_count = ?, active_seconds = ?, open = ?
       WHERE id = ?
     `);
+		const recordDataset = db.prepare(`
+      INSERT INTO io_session_datasets (session_id, dataset, last_at)
+      VALUES (?, ?, ?) ON CONFLICT(session_id, dataset) DO UPDATE
+      SET last_at = MAX(io_session_datasets.last_at, excluded.last_at)
+    `);
+		const updateSingleDataset = db.prepare(`
+      UPDATE io_sessions SET dataset = (
+        SELECT CASE WHEN COUNT(*) = 1 THEN MIN(dataset) END
+        FROM (SELECT dataset FROM io_session_datasets WHERE session_id = ?1 LIMIT 2)
+      ) WHERE id = ?1
+    `);
 		for (const s of sessions) {
-			const id = s.id ?? createdIds.get(s);
+			let id = s.id ?? createdIds.get(s);
 			if (id === undefined) {
 				const identityId = s.identity ? upsertIdentity(db, s.identity, s.started_at) : null;
 				const r = insert.run(
@@ -561,17 +574,30 @@ export function flushIoSessions(db: Database, sessions: IoSession[], writeCovera
 					identityId,
 					s.capture_kind,
 				);
-				createdIds.set(s, Number(r.lastInsertRowid));
+				id = Number(r.lastInsertRowid);
+				createdIds.set(s, id);
 				if (s.capture_kind !== 'ebpf_io') addSession(db, { ...s, identity_id: identityId });
 			} else {
 				const before = s.capture_kind === 'ebpf_io' ? null : storedSession(db, id);
 				update.run(s.ended_at, s.read_count, s.write_count, s.sample_count, s.active_seconds, s.open ? 1 : 0, id);
 				if (before) addGrowth(db, before, { ...before, ...pick(s) });
 			}
+			if (s.pendingDatasets?.size) {
+				for (const [dataset, at] of s.pendingDatasets) recordDataset.run(id, dataset, at);
+				updateSingleDataset.run(id);
+			}
 		}
 		writeCoverage?.();
-	})();
+	});
+	try {
+		writeSessions();
+	} catch (error) {
+		// The failed transaction may have cached identities whose inserts were rolled back.
+		forgetIdentityIds(db);
+		throw error;
+	}
 	for (const [session, id] of createdIds) session.id = id;
+	for (const session of sessions) session.pendingDatasets?.clear();
 	return sessions.length;
 }
 
@@ -582,9 +608,8 @@ export function reconcileOpenIoSessions(db: Database): number {
 	return Number(db.prepare('UPDATE io_sessions SET open = 0 WHERE open = 1').run().changes);
 }
 
-// pruneIoSessions drops sessions whose activity ended before the continuous
-// retention cutoff. Independent of wake retention — this data is dense and
-// short-lived. retentionDays <= 0 means keep forever. Returns rows deleted.
+// pruneIoSessions drops closed sessions older than the continuous retention cutoff.
+// A live session can have an idle gap longer than retention and still be extended.
 export function pruneIoSessions(
 	db: Database,
 	retentionDays: number,
@@ -592,7 +617,9 @@ export function pruneIoSessions(
 ): number {
 	if (!Number.isFinite(retentionDays) || retentionDays <= 0) return 0;
 	const cutoff = now - retentionDays * 86_400;
-	return Number(db.prepare('DELETE FROM io_sessions WHERE ended_at < ?').run(cutoff).changes);
+	// Count the sessions themselves, excluding their cascading dataset rows.
+	db.prepare('DELETE FROM io_sessions WHERE ended_at < ? AND open = 0').run(cutoff);
+	return db.query<{ n: number }, []>('SELECT changes() AS n').get()!.n;
 }
 
 // ── Alerts (issue #116) ──────────────────────────────────────────────────────

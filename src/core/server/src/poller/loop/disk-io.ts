@@ -17,6 +17,7 @@ export type WakeDiskIo = {
 	reset: boolean;
 	from: number; // unix seconds, the samples that actually bracketed the window
 	to: number;
+	sampleWindow: { from: number; to: number }; // same samples in Unix milliseconds
 };
 
 // A /dev/disk/by-id/… entry names no kernel device, and guessing one would key
@@ -52,8 +53,8 @@ export async function fetchWakeDiskIo(ctx: {
 }
 
 export function readDiskStatsWindow(w: DiskStatsWindow): WakeDiskIo | null {
-	const from = unixSeconds(new Date(w.from));
-	const to = unixSeconds(new Date(w.to));
+	const from = Date.parse(w.from);
+	const to = Date.parse(w.to);
 	if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
 	return {
 		reads: w.delta.reads_completed,
@@ -62,16 +63,29 @@ export function readDiskStatsWindow(w: DiskStatsWindow): WakeDiskIo | null {
 		sectors_written: w.delta.sectors_written,
 		io_ticks: w.delta.io_ticks,
 		reset: Boolean(w.delta.reset),
-		from,
-		to,
+		from: Math.floor(from / 1000),
+		to: Math.floor(to / 1000),
+		sampleWindow: { from, to },
 	};
+}
+
+// The common interval where every waking drive was sampled and had zero reads.
+export function zeroReadWindow(samples: readonly (WakeDiskIo | null)[]): { from: number; to: number } | undefined {
+	let from = -Infinity;
+	let to = Infinity;
+	for (const io of samples) {
+		if (!io || io.reset || io.reads !== 0 || io.sectors_read !== 0) return;
+		from = Math.max(from, io.sampleWindow.from);
+		to = Math.min(to, io.sampleWindow.to);
+	}
+	if (Number.isFinite(from) && Number.isFinite(to) && from < to) return { from, to };
 }
 
 // `idle` grades work completed up to wake *detection*, the window ending at the
 // newest sample. A reset or unsampled drive is `unknown`, never `idle`.
 export type PlatterVerdict = 'idle' | 'read' | 'write' | 'mixed' | 'unknown';
 
-export function classifyPlatter(ios: Iterable<WakeDiskIo | null | undefined>): PlatterVerdict {
+export function classifyPlatter(ios: Iterable<Omit<WakeDiskIo, 'sampleWindow'> | null | undefined>): PlatterVerdict {
 	let measured = false;
 	let reads = 0;
 	let writes = 0;

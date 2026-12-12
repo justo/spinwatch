@@ -2,11 +2,12 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { flushIoSessions, insertState, openDb, openMemoryDb, registerDisk } from '../db';
+import { flushIoSessions, insertState, openDb, openMemoryDb, pruneIoSessions, registerDisk } from '../db';
 import { forgetIdentityIds } from '../db/identities';
 import { importDatabase } from '../db/maintenance';
 import { queryIoSessions } from '../db/queries/timeline';
 import { observedPoolIo, recordCaptureDrain } from '../db/queries/captureSpans';
+import { getIdentityDetail } from '../db/queries/identities';
 import { buildCaptureGroups, CaptureSessions, physicalSessions } from './capture-sessions';
 import type { IoCaptureResult, IoCaptureRow, ProbeClient } from './probe-client';
 import { SessionTable } from './sessions';
@@ -51,6 +52,53 @@ test('activity unions occupied endpoint seconds across datasets and process life
 		active_seconds: 2,
 		read_count: 9,
 	});
+});
+
+test('continuous dataset details survive flush retries and expire with their session', () => {
+	const db = openMemoryDb();
+	try {
+		const table = new SessionTable(2 * 86_400);
+		const groups = buildCaptureGroups([row('activity', 100, { op: 'read', dataset: 'tank/one' })], []);
+		const current = table.ingest(groups, 101);
+		expect(() =>
+			flushIoSessions(db, current, () => {
+				throw new Error('coverage write failed');
+			}),
+		).toThrow('coverage write failed');
+		expect(current[0]?.id).toBeNull();
+		expect(db.query('SELECT dataset FROM io_session_datasets').all()).toEqual([]);
+		flushIoSessions(db, current);
+		const { identity_id: identityId } = db
+			.query<{ identity_id: number }, []>('SELECT identity_id FROM io_sessions')
+			.get()!;
+		expect(getIdentityDetail(db, identityId)?.datasets).toEqual(['tank/one']);
+		expect(db.query('SELECT dataset FROM io_sessions').get()).toEqual({ dataset: 'tank/one' });
+		const second = buildCaptureGroups([row('activity', 100, { op: 'write', dataset: 'tank/two' })], []);
+		flushIoSessions(db, table.ingest(second, 102));
+		expect(getIdentityDetail(db, identityId)?.datasets).toEqual(['tank/one', 'tank/two']);
+		expect(db.query('SELECT dataset FROM io_sessions').get()).toEqual({ dataset: null });
+		expect(pruneIoSessions(db, 1, 86_400 + 102)).toBe(0);
+
+		const resumedAt = 86_400 + 200;
+		const next = buildCaptureGroups(
+			[
+				row('activity', resumedAt, { op: 'read', dataset: 'tank/two' }),
+				row('activity', resumedAt + 1, { op: 'read', dataset: 'tank/hidden' }),
+			],
+			[gap(resumedAt + 1, 'activity')],
+		);
+		flushIoSessions(db, table.ingest(next, resumedAt + 2));
+		expect(getIdentityDetail(db, identityId)?.datasets).toEqual(['tank/two', 'tank/one']);
+		expect(db.query('SELECT read_count, write_count, active_seconds FROM io_sessions').all()).toEqual([
+			{ read_count: 2, write_count: 1, active_seconds: 2 },
+		]);
+		flushIoSessions(db, table.finalizeAll());
+		expect(pruneIoSessions(db, 1, resumedAt + 86_400 + 1)).toBe(1);
+		expect(getIdentityDetail(db, identityId)?.datasets).toEqual([]);
+		expect(db.query('SELECT dataset FROM io_session_datasets').all()).toEqual([]);
+	} finally {
+		db.close();
+	}
 });
 
 test('the same command under two cgroups stays two actors, each keeping its own cgroup', () => {

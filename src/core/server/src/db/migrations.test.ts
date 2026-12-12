@@ -107,6 +107,7 @@ describe('the consolidated baseline', () => {
 			'enhanced_tracing',
 			'hdddb_state',
 			'io_rollup_hourly',
+			'io_session_datasets',
 			'io_sessions',
 			'kb_backfill_runs',
 			'kb_program_content',

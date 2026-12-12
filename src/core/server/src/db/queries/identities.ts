@@ -192,6 +192,10 @@ function datasetsOf(db: Database, id: number): string[] {
            SELECT dataset, MAX(ended_at) AS at FROM io_sessions
             WHERE identity_id = ?1 AND dataset <> '' GROUP BY dataset
            UNION ALL
+           SELECT d.dataset, MAX(d.last_at) AS at FROM io_sessions s
+            JOIN io_session_datasets d ON d.session_id = s.id
+            WHERE s.identity_id = ?1 GROUP BY d.dataset
+           UNION ALL
            SELECT dataset, MAX(last_event_at) AS at FROM wake_attributions
             WHERE identity_id = ?1 AND dataset <> '' GROUP BY dataset
          ) GROUP BY dataset ORDER BY MAX(at) DESC, dataset LIMIT ?2`,

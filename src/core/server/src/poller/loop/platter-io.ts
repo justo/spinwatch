@@ -78,7 +78,7 @@ export function toBuckets(bucketStart: number, windows: DiskStatsWindow[], devic
 		const diskId = devices.get(w.device);
 		const io = diskId === undefined ? null : readDiskStatsWindow(w);
 		if (diskId === undefined || !io) continue;
-		const { from, to, ...counts } = io;
+		const { from, to, sampleWindow: _, ...counts } = io;
 		out.push({ bucket_start: bucketStart, disk_id: diskId, ...counts, sampled_from: from, sampled_to: to });
 	}
 	return out;
