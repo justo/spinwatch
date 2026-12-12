@@ -11,7 +11,6 @@ export function normalize(events: RawEvent[], _ctx: PipelineContext): Normalized
 		pid: e.pid,
 		containerId: e.container_id ?? '',
 		containerName: e.container_name ?? '',
-		path: e.path,
 		op: e.op === 'read' ? 'read' : 'write',
 		atUnix: Math.floor(new Date(e.at).getTime() / 1000),
 		dataset: null,

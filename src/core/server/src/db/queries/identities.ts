@@ -45,18 +45,12 @@ export type IdentityActivity = {
 	lastActivityAt: number | null;
 };
 
-export type CaptureBackend = 'file_events' | 'ebpf';
-
-const EBPF_SOURCES = "('disk_read', 'txg_writer', 'txg_candidate')";
-
-function capturedBy(fileEvents: unknown, ebpf: unknown): CaptureBackend[] {
-	return [...(fileEvents ? ['file_events' as const] : []), ...(ebpf ? ['ebpf' as const] : [])];
-}
+export const MAX_IDENTITY_DATASETS = 10;
 
 export type IdentityDetail = {
 	identity: IdentityRow;
-	// From retained evidence; empty once it has all been pruned.
-	captured_by: CaptureBackend[];
+	// Most recent first, at most MAX_IDENTITY_DATASETS; empty once the evidence is pruned.
+	datasets: string[];
 	// How many identities share this one's name, itself included (#573).
 	groupSize: number;
 	audit: IdentityAuditEntry[];
@@ -180,21 +174,30 @@ export function getIdentityDetail(db: Database, id: number): IdentityDetail | nu
         WHERE ${IDENTITY_NAME_SQL} = (SELECT ${IDENTITY_NAME_SQL} FROM attribution_identities WHERE id = ?)`,
 		)
 		.get(id) as { n: number };
-	const c = db
-		.prepare(
-			`SELECT EXISTS(SELECT 1 FROM io_sessions WHERE identity_id = ?1 AND capture_kind = 'fanotify')
-              OR EXISTS(SELECT 1 FROM wake_attributions WHERE identity_id = ?1 AND source = 'file') AS file_events,
-              EXISTS(SELECT 1 FROM io_sessions WHERE identity_id = ?1 AND capture_kind <> 'fanotify')
-              OR EXISTS(SELECT 1 FROM wake_attributions WHERE identity_id = ?1 AND source IN ${EBPF_SOURCES}) AS ebpf`,
-		)
-		.get(id) as { file_events: number; ebpf: number };
 	return {
 		identity,
-		captured_by: capturedBy(c.file_events, c.ebpf),
+		datasets: datasetsOf(db, id),
 		groupSize: n,
 		audit: getIdentityAudit(db, id),
 		activity: getIdentityActivity(db, id),
 	};
+}
+
+// Every session kind counts here, the read-miss rows the activity totals leave out included.
+function datasetsOf(db: Database, id: number): string[] {
+	return (
+		db
+			.prepare(
+				`SELECT dataset FROM (
+           SELECT dataset, MAX(ended_at) AS at FROM io_sessions
+            WHERE identity_id = ?1 AND dataset <> '' GROUP BY dataset
+           UNION ALL
+           SELECT dataset, MAX(last_event_at) AS at FROM wake_attributions
+            WHERE identity_id = ?1 AND dataset <> '' GROUP BY dataset
+         ) GROUP BY dataset ORDER BY MAX(at) DESC, dataset LIMIT ?2`,
+			)
+			.all(id, MAX_IDENTITY_DATASETS) as { dataset: string }[]
+	).map(r => r.dataset);
 }
 
 // One continuous run of IO. `endedAt` is null while it is still going.
@@ -264,7 +267,6 @@ export type IdentityListRow = {
 	reads: number;
 	writes: number;
 	pools: string[];
-	captured_by: CaptureBackend[];
 };
 
 // Every identity with getIdentityActivity's totals, so a row's numbers match its detail page.
@@ -279,24 +281,20 @@ export function listIdentities(db: Database, name?: string): IdentityListRow[] {
               i.known_cause, i.container_name,
               i.compose_project, i.compose_service, i.first_seen, i.last_seen,
               COALESCE(w.wakes, 0) AS wakes, COALESCE(s.sessions, 0) AS sessions,
-              COALESCE(s.reads, 0) AS reads, COALESCE(s.writes, 0) AS writes,
-              COALESCE(s.file_events, 0) OR COALESCE(w.file_events, 0) AS file_events,
-              COALESCE(s.ebpf, 0) OR COALESCE(w.ebpf, 0) AS ebpf
+              COALESCE(s.reads, 0) AS reads, COALESCE(s.writes, 0) AS writes
          FROM attribution_identities i
          LEFT JOIN (SELECT identity_id, SUM(capture_kind <> 'ebpf_io') AS sessions,
                            SUM(CASE WHEN capture_kind <> 'ebpf_io' THEN read_count END) AS reads,
-                           SUM(CASE WHEN capture_kind <> 'ebpf_io' THEN write_count END) AS writes,
-                           MAX(capture_kind = 'fanotify') AS file_events, MAX(capture_kind <> 'fanotify') AS ebpf
+                           SUM(CASE WHEN capture_kind <> 'ebpf_io' THEN write_count END) AS writes
                       FROM io_sessions WHERE ${historyFilter} GROUP BY identity_id) s
                 ON s.identity_id = i.id
-         LEFT JOIN (SELECT identity_id, COUNT(DISTINCT wake_event_id) AS wakes,
-                           MAX(source = 'file') AS file_events, MAX(source IN ${EBPF_SOURCES}) AS ebpf
+         LEFT JOIN (SELECT identity_id, COUNT(DISTINCT wake_event_id) AS wakes
                       FROM wake_attributions WHERE ${historyFilter} GROUP BY identity_id) w
                 ON w.identity_id = i.id
         ${identityFilter}
         ORDER BY wakes DESC, i.last_seen DESC, i.id`,
 		)
-		.all(...params) as (Omit<IdentityListRow, 'pools' | 'captured_by'> & { file_events: number; ebpf: number })[];
+		.all(...params) as Omit<IdentityListRow, 'pools'>[];
 
 	const pools = new Map<number, string[]>();
 	for (const r of db
@@ -313,11 +311,7 @@ export function listIdentities(db: Database, name?: string): IdentityListRow[] {
 		else pools.set(r.identity_id, [r.pool]);
 	}
 
-	return rows.map(({ file_events, ebpf, ...r }) => ({
-		...r,
-		pools: pools.get(r.id) ?? [],
-		captured_by: capturedBy(file_events, ebpf),
-	}));
+	return rows.map(r => ({ ...r, pools: pools.get(r.id) ?? [] }));
 }
 
 export type ProcessApp = { container_name: string; compose_project: string; compose_service: string };

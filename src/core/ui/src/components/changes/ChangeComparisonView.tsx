@@ -181,13 +181,7 @@ export function ChangeComparisonView({ comparison: c }: { comparison: ChangeComp
 							</tbody>
 						</table>
 					</div>
-					{c.capture_changed ? (
-						<p className="sw-cmp__none">
-							Activity capture changed during this window. Wake causes are compared within the same capture method.
-						</p>
-					) : (
-						subject && <Causes s={subject} />
-					)}
+					{subject && <Causes s={subject} />}
 				</>
 			)}
 		</div>

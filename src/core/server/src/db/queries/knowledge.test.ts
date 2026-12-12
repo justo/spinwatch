@@ -164,8 +164,8 @@ describe('guidance updates', () => {
 			db.prepare(
 				`INSERT INTO io_sessions
            (process_name, pool, dataset, started_at, ended_at, read_count, write_count,
-            sample_count, active_seconds, open, identity_id)
-         VALUES ('p', 'tank', 'tank/x', 1, 2, 1, 0, 1, 1, 0, ?)`,
+            sample_count, active_seconds, open, identity_id, capture_kind)
+         VALUES ('p', 'tank', 'tank/x', 1, 2, 1, 0, 1, 1, 0, ?, 'ebpf_activity')`,
 			).run(identityId);
 		}
 

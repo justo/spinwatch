@@ -606,7 +606,6 @@ describe('identity ids across a database replacement', () => {
 		runtime: '',
 		userId: null,
 		process: rawProcess,
-		samplePath: '',
 		knownCause: null,
 		kbFingerprint: '',
 	});

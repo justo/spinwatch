@@ -57,17 +57,17 @@ describe('precedence', () => {
 	const generic = program({ id: 'generic', signatures: [{ process: 'smbd' }] });
 	const specific = program({
 		id: 'specific',
-		signatures: [{ process: 'smbd', path: /\.DS_Store$/, op: 'write' }],
+		signatures: [{ process: 'smbd', op: 'write' }],
 	});
 
 	test('higher specificity wins regardless of registration order', () => {
-		const input = toMatchInput({ process: 'smbd', path: '/mnt/tank/x/.DS_Store', op: 'write' });
+		const input = toMatchInput({ process: 'smbd', op: 'write' });
 		expect(matchWith(buildIndex([generic, specific]), input)?.programId).toBe('specific');
 		expect(matchWith(buildIndex([specific, generic]), input)?.programId).toBe('specific');
 	});
 
 	test('the broad program still wins when the narrow one does not apply', () => {
-		const input = toMatchInput({ process: 'smbd', path: '/mnt/tank/file.dat', op: 'read' });
+		const input = toMatchInput({ process: 'smbd', op: 'read' });
 		expect(matchWith(buildIndex([generic, specific]), input)?.programId).toBe('generic');
 	});
 
@@ -84,7 +84,7 @@ describe('precedence', () => {
 	});
 
 	test('the runner-up is recorded for the audit trail', () => {
-		const input = toMatchInput({ process: 'smbd', path: '/mnt/tank/x/.DS_Store', op: 'write' });
+		const input = toMatchInput({ process: 'smbd', op: 'write' });
 		const result = matchWith(buildIndex([generic, specific]), input);
 		expect(result?.candidates.map(c => c.id)).toEqual(['specific', 'generic']);
 	});
@@ -222,18 +222,18 @@ describe('memoisation', () => {
 		expect(m.size()).toBe(2);
 	});
 
-	test('the path does not enter the cache key', () => {
+	test('the op does not enter the cache key', () => {
 		const m = new Matcher(index);
-		m.match(toMatchInput({ process: 'a', path: '/mnt/tank/1' }));
-		m.match(toMatchInput({ process: 'a', path: '/mnt/tank/2' }));
+		m.match(toMatchInput({ process: 'a', op: 'read' }));
+		m.match(toMatchInput({ process: 'a', op: 'write' }));
 		expect(m.size()).toBe(1);
 	});
 
 	test('event-sensitive candidates bypass the cache entirely', () => {
-		const eventIndex = buildIndex([program({ id: 'p', signatures: [{ process: 'a', path: /\.DS_Store$/ }] })]);
+		const eventIndex = buildIndex([program({ id: 'p', signatures: [{ process: 'a', op: 'write' }] })]);
 		const m = new Matcher(eventIndex);
-		expect(m.match(toMatchInput({ process: 'a', path: '/mnt/tank/x/.DS_Store' }))?.programId).toBe('p');
-		expect(m.match(toMatchInput({ process: 'a', path: '/mnt/tank/file.dat' }))).toBeNull();
+		expect(m.match(toMatchInput({ process: 'a', op: 'write' }))?.programId).toBe('p');
+		expect(m.match(toMatchInput({ process: 'a', op: 'read' }))).toBeNull();
 		expect(m.size()).toBe(0);
 	});
 

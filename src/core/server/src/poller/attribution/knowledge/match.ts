@@ -22,7 +22,7 @@ type Entry = {
 	program: Program;
 	signature: Signature;
 	specificity: number;
-	// True when this signature tests path or op. Such a match is not cacheable.
+	// True when this signature tests op. Such a match is not cacheable.
 	usesEventFields: boolean;
 };
 
@@ -45,7 +45,6 @@ const SIGNATURE_FIELDS: (keyof Signature)[] = [
 	'cgroupPath',
 	'runtime',
 	'userId',
-	'path',
 	'op',
 ];
 
@@ -82,7 +81,7 @@ export function buildIndex(programs: Program[]): KnowledgeIndex {
 				program,
 				signature,
 				specificity: specificityOf(signature),
-				usesEventFields: signature.path !== undefined || signature.op !== undefined,
+				usesEventFields: signature.op !== undefined,
 			};
 
 			// Anchor on the process name when it is literal; else the container
@@ -138,7 +137,6 @@ function satisfies(sig: Signature, input: MatchInput): boolean {
 	if (sig.cgroupPath !== undefined && !matchesString(sig.cgroupPath, input.cgroupPath)) return false;
 	if (sig.runtime !== undefined && sig.runtime !== input.runtime) return false;
 	if (sig.userId !== undefined && sig.userId !== input.userId) return false;
-	if (sig.path !== undefined && !sig.path.test(input.path)) return false;
 	if (sig.op !== undefined && sig.op !== input.op) return false;
 	return true;
 }
@@ -168,7 +166,7 @@ function candidatesFor(index: KnowledgeIndex, input: MatchInput): Entry[] {
 // matchWith resolves the winning program for one input.
 //
 // Precedence is by specificity — the signature that tested the most fields
-// wins, so `{process:'smbd', path:/\.DS_Store$/}` beats a bare `{process:'smbd'}`
+// wins, so `{process:'smbd', op:'write'}` beats a bare `{process:'smbd'}`
 // without either program knowing the other exists. Ties break on explicit
 // `priority`, then on program id, then on signature id, so the result never
 // depends on registration order or on a signature's position in its array.
@@ -241,9 +239,8 @@ export class Matcher {
 	match(input: MatchInput): Match | null {
 		const candidates = candidatesFor(this.index, input);
 
-		// A candidate that tests per-event fields makes the verdict depend on the
-		// path, which varies within an identity — evaluate it directly rather than
-		// poisoning the cache with per-file keys.
+		// A candidate that tests the op makes the verdict vary within an identity, so
+		// evaluate it directly rather than caching one op's answer for both.
 		if (candidates.some(e => e.usesEventFields)) return resolve(candidates, input);
 
 		const key = cacheKey(input);

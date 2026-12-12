@@ -20,7 +20,7 @@ function event(p: Partial<WakeEvent> = {}): WakeEvent {
 		container_image: null,
 		compose_project: null,
 		compose_service: null,
-		attribution_source: 'file',
+		attribution_source: 'disk_read',
 		attribution_confidence: 'high',
 		identity_id: 42,
 		...p,
@@ -38,7 +38,7 @@ function attribution(p: Partial<WakeAttribution> = {}): WakeAttribution {
 		compose_project: null,
 		compose_service: null,
 		pool: 'tank',
-		source: 'file',
+		source: 'disk_read',
 		read_count: 1,
 		write_count: 0,
 		first_event_at: 1_770_000_000,
@@ -112,10 +112,10 @@ describe('Events', () => {
 		expect(screen.getByRole('link', { name: 'ZFS scrub' })).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
 	});
 
-	test('a file wake with no identity leaves the name as plain text', async () => {
-		// Recorded before identities existed (#78): there is nothing to open.
+	test('a process wake with no identity leaves the name as plain text', async () => {
+		// There is nothing to open.
 		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
-			pg([event({ waker_process: 'smbd', attribution_source: 'file', identity_id: null })]),
+			pg([event({ waker_process: 'smbd', attribution_source: 'disk_read', identity_id: null })]),
 		);
 		show();
 
@@ -160,7 +160,7 @@ describe('Events', () => {
 	test('each cause names what its count counts', async () => {
 		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event({ waker_process: 'smbd', identity_id: null })]));
 		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([
-			attribution({ id: 11, process_name: 'rsync', source: 'file', read_count: 2, write_count: 1 }),
+			attribution({ id: 11, process_name: 'cron', source: 'journal', read_count: 2, write_count: 1 }),
 			attribution({ id: 12, process_name: 'plex', source: 'disk_read', read_count: 3, identity_id: 43 }),
 			attribution({
 				id: 13,
@@ -175,7 +175,7 @@ describe('Events', () => {
 
 		await userEvent.click(await screen.findByText('smbd'));
 
-		expect(await screen.findByText('2r · 1w')).toHaveAttribute('title', expect.stringMatching(/^File events/));
+		expect(await screen.findByText('2r · 1w')).toHaveAttribute('title', expect.stringMatching(/^Reads and writes/));
 		expect(screen.getByText('3 read misses')).toBeInTheDocument();
 		expect(screen.getByText('1 write call')).toBeInTheDocument();
 		expect(screen.getByRole('columnheader', { name: 'Count' })).toBeInTheDocument();
@@ -204,7 +204,7 @@ describe('Events', () => {
 					identity_id: null,
 					waker_ties: [
 						{ process_name: 'ZFS txg sync', source: 'txg', identity_id: null },
-						{ process_name: 'jellyfin', source: 'file', identity_id: 9 },
+						{ process_name: 'jellyfin', source: 'disk_read', identity_id: 9 },
 					],
 				}),
 			]),

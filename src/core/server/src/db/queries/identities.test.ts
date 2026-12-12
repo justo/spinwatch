@@ -9,6 +9,7 @@ import {
 	getProcessGroupEvents,
 	listIdentities,
 	listProcessGroups,
+	MAX_IDENTITY_DATASETS,
 } from './identities';
 
 const NOW = 1_770_000_000;
@@ -27,7 +28,6 @@ function fields(p: Partial<IdentityFields> = {}): IdentityFields {
 		runtime: '',
 		userId: 0,
 		process: 'middlewared',
-		samplePath: '/mnt/tank/x',
 		knownCause: 'truenas-middlewared',
 		kbFingerprint: 'fp1',
 		...p,
@@ -52,6 +52,7 @@ function attachSession(db: ReturnType<typeof openMemoryDb>, identityId: number, 
 		sample_count: 2,
 		active_seconds: 100,
 		open: false,
+		capture_kind: 'ebpf_activity',
 		...p,
 	};
 	flushIoSessions(db, [s]);
@@ -113,6 +114,7 @@ describe('getIdentityActivity', () => {
 			woken_at: NOW - 100,
 			attributions: [
 				{
+					source: 'disk_read',
 					process_name: 'middlewared',
 					read_count: 1,
 					write_count: 0,
@@ -123,6 +125,7 @@ describe('getIdentityActivity', () => {
 					identity: f,
 				},
 				{
+					source: 'disk_read',
 					process_name: 'middlewared',
 					read_count: 0,
 					write_count: 1,
@@ -149,6 +152,7 @@ describe('getIdentityActivity', () => {
 			woken_at: NOW - 50,
 			attributions: [
 				{
+					source: 'disk_read',
 					process_name: 'middlewared',
 					read_count: 0,
 					write_count: 1,
@@ -304,6 +308,7 @@ describe('listIdentities', () => {
 			woken_at: NOW - 100,
 			attributions: [
 				{
+					source: 'disk_read',
 					process_name: 'middlewared',
 					read_count: 1,
 					write_count: 0,
@@ -359,6 +364,7 @@ describe('process groups (#573)', () => {
 			last_event_at: NOW - 101,
 			confidence: 'high' as const,
 			pool: 'tank',
+			source: 'disk_read' as const,
 			identity,
 		});
 		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 100, attributions: [attr(a), attr(b)] });
@@ -401,81 +407,54 @@ describe('process groups (#573)', () => {
 	});
 });
 
-describe('capture provenance', () => {
-	function seeded() {
+describe('datasets an identity touched', () => {
+	const wakeIn = (identity: IdentityFields, dataset: string | null, at: number) => ({
+		process_name: 'rsync',
+		read_count: 1,
+		write_count: 0,
+		first_event_at: at - 1,
+		last_event_at: at - 1,
+		confidence: 'high' as const,
+		pool: 'tank',
+		source: 'disk_read' as const,
+		dataset,
+		identity,
+	});
+
+	test('come from sessions and wake attributions, most recent first, each once', () => {
 		const db = openMemoryDb();
 		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
-		const legacy = fields({ rawProcess: 'rsync', process: 'rsync', commandLine: 'rsync -a', knownCause: 'rsync' });
-		const fresh = fields({ ...legacy, parentProcess: '', userId: null, runtime: '' });
-		const wake = (identity: IdentityFields, source: 'file' | 'disk_read' | 'txg_writer' | 'txg_candidate') => ({
-			process_name: 'rsync',
-			read_count: 1,
-			write_count: 0,
-			first_event_at: NOW - 101,
-			last_event_at: NOW - 101,
-			confidence: 'high' as const,
-			pool: 'tank',
-			source,
-			identity,
-		});
-		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 100, attributions: [wake(legacy, 'file')] });
-		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 50, attributions: [wake(fresh, 'disk_read')] });
-		const both = fields({ rawProcess: 'borg', process: 'borg', commandLine: 'borg create' });
-		const writer = fields({ rawProcess: 'zfs', process: 'zfs', commandLine: 'zfs snapshot' });
-		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 40, attributions: [wake(both, 'file')] });
+		const rsync = fields({ rawProcess: 'rsync', process: 'rsync', commandLine: 'rsync -a', knownCause: null });
 		insertWake(db, {
 			device: '/dev/sda',
 			pool: 'tank',
-			woken_at: NOW - 30,
-			attributions: [wake(writer, 'txg_writer')],
+			woken_at: NOW - 100,
+			attributions: [wakeIn(rsync, 'tank/c', NOW - 100)],
 		});
-		const likely = fields({ rawProcess: 'smbd', process: 'smbd', commandLine: 'smbd -F' });
 		insertWake(db, {
 			device: '/dev/sda',
 			pool: 'tank',
-			woken_at: NOW - 20,
-			attributions: [wake(likely, 'txg_candidate')],
+			woken_at: NOW - 900,
+			attributions: [wakeIn(rsync, null, NOW - 900)],
 		});
-		const ids = {
-			legacy: upsertIdentity(db, legacy, NOW),
-			fresh: upsertIdentity(db, fresh, NOW),
-			activityOnly: upsertIdentity(db, fields({ rawProcess: 'restic', process: 'restic', userId: null }), NOW),
-			none: upsertIdentity(db, fields({ rawProcess: 'idle', process: 'idle' }), NOW),
-			both: upsertIdentity(db, both, NOW),
-			writer: upsertIdentity(db, writer, NOW),
-			likely: upsertIdentity(db, likely, NOW),
-		};
-		attachSession(db, ids.activityOnly, { capture_kind: 'ebpf_activity' });
-		attachSession(db, ids.both, { capture_kind: 'ebpf_io' });
-		return { db, ids };
-	}
-
-	test('each identity says which capture recorded it', () => {
-		const { db, ids } = seeded();
-		expect(getIdentityDetail(db, ids.legacy)!.captured_by).toEqual(['file_events']);
-		expect(getIdentityDetail(db, ids.fresh)!.captured_by).toEqual(['ebpf']);
-		expect(getIdentityDetail(db, ids.activityOnly)!.captured_by).toEqual(['ebpf']);
-		expect(getIdentityDetail(db, ids.none)!.captured_by).toEqual([]);
-		expect(getIdentityDetail(db, ids.both)!.captured_by).toEqual(['file_events', 'ebpf']);
-		expect(getIdentityDetail(db, ids.writer)!.captured_by).toEqual(['ebpf']);
-		expect(getIdentityDetail(db, ids.likely)!.captured_by).toEqual(['ebpf']);
+		const id = upsertIdentity(db, rsync, NOW);
+		attachSession(db, id, { dataset: 'tank/a', started_at: NOW - 3000, ended_at: NOW - 2900 });
+		attachSession(db, id, { dataset: 'tank/b', started_at: NOW - 700, ended_at: NOW - 600 });
+		attachSession(db, id, { dataset: 'tank/a', started_at: NOW - 60, ended_at: NOW - 50, capture_kind: 'ebpf_io' });
+		attachSession(db, id, { dataset: '', started_at: NOW - 40, ended_at: NOW - 30 });
+		expect(getIdentityDetail(db, id)!.datasets).toEqual(['tank/a', 'tank/c', 'tank/b']);
 	});
 
-	test('the identity list agrees with the detail view', () => {
-		const { db, ids } = seeded();
-		const listed = new Map(listIdentities(db).map(r => [r.id, r.captured_by]));
-		for (const id of Object.values(ids)) expect(listed.get(id)).toEqual(getIdentityDetail(db, id)!.captured_by);
-	});
-
-	test('one program seen by both backends groups under one name with labelled members', () => {
-		const { db, ids } = seeded();
-		const members = getProcessGroupDetail(db, 'rsync')!.members;
-		const byId = new Map(members.map(m => [m.id, m.captured_by]));
-		expect(byId).toEqual(
-			new Map([
-				[ids.legacy, ['file_events' as const]],
-				[ids.fresh, ['ebpf' as const]],
-			]),
-		);
+	test('are empty when no retained row names one, and capped', () => {
+		const db = openMemoryDb();
+		const idle = upsertIdentity(db, fields({ rawProcess: 'idle', process: 'idle' }), NOW);
+		expect(getIdentityDetail(db, idle)!.datasets).toEqual([]);
+		const busy = upsertIdentity(db, fields({ rawProcess: 'busy', process: 'busy' }), NOW);
+		for (let i = 0; i < MAX_IDENTITY_DATASETS + 3; i++) {
+			attachSession(db, busy, { dataset: `tank/d${i}`, started_at: NOW - 1000 + i, ended_at: NOW - 900 + i });
+		}
+		const datasets = getIdentityDetail(db, busy)!.datasets;
+		expect(datasets).toHaveLength(MAX_IDENTITY_DATASETS);
+		expect(datasets[0]).toBe(`tank/d${MAX_IDENTITY_DATASETS + 2}`);
 	});
 });

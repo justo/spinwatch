@@ -22,7 +22,7 @@ const CONFIDENCE = ['high', 'medium', 'low', 'unknown'] as const;
 const SOURCES = [...ACTOR_SOURCES, ...CAUSE_SOURCES] as const;
 const RELATIONS = ['tie', 'flush'] as const;
 // Session capture kinds, then the probe's capture states.
-export const CAPTURE_ENUMS = ['fanotify', 'ebpf_activity', 'ebpf', ...CAPTURE_STATES] as const;
+export const CAPTURE_ENUMS = ['ebpf_activity', 'ebpf', ...CAPTURE_STATES] as const;
 export const ACTIVITY_ENUMS = [...CONFIDENCE, ...SOURCES, ...RELATIONS] as const;
 export const CAPTURE_VERDICT_ENUMS = CAPTURE_VERDICTS;
 export const WRITER_TRACING_ENUMS = WRITER_TRACING_STATES;

@@ -104,7 +104,6 @@ const FIELD_KEYS = new Set([
 	'container_name',
 	'runtime',
 	'user_id',
-	'sample_path',
 	'container_image',
 	'compose_project',
 	'compose_service',
@@ -216,7 +215,6 @@ const IDENTITY_FIELDS = [
 	'compose_project',
 	'compose_service',
 	'cgroup_path',
-	'sample_path',
 ] as const;
 
 function compact(row: Record<string, unknown>) {

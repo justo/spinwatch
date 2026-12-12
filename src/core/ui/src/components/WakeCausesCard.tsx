@@ -12,7 +12,6 @@ import { RequestError } from './ui/RequestError';
 
 // Tooltip text for the badge shown beside non-file wake causes.
 const SOURCE_TITLE: Record<AttributionSource, string> = {
-	file: 'Userspace file access',
 	disk_read: 'Observed a ZFS read miss on this pool',
 	txg_writer: 'Verified writing data in the ZFS transaction-group flush that reached the disk',
 	txg_candidate: 'Wrote to this pool before the ZFS transaction-group flush that reached the disk; not verified in it',
@@ -178,11 +177,9 @@ export function WakeCausesCard({ group }: { group: string }) {
 												{row.process}
 											</Link>
 										)}
-										{row.source !== 'file' && (
-											<span title={SOURCE_TITLE[row.source]} className="sw-wake-src">
-												{SOURCE_LABEL[row.source] ?? row.source.toUpperCase()}
-											</span>
-										)}
+										<span title={SOURCE_TITLE[row.source]} className="sw-wake-src">
+											{SOURCE_LABEL[row.source] ?? row.source.toUpperCase()}
+										</span>
 									</td>
 									<td
 										className={'sw-tnum' + (hiWake ? ' sw-num--warn' : '')}

@@ -16,7 +16,6 @@ type Identity = {
 	container_name: unknown;
 	runtime: unknown;
 	user_id: unknown;
-	sample_path: unknown;
 	container_image: unknown;
 	compose_project: unknown;
 	compose_service: unknown;
@@ -38,7 +37,7 @@ export function collectDiagnosticProcesses(db: Database, alias: DiagnosticAlias,
 	const rows = db
 		.prepare(`
 		SELECT id, known_cause, raw_process, command_line, parent_process,
-		       container_id, container_name, runtime, user_id, sample_path,
+		       container_id, container_name, runtime, user_id,
 		       container_image, compose_project, compose_service, cgroup_path
 		FROM attribution_identities
 		WHERE last_seen >= ? AND last_seen <= ?
@@ -62,7 +61,6 @@ export function collectDiagnosticProcesses(db: Database, alias: DiagnosticAlias,
 					container_name: present(row.container_name),
 					runtime: present(row.runtime),
 					user_id: typeof row.user_id === 'number' && Number.isFinite(row.user_id),
-					sample_path: present(row.sample_path),
 					container_image: present(row.container_image),
 					compose_project: present(row.compose_project),
 					compose_service: present(row.compose_service),

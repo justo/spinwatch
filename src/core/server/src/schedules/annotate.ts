@@ -46,7 +46,7 @@ export const sessionActivity = (r: SessionLike): Activity => ({
 	dataset: r.dataset,
 	process: r.process_name,
 	rawProcess: r.raw_process ?? null,
-	source: 'file',
+	source: 'activity',
 });
 
 type SpanLike = { started_at: number; pool: string; kind: string };
@@ -104,14 +104,14 @@ type WakeLike = {
 
 export function annotateWakes<T extends WakeLike>(db: Database, rows: T[]): Scheduled<T>[] {
 	return annotate(db, rows, r =>
-		r.waker_process && r.waker_first_event_at !== null
+		r.waker_process && r.attribution_source && r.waker_first_event_at !== null
 			? {
 					startedAt: r.waker_first_event_at,
 					pool: r.pool ?? '',
 					dataset: r.waker_dataset,
 					process: r.waker_process,
 					rawProcess: r.waker_raw_process,
-					source: r.attribution_source ?? 'file',
+					source: r.attribution_source,
 				}
 			: null,
 	);

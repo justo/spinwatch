@@ -71,7 +71,7 @@ describe('ScheduleMatcher', () => {
 			schedule: { minute: '30', hour: '02', dom: '*', month: '*', dow: '*' },
 		});
 		const at = Date.parse('2026-10-04T09:30:20Z') / 1000; // 02:30 PDT
-		const base = { startedAt: at, source: 'file', operation: undefined, dataset: 'tank/shared/photos' };
+		const base = { startedAt: at, source: 'activity', operation: undefined, dataset: 'tank/shared/photos' };
 		const m = new ScheduleMatcher([cloud]).match(activity({ ...base, process: 'rclone' }));
 		expect(m?.name).toBe('Offsite nightly');
 		expect(m?.schedule).toBe('daily 02:30');
@@ -90,7 +90,7 @@ describe('ScheduleMatcher', () => {
 			schedule: { minute: '30', hour: '02', dom: '*', month: '*', dow: '*' },
 		});
 		const at = Date.parse('2026-10-04T09:30:03Z') / 1000;
-		const base = { startedAt: at, source: 'file', operation: undefined, dataset: 'tank/shared' };
+		const base = { startedAt: at, source: 'activity', operation: undefined, dataset: 'tank/shared' };
 		expect(new ScheduleMatcher([backup]).match(activity({ ...base, process: 'restic' }))?.name).toBe('Offsite restic');
 		expect(new ScheduleMatcher([backup]).match(activity({ ...base, process: 'rclone' }))).toBeNull();
 		expect(
@@ -113,10 +113,10 @@ describe('ScheduleMatcher', () => {
 			schedule: { minute: '00', hour: '03', dom: '*', month: '*', dow: '*' },
 		});
 		const at = Date.parse('2026-10-04T10:00:05Z') / 1000; // 03:00 PDT
-		const m = new ScheduleMatcher([smart]).match(activity({ startedAt: at, source: 'file', process: 'midclt' }));
+		const m = new ScheduleMatcher([smart]).match(activity({ startedAt: at, source: 'activity', process: 'midclt' }));
 		expect(m?.name).toBe(smart.command);
 		expect(
-			new ScheduleMatcher([smart]).match(activity({ startedAt: at, source: 'file', process: 'rsync' })),
+			new ScheduleMatcher([smart]).match(activity({ startedAt: at, source: 'activity', process: 'rsync' })),
 		).toBeNull();
 	});
 
@@ -130,7 +130,7 @@ describe('ScheduleMatcher', () => {
 			schedule: { minute: '*', hour: '*', dom: '*', month: '*', dow: '*' },
 		});
 		const m = (process: string, pool = 'tank') =>
-			new ScheduleMatcher([job]).match(activity({ source: 'file', process, pool }));
+			new ScheduleMatcher([job]).match(activity({ source: 'activity', process, pool }));
 		expect(m('python3')).not.toBeNull();
 		expect(m('backup.py')).not.toBeNull();
 		expect(m('rsync')).not.toBeNull();
@@ -147,8 +147,10 @@ describe('ScheduleMatcher', () => {
 			command: 'dd if=/dev/zero of=/mnt/pool2/x bs=1M count=8',
 			schedule: { minute: '*', hour: '*', dom: '*', month: '*', dow: '*' },
 		});
-		expect(new ScheduleMatcher([job]).match(activity({ source: 'file', process: 'dd', pool: 'pool2' }))).not.toBeNull();
-		expect(new ScheduleMatcher([job]).match(activity({ source: 'file', process: 'dd', pool: 'tank' }))).toBeNull();
+		expect(
+			new ScheduleMatcher([job]).match(activity({ source: 'activity', process: 'dd', pool: 'pool2' })),
+		).not.toBeNull();
+		expect(new ScheduleMatcher([job]).match(activity({ source: 'activity', process: 'dd', pool: 'tank' }))).toBeNull();
 	});
 
 	test('between two tasks, the one that fired closest before the activity wins, then the more specific', () => {

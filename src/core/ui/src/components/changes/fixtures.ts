@@ -28,10 +28,10 @@ export function improvementComparison(): ChangeComparison {
 	});
 	const after = side(FIXTURE_AT, { asleep_share: 0.92, wakes: 10, wakes_per_day: 3.3 });
 	const causes = [
-		{ process: 'middlewared', source: 'file', before: 21, after: 0 },
-		{ process: 'smartctl', source: 'file', before: 9, after: 1 },
-		{ process: 'smbd', source: 'file', before: 0, after: 6 },
-		{ process: 'restic', source: 'file', before: 0, after: 3 },
+		{ process: 'middlewared', source: 'disk_read', before: 21, after: 0 },
+		{ process: 'netdata', source: 'disk_read', before: 9, after: 1 },
+		{ process: 'smbd', source: 'txg_writer', before: 0, after: 6 },
+		{ process: 'restic', source: 'disk_read', before: 0, after: 3 },
 	];
 	return {
 		marker: {

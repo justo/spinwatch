@@ -7,6 +7,7 @@ import type {
 	InspectionPool,
 	SleepInspection,
 } from '@spinwatch/shared';
+import { isActorSource } from '@spinwatch/shared';
 import { getConfig } from '../db';
 import { ATTACHMENTS_STALE_SECONDS, readAttachmentSync } from '../db/queries/datasetAttachments';
 import { loadScheduledTasks, type StoredTask } from '../db/queries/scheduledTasks';
@@ -686,9 +687,9 @@ function poolKnowledge(data: PoolData): InspectionCheck {
 				n: 1,
 				label: p.known_cause
 					? (programById(p.known_cause)?.label ?? p.known_cause)
-					: p.source !== 'file'
-						? (causeGuidance(p.source, p.process_name)?.label ?? null)
-						: null,
+					: isActorSource(p.source)
+						? null
+						: (causeGuidance(p.source, p.process_name)?.label ?? null),
 				source: p.source,
 			});
 	}
@@ -705,7 +706,7 @@ function poolKnowledge(data: PoolData): InspectionCheck {
 				? 'No attributed wakes in 7d.'
 				: `${explained} of ${ranked.length} waking causes carry guidance from the knowledge base.`,
 		facts: ranked.slice(0, 8).map(([name, c]) => ({
-			label: `${name}${c.source !== 'file' ? ` (${c.source})` : ''}`,
+			label: `${name}${isActorSource(c.source) ? '' : ` (${c.source})`}`,
 			value: `${c.n}× · ${c.label ?? 'no guidance'}`,
 		})),
 	});

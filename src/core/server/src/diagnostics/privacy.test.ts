@@ -50,7 +50,6 @@ function storedIdentifiers(): string[] {
 		...column('SELECT dataset AS v FROM io_sessions'),
 		...column('SELECT command_line AS v FROM attribution_identities'),
 		...column('SELECT container_name AS v FROM attribution_identities'),
-		...column('SELECT sample_path AS v FROM attribution_identities'),
 		...column('SELECT raw_process AS v FROM attribution_identities WHERE known_cause IS NULL'),
 	].filter((value): value is string => typeof value === 'string' && value.length >= 4);
 }
@@ -64,7 +63,7 @@ test('a labelled report of the demo database holds none of its stored identifier
 	for (const value of identifiers) expect(text).not.toContain(JSON.stringify(value).slice(1, -1));
 	expect(findUnlabelledValue(JSON.parse(text))).toBeNull();
 	// Activity seconds mean different things per capture, so each session says which.
-	expect(text).toContain('"capture":"fanotify"');
+	expect(text).toContain('"capture":"ebpf_activity"');
 	expect(text).toMatch(/"source":"txg_writer"[^}]*"txg_commits":\d+/);
 });
 
@@ -119,7 +118,6 @@ test('omitted identifier columns never reach a labelled report', async () => {
 		['attribution_identities', 'parent_process'],
 		['attribution_identities', 'container_id'],
 		['attribution_identities', 'runtime'],
-		['attribution_identities', 'sample_path'],
 		['attribution_identities', 'container_image'],
 		['attribution_identities', 'compose_project'],
 		['attribution_identities', 'compose_service'],

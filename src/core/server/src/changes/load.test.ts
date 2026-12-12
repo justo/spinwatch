@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { insertWake, openMemoryDb, registerDisk } from '../db';
 import { migrations, runMigrations } from '../db/migrations';
-import { listMarkers, recordCaptureBackend, recordMarker } from '../db/queries/changeMarkers';
+import { listMarkers, recordMarker } from '../db/queries/changeMarkers';
 import { upsertConfig } from '../db/queries/config';
 import { DAY } from './comparison';
 import { compareAroundMarker, observedCoverage } from './load';
@@ -50,6 +50,7 @@ function improvement(db: Database, diskId: number, at: number, days: number) {
 				woken_at: t,
 				attributions: [
 					{
+						source: 'disk_read',
 						process_name: before ? 'middlewared' : 'rclone',
 						pool: 'tank',
 						read_count: 1,
@@ -124,54 +125,6 @@ describe('compareAroundMarker', () => {
 		expect(b.subjects.map(s => s.name)).toEqual(['tank', 'tank-1', 'tank-2']);
 	});
 
-	test('a capture change caps a nearby comparison, so causes never straddle two backends', () => {
-		const { db, ids } = setup();
-		span(db, NOW - 30 * DAY, NOW);
-		for (const d of Object.values(ids)) state(db, d, NOW - 30 * DAY, 'spinning');
-		recordCaptureBackend(db, 'ebpf', NOW - 12 * DAY);
-		const [capture] = listMarkers(db, 0, NOW);
-		expect(capture).toMatchObject({ kind: 'capture_changed', label: 'Activity capture changed to eBPF' });
-		const c = compareAroundMarker(db, poolMarker(db, NOW - 10 * DAY), { now: NOW })!;
-		expect(c.window_seconds).toBe(2 * DAY);
-		expect(c.limited_by).toEqual(['marker']);
-	});
-
-	test('keeps power and wake metrics while withholding cause comparisons across a capture change', () => {
-		const { db, ids } = setup();
-		const at = NOW - 7 * DAY;
-		span(db, NOW - 30 * DAY, NOW);
-		improvement(db, ids['tank-1']!, at, 7);
-		state(db, ids['tank-2']!, NOW - 30 * DAY, 'sleep');
-		state(db, ids['backup-1']!, NOW - 30 * DAY, 'sleep');
-		recordCaptureBackend(db, 'ebpf', at);
-		const capture = listMarkers(db, 0, NOW).find(m => m.kind === 'capture_changed');
-		const comparison = compareAroundMarker(db, capture!.id, { now: NOW })!;
-		const tank = comparison.subjects.find(s => s.name === 'tank-1')!;
-		expect(comparison.capture_changed).toBe(true);
-		expect(tank.causes).toEqual([]);
-		expect(tank.before.wakes_per_day).toBe(6);
-		expect(tank.after.wakes_per_day).toBe(2);
-		expect(tank.after.asleep_share).toBeGreaterThan(tank.before.asleep_share!);
-	});
-
-	test('the capture stamp records a change only when it moves', () => {
-		const fresh = openMemoryDb();
-		recordCaptureBackend(fresh, 'ebpf', NOW);
-		recordCaptureBackend(fresh, 'ebpf', NOW + 60);
-		expect(listMarkers(fresh, 0, NOW + 60)).toEqual([]);
-		recordCaptureBackend(fresh, 'fanotify', NOW + 120);
-		expect(listMarkers(fresh, 0, NOW + 120).map(m => m.label)).toEqual(['Activity capture changed to file events']);
-
-		const { db, ids } = setup();
-		state(db, ids['tank-1']!, NOW - DAY, 'spinning');
-		recordCaptureBackend(db, 'fanotify', NOW);
-		expect(listMarkers(db, 0, NOW)).toEqual([]);
-		const upgraded = setup();
-		state(upgraded.db, upgraded.ids['tank-1']!, NOW - DAY, 'spinning');
-		recordCaptureBackend(upgraded.db, 'ebpf', NOW);
-		expect(listMarkers(upgraded.db, 0, NOW).map(m => m.kind)).toEqual(['capture_changed']);
-	});
-
 	test('a cause is not ranked against a side where attribution could not name it', () => {
 		const { db, ids } = setup();
 		const at = NOW - 7 * DAY;
@@ -207,10 +160,52 @@ describe('compareAroundMarker', () => {
 		expect(tank.after.wakes).toBe(6);
 		expect(tank.causes.map(x => [x.process, x.before, x.after])).toEqual([
 			['writer', null, 3],
-			['ZFS txg sync', 3, 0],
+			// The unavailable wake after the marker could have been a flush too.
+			['ZFS txg sync', 3, null],
 			['reader', 0, 2],
 			['scanner', 1, null],
 		]);
+	});
+
+	test('across the fanotify purge, a cause the purged side recorded reads as unknown, not zero', () => {
+		const db = new Database(':memory:');
+		runMigrations(
+			db,
+			migrations.filter(m => m.id < 35),
+		);
+		const disk = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL-tank-1', label: 'tank-1' });
+		db.prepare('UPDATE pool_memberships SET joined_at = ?').run(NOW - 60 * DAY);
+		span(db, NOW - 30 * DAY, NOW);
+		state(db, disk, NOW - 30 * DAY, 'spinning');
+		const flush = (t: number, attributionStatus?: 'confirmed') =>
+			insertWake(db, {
+				device: '/dev/sda',
+				pool: 'tank',
+				woken_at: t,
+				attributionStatus,
+				attributions: [
+					{
+						process_name: 'ZFS txg sync',
+						source: 'txg',
+						pool: 'tank',
+						read_count: 0,
+						write_count: 1,
+						first_event_at: t - 2,
+						last_event_at: t - 1,
+						confidence: 'high',
+						is_primary: true,
+					},
+				],
+			});
+		const at = NOW - 7 * DAY;
+		// Recorded before eBPF attribution statuses: the purge drops its causes.
+		flush(at - DAY);
+		runMigrations(db);
+		flush(at + DAY, 'confirmed');
+		const tank = compareAroundMarker(db, poolMarker(db, at), { now: NOW })!.subjects.find(s => s.name === 'tank')!;
+		expect(tank.before.wakes).toBe(1);
+		expect(tank.after.wakes).toBe(1);
+		expect(tank.causes).toEqual([{ process: 'ZFS txg sync', source: 'txg', before: null, after: 1 }]);
 	});
 
 	test('likely and verified writers are counted apart, and neither reads as zero where the other hid it', () => {

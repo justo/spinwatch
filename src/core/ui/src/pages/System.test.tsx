@@ -45,12 +45,12 @@ describe('System page', () => {
 	test('shows stopped and recovered probe sensors with their latest error', async () => {
 		const failure = { failures: 2, last_error_at: 1_700_000_000 };
 		stubApi({ ok: true, checks: [] }, [
-			{ ...failure, name: 'fanotify', last_error: 'example read failed', running: false },
+			{ ...failure, name: 'diskstats', last_error: 'example read failed', running: false },
 			{ ...failure, name: 'txg', last_error: 'example temporary error', running: true },
 		]);
 		render(<System />);
 
-		expect(await screen.findByText('fanotify')).toBeInTheDocument();
+		expect(await screen.findByText('diskstats')).toBeInTheDocument();
 		expect(screen.getByText('Stopped')).toBeInTheDocument();
 		expect(screen.getByText('example read failed')).toBeInTheDocument();
 		expect(screen.getByText('txg')).toBeInTheDocument();

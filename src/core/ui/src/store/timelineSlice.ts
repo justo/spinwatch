@@ -130,7 +130,6 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 		activeSeconds: s.active_seconds,
 		readCount: s.read_count,
 		writeCount: s.write_count,
-		...(s.capture_kind && { captureKind: s.capture_kind }),
 		open: s.open === 1,
 		wokeDisk: s.woke_disk === 1,
 		scheduled: toScheduledMatch(s.scheduled),
@@ -176,7 +175,7 @@ function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | TimelineC
 		readCount: w.read_count,
 		writeCount: w.write_count,
 		fromWake: true,
-		wakeSource: isActorSource(w.source) ? w.source : 'file',
+		...(isActorSource(w.source) && { wakeSource: w.source }),
 		wakeDetail: w.detail,
 	};
 }

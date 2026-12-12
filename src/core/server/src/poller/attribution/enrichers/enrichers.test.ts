@@ -8,7 +8,7 @@ const WAKE = new Date('2026-06-09T12:00:00Z');
 const CTX: PipelineContext = { wakeAt: WAKE, windowSeconds: 30, pool: 'tank' };
 
 function ev(p: Partial<RawEvent>): RawEvent {
-	return { process: 'x', pid: 1, path: '/mnt/tank/a', op: 'write', at: WAKE.toISOString(), ...p };
+	return { process: 'x', pid: 1, op: 'write', at: WAKE.toISOString(), ...p };
 }
 
 // Enrichers are exercised through normalize → enrich → group (the enrich stage

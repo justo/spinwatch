@@ -8,7 +8,6 @@ import {
 	type ComparisonSide,
 	type ComparisonSubject,
 	hidesActor,
-	isActorSource,
 	isTxgWriterSource,
 } from '@spinwatch/shared';
 import type { TierReading } from '../db/queries/disks';
@@ -172,11 +171,11 @@ export function sideStats(window: Interval, covered: Interval[], members: Member
 		if (w.at < window.from || w.at >= window.to || !within(cov, w.at)) continue;
 		side.wakes++;
 		if (w.status === 'unavailable' || w.source === 'txg' || isTxgWriterSource(w.source)) side.hiding.push(w);
-		if (w.process === null) {
+		if (w.process === null || w.source === null) {
 			side.unattributed++;
 			continue;
 		}
-		const source = w.source ?? 'file';
+		const source = w.source;
 		const key = `${source}\u0000${w.process}`;
 		const c = side.causes.get(key) ?? { process: w.process, source, n: 0 };
 		c.n++;
@@ -186,7 +185,8 @@ export function sideStats(window: Interval, covered: Interval[], members: Member
 	return side;
 }
 
-// A zero is no count where that side could have hidden the actor: a writer behind generic flushes is not new.
+// A zero is no count where that side could have hidden the cause: a writer behind generic flushes is not
+// new, and an unavailable wake (capture down, or recorded before eBPF and purged) could have been any cause.
 export function topCauses(before: SideCounts, after: SideCounts, n = TOP_CAUSES): ComparisonCause[] {
 	const all = new Map<string, ComparisonCause>();
 	for (const [side, counts] of [
@@ -201,7 +201,7 @@ export function topCauses(before: SideCounts, after: SideCounts, n = TOP_CAUSES)
 	}
 	const total = (c: ComparisonCause) => (c.before ?? 0) + (c.after ?? 0);
 	const unknown = (side: SideCounts, c: ComparisonCause, n: number | null) =>
-		n === 0 && isActorSource(c.source) && side.hiding.some(w => hidesActor(w, c.source));
+		n === 0 && side.hiding.some(w => hidesActor(w, c.source));
 	return [...all.values()]
 		.sort((a, b) => total(b) - total(a) || a.process.localeCompare(b.process))
 		.slice(0, n)
@@ -219,7 +219,6 @@ export function compareSubject(input: {
 	covered: Interval[];
 	members: MemberHistory[];
 	wakes: WakeRecord[];
-	topN?: number;
 }): ComparisonSubject {
 	const { subject, at, seconds, covered, members } = input;
 	const wakes = input.wakes.filter(w =>
@@ -227,7 +226,7 @@ export function compareSubject(input: {
 	);
 	const before = sideStats({ from: at - seconds, to: at }, covered, members, wakes);
 	const after = sideStats({ from: at, to: at + seconds }, covered, members, wakes);
-	const causes = topCauses(before, after, input.topN);
+	const causes = topCauses(before, after);
 	const strip = ({ causes: _, hiding: __, ...s }: SideCounts): ComparisonSide => s;
 	return { ...subject, before: strip(before), after: strip(after), causes };
 }

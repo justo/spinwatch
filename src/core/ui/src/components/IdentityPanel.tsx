@@ -8,9 +8,9 @@ import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { maintenanceLabel, zfsCauseName } from '@spinwatch/shared';
 import { fmtDur } from './timeline/lib/format';
 import {
+	CALL_LABEL,
 	CommandLine,
 	ContainerFields,
-	COUNT_LABEL,
 	EMPTY,
 	Field,
 	inContainer,
@@ -54,12 +54,12 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 						{session.readsCounted && (
 							<div>
 								<b>{session.readCount.toLocaleString()}</b>
-								<span>{COUNT_LABEL[session.countUnit].read}</span>
+								<span>{CALL_LABEL.read}</span>
 							</div>
 						)}
 						<div>
 							<b>{session.writeCount.toLocaleString()}</b>
-							<span>{COUNT_LABEL[session.countUnit].write}</span>
+							<span>{CALL_LABEL.write}</span>
 						</div>
 					</>
 				)}
@@ -125,11 +125,7 @@ function Body({ detail, hour12, session }: { detail: IdentityDetail; hour12: boo
 			<Section title="FACTS">
 				<div className="sw-detail-field sw-detail-field--stack">
 					<span className="sw-detail-field-label">first command line seen</span>
-					<CommandLine
-						value={detail.identity.command_line}
-						parent={detail.identity.parent_process}
-						capturedBy={detail.captured_by}
-					/>
+					<CommandLine value={detail.identity.command_line} parent={detail.identity.parent_process} />
 				</div>
 				{inContainer(detail.identity) && (
 					<ContainerFields identity={detail.identity} showId={!detail.identity.container_name} />

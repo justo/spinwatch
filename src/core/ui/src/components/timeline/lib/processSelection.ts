@@ -94,8 +94,8 @@ export interface SessionSpan {
 	endedAt: number | null;
 	/** Sum of per-session estimates; simultaneous activity on different datasets overlaps. */
 	activeSeconds: number;
-	/** What readCount and writeCount count; null when no bar in the span has file events or calls. */
-	countUnit: 'file_events' | 'calls' | 'mixed' | null;
+	/** What readCount and writeCount count; null when no bar in the span has calls. */
+	countUnit: 'calls' | null;
 	/** False when only likely-writer bars supplied the counts: they count write calls and never reads. */
 	readsCounted: boolean;
 	readCount: number;
@@ -108,7 +108,7 @@ export interface SessionSpan {
 	pool: string;
 	/** Null when a cluster spans datasets — there is no one answer to give. */
 	dataset: string | null;
-	/** How a lone eBPF wake bar reached the disk; null for sessions, file wakes and clusters. */
+	/** How a lone wake bar reached the disk; null for sessions and clusters. */
 	wakeEvidence?: { via: string; detail: string | null; likely: boolean } | null;
 }
 
@@ -154,9 +154,7 @@ function spanCounts(sessions: TimelineProcessEvent[]) {
 		}
 	}
 	const calls = units.has('calls') || units.has('write_calls');
-	const countUnit: SessionSpan['countUnit'] =
-		units.has('file_events') && calls ? 'mixed' : units.has('file_events') ? 'file_events' : calls ? 'calls' : null;
-	return { countUnit, readsCounted: units.has('file_events') || units.has('calls'), ...counts };
+	return { countUnit: calls ? ('calls' as const) : null, readsCounted: units.has('calls'), ...counts };
 }
 
 function wakeEvidence(sessions: TimelineProcessEvent[]): SessionSpan['wakeEvidence'] {

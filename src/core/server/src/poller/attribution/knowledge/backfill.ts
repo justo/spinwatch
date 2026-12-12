@@ -128,10 +128,8 @@ export function rematchIdentities(
 	return { runId, evaluated, changed, fromFingerprint: stored, toFingerprint: signatureFingerprint };
 }
 
-// A stored identity row read back as matcher input. `sample_path` is a single
-// representative of the many paths this identity touched, so a path-anchored
-// signature backfills approximately where it matches live exactly — the reason
-// to use path predicates sparingly.
+// A stored identity row read back as matcher input. It records no op, so an op-anchored
+// signature backfills as a read.
 function matchInputFor(row: IdentityRow) {
 	return {
 		process: row.process,
@@ -143,7 +141,6 @@ function matchInputFor(row: IdentityRow) {
 		cgroupPath: row.cgroup_path,
 		runtime: row.runtime,
 		userId: row.user_id,
-		path: row.sample_path,
 		op: 'read' as const,
 	};
 }

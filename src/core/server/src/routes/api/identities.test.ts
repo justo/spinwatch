@@ -24,8 +24,9 @@ function identity(db: Database): number {
 function event(db: Database, id: number, startedAt: number, o: Partial<{ open: number; reads: number }> = {}) {
 	db.prepare(
 		`INSERT INTO io_sessions
-       (process_name, pool, dataset, started_at, ended_at, read_count, write_count, active_seconds, open, identity_id)
-     VALUES ('restic', 'tank', 'tank/backups', ?, ?, ?, 1, 60, ?, ?)`,
+       (process_name, pool, dataset, started_at, ended_at, read_count, write_count, active_seconds, open, identity_id,
+        capture_kind)
+     VALUES ('restic', 'tank', 'tank/backups', ?, ?, ?, 1, 60, ?, ?, 'ebpf_activity')`,
 	).run(startedAt, startedAt + 60, o.reads ?? 5, o.open ?? 0, id);
 }
 
@@ -125,15 +126,16 @@ describe('GET /process-groups (#573)', () => {
 	});
 });
 
-describe('capture provenance', () => {
-	test('an identity and each group member say which capture recorded them', async () => {
+describe('datasets', () => {
+	test('an identity names the datasets it touched; group members do not', async () => {
 		const a = app();
 		const id = identity(a.db);
 		event(a.db, id, T);
 
-		const detail = (await (await get(a, `/identities/${id}`)).json()) as { captured_by: string[] };
-		expect(detail.captured_by).toEqual(['file_events']);
-		const group = (await (await get(a, '/process-groups/restic')).json()) as { members: { captured_by: string[] }[] };
-		expect(group.members.map(m => m.captured_by)).toEqual([['file_events']]);
+		const detail = (await (await get(a, `/identities/${id}`)).json()) as Record<string, unknown>;
+		expect(detail.datasets).toEqual(['tank/backups']);
+		expect(detail).not.toHaveProperty('captured_by');
+		const group = (await (await get(a, '/process-groups/restic')).json()) as { members: Record<string, unknown>[] };
+		expect(group.members[0]).not.toHaveProperty('captured_by');
 	});
 });

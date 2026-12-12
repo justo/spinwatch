@@ -1,6 +1,5 @@
 import { useCallback } from 'react';
 import { Link } from 'react-router';
-import type { DriveIo } from '@spinwatch/shared';
 import { api } from '../../api';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { fmtDateTime, fmtDay, fmtDur } from '../timeline/lib/format';
@@ -10,9 +9,6 @@ import { useRequest } from '../../hooks/useRequest';
 
 const BIN: Record<DriveRange, string> = { day: '3600', month: 'day', year: 'week', all: 'week' };
 const CELL: Record<DriveRange, string> = { day: 'hour', month: 'day', year: 'week', all: 'week' };
-const MEASURE_NOTE: Partial<Record<NonNullable<DriveIo['activity_measure']>, string>> = {
-	mixed: 'This range mixes file-event span estimates from before the capture change with eBPF active seconds.',
-};
 
 // Shade each cell by its estimated activity share.
 export function shade(active: number, span: number): number {
@@ -109,9 +105,6 @@ export function IoAttribution({ diskId, range, nowSec }: { diskId: number; range
 							))}
 						</tbody>
 					</table>
-					{io.activity_measure && MEASURE_NOTE[io.activity_measure] && (
-						<p className="sw-dd__para sw-fg-3">{MEASURE_NOTE[io.activity_measure]}</p>
-					)}
 					{io.others && (
 						<p className="sw-dd__para sw-fg-3">
 							{io.others.processes} more process{io.others.processes === 1 ? '' : 'es'}:{' '}

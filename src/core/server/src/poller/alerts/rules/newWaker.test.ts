@@ -1,7 +1,6 @@
 import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk, insertWake, type WakeAttribution } from '../../../db';
 import type { AlertContext } from '../types';
-import { recordCaptureBackend } from '../../../db/queries/changeMarkers';
 import { newWakerRule } from './newWaker';
 
 const NOW = Math.floor(Date.now() / 1000);
@@ -17,7 +16,7 @@ function wake(
 	at: number,
 	process: string,
 	container = '',
-	source?: WakeAttribution['source'],
+	source: WakeAttribution['source'] = 'disk_read',
 ): void {
 	insertWake(db, {
 		device: '/dev/sda',
@@ -96,27 +95,6 @@ describe('newWakerRule', () => {
 		for (let i = 0; i < 3; i++) wake(db, NOW - i * 2 * H - H, 'php-fpm', 'myapp');
 		const stale = { db, config: { probe_last_contact: String(NOW - 3600) }, now: NOW };
 		expect(newWakerRule.evaluate(stale)).toEqual([]);
-	});
-
-	test('a capture change is not a new waker: the baseline restarts after it', () => {
-		const db = openMemoryDb();
-		setup(db);
-		recordCaptureBackend(db, 'fanotify', NOW - 14 * D);
-		recordCaptureBackend(db, 'ebpf', NOW - 2 * D);
-		// The same actor has a different name once container attribution changes.
-		for (let i = 0; i < 3; i++) wake(db, NOW - i * 2 * H - H, 'smbd', 'smb', 'txg_writer');
-		expect(newWakerRule.evaluate(ctx(db))).toEqual([]);
-	});
-
-	test('a week after a capture change, a new name is new again', () => {
-		const db = openMemoryDb();
-		setup(db);
-		recordCaptureBackend(db, 'fanotify', NOW - 14 * D);
-		recordCaptureBackend(db, 'ebpf', NOW - 8 * D);
-		for (let i = 0; i < 3; i++) wake(db, NOW - i * 2 * H - H, 'php-fpm', 'myapp');
-		const drafts = newWakerRule.evaluate(ctx(db));
-		expect(drafts.map(d => d.key)).toEqual(['tank:myapp']);
-		expect(drafts[0]?.detail).toContain('preceding 7 days');
 	});
 
 	test('a TXG sync is wake evidence without a named waker', () => {

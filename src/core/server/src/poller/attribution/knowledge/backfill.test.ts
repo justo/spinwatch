@@ -22,7 +22,6 @@ function fields(p: Partial<IdentityFields> = {}): IdentityFields {
 		runtime: '',
 		userId: 0,
 		process: 'asyncio_loop',
-		samplePath: '/mnt/tank/x',
 		// Deliberately unjudged: the state a migrated legacy row is in.
 		knownCause: null,
 		kbFingerprint: '',
@@ -127,8 +126,8 @@ describe('rematchIdentities', () => {
 			db.prepare(
 				`INSERT INTO io_sessions
            (process_name, pool, dataset, started_at, ended_at, read_count, write_count,
-            sample_count, active_seconds, open, identity_id)
-         VALUES ('asyncio_loop', 'tank', 'tank/x', 100, 200, 1, 0, 1, 100, 0, ?)`,
+            sample_count, active_seconds, open, identity_id, capture_kind)
+         VALUES ('asyncio_loop', 'tank', 'tank/x', 100, 200, 1, 0, 1, 100, 0, ?, 'ebpf_activity')`,
 			).run(id);
 		}
 

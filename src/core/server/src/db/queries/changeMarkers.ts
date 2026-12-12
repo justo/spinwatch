@@ -6,7 +6,6 @@ import type {
 	ChangeMarkerSource,
 	NewOperatorMarker,
 } from '@spinwatch/shared';
-import { upsertConfig } from './config';
 
 // See the `src/changes/` row in src/core/server/AGENTS.md.
 
@@ -119,34 +118,4 @@ export function recordStandbyChange(
 		label: standbyMarkerLabel(from, to),
 		ref: `${diskId}:${at}`,
 	});
-}
-
-const BACKEND_NAMES = { fanotify: 'file events', ebpf: 'eBPF' } as const;
-
-// A switch between capture backends, including an eBPF fallback, is a system change:
-// cause names and activity measures differ either side of it. An install with power
-// history and no stamp predates the stamp, so it captured with file events.
-export function recordCaptureBackend(db: Database, backend: keyof typeof BACKEND_NAMES, at: number): void {
-	db.transaction(() => {
-		const row = db.prepare("SELECT value FROM config WHERE key = 'capture_backend'").get() as { value: string } | null;
-		if (row?.value === backend) return;
-		const history = row === null && db.prepare('SELECT 1 FROM disk_states LIMIT 1').get() !== null;
-		const previous = row?.value ?? (history ? 'fanotify' : null);
-		upsertConfig(db, { capture_backend: backend });
-		if (previous === null || previous === backend) return;
-		recordMarker(db, {
-			at,
-			kind: 'capture_changed',
-			source: 'detected',
-			scope: { type: 'system' },
-			label: `Activity capture changed to ${BACKEND_NAMES[backend]}`,
-			ref: `${backend}:${at}`,
-		});
-	})();
-}
-
-export function lastCaptureChange(db: Database): number | null {
-	return (
-		db.prepare("SELECT MAX(at) AS at FROM change_markers WHERE kind = 'capture_changed'").get() as { at: number | null }
-	).at;
 }

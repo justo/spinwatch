@@ -83,13 +83,6 @@ describe('ChangeComparisonView', () => {
 		expect(screen.getByRole('button', { name: 'backup-1' })).toHaveAttribute('aria-pressed', 'true');
 	});
 
-	test('shows wake and sleep figures while the cause comparison is unavailable', () => {
-		render(<ChangeComparisonView comparison={{ ...improvementComparison(), capture_changed: true }} />);
-		expect(screen.getByRole('columnheader', { name: 'Wakes / day' })).toBeInTheDocument();
-		expect(screen.getByText(/activity capture changed during this window/i)).toBeInTheDocument();
-		expect(screen.queryByRole('table', { name: 'Wake causes for backup' })).not.toBeInTheDocument();
-	});
-
 	test('a cause attribution could have hidden on one side shows no zero there', () => {
 		const c = improvementComparison();
 		const s = c.subjects[0]!;

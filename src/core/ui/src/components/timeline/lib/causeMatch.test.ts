@@ -27,7 +27,7 @@ describe('barMatchesCause', () => {
 	test('a verified writer bar answers its Wake Causes row, not the generic flush', () => {
 		const writer = bar({ fromWake: true, wakeSource: 'txg_writer' });
 		expect(barMatchesCause(writer, { process: 'smbd', source: 'txg_writer' })).toBe(true);
-		expect(barMatchesCause(writer, { process: 'smbd', source: 'file' })).toBe(false);
+		expect(barMatchesCause(writer, { process: 'smbd', source: 'disk_read' })).toBe(false);
 		expect(barMatchesCause(writer, { process: 'ZFS txg sync', source: 'txg' })).toBe(false);
 	});
 });

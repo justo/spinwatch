@@ -16,7 +16,7 @@ function wake(db: DB, at: number, attr: Partial<WakeAttribution>) {
 				process_name: 'jellyfin',
 				pool: 'tank',
 				dataset: 'tank/shared',
-				source: 'file',
+				source: 'txg_writer',
 				read_count: 1,
 				write_count: 1,
 				first_event_at: at - 5,
@@ -42,6 +42,7 @@ function session(p: Partial<IoSession> & { started_at: number; ended_at: number 
 		sample_count: 1,
 		active_seconds: 1,
 		open: false,
+		capture_kind: 'ebpf_activity',
 		...p,
 	};
 }
@@ -68,13 +69,13 @@ describe('queryActivity', () => {
 	});
 
 	// #169: continuous attribution off, so no session exists to carry the wake.
-	test('draws a file wake no session carries', () => {
+	test('draws a writer wake no session carries', () => {
 		const db = openMemoryDb();
 		wake(db, 1200, {});
-		expect(queryActivity(db, window)).toMatchObject([{ type: 'wake', source: 'file', process_name: 'jellyfin' }]);
+		expect(queryActivity(db, window)).toMatchObject([{ type: 'wake', source: 'txg_writer', process_name: 'jellyfin' }]);
 	});
 
-	test('a file wake a session already carries is drawn once, as the session', () => {
+	test('a writer wake a session already carries is drawn once, as the session', () => {
 		const db = openMemoryDb();
 		wake(db, 1200, {});
 		flushIoSessions(db, [session({ started_at: 1100, ended_at: 1400 })]);

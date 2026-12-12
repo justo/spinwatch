@@ -11,7 +11,7 @@ const span = (): SessionSpan => ({
 	startedAt: 1_770_000_000_000,
 	endedAt: 1_770_000_600_000,
 	activeSeconds: 240,
-	countUnit: 'file_events',
+	countUnit: 'calls',
 	readsCounted: true,
 	readCount: 18,
 	writeCount: 2,

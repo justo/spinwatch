@@ -676,7 +676,7 @@ describe('poller placement facts', () => {
 
 test('poller replaces sensor failures on each report and removes them when omitted', async () => {
 	const db = openMemoryDb();
-	const failure = { name: 'fanotify', failures: 2, last_error: 'example read failed', last_error_at: 1_700_000_000 };
+	const failure = { name: 'diskstats', failures: 2, last_error: 'example read failed', last_error_at: 1_700_000_000 };
 	const refresh = async (sensor_failures?: Awaited<ReturnType<ProbeClient['info']>>['sensor_failures']) => {
 		const probe = fakeProbe();
 		const info = await probe.info();

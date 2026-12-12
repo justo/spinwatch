@@ -148,6 +148,4 @@ export type DriveIo = {
 	edges: number[];
 	processes: DriveIoProcess[];
 	others: { processes: number; active_seconds: number; wakes: number } | null;
-	// file_events: the legacy session-span estimate; ebpf: occupied seconds; null: no captured activity.
-	activity_measure: 'file_events' | 'ebpf' | 'mixed' | null;
 };

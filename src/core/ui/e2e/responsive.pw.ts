@@ -125,7 +125,7 @@ const EVENTS = [
 		container_id: null,
 		pool: 'mypool',
 		attribution_confidence: 'high',
-		attribution_source: 'file',
+		attribution_source: 'disk_read',
 		identity_id: null,
 	},
 ];
@@ -172,7 +172,7 @@ async function stubData(page: Page) {
 				rows: [
 					{
 						process: 'a-process-name-long-enough-to-crowd-a-phone-row',
-						source: 'file',
+						source: 'disk_read',
 						wakes: 1234,
 						last_wake_at: 1_700_000_000,
 						last_wake_pool: 'mypool',

@@ -615,6 +615,40 @@ export const migrations: Migration[] = [
 			db.exec("DELETE FROM config WHERE key IN ('fatrace_enabled', 'pool_access')");
 		},
 	},
+	{
+		id: 35,
+		name: 'purge fanotify-era history (#687)',
+		up(db) {
+			// Purged, not migrated: file-event causes and span estimates do not compare with eBPF's.
+			// A wake from before eBPF keeps its power history and loses every cause.
+			db.exec(`
+        DELETE FROM wake_attributions
+         WHERE source = 'file'
+            OR wake_event_id IN (SELECT id FROM wake_events WHERE attribution_status IS NULL);
+        UPDATE wake_events SET attribution_status = 'unavailable' WHERE attribution_status IS NULL;
+        DELETE FROM io_sessions WHERE capture_kind = 'fanotify';
+        DELETE FROM change_markers WHERE kind = 'capture_changed';
+        DELETE FROM config WHERE key = 'capture_backend';
+      `);
+			const rollup = db.query('PRAGMA table_info(io_rollup_hourly)').all() as { name: string }[];
+			if (rollup.some(c => c.name === 'legacy_seconds')) {
+				// An hour holding any pre-eBPF time goes whole, eBPF share and all: it cannot be split.
+				db.exec('DELETE FROM io_rollup_hourly WHERE legacy_seconds > 0');
+				db.exec('ALTER TABLE io_rollup_hourly DROP COLUMN legacy_seconds');
+			}
+			db.exec(`
+        DELETE FROM attribution_identities
+         WHERE id NOT IN (SELECT identity_id FROM wake_attributions WHERE identity_id IS NOT NULL)
+           AND id NOT IN (SELECT identity_id FROM io_sessions WHERE identity_id IS NOT NULL)
+           AND id NOT IN (SELECT identity_id FROM io_rollup_hourly WHERE identity_id IS NOT NULL);
+        DELETE FROM attribution_audit WHERE identity_id NOT IN (SELECT id FROM attribution_identities);
+      `);
+			const identities = db.query('PRAGMA table_info(attribution_identities)').all() as { name: string }[];
+			if (identities.some(c => c.name === 'sample_path')) {
+				db.exec('ALTER TABLE attribution_identities DROP COLUMN sample_path');
+			}
+		},
+	},
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations

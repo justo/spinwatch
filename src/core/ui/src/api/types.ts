@@ -169,7 +169,6 @@ export type ActivitySession = {
 	write_count: number;
 	sample_count: number;
 	active_seconds: number;
-	capture_kind?: 'fanotify' | 'ebpf_activity';
 	open: number; // 1 while live, 0 once finalized
 	// 1 when a wake was attributed to this session — i.e. this run of IO is what
 	// spun the pool up. Derived server-side by joining the session to the wake's
@@ -228,7 +227,7 @@ export type DaemonStatus = {
 
 // One host-dependency check from the probe's startup preflight (#33).
 export type CompatCheck = {
-	name: string; // "zfs", "fanotify", "capabilities", "mount /dev", …
+	name: string; // "zfs", "txg", "zevents", "diskstats"
 	required: string; // ">=2.3.0", "present", "CAP_SYS_ADMIN + CAP_SYS_RAWIO"
 	found: string; // "2.2.2", "" (not found), "denied"
 	status: 'ok' | 'warn' | 'fail';
@@ -480,7 +479,6 @@ export type Identity = {
 	cgroup_path: string;
 	runtime: string;
 	user_id: number | null;
-	sample_path: string; // representative, not exhaustive
 	known_cause: string | null; // KB program id
 	kb_fingerprint: string | null;
 	first_seen: number;
@@ -536,13 +534,10 @@ export type ProcessGroupItem = {
 	programs: { id: string; label: string }[];
 };
 
-export type CaptureBackend = 'file_events' | 'ebpf';
-
 export type ProcessGroupMember = IdentityListItem & {
 	command_line: string;
 	user_id: number | null;
 	cgroup_path: string;
-	captured_by?: CaptureBackend[];
 };
 
 export type ProcessGroupDetail = {
@@ -618,8 +613,8 @@ export type IdentityDetail = {
 	stale_cause: string | null;
 	// Identities listed under this one's name, itself included (#573).
 	group_size?: number;
-	// Which captures recorded it, from retained evidence.
-	captured_by?: CaptureBackend[];
+	// Datasets its retained sessions and wake causes touched, most recent first, at most 10.
+	datasets?: string[];
 	audit: IdentityAuditEntry[];
 	activity: IdentityActivity;
 };

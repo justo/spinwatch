@@ -596,14 +596,8 @@ function ProcessTip({
 				</span>
 				<span>{bar.endedAt === null ? 'now' : fmtClock(bar.endedAt, hour12)}</span>
 				<span style={{ color: 'var(--fg-3)' }}>· {fmtDur(end - bar.startedAt)}</span>
-				{/* The r/w counts that used to sit on their own line below are gone: they
-				    counted fanotify events, which the probe already coalesces to one per
-				    (pid, path, op) per second, so a process streaming one huge file scored
-				    about the same as one touching a handful of small ones — no quantity a
-				    reader could act on. fanotify events carry no size, so there is no byte
-				    total to put in their place; that would take a block-layer sensor. The
-				    counts stay in the DB and still rank primary attribution. `live` moves
-				    up here rather than keeping a row to itself. */}
+				{/* No r/w counts: a call count is no quantity a reader can act on, and bytes
+				    are not captured yet. */}
 				{bar.open && <span style={{ color: 'var(--fg-3)' }}>· live</span>}
 			</div>
 			{tip.tapAgain && <div style={{ color: 'var(--accent)' }}>Tap again for details</div>}

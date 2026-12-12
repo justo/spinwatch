@@ -16,7 +16,6 @@ const fields = (commandLine: string, rawProcess = 'fictional-sync'): IdentityFie
 	userId: 0,
 	cgroupPath: '',
 	process: 'fictional-sync',
-	samplePath: '',
 	containerImage: '',
 	composeProject: '',
 	composeService: '',
@@ -44,7 +43,7 @@ test('migration 28 merges identities that differed only by a secret, keeping the
 			{
 				process_name: 'fictional-sync',
 				pool: 'pool2',
-				source: 'file',
+				source: 'disk_read',
 				is_primary: true,
 				confidence: 'high',
 				read_count: 0,
@@ -56,7 +55,7 @@ test('migration 28 merges identities that differed only by a secret, keeping the
 	});
 	db.run('UPDATE wake_attributions SET identity_id = ? WHERE wake_event_id = ?', [second, wakeEventId]);
 	db.run(
-		`INSERT INTO io_sessions (process_name, pool, identity_id, started_at, ended_at) VALUES ('fictional-sync', 'pool2', ?, 0, 10)`,
+		`INSERT INTO io_sessions (process_name, pool, identity_id, started_at, ended_at, capture_kind) VALUES ('fictional-sync', 'pool2', ?, 0, 10, 'ebpf_activity')`,
 		[first],
 	);
 	db.run('INSERT INTO attribution_audit (identity_id, at, kb_fingerprint) VALUES (?, 300, ?)', [second, 'example']);
@@ -67,7 +66,10 @@ test('migration 28 merges identities that differed only by a secret, keeping the
 	rollup.run(`i:${first}`, first, 5, 10);
 	rollup.run(`i:${second}`, second, 7, 20);
 
-	runMigrations(db);
+	runMigrations(
+		db,
+		migrations.filter(migration => migration.id <= 28),
+	);
 	expect(db.prepare('SELECT name FROM schema_migrations WHERE id = 28').get()).toEqual({
 		name: 'mask credentials in stored command lines (#608)',
 	});

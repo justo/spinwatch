@@ -27,8 +27,7 @@ function identity(p: Partial<Identity> = {}): Identity {
 		compose_service: '',
 		cgroup_path: '/system.slice/middlewared.service',
 		runtime: '',
-		user_id: 0,
-		sample_path: '/mnt/tank/apps',
+		user_id: null,
 		known_cause: 'truenas-middlewared',
 		kb_fingerprint: 'fp1',
 		first_seen: 1_770_000_000,
@@ -50,6 +49,7 @@ function detail(p: Partial<IdentityDetail> = {}): IdentityDetail {
 			sources: [],
 		},
 		stale_cause: null,
+		datasets: ['tank/apps', 'tank/media'],
 		audit: [],
 		activity: {
 			sessions: 12,
@@ -140,8 +140,25 @@ describe('ProcessDetail', () => {
 		show();
 
 		await waitFor(() => expect(screen.getByText('/usr/bin/python3 /usr/local/bin/middlewared')).toBeInTheDocument());
-		expect(screen.getByText('/mnt/tank/apps')).toBeInTheDocument();
 		expect(screen.getByText('init')).toBeInTheDocument();
+	});
+
+	test('lists the datasets the process touched where it once showed a sample path', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+
+		const field = (await screen.findByText('datasets')).nextElementSibling!;
+		expect(field.textContent).toBe('tank/apps, tank/media');
+		expect(screen.queryByText('path')).not.toBeInTheDocument();
+		expect(screen.queryByText('uid')).not.toBeInTheDocument();
+		expect(screen.queryByText('captured by')).not.toBeInTheDocument();
+	});
+
+	test('no retained dataset reads as a dash', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ datasets: [] }));
+		show();
+
+		expect((await screen.findByText('datasets')).nextElementSibling!.textContent).toBe('—');
 	});
 
 	test('an unrecognised process still renders its facts', async () => {
@@ -177,39 +194,21 @@ describe('ProcessDetail', () => {
 	});
 
 	test.each([
-		[{ captured_by: ['ebpf'] }, {}, /exited before eBPF capture could read it/, 'eBPF'],
-		[{ captured_by: ['file_events'] }, {}, /predates command-line capture/, 'file events'],
-		[
-			{ captured_by: ['file_events', 'ebpf'] },
-			{},
-			/exited before either capture could read it/,
-			'file events and eBPF',
-		],
-		[{ captured_by: ['ebpf'] }, { parent_process: 'kthreadd' }, /kernel threads have no command line/, 'eBPF'],
-		[{ captured_by: [] }, {}, /^not captured$/, null],
-	] as const)('a missing command line says why (%o %o)', async (extra, facts, reason, capture) => {
-		vi.spyOn(api, 'getIdentity').mockResolvedValue(
-			detail({ ...extra, captured_by: [...extra.captured_by], identity: identity({ command_line: '', ...facts }) }),
-		);
+		[{}, /exited before capture could read it, or its exec event was lost/],
+		[{ parent_process: 'kthreadd' }, /kernel threads have no command line/],
+	] as const)('a missing command line says why (%o)', async (facts, reason) => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ identity: identity({ command_line: '', ...facts }) }));
 		show();
 
 		expect(await screen.findByText(reason)).toBeInTheDocument();
-		if (reason.source !== 'predates command-line capture')
-			expect(screen.queryByText(/predates command-line capture/)).not.toBeInTheDocument();
-		const field = screen.getByText('captured by').nextElementSibling!;
-		expect(field.textContent).toBe(capture ?? '—');
 	});
 
-	test.each([
-		[['file_events'], 'read events', 'write events'],
-		[['ebpf'], 'read calls', 'write calls'],
-		[['file_events', 'ebpf'], 'reads', 'writes'],
-	] as const)('lifetime counts name the unit their capture recorded (%o)', async (capturedBy, read, write) => {
-		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ captured_by: [...capturedBy] }));
+	test('lifetime counts are calls', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
 
-		expect((await screen.findByText(read)).previousElementSibling?.textContent).toBe('100');
-		expect(screen.getByText(write).previousElementSibling?.textContent).toBe('4');
+		expect((await screen.findByText('read calls')).previousElementSibling?.textContent).toBe('100');
+		expect(screen.getByText('write calls').previousElementSibling?.textContent).toBe('4');
 	});
 
 	test('a cause the registry no longer defines says so', async () => {
@@ -453,22 +452,15 @@ describe('ProcessGroupDetail (#573)', () => {
 		expect(screen.getByText('2 under this name')).toBeInTheDocument();
 	});
 
-	test('labels which capture recorded each member', async () => {
-		vi.spyOn(api, 'getProcessGroup').mockResolvedValue(
-			group({
-				members: [
-					member({ id: 1, captured_by: ['file_events'] }),
-					member({ id: 2, raw_process: 'smbd[192.0.2.2]', command_line: '', captured_by: ['ebpf'] }),
-				],
-			}),
-		);
+	test('member rows carry no capture or user column', async () => {
+		vi.spyOn(api, 'getProcessGroup').mockResolvedValue(group());
 		vi.spyOn(api, 'getProcessGroupEvents').mockResolvedValue([]);
 		show('/processes/name/smbd');
 
-		const rows = await screen.findAllByRole('row');
-		const capture = rows.slice(1).map(r => r.querySelector('[data-label="Capture"]')?.textContent);
-		expect(capture).toEqual(['file events', 'eBPF']);
-		expect(screen.getByText('reads').previousElementSibling?.textContent).toBe('100');
+		await screen.findByText('2 under this name');
+		expect(screen.queryByRole('columnheader', { name: 'Capture' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('columnheader', { name: 'User' })).not.toBeInTheDocument();
+		expect(screen.getByText('read calls').previousElementSibling?.textContent).toBe('100');
 	});
 
 	test('a name with one process is that process page', async () => {
