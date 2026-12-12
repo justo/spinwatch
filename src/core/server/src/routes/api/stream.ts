@@ -1,9 +1,10 @@
-import { Hono } from 'hono';
+import { STREAM_PING_MS } from '@spinwatch/shared';
 import type { Context } from 'hono';
+import { Hono } from 'hono';
 import { type AuthConfig, resolvePrincipal } from '../../auth';
 import type { EventStream } from '../../stream';
 
-const PING_MS = 30_000;
+const PING_MS = STREAM_PING_MS;
 // A client with writes outstanding and none completed for this many pings has stopped reading.
 const STALL_PINGS = 2;
 // A hard bound on what one client may hold, whatever the clock says.

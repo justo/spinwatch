@@ -90,7 +90,7 @@ function AuthenticatedApp({ platform, platformError }: { platform: PlatformStatu
 	const [navOpen, setNavOpen] = useState(false);
 	const isDrawer = useMediaQuery(NAV_DRAWER_QUERY);
 	const { data: compat } = useProbeCompat();
-	const liveInterrupted = useStore(s => s.connectionError !== null);
+	const liveStale = useStore(s => s.connectionStale);
 
 	// A drawer that is open when the viewport grows back past the breakpoint
 	// leaves the scrim covering a page whose sidebar is already docked.
@@ -169,9 +169,9 @@ function AuthenticatedApp({ platform, platformError }: { platform: PlatformStatu
 						</div>
 						<div className="sw-content">
 							{incompatible && <RouteBanner />}
-							{liveInterrupted && (
+							{liveStale && (
 								<div className="sw-request-error" role="status">
-									Live updates are interrupted. Showing last loaded data.
+									Reconnecting… drive states, wakes and alerts may be out of date.
 								</div>
 							)}
 							{platformError}

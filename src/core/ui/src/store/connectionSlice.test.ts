@@ -21,10 +21,10 @@ describe('connectionSlice', () => {
 		store = makeStore();
 	});
 
-	test('initial state: connectionStatus is disconnected, connectionError is null', () => {
-		const { connectionStatus, connectionError } = store.getState();
+	test('initial state: connectionStatus is disconnected, not stale', () => {
+		const { connectionStatus, connectionStale } = store.getState();
 		expect(connectionStatus).toBe('disconnected');
-		expect(connectionError).toBeNull();
+		expect(connectionStale).toBe(false);
 	});
 
 	test('setConnectionStatus("connected") — status becomes connected', () => {
@@ -37,11 +37,11 @@ describe('connectionSlice', () => {
 		expect(store.getState().connectionStatus).toBe('connecting');
 	});
 
-	test('setConnectionError sets and clears the error string', () => {
-		store.getState().setConnectionError('timeout');
-		expect(store.getState().connectionError).toBe('timeout');
+	test('setConnectionStale sets and clears the flag', () => {
+		store.getState().setConnectionStale(true);
+		expect(store.getState().connectionStale).toBe(true);
 
-		store.getState().setConnectionError(null);
-		expect(store.getState().connectionError).toBeNull();
+		store.getState().setConnectionStale(false);
+		expect(store.getState().connectionStale).toBe(false);
 	});
 });
