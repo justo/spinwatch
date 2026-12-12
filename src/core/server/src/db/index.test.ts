@@ -469,16 +469,17 @@ describe('io_sessions helpers (#84)', () => {
 		});
 	});
 
-	test('pruneIoSessions drops sessions ended before the cutoff', () => {
+	test('pruneIoSessions drops only closed sessions ended before the cutoff', () => {
 		const db = openMemoryDb();
 		const now = 1_000_000;
 		flushIoSessions(db, [
-			session({ started_at: now - 10 * 86400, ended_at: now - 10 * 86400 }), // old
-			session({ started_at: now - 1 * 86400, ended_at: now - 1 * 86400 }), // recent
+			session({ started_at: now - 10 * 86400, ended_at: now - 10 * 86400, open: false }),
+			session({ started_at: now - 1 * 86400, ended_at: now - 1 * 86400, open: false }),
+			session({ started_at: now - 10 * 86400, ended_at: now - 10 * 86400, open: true }),
 		]);
 		const deleted = pruneIoSessions(db, 7, now);
 		expect(deleted).toBe(1);
-		expect((db.prepare('SELECT COUNT(*) AS n FROM io_sessions').get() as { n: number }).n).toBe(1);
+		expect((db.prepare('SELECT COUNT(*) AS n FROM io_sessions').get() as { n: number }).n).toBe(2);
 	});
 
 	test('pruneIoSessions with retentionDays <= 0 keeps everything', () => {

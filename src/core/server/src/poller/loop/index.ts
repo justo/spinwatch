@@ -82,7 +82,7 @@ import {
 	fetchJournalAttributions,
 	type SourceContext,
 } from './attribution-sources';
-import { classifyPlatter, fetchWakeDiskIo, kernelName, type WakeDiskIo } from './disk-io';
+import { classifyPlatter, fetchWakeDiskIo, kernelName, type WakeDiskIo, zeroReadWindow } from './disk-io';
 import { createPlatterRecorder } from './platter-io';
 import { clampPlatterRetentionDays, PLATTER_BUCKET_SECONDS, prunePlatterIo } from '../../db/queries/platterIo';
 import { POWER_POLL_SINCE_KEY, prunePowerPolls, recordPowerPoll } from '../../db/queries/powerPolls';
@@ -114,14 +114,20 @@ const WRITER_SETTLE_MS = 15 * 60_000;
 // so the group can attribute once (attribution is pool-scoped) and record the
 // drive as a member of that pool's wake.
 type WakeMember = { device: string; pool: string | null; diskId: number; check?: PowerCheck };
-type PendingCaptureWake = {
+type PowerObservation = {
+	raw: string;
+	tier: ReturnType<typeof resolveTier>;
+	at: number;
+	pool: string | undefined;
+	awakeSince?: number;
+};
+type CaptureWakeContext = { mixedVdevs: boolean; zvols: boolean; zeroReadWindow?: PowerBracket };
+type PendingCaptureWake = CaptureWakeContext & {
 	id: number;
 	pool: string;
 	wokenAt: number;
 	members: WakeMember[];
 	bracket: PowerBracket;
-	mixedVdevs: boolean;
-	zvols: boolean;
 	flushes?: string[];
 };
 
@@ -203,7 +209,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	let capturing = false;
 	let legacyWriterQuery = false;
 	const standbyChecks = new Map<string, { at: number; pool: string | undefined }>();
-	const reliablePower = new Map<string, { raw: string; tier: ReturnType<typeof resolveTier>; at: number }>();
+	const reliablePower = new Map<string, PowerObservation>();
 	const pendingCaptureWakes: PendingCaptureWake[] = [];
 	// Bumped by renewSession. Work that awaits while holding row ids re-checks it before writing.
 	let dbGeneration = 0;
@@ -628,9 +634,16 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		} else {
 			standbyChecks.delete(drive.device);
 		}
-		const wasReliable = reliablePower.has(drive.device);
+		const prior = reliablePower.get(drive.device);
+		const wasReliable = prior !== undefined;
 		if (checkedAt === undefined) reliablePower.delete(drive.device);
-		else reliablePower.set(drive.device, { raw, tier, at: checkedAt });
+		else {
+			const stayedInPool = prior !== undefined && prior.pool === drive.pool && prior.at <= checkedAt;
+			const awakeSince = ['spinning', 'low_power'].includes(tier)
+				? ((stayedInPool ? prior.awakeSince : undefined) ?? checkedAt)
+				: undefined;
+			reliablePower.set(drive.device, { raw, tier, at: checkedAt, pool: drive.pool, awakeSince });
+		}
 		const transition = tracker.observe(drive.device, drive.state, observedAt);
 		if (!transition) {
 			if (wasReliable !== (checkedAt !== undefined)) {
@@ -919,10 +932,23 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				continue;
 			}
 			const bracket = capturing && pool ? poolPowerBracket(group.map(m => m.check ?? {})) : null;
-			const mixedVdevs = pool !== null && mixedPools.has(pool);
-			const zvols = pool !== null && zvolPools.has(pool);
+			let peerAwakeAt = Infinity;
+			if (bracket) {
+				for (const drive of drives) {
+					if (drive.pool !== pool || group.some(m => m.device === drive.device)) continue;
+					const awakeSince = reliablePower.get(drive.device)?.awakeSince;
+					if (awakeSince !== undefined) peerAwakeAt = Math.min(peerAwakeAt, awakeSince);
+				}
+			}
+			const measuredZero =
+				bracket && peerAwakeAt < bracket.to ? zeroReadWindow(diskIoMembers.map(m => m.io)) : undefined;
+			const captureContext: CaptureWakeContext = {
+				mixedVdevs: pool !== null && mixedPools.has(pool),
+				zvols: pool !== null && zvolPools.has(pool),
+				zeroReadWindow: measuredZero && { from: Math.max(measuredZero.from, peerAwakeAt + 1), to: measuredZero.to },
+			};
 			const [capture, context] = await Promise.all([
-				capturing ? attributeCaptureWake(pool, bracket, mixedVdevs, zvols, false) : CAPTURE_UNAVAILABLE,
+				capturing ? attributeCaptureWake(pool, bracket, captureContext, false) : CAPTURE_UNAVAILABLE,
 				attributeWake(pool, wakeAt, cfg),
 			]);
 			const attrs = [...capture.attrs, ...context];
@@ -952,8 +978,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					wokenAt,
 					members: group,
 					bracket,
-					mixedVdevs,
-					zvols,
+					...captureContext,
 					...(capture.status === 'confirmed' ? { flushes: capture.flushes } : {}),
 				});
 			}
@@ -1011,8 +1036,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const attributeCaptureWake = async (
 		pool: string | null,
 		bracket: PowerBracket | null,
-		mixedVdevs: boolean,
-		zvols: boolean,
+		{ mixedVdevs, zvols, zeroReadWindow }: CaptureWakeContext,
 		lastAttempt: boolean,
 		writersFinal = false,
 	): Promise<CaptureAttribution> => {
@@ -1060,6 +1084,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			untracked: legacyWriterQuery,
 			final: writersFinal,
 			zvols,
+			zeroReadWindow,
 		});
 	};
 
@@ -1071,9 +1096,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			if (!current()) return;
 			if (disabled.has(pending.pool) || abandonedPools.has(pending.pool) || stopped) continue;
 			try {
-				const { id, pool, wokenAt, bracket, mixedVdevs, zvols, members, flushes } = pending;
+				const { id, pool, wokenAt, bracket, members, flushes } = pending;
 				const final = Date.now() >= bracket.to + WRITER_SETTLE_MS;
-				const result = await attributeCaptureWake(pool, bracket, mixedVdevs, zvols, true, final);
+				const result = await attributeCaptureWake(pool, bracket, pending, true, final);
 				const { attrs, status } = result;
 				if (status === 'unavailable' || stopped || !current()) continue;
 				if (flushes && JSON.stringify(flushes) !== JSON.stringify(result.flushes)) continue;

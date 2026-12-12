@@ -58,6 +58,11 @@ export function buildCaptureGroups(rows: IoCaptureRow[], gaps: IoCaptureGap[]): 
 		g.firstUnix = Math.min(g.firstUnix, ...seconds);
 		g.lastUnix = Math.max(g.lastUnix, ...seconds);
 		for (const second of seconds) g.seconds.add(second);
+		if (row.kind === 'activity' && actor.dataset) {
+			const datasets = (g.datasets ??= new Map<string, number>());
+			const last = Math.max(...seconds);
+			datasets.set(actor.dataset, Math.max(datasets.get(actor.dataset) ?? last, last));
+		}
 		const count = row.count ?? 1;
 		if (op === 'read') g.readCount += count;
 		else g.writeCount += count;

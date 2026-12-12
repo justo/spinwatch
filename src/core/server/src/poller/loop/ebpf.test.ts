@@ -39,7 +39,15 @@ function replay(
 		zvols = false,
 		setupDb,
 		gapPool,
-	}: { zvols?: boolean; setupDb?: (db: ReturnType<typeof openMemoryDb>) => void; gapPool?: string } = {},
+		peer,
+		sampledReads,
+	}: {
+		zvols?: boolean;
+		setupDb?: (db: ReturnType<typeof openMemoryDb>) => void;
+		gapPool?: string;
+		peer?: 'awake' | 'late';
+		sampledReads?: number;
+	} = {},
 ) {
 	const db = openMemoryDb();
 	setupDb?.(db);
@@ -124,7 +132,7 @@ function replay(
 		pool: 'tank',
 		model: 'WD',
 		serial: device === '/dev/sda' ? 'FAKE-A' : 'FAKE-B',
-		state: n < 3 ? 'STANDBY' : 'ACTIVE',
+		state: n < 3 ? (device === '/dev/sdb' && peer ? (peer === 'awake' ? 'ACTIVE' : 'UNKNOWN') : 'STANDBY') : 'ACTIVE',
 		checked_at: checked ? base + n * 1_000 + stagger : undefined,
 	});
 	const probe = {
@@ -158,6 +166,21 @@ function replay(
 			};
 		},
 		journalEntries: async () => [],
+		diskStats: async () =>
+			sampledReads === undefined
+				? []
+				: ['sda', 'sdb'].map(device => ({
+						device,
+						from: new Date(base + 1_000).toISOString(),
+						to: new Date(base + (mode === 'drain' ? 3_170 : 2_600)).toISOString(),
+						delta: {
+							reads_completed: sampledReads,
+							writes_completed: 0,
+							sectors_read: 0,
+							sectors_written: 0,
+							io_ticks: 0,
+						},
+					})),
 		ioQuery: async (from: number, to: number, _signal: AbortSignal, writers?: Bounds) => {
 			calls.query.push(to);
 			args.push({ from, to, ...(writers ? { writers } : {}) });
@@ -252,6 +275,53 @@ test('the active backend refreshes standby bounds, groups siblings, and dates ea
 			{ process_name: 'reader', is_primary: 1, identity_id: expect.any(Number) },
 			{ process_name: 'ZFS scrub', is_primary: 0 },
 		]);
+	} finally {
+		await fixture.poller.stop();
+		fixture.db.close();
+	}
+});
+
+test.each([
+	['awake', 0, 'medium'],
+	['awake', 1, 'high'],
+	['awake', undefined, 'high'],
+	['late', 0, 'high'],
+	[undefined, 0, 'high'],
+] as const)(
+	'grades a named pool read with peer=%s and sampled reads=%s as %s',
+	async (peer, sampledReads, confidence) => {
+		const fixture = replay({ state: 'active' }, true, 'immediate', undefined, { peer, sampledReads });
+		try {
+			await fixture.poller.started;
+			await wait(() => fixture.events.some(e => e.type === 'wake'));
+			expect(fixture.wake()).toMatchObject({
+				attribution_status: 'confirmed',
+				attribution_source: 'disk_read',
+				attribution_confidence: confidence,
+			});
+			if (confidence === 'medium')
+				expect(listAttributions(fixture.db, 1)[0]).toMatchObject({
+					detail: expect.stringContaining('zero sampled read completions'),
+				});
+		} finally {
+			await fixture.poller.stop();
+			fixture.db.close();
+		}
+	},
+);
+
+test.each([
+	['awake', 'medium'],
+	['late', 'high'],
+] as const)('a read attribution retry keeps the original peer observation when peer=%s', async (peer, confidence) => {
+	const fixture = replay({ state: 'active' }, true, 'drain', undefined, { peer, sampledReads: 0 });
+	try {
+		await fixture.poller.started;
+		await wait(() => fixture.events.some(e => e.type === 'wake-attribution'));
+		expect(fixture.wake()).toMatchObject({
+			attribution_source: 'disk_read',
+			attribution_confidence: confidence,
+		});
 	} finally {
 		await fixture.poller.stop();
 		fixture.db.close();

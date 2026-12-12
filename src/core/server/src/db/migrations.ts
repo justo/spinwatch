@@ -672,6 +672,20 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 37,
+		name: 'retain observed datasets on continuous activity sessions',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS io_session_datasets (
+          session_id INTEGER NOT NULL REFERENCES io_sessions(id) ON DELETE CASCADE,
+          dataset    TEXT NOT NULL,
+          last_at    INTEGER NOT NULL,
+          PRIMARY KEY (session_id, dataset)
+        ) WITHOUT ROWID;
+      `);
+		},
+	},
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations

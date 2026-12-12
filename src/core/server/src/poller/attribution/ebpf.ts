@@ -282,9 +282,9 @@ export function buildCaptureAttribution(
 	outcomes: TxgOutcomes | null,
 	lastAttempt: boolean,
 	mixedVdevs: boolean,
-	writerEvidence: Partial<WriterEvidence> = {},
+	evidence: Partial<WriterEvidence> & { zeroReadWindow?: PowerBracket } = {},
 ): CaptureAttribution {
-	const { from: writerFrom = 0, untracked = false, final = false, zvols = false } = writerEvidence;
+	const { from: writerFrom = 0, untracked = false, final = false, zvols = false, zeroReadWindow } = evidence;
 	let awaitingWriters = false;
 	if (!captureCovers(feed, pool, bracket)) {
 		const noGaps = Array.isArray(feed.gaps) && !intersectsGap(feed, pool, bracket);
@@ -323,15 +323,18 @@ export function buildCaptureAttribution(
 		const ambiguous = mixedVdevs || simultaneous.length > 1;
 		if (row.kind === 'disk_read') {
 			const worker = row.proc?.kernel_thread || /^z_rd_int(?:$|[_/])/.test(row.proc?.comm ?? '');
+			const noWakingReads = zeroReadWindow && zeroReadWindow.from <= row.first_ms && row.first_ms <= zeroReadWindow.to;
 			const attr = actorAttribution(
 				row,
 				row.first_ms,
 				'read',
-				ambiguous || worker || !row.proc?.comm ? 'medium' : 'high',
+				ambiguous || noWakingReads || worker || !row.proc?.comm ? 'medium' : 'high',
 			);
 			if (row.last_ms > bracket.to) attr.read_count = 1;
 			if (worker) attr.detail = 'Read miss observed in a ZFS worker. The original issuer is unknown.';
 			else if (!row.proc?.comm) attr.detail = 'The issuing process is unknown.';
+			else if (noWakingReads)
+				attr.detail = 'Pool read miss with an awake peer and zero sampled read completions on the waking drives.';
 			else if (mixedVdevs) attr.detail = 'This pool has alternate vdevs. The read miss identifies the pool.';
 			const key = attr.identity ? identityHash(attr.identity) : attr.process_name;
 			if (actors.has(key)) continue;
