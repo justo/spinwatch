@@ -3,6 +3,7 @@ import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { CompatCheckList, useProbeCompat } from '../components/ProbeDiagnostics';
 import { CaptureCoverageList, captureSummary } from '../components/CaptureCoverageList';
+import { captureHostRelease } from '../components/captureHooks';
 import { useSystemInfo } from '../hooks/useSystemInfo';
 import { useDaemonStatus } from '../hooks/useDaemonStatus';
 import { fmtDatetime, useTimeFormat } from '../hooks/useTimeFormat';
@@ -89,7 +90,8 @@ export default function System() {
 	}
 
 	const capture = captureRequest.data;
-	const captureBadge = capture ? captureSummary(capture.status) : null;
+	const captureRelease = captureHostRelease(info);
+	const captureBadge = capture ? captureSummary(capture.status, captureRelease) : null;
 
 	return (
 		<div className="sw-sysgrid">
@@ -141,7 +143,7 @@ export default function System() {
 					</RequestError>
 				)}
 				{capture ? (
-					<CaptureCoverageList coverage={capture} />
+					<CaptureCoverageList coverage={capture} osVersion={captureRelease} />
 				) : (
 					!captureRequest.error && <div className="sw-sysempty">Loading…</div>
 				)}

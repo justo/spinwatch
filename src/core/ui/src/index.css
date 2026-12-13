@@ -5506,7 +5506,7 @@ a:focus-visible {
 .sw-ebpf__table .sw-ebpf__group th {
 	padding-top: var(--sp-4);
 }
-.sw-ebpf__row--off {
+.sw-ebpf__row--muted {
 	opacity: 0.55;
 }
 .sw-ebpf__hook {

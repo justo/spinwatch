@@ -155,3 +155,41 @@ describe('System capture', () => {
 		expect(await screen.findByText('eBPF')).toBeInTheDocument();
 	});
 });
+
+test.each([
+	{ osVersion: 'TrueNAS 25.10.7', missingHooks: ['mmap_write'], warnAbout: null },
+	{ osVersion: 'TS-25.10.7', missingHooks: ['mmap_write', 'symlink'], warnAbout: 'symlink' },
+	{ osVersion: 'TrueNAS 27.0.0', missingHooks: ['mmap_write'], warnAbout: 'mmap_write' },
+	{ osVersion: null, missingHooks: ['mmap_write', 'symlink'], warnAbout: 'mmap_write, symlink' },
+	{ osVersion: 'TrueNAS', truenasVersion: '25.10.8', missingHooks: ['mmap_write'], warnAbout: null },
+	{ osVersion: 'TrueNAS 27.0.0', truenasVersion: '25.10.8', missingHooks: ['mmap_write'], warnAbout: 'mmap_write' },
+])(
+	'uses host version $osVersion and probe version $truenasVersion in Capture when $missingHooks are missing',
+	async ({ osVersion, truenasVersion, missingHooks, warnAbout }) => {
+		stubApi({ ok: true, checks: [] });
+		vi.mocked(api.getSystemInfo).mockResolvedValue({
+			hostname: 'nas-01',
+			os_version: osVersion,
+			truenas_version: truenasVersion,
+			app_version: '0.0.1',
+			app_commit: 'abc1234',
+		});
+		vi.mocked(api.getCaptureCoverage).mockResolvedValue({
+			status: { state: 'active', verdict: 'partial', missing_hooks: missingHooks },
+			recording: true,
+			window_seconds: 86_400,
+			pools: [],
+		});
+		render(<System />);
+
+		if (warnAbout) {
+			expect(await screen.findByText('eBPF · limited hooks')).toHaveClass('sw-badge--warn');
+			expect(
+				screen.getByText(`Some kernel hooks did not attach (${warnAbout}). Those file operations are not counted.`),
+			).toBeInTheDocument();
+		} else {
+			expect(await screen.findByText('eBPF')).toHaveClass('sw-badge--ok');
+			expect(screen.queryByText(/Some kernel hooks did not attach/)).toBeNull();
+		}
+	},
+);

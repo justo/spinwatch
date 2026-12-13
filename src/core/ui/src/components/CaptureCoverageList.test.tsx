@@ -130,9 +130,15 @@ describe('CaptureCoverageList', () => {
 		render(
 			<CaptureCoverageList
 				coverage={coverage({
-					status: { state: 'unavailable', verdict: 'failed', reason: 'attach: example failure', missing_hooks: [] },
+					status: {
+						state: 'unavailable',
+						verdict: 'failed',
+						reason: 'attach: example failure',
+						missing_hooks: ['mmap_write'],
+					},
 					pools: [pool('tank', { activity: off, reads: off, writers: off })],
 				})}
+				osVersion="TrueNAS 25.10.7"
 			/>,
 		);
 		expect(screen.getByText(/eBPF capture is unavailable: attach: example failure\./)).toBeInTheDocument();
