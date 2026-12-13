@@ -622,6 +622,7 @@ export type IdentityDetail = {
 export type SystemInfo = {
 	hostname: string;
 	os_version: string | null;
+	truenas_version?: string;
 	app_version: string;
 	app_commit: string;
 };

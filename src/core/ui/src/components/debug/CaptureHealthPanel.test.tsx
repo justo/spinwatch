@@ -83,7 +83,7 @@ describe('CaptureHealthPanel', () => {
 		const read = within(hooks).getByText('read').closest('tr')!;
 		expect(within(read).getByText('50')).toBeTruthy();
 		expect(within(read).getByRole('img', { name: 'read calls per drain' })).toBeTruthy();
-		expect(within(hooks).getByText('tx_commit').closest('tr')!.className).toContain('off');
+		expect(within(hooks).getByText('tx_commit').closest('tr')!.className).toContain('sw-ebpf__row--muted');
 
 		const drains = card('Drains');
 		expect(within(drains).getByText('30')).toBeTruthy();
@@ -106,6 +106,61 @@ describe('CaptureHealthPanel', () => {
 		expect(within(writers).getByText('On')).toBeTruthy();
 		expect(within(writers).getByText('Unverified rows (10 min)').nextElementSibling?.textContent).toBe('2');
 		expect(within(writers).getByText('250 ms')).toBeTruthy();
+	});
+
+	test('shows a missing mmap_write hook as unsupported on TrueNAS 25', () => {
+		const capture = health({ reason: 'not counted on this kernel: mmap_write' });
+		render(<CaptureHealthPanel health={capture} connection="open" osVersion="TrueNAS SCALE 25.10.7" />);
+
+		expect(screen.getByText('eBPF')).toHaveClass('sw-badge--ok');
+		expect(screen.queryByText('eBPF · limited hooks')).toBeNull();
+		expect(screen.queryByText(/not counted on this kernel/)).toBeNull();
+		expect(screen.queryByText('1 missing')).toBeNull();
+
+		const mmap = screen.getByText('mmap_write').closest('tr')!;
+		expect(mmap).toHaveClass('sw-ebpf__row--muted');
+		expect(within(mmap).getByText('Unsupported')).toHaveClass('sw-badge--neutral');
+		expect(within(mmap).getByText('27.0+')).toHaveClass('sw-badge--neutral');
+		expect(within(mmap).queryByText('Missing')).toBeNull();
+	});
+
+	test.each(['TrueNAS 27.0.0-RC.1', null, 'TrueNAS nightly', 'ExampleOS 25.10'])(
+		'warns about missing mmap_write on %s when support cannot be ruled out',
+		osVersion => {
+			const capture = health({ reason: 'not counted on this kernel: mmap_write' });
+			render(<CaptureHealthPanel health={capture} connection="open" osVersion={osVersion} />);
+
+			expect(screen.getByText('eBPF · limited hooks')).toHaveClass('sw-badge--warn');
+			expect(screen.getByText('not counted on this kernel: mmap_write')).toBeInTheDocument();
+			expect(screen.getByText('1 missing')).toBeInTheDocument();
+			expect(within(screen.getByText('mmap_write').closest('tr')!).getByText('Missing')).toHaveClass('sw-badge--alert');
+		},
+	);
+
+	test('warns about the other missing hooks on TrueNAS 25', () => {
+		const capture = health({
+			hooks: [...health().hooks, { hook: 'symlink', state: 'missing' }],
+			reason: 'not counted on this kernel: mmap_write, symlink',
+		});
+		render(<CaptureHealthPanel health={capture} connection="open" osVersion="TrueNAS-SCALE-25.10.7" />);
+
+		expect(screen.getByText('eBPF · limited hooks')).toHaveClass('sw-badge--warn');
+		expect(screen.getByText('not counted on this kernel: symlink')).toBeInTheDocument();
+		expect(screen.getByText('1 missing')).toBeInTheDocument();
+		expect(within(screen.getByText('symlink').closest('tr')!).getByText('Missing')).toHaveClass('sw-badge--alert');
+		expect(within(screen.getByText('mmap_write').closest('tr')!).getByText('Unsupported')).toHaveClass(
+			'sw-badge--neutral',
+		);
+	});
+
+	test('keeps an attached mmap_write hook visible as active on an older release', () => {
+		const capture = health({ hooks: [{ hook: 'mmap_write', state: 'attached' }] });
+		render(<CaptureHealthPanel health={capture} connection="open" osVersion="TrueNAS 25.10.7" />);
+
+		expect(screen.getByText('eBPF')).toHaveClass('sw-badge--ok');
+		const mmap = screen.getByText('mmap_write').closest('tr')!;
+		expect(mmap).not.toHaveClass('sw-ebpf__row--muted');
+		expect(within(mmap).queryByText('Unsupported')).toBeNull();
 	});
 
 	test('says when there is nothing to worry about yet', () => {
@@ -148,13 +203,14 @@ describe('CaptureHealthPanel', () => {
 			<CaptureHealthPanel
 				health={health({ state: 'unavailable', reason: 'probe preflight failed' })}
 				connection="open"
+				osVersion="TrueNAS 25.10.7"
 			/>,
 		);
 		expect(screen.getByText('Unavailable')).toBeTruthy();
 		expect(
 			screen.getByText(/probe preflight failed\. Wake causes.*restart SpinWatch\..*before capture stopped/),
 		).toBeTruthy();
-		const held = [within(card('Hooks')).getByText('Missing'), within(card('Writer tracing')).getByText('On')];
+		const held = [within(card('Hooks')).getByText('Unsupported'), within(card('Writer tracing')).getByText('On')];
 		for (const badge of held) expect(badge.className).toContain('sw-badge--neutral');
 
 		rerender(<CaptureHealthPanel health={health({ state: 'starting', summaries: [] })} connection="open" />);

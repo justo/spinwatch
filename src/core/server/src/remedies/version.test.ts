@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { releaseOf, versionGate } from './version';
+import { releaseOf } from '@spinwatch/shared';
+import { versionGate } from './version';
 
 describe('releaseOf', () => {
 	const cases: [string | null | undefined, string | null][] = [

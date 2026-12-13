@@ -2,10 +2,10 @@ import type { CaptureDrainSummary, CaptureHookState } from '@spinwatch/shared';
 import { Card } from '../ui/Card';
 import { Badge } from '../ui/Badge';
 import { UNAVAILABLE_NOTE } from '../CaptureCoverageList';
+import { HOOK_MIN_RELEASE, isUnsupportedHook } from '../captureHooks';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import type { CaptureConnection, CaptureHealth } from '../../hooks/useCaptureHealth';
 import {
-	HOOK_MIN_RELEASE,
 	SPARK_DRAINS,
 	dropLog,
 	drainStats,
@@ -18,11 +18,13 @@ import {
 } from './captureHealth';
 
 type Tone = 'ok' | 'warn' | 'alert' | 'neutral';
+type HookDisplay = { hook: string; state: CaptureHookState | 'unsupported' };
 
-const HOOK_STATE: Record<CaptureHookState, { label: string; tone: Tone }> = {
+const HOOK_STATE: Record<HookDisplay['state'], { label: string; tone: Tone }> = {
 	attached: { label: 'Attached', tone: 'ok' },
 	missing: { label: 'Missing', tone: 'alert' },
 	off: { label: 'Off', tone: 'neutral' },
+	unsupported: { label: 'Unsupported', tone: 'neutral' },
 };
 
 const WRITER_STATE: Record<CaptureDrainSummary['writers']['state'], { label: string; tone: Tone }> = {
@@ -73,6 +75,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: Ton
 function statusBadge(
 	health: CaptureHealth | null,
 	connection: CaptureConnection,
+	hooks: HookDisplay[],
 ): { tone: Tone; label: string; note: string | null } {
 	if (connection === 'disconnected') {
 		return { tone: 'alert', label: 'Disconnected', note: 'Live updates stopped. Retrying every few seconds.' };
@@ -91,21 +94,31 @@ function statusBadge(
 		};
 	}
 	if (connection === 'connecting') return { tone: 'warn', label: 'Reconnecting', note: null };
-	if (health.hooks.some(h => h.state === 'missing')) {
-		return { tone: 'warn', label: 'eBPF · limited hooks', note: health.reason };
-	}
-	return { tone: 'ok', label: 'eBPF', note: health.reason };
+	const missing = hooks.filter(h => h.state === 'missing').map(h => h.hook);
+	const hasUnsupported = hooks.some(h => h.state === 'unsupported');
+	const note = hasUnsupported
+		? missing.length
+			? `not counted on this kernel: ${missing.join(', ')}`
+			: null
+		: health.reason;
+	if (missing.length > 0) return { tone: 'warn', label: 'eBPF · limited hooks', note };
+	return { tone: 'ok', label: 'eBPF', note };
 }
 
 export function CaptureHealthPanel({
 	health,
 	connection,
+	osVersion,
 }: {
 	health: CaptureHealth | null;
 	connection: CaptureConnection;
+	osVersion?: string | null;
 }) {
 	const clock = useClock();
-	const status = statusBadge(health, connection);
+	const hooks = (health?.hooks ?? []).map<HookDisplay>(h =>
+		h.state === 'missing' && isUnsupportedHook(h.hook, osVersion) ? { ...h, state: 'unsupported' } : h,
+	);
+	const status = statusBadge(health, connection, hooks);
 	const summaries = health?.summaries ?? [];
 	const last = summaries.at(-1);
 	const live = health?.state === 'active';
@@ -120,7 +133,7 @@ export function CaptureHealthPanel({
 			{status.note && <p className="sw-sysnote sw-ebpf__note">{status.note}</p>}
 			{health && summaries.length > 0 && (
 				<div className="sw-ebpf__grid">
-					<HooksCard health={health} live={live} />
+					<HooksCard hooks={hooks} summaries={summaries} live={live} />
 					<DrainsCard summaries={summaries} />
 					<StreamsCard summaries={summaries} clock={clock} />
 					<DropsCard summaries={summaries} clock={clock} />
@@ -132,19 +145,25 @@ export function CaptureHealthPanel({
 	);
 }
 
-function HooksCard({ health, live }: { health: CaptureHealth; live: boolean }) {
-	const { summaries } = health;
-	const missing = health.hooks.filter(h => h.state === 'missing').length;
-	const names =
-		health.hooks.length > 0 ? health.hooks.map(h => h.hook) : Object.keys(summaries.at(-1)?.hook_calls ?? {});
-	const states = new Map(health.hooks.map(h => [h.hook, h.state]));
+function HooksCard({
+	hooks,
+	summaries,
+	live,
+}: {
+	hooks: HookDisplay[];
+	summaries: CaptureDrainSummary[];
+	live: boolean;
+}) {
+	const missing = hooks.filter(h => h.state === 'missing').length;
+	const names = hooks.length > 0 ? hooks.map(h => h.hook) : Object.keys(summaries.at(-1)?.hook_calls ?? {});
+	const states = new Map(hooks.map(h => [h.hook, h.state]));
 	const enhanced = names.filter(isEnhancedHook);
 	const row = (hook: string) => {
 		const state = states.get(hook);
 		const shown = state ? HOOK_STATE[state] : null;
-		const release = HOOK_MIN_RELEASE[hook];
+		const release = HOOK_MIN_RELEASE.get(hook);
 		return (
-			<tr key={hook} className={state === 'off' ? 'sw-ebpf__row--off' : undefined}>
+			<tr key={hook} className={state === 'off' || state === 'unsupported' ? 'sw-ebpf__row--muted' : undefined}>
 				<td>
 					<div className="sw-ebpf__name">
 						<span className="sw-ebpf__hook">{hook}</span>

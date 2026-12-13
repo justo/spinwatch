@@ -20,3 +20,4 @@ export * from './enhancedTracing';
 export * from './captureCoverage';
 export * from './captureHealth';
 export * from './stream';
+export * from './truenasVersion';

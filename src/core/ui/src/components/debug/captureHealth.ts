@@ -12,9 +12,6 @@ export function isEnhancedHook(hook: string): boolean {
 	return hook === 'tx_commit' || hook.endsWith('_return');
 }
 
-// Hooks whose kernel function only exists from this TrueNAS release on.
-export const HOOK_MIN_RELEASE: Record<string, string> = { mmap_write: '27.0' };
-
 export const STREAM_ORDER = ['activity', 'disk_reads', 'txg_syncs', 'execs', 'bytes', 'txg_writers'];
 
 // Rate per second of pick() over the last few drains; each summary counts since the previous drain.
