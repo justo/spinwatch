@@ -1,4 +1,4 @@
-name: Deploy dev images
+name: Publish dev images
 
 # Publishes a disposable image pair for testing on a dev NAS or the rig.
 #
@@ -21,7 +21,7 @@ on:
         type: boolean
         default: true
 
-run-name: "Dev images: ${{ inputs.ref }} (${{ inputs.move_dev_tag && 'tag: dev' || format('sha: {0}', inputs.ref) }})"
+run-name: "Publish dev images · ${{ inputs.ref }} · ${{ inputs.move_dev_tag && 'move dev tag' || 'SHA only' }}"
 
 permissions:
   contents: read

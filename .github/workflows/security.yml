@@ -1,5 +1,5 @@
-name: Security
-run-name: "Security (${{ inputs.ref || github.ref_name }})"
+name: Scan dependencies
+run-name: "Scan dependencies · ${{ inputs.ref || github.ref_name }}"
 
 # Dependency vulnerability scanning.
 #
