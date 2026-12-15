@@ -137,6 +137,9 @@ export type DriveIoProcess = {
 	writes: number;
 	sessions: number;
 	wakes: number;
+	read_misses: number;
+	likely_writers: number;
+	txg_contributors: number;
 	last_seen: number | null;
 	bins: number[]; // active seconds per bin
 };

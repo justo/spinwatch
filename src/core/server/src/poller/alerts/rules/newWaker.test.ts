@@ -58,6 +58,28 @@ describe('newWakerRule', () => {
 		expect(drafts[0]!.severity).toBe('warn');
 	});
 
+	test('qualifies a likely writer in both the title and detail sent to subscribers', () => {
+		const db = openMemoryDb();
+		setup(db);
+		for (let i = 1; i <= 3; i++) wake(db, NOW - i * H, 'worker', '', 'txg_candidate');
+		const [alert] = newWakerRule.evaluate(ctx(db));
+		expect(alert?.title).toBe('New likely writer on tank: worker');
+		expect(alert?.detail).toContain('3 likely writer matches');
+	});
+
+	test('mixed evidence counts one primary per wake and ignores other contributors to its flush', () => {
+		const db = openMemoryDb();
+		setup(db);
+		wake(db, NOW - H, 'worker', '', 'txg_candidate');
+		wake(db, NOW - 2 * H, 'worker', '', 'txg_writer');
+		wake(db, NOW - 3 * H, 'worker');
+		db.run(`INSERT INTO wake_attributions(wake_event_id,process_name,pool,source,first_event_at,last_event_at,confidence,is_primary,relation,write_count)
+			SELECT wake_event_id,process_name,pool,source,first_event_at,last_event_at,confidence,0,'tie',1 FROM wake_attributions WHERE source='txg_writer'`);
+		const [alert] = newWakerRule.evaluate(ctx(db));
+		expect(alert?.detail).toContain('1 read miss, 1 likely writer match, 1 verified TXG contribution');
+		expect(alert?.context).toMatchObject({ wakes: 3, reads: 1, likely: 1, verified: 1 });
+	});
+
 	test('a long-standing waker never fires, however busy', () => {
 		const db = openMemoryDb();
 		setup(db);

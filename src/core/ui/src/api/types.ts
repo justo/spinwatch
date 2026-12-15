@@ -369,6 +369,9 @@ export type WakeCause = {
 	process: string;
 	source: CauseSource | 'process';
 	wakes: number;
+	read_misses: number;
+	likely_writers: number;
+	txg_contributors: number;
 	last_wake_at: number;
 	last_wake_pool: string;
 	// The identity behind most of this cause's wakes, and how many distinct ones

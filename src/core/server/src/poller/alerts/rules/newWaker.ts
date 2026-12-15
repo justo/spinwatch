@@ -21,7 +21,14 @@ const BASELINE_WINDOW_SECONDS = 13 * 86_400;
 const MIN_POOL_HISTORY_SECONDS = 7 * 86_400;
 const MIN_WAKES = 3;
 
-type Candidate = { pool: string; identity: string; container_name: string | null; source: string; woken_at: number };
+type Candidate = {
+	wake_id: number;
+	pool: string;
+	identity: string;
+	container_name: string | null;
+	source: string;
+	woken_at: number;
+};
 type PoolHistory = { pool: string; hidden_all: number | null; hidden_writer: number | null; latest_old: number | null };
 
 export const newWakerRule: AlertRule = {
@@ -35,7 +42,7 @@ export const newWakerRule: AlertRule = {
 		// Identity: container name when the waker ran in one, else process name.
 		// NULLIF folds '' and NULL container names together.
 		const attrs = `
-          SELECT we.pool AS pool,
+          SELECT we.id AS wake_id, we.pool AS pool,
                  COALESCE(NULLIF(wa.container_name, ''), wa.process_name) AS identity,
                  wa.container_name AS container_name, wa.source AS source,
                  we.woken_at AS woken_at
@@ -84,14 +91,20 @@ export const newWakerRule: AlertRule = {
 
 		const found = new Map<
 			string,
-			{ pool: string; identity: string; container: boolean; wakes: number; from: number }
+			{ pool: string; identity: string; container: boolean; events: Map<number, string>; from: number }
 		>();
 		for (const c of candidates) {
 			const from = baselineStart(c);
 			if (from === null) continue;
 			const key = `${c.pool}:${c.identity}`;
-			const f = found.get(key) ?? { pool: c.pool, identity: c.identity, container: false, wakes: 0, from };
-			f.wakes++;
+			const f = found.get(key) ?? {
+				pool: c.pool,
+				identity: c.identity,
+				container: false,
+				events: new Map<number, string>(),
+				from,
+			};
+			f.events.set(c.wake_id, c.source);
 			f.container ||= Boolean(c.container_name);
 			f.from = Math.max(f.from, from);
 			found.set(key, f);
@@ -99,14 +112,32 @@ export const newWakerRule: AlertRule = {
 
 		const monitored = monitoredPools(ctx.db);
 		return [...found.entries()]
-			.filter(([, f]) => f.wakes >= MIN_WAKES && monitored.has(f.pool))
-			.map(([key, f]) => ({
-				key,
-				severity: 'warn' as const,
-				title: `New waker on ${f.pool}: ${f.identity}`,
-				detail: `${f.identity}${f.container ? ' (container)' : ''} was named as the cause of ${f.wakes} wakes on ${f.pool} in the last 24h, with no recorded wakes attributed to it in the preceding ${Math.floor((candidateFrom - f.from) / 86_400)} days.`,
-				pool: f.pool,
-				context: { pool: f.pool, identity: f.identity, wakes: f.wakes },
-			}));
+			.filter(([, f]) => f.events.size >= MIN_WAKES && monitored.has(f.pool))
+			.map(([key, f]) => {
+				const sources = [...f.events.values()];
+				const reads = sources.filter(s => s === 'disk_read').length;
+				const likely = sources.filter(s => s === 'txg_candidate').length;
+				const verified = sources.filter(s => s === 'txg_writer').length;
+				const evidence = [
+					reads && `${reads} read miss${reads === 1 ? '' : 'es'}`,
+					likely && `${likely} likely writer match${likely === 1 ? '' : 'es'}`,
+					verified && `${verified} verified TXG contribution${verified === 1 ? '' : 's'}`,
+				]
+					.filter(Boolean)
+					.join(', ');
+				const days = Math.floor((candidateFrom - f.from) / 86_400);
+				let label = 'New waker';
+				if (likely === sources.length) label = 'New likely writer';
+				else if (verified === sources.length) label = 'New verified TXG contributor';
+				else if (likely || verified) label = 'New wake activity';
+				return {
+					key,
+					severity: 'warn' as const,
+					title: `${label} on ${f.pool}: ${f.identity}`,
+					detail: `${f.identity}${f.container ? ' (container)' : ''} was linked to ${sources.length} wakes on ${f.pool} in the last 24h${evidence ? ` (${evidence})` : ''}. No wakes were attributed to it in the preceding ${days} days.`,
+					pool: f.pool,
+					context: { pool: f.pool, identity: f.identity, wakes: sources.length, reads, likely, verified },
+				};
+			});
 	},
 };

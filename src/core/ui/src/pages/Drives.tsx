@@ -233,6 +233,7 @@ export default function Drives() {
 	const shown = powerRequest.data?.disk_id === currentId ? powerRequest.data : null;
 	const liveDrivesStale = useStore(s => s.drivesError !== null);
 
+	const correction = useStore(s => (s.latestWakeEvent?.attribution_updated ? s.latestWakeEvent.id : null));
 	const readWakes = useCallback(
 		(signal: AbortSignal) =>
 			currentId === null || range !== 'day'
@@ -240,7 +241,7 @@ export default function Drives() {
 				: api.getEvents({ disk_id: currentId, from: fetchSec - 86_400, to: fetchSec, limit: 500 }, signal),
 		[currentId, range, fetchSec],
 	);
-	const wakesRequest = useRequest(readWakes, { key: [currentId, range].join(':'), revision: fetchSec });
+	const wakesRequest = useRequest(readWakes, { key: [currentId, range, correction].join(':'), revision: fetchSec });
 
 	const readActivity = useCallback(
 		(signal: AbortSignal) =>

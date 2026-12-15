@@ -12,6 +12,9 @@ function cause(p: Partial<WakeCause> = {}): WakeCause {
 		process: 'middlewared',
 		source: 'process',
 		wakes: 12,
+		read_misses: 6,
+		likely_writers: 6,
+		txg_contributors: 0,
 		last_wake_at: 4500,
 		last_wake_pool: 'tank',
 		identity_id: 42,
@@ -44,13 +47,34 @@ beforeEach(() => {
 
 describe('WakeCausesCard', () => {
 	test('a cause with an identity links to that process page', async () => {
-		vi.spyOn(api, 'getWakeCauses').mockResolvedValue(summary(cause()));
+		vi.spyOn(api, 'getWakeCauses').mockResolvedValue(summary(cause({ wakes: 38, likely_writers: 32 })));
 		show();
 
 		await waitFor(() => expect(screen.getByText('middlewared')).toBeInTheDocument());
 		expect(screen.getByRole('link', { name: 'middlewared' })).toHaveAttribute('href', '/processes/42');
+		fireEvent.click(screen.getByRole('button', { name: 'Wake evidence for middlewared, 38 wakes' }));
+		const evidence = screen.getByRole('dialog', { name: 'Wake evidence' });
+		expect(evidence).toHaveTextContent('6 read misses');
+		expect(evidence).toHaveTextContent('32 likely writer matches');
+		expect(evidence).toHaveTextContent('0 verified TXG contributions');
 	});
 
+	test('a late verification refreshes the open breakdown without changing the total', async () => {
+		const read = vi
+			.spyOn(api, 'getWakeCauses')
+			.mockResolvedValueOnce(summary(cause()))
+			.mockResolvedValue(summary(cause({ likely_writers: 5, txg_contributors: 1 })));
+		show();
+		fireEvent.click(await screen.findByRole('button', { name: 'Wake evidence for middlewared, 12 wakes' }));
+		expect(screen.getByRole('dialog')).toHaveTextContent('6 likely writer matches');
+		act(() =>
+			useStore.getState().setLatestWakeEvent({ id: 32, attribution_updated: true } as import('../api').WakeEvent),
+		);
+		await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('1 verified TXG contribution'));
+		expect(screen.getByRole('dialog')).toHaveTextContent('5 likely writer matches');
+		expect(read).toHaveBeenCalledTimes(2);
+		act(() => useStore.setState({ latestWakeEvent: null }));
+	});
 	test('links to every process under the name when the server names it (#573)', async () => {
 		vi.spyOn(api, 'getWakeCauses').mockResolvedValue(
 			summary(cause({ identity_id: 42, identity_count: 3, group_name: 'middlewared' })),

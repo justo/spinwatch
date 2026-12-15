@@ -127,6 +127,9 @@ function mockApi(disks: Disk[], f?: FleetPower) {
 				writes: 0,
 				sessions: 2,
 				wakes: 1,
+				read_misses: 1,
+				likely_writers: 0,
+				txg_contributors: 0,
 				last_seen: NOW - 100,
 				bins: [0, 600],
 			},
@@ -436,6 +439,8 @@ test('pool activity follows the range and labels activity estimates and wake cou
 	expect(screen.getByText('4 more processes:', { exact: false })).toBeInTheDocument();
 	expect(screen.getByRole('columnheader', { name: 'Est. activity' })).toBeInTheDocument();
 	expect(screen.getByRole('columnheader', { name: 'Wakes' })).toBeInTheDocument();
+	fireEvent.click(screen.getByRole('button', { name: 'Wake evidence for rsync, 1 wake' }));
+	expect(screen.getByRole('dialog', { name: 'Wake evidence' })).toHaveTextContent('1 read miss');
 	expect(io).toHaveBeenLastCalledWith(1, expect.objectContaining({ from: 'all', bin: 'week' }), expect.anything());
 });
 

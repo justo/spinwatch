@@ -123,6 +123,18 @@ describe('driveIo', () => {
 					confidence: 'high',
 					is_primary: true,
 				},
+				{
+					source: 'txg_writer',
+					process_name: 'smbd',
+					pool: 'tank',
+					read_count: 0,
+					write_count: 1,
+					first_event_at: T0 + H,
+					last_event_at: T0 + H + 4,
+					confidence: 'high',
+					is_primary: false,
+					relation: 'tie',
+				},
 			],
 		});
 		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: T0 + 2 * H });
@@ -132,6 +144,7 @@ describe('driveIo', () => {
 			['smbd', 1, 30, [0, 30]],
 			['unattributed', 1, 0, [0, 0]],
 		]);
+		expect(io.processes[0]).toMatchObject({ read_misses: 1, likely_writers: 0, txg_contributors: 0 });
 		expect(io.others).toEqual({ processes: 1, active_seconds: 600, wakes: 0 });
 	});
 

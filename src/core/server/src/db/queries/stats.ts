@@ -59,7 +59,7 @@ export function getCauses(db: Database, from: number, to: number) {
       SELECT wa.process_name AS process,
              CASE WHEN wa.source IN (${ACTOR_SOURCES.map(source => `'${source}'`).join(', ')})
                   THEN 'process' ELSE wa.source END AS source,
-             we.woken_at, we.pool,
+             we.woken_at, we.pool, wa.source AS evidence_source,
              we.id AS wake_id, wa.identity_id
       FROM wake_events we
       JOIN wake_attributions wa ON wa.wake_event_id = we.id
@@ -67,6 +67,9 @@ export function getCauses(db: Database, from: number, to: number) {
     ),
     ranked AS (
       SELECT p.process, p.source, COUNT(*) AS wakes, MAX(p.woken_at) AS last_wake_at,
+             COUNT(*) FILTER (WHERE p.evidence_source='disk_read') AS read_misses,
+             COUNT(*) FILTER (WHERE p.evidence_source='txg_candidate') AS likely_writers,
+             COUNT(*) FILTER (WHERE p.evidence_source='txg_writer') AS txg_contributors,
              COUNT(DISTINCT p.identity_id) AS identity_count
       FROM primary_wakes p
       GROUP BY p.process, p.source

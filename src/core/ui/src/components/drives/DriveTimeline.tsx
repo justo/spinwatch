@@ -23,6 +23,20 @@ import {
 import { type DriveRange, fmtPct, rangeLabel } from './range';
 import { InfoPopover } from '../ui/InfoPopover';
 
+function wakeLabel(w: WakeEvent) {
+	const name = w.waker_process ?? 'unattributed';
+	switch (w.attribution_source) {
+		case 'disk_read':
+			return name + ' · read miss';
+		case 'txg_candidate':
+			return name + ' · likely writer';
+		case 'txg_writer':
+			return name + ' · verified TXG contributor';
+		default:
+			return name;
+	}
+}
+
 const POWER_H = 22;
 const ACTIVITY_H = 22;
 const LANE_H = 10;
@@ -202,7 +216,7 @@ export function DriveTimeline({
 									key={w.id}
 									className="sw-dd__wake"
 									style={{ left: pct(w.woken_at) }}
-									title={`${fmtClock(w.woken_at * 1000, hour12)} · ${w.waker_process ?? 'unattributed'}`}
+									title={`${fmtClock(w.woken_at * 1000, hour12)} · ${wakeLabel(w)}`}
 								/>
 							))
 						: bins
@@ -427,9 +441,14 @@ export function DriveTimeline({
 					<span className="eyebrow">Wakes</span>
 					{wakes.length === 0 && <span className="sw-fg-3">No wakes in the last 24 h.</span>}
 					{wakes.slice(0, 8).map(w => (
-						<Link key={w.id} to={w.identity_id ? `/processes/${w.identity_id}` : '/events'} className="sw-dd__wakechip">
+						<Link
+							key={w.id}
+							to={w.identity_id ? `/processes/${w.identity_id}` : '/events'}
+							className="sw-dd__wakechip"
+							title={wakeLabel(w)}
+						>
 							<span className="sw-dd__waketime">{fmtClock(w.woken_at * 1000, hour12)}</span>
-							{w.waker_process ?? 'unattributed'}
+							{wakeLabel(w)}
 						</Link>
 					))}
 					{wakes.length > 8 && (

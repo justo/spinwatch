@@ -1,3 +1,5 @@
+import { WakeEvidence } from '../WakeEvidence';
+import { useStore } from '../../store';
 import { useCallback } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../api';
@@ -18,6 +20,7 @@ export function shade(active: number, span: number): number {
 
 export function IoAttribution({ diskId, range, nowSec }: { diskId: number; range: DriveRange; nowSec: number }) {
 	const { hour12 } = useTimeFormat();
+	const correction = useStore(s => (s.latestWakeEvent?.attribution_updated ? s.latestWakeEvent.id : null));
 	const read = useCallback(
 		async (signal: AbortSignal) => {
 			const result = await api.getDriveIo(diskId, { ...rangeQuery(range, nowSec), bin: BIN[range] }, signal);
@@ -32,7 +35,7 @@ export function IoAttribution({ diskId, range, nowSec }: { diskId: number; range
 		retry,
 		pending,
 	} = useRequest(read, {
-		key: [diskId, range].join(':'),
+		key: [diskId, range, correction].join(':'),
 		revision: nowSec,
 	});
 
@@ -93,7 +96,7 @@ export function IoAttribution({ diskId, range, nowSec }: { diskId: number; range
 										{fmtDur(p.active_seconds * 1000)}
 									</td>
 									<td className={`sw-table__num sw-tnum${p.wakes > 0 ? ' sw-dd__warm' : ''}`} data-label="Wakes">
-										{p.wakes}
+										<WakeEvidence name={p.name} counts={p} />
 									</td>
 									<td className="sw-table__num sw-tnum" data-label="Sessions">
 										{p.sessions}

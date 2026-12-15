@@ -1,3 +1,4 @@
+import { WakeEvidence } from './WakeEvidence';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import type { WakeCauses } from '../api';
@@ -26,6 +27,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 	const viewStart = useStore(s => selectView(group)(s)?.start ?? 0);
 	const viewEnd = useStore(s => selectView(group)(s)?.end ?? 0);
 	const follow = useStore(s => selectView(group)(s)?.follow ?? false);
+	const latestWake = useStore(s => s.latestWakeEvent);
 	const setCauseHighlight = useStore(s => s.setCauseHighlight);
 	// Until a timeline seeds the group (none renders with no drives), the last 24h.
 	const [clock, setClock] = useState(() => Date.now());
@@ -65,7 +67,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 			clearTimeout(timer);
 			ctrl.abort();
 		};
-	}, [from, to, label, attempt]);
+	}, [from, to, label, attempt, latestWake]);
 
 	// A refetch can drop the hovered row without the pointer ever leaving it.
 	useEffect(() => {
@@ -165,7 +167,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 										className={'sw-tnum' + (hiWake ? ' sw-num--warn' : '')}
 										style={{ textAlign: 'right', fontSize: 12 }}
 									>
-										{row.wakes.toLocaleString()}
+										<WakeEvidence name={row.process} counts={row} />
 									</td>
 									<td>
 										<div className="sw-wake-share">
