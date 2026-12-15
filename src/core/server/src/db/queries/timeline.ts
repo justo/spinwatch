@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import type { SessionRow, IoSessionRow } from '../index';
+import type { IoSessionRow, SessionRow } from '../index';
 
 // getSessions returns daemon coverage sessions whose interval overlaps
 // [from, to], each annotated with effective_end (ended_at ?? last_seen_at).
@@ -15,30 +15,29 @@ export function getSessions(db: Database, from: number, to: number): SessionRow[
 		.all(to, from) as SessionRow[];
 }
 
-// woke_disk: did this session spin the pool up? The two capture paths are
-// independent — the poll loop records a wake and its attributions when it sees a
-// STANDBY→ACTIVE transition, while the sampler sessionizes the probe's event
-// stream with no idea what the drives are doing — so nothing links them at write
-// time. They do observe the same events, though, through the same
-// normalize→enrich→group core, which makes the join exact rather than a guess:
-// an attribution's [first_event_at, last_event_at] is the very run of IO the
-// sampler folded into a session, so the two spans overlap for the session that
-// caused the wake and for no other.
-//
-// Only the primary attribution counts. A wake window catches every process that
-// happened to be writing; `is_primary` is the one attribution judged the cause,
-// and is what the events view reports as the waker — so orange means the same
-// thing in both places.
+// Only a primary writer can colour a logical session. Process display names
+// can change or be shared by multiple services. A missing identity leaves the
+// wake on its own bar. Multi-dataset sessions store their members separately.
+const matchesSession = (a: string, s: string) => `
+      ${a}.identity_id = ${s}.identity_id
+      AND ${a}.pool = ${s}.pool
+      AND ${s}.capture_kind = 'ebpf_activity'
+      AND ${a}.last_event_at >= ${s}.started_at
+      AND ${a}.first_event_at <= ${s}.ended_at
+      AND (${a}.dataset IS ${s}.dataset OR EXISTS (
+        SELECT 1 FROM io_session_datasets d
+        WHERE d.session_id = ${s}.id AND d.dataset = ${a}.dataset
+      ))`;
+
+// A candidate's write window can span two runs. Leave an ambiguous match
+// standalone instead of attaching one flush to both bars.
 export const sessionCarries = (a: string, s: string) => `
       ${a}.is_primary = 1
-      AND ${a}.process_name = ${s}.process_name
-      AND ${a}.pool = ${s}.pool
-      AND ${a}.source <> 'disk_read'
-      AND ${s}.capture_kind <> 'ebpf_io'
-      AND COALESCE(${a}.dataset, '') = COALESCE(${s}.dataset, '')
-      AND COALESCE(${a}.container_id, '') = ${s}.container_id
-      AND ${a}.last_event_at >= ${s}.started_at
-      AND ${a}.first_event_at <= ${s}.ended_at`;
+      AND ${a}.source IN ('txg_candidate', 'txg_writer')
+      AND ${matchesSession(a, s)}
+      AND NOT EXISTS (
+        SELECT 1 FROM io_sessions other WHERE other.id <> ${s}.id AND ${matchesSession(a, 'other')}
+      )`;
 
 // The maintenance twin; see MAINTENANCE_WOKE_SQL.
 export const spanCarries = (a: string, m: string) => `
@@ -51,6 +50,11 @@ export const spanCarries = (a: string, m: string) => `
 
 export const WOKE_DISK_SQL = `
   EXISTS (SELECT 1 FROM wake_attributions a WHERE ${sessionCarries('a', 's')}) AS woke_disk`;
+
+const SESSION_WAKE_EVIDENCE_SQL = `
+  (SELECT json_group_array(DISTINCT json_object('source', a.source, 'confidence', a.confidence, 'detail', a.detail)
+                           ORDER BY a.first_event_at, a.id)
+     FROM wake_attributions a WHERE ${sessionCarries('a', 's')}) AS wake_evidence`;
 
 // queryIoSessions returns IO activity sessions whose [started_at, ended_at]
 // interval overlaps [from, to], optionally restricted to one pool, oldest-first.
@@ -66,7 +70,7 @@ export function queryIoSessions(
 	// back to the `asyncio_loop` they actually saw in `ps`. LEFT so sessions that
 	// predate identities still return, with both columns null.
 	let q = `SELECT s.*, i.raw_process, i.known_cause,
-                    i.container_image, i.compose_project, i.compose_service, ${WOKE_DISK_SQL}
+                    i.container_image, i.compose_project, i.compose_service, ${SESSION_WAKE_EVIDENCE_SQL}
              FROM io_sessions s
              LEFT JOIN attribution_identities i ON i.id = s.identity_id
             WHERE s.started_at <= ? AND s.ended_at >= ? AND s.capture_kind <> 'ebpf_io'`;
@@ -76,7 +80,11 @@ export function queryIoSessions(
 		params.push(opts.pool);
 	}
 	q += ' ORDER BY s.started_at ASC';
-	return db.prepare(q).all(...params) as IoSessionRow[];
+	const rows = db.prepare(q).all(...params) as (Omit<IoSessionRow, 'wake_evidence'> & { wake_evidence: string })[];
+	return rows.map(row => {
+		const evidence = JSON.parse(row.wake_evidence) as NonNullable<IoSessionRow['wake_evidence']>;
+		return { ...row, woke_disk: evidence.length > 0 ? 1 : 0, wake_evidence: evidence };
+	});
 }
 
 // A primary wake attribution that no session or span already carries as its

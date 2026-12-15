@@ -38,6 +38,10 @@ import { CAUSE_EXPLANATION, CauseGuidance, useCauseGuidance } from './identity/C
 // numbers; everything cumulative is on the process page.
 function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: boolean }) {
 	const end = session.endedAt ?? Date.now();
+	const evidence = session.wakeEvidence ?? [];
+	const likely = evidence.some(e => e.likely);
+	const mixed = likely && evidence.some(e => !e.likely);
+	const routes = [...new Set(evidence.map(e => e.via))];
 	return (
 		<Section title={session.count > 1 ? `THIS BAR · ${session.count} EVENTS` : 'THIS EVENT'}>
 			<div className="sw-detail-stats" data-testid="event-stats">
@@ -100,14 +104,19 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 			<Field label="woke disk">
 				{session.wokeDisk ? (
 					<span data-testid="event-woke" style={{ color: 'var(--tier-wake)', fontWeight: 600 }}>
-						{session.wakeEvidence?.likely ? 'likely' : 'yes'}
-						{session.wakeEvidence && ` · via ${session.wakeEvidence.via}`}
+						{mixed ? 'confirmed and likely wakes' : likely ? 'likely' : 'yes'}
+						{routes.length > 0 && ` · via ${routes.join(', ')}`}
 					</span>
 				) : (
 					<span style={{ color: 'var(--fg-3)' }}>no</span>
 				)}
 			</Field>
-			{session.wakeEvidence?.detail && <Field label="evidence">{session.wakeEvidence.detail}</Field>}
+			{evidence.map(({ detail, confidence, likely, via }, index) => (
+				<Field key={index} label={mixed ? (likely ? 'likely' : 'confirmed') : 'evidence'}>
+					{detail ?? via}
+					{confidence !== 'unknown' && ` · ${confidence} confidence`}
+				</Field>
+			))}
 		</Section>
 	);
 }

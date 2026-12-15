@@ -96,18 +96,36 @@ describe('sessionFromDatum', () => {
 		});
 	});
 
-	test('a verified writer wake carries its flush as the evidence; a cluster cannot', () => {
+	test('a verified writer keeps its flush evidence in a cluster', () => {
 		const writer = run(1, {
 			fromWake: true,
 			wokeDisk: true,
 			wakeSource: 'txg_writer',
-			wakeDetail: 'Verified writer in TXG 41',
+			wakeEvidence: [{ source: 'txg_writer', detail: 'Verified writer in TXG 41', confidence: 'high' }],
 		});
 		expect(sessionFromDatum(writer)).toMatchObject({
-			wakeEvidence: { via: 'ZFS txg flush', detail: 'Verified writer in TXG 41', likely: false },
+			wakeEvidence: [{ via: 'ZFS txg flush', detail: 'Verified writer in TXG 41', confidence: 'high', likely: false }],
 		});
-		expect(sessionFromDatum(run(2))).toMatchObject({ wakeEvidence: null });
-		expect(sessionFromDatum([writer, run(2)])).toMatchObject({ wakeEvidence: null });
+		expect(sessionFromDatum(run(2))).toMatchObject({ wakeEvidence: [] });
+		expect(sessionFromDatum([writer, run(2)])).toMatchObject({ wakeEvidence: [{ via: 'ZFS txg flush' }] });
+	});
+
+	test('absorbed flushes retain both confidence levels without adding TXG counts to calls', () => {
+		const verified = { source: 'txg_writer', detail: 'Verified writer in TXG 41', confidence: 'high' } as const;
+		const likely = { source: 'txg_candidate', detail: 'Wrote before TXG 42', confidence: 'low' } as const;
+		const grouped = sessionFromDatum([
+			run(1, { wokeDisk: true, writeCount: 8, wakeEvidence: [verified, likely] }),
+			run(2, { wokeDisk: true, writeCount: 9, wakeEvidence: [verified] }),
+		]);
+		expect(grouped).toMatchObject({
+			writeCount: 17,
+			commitCount: 0,
+			countUnit: 'calls',
+			wakeEvidence: [
+				{ confidence: 'high', likely: false },
+				{ confidence: 'low', likely: true },
+			],
+		});
 	});
 
 	test('a likely writer wake reads as likely, and its writes stay file writes', () => {
@@ -115,7 +133,13 @@ describe('sessionFromDatum', () => {
 			fromWake: true,
 			wokeDisk: true,
 			wakeSource: 'txg_candidate',
-			wakeDetail: 'Wrote to tank/share before TXG 41 flushed · membership not verified',
+			wakeEvidence: [
+				{
+					source: 'txg_candidate',
+					detail: 'Wrote to tank/share before TXG 41 flushed · membership not verified',
+					confidence: 'low',
+				},
+			],
 			writeCount: 4,
 		});
 		expect(sessionFromDatum(writer)).toMatchObject({
@@ -123,7 +147,7 @@ describe('sessionFromDatum', () => {
 			readsCounted: false,
 			writeCount: 4,
 			commitCount: 0,
-			wakeEvidence: { via: 'ZFS txg flush', likely: true },
+			wakeEvidence: [{ via: 'ZFS txg flush', confidence: 'low', likely: true }],
 		});
 	});
 

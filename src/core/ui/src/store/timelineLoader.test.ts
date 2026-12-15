@@ -241,12 +241,25 @@ describe('loadTimelineWindow', () => {
 								write_count: 2,
 								detail: 'Verified writer in TXG 41',
 							},
+							{
+								type: 'session',
+								id: 10,
+								pool: 'tank',
+								process_name: 'smbd',
+								identity_id: 4,
+								started_at: 90,
+								ended_at: 110,
+								woke_disk: 1,
+								read_count: 42,
+								write_count: 17,
+								wake_evidence: [{ source: 'txg_candidate', confidence: 'low', detail: 'Wrote before TXG 42' }],
+							},
 						],
 			),
 		);
 		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
 
-		const [span, txg, reader, writer] = store.getState().activityByPool.tank!;
+		const [span, txg, reader, writer, matched] = store.getState().activityByPool.tank!;
 		expect(span).toMatchObject({ kind: 'maintenance', operation: 'scrub', startedAt: 10_000 });
 		expect(txg).toMatchObject({
 			kind: 'cause',
@@ -270,9 +283,16 @@ describe('loadTimelineWindow', () => {
 			wokeDisk: true,
 			fromWake: true,
 			wakeSource: 'txg_writer',
-			wakeDetail: 'Verified writer in TXG 41',
+			wakeEvidence: [{ source: 'txg_writer', confidence: 'high', detail: 'Verified writer in TXG 41' }],
 		});
 		expect(writer).not.toHaveProperty('kind');
+		expect(matched).toMatchObject({
+			wokeDisk: true,
+			readCount: 42,
+			writeCount: 17,
+			wakeEvidence: [{ source: 'txg_candidate', confidence: 'low', detail: 'Wrote before TXG 42' }],
+		});
+		expect(matched).not.toHaveProperty('fromWake');
 	});
 
 	test('stamps dataAsOf from the clock at commit time', async () => {

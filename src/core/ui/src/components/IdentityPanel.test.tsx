@@ -241,12 +241,14 @@ describe('IdentityPanel', () => {
 		openBar(
 			span({
 				wokeDisk: true,
-				wakeEvidence: { via: 'ZFS txg flush', detail: 'Verified writer in TXG 41', likely: false },
+				wakeEvidence: [
+					{ via: 'ZFS txg flush', detail: 'Verified writer in TXG 41', confidence: 'high', likely: false },
+				],
 			}),
 		);
 
 		await waitFor(() => expect(screen.getByTestId('event-woke')).toHaveTextContent('yes · via ZFS txg flush'));
-		expect(screen.getByText('Verified writer in TXG 41')).toBeVisible();
+		expect(screen.getByText(/Verified writer in TXG 41 · high confidence/)).toBeVisible();
 	});
 
 	test('a likely writer bar says likely, never yes', async () => {
@@ -255,12 +257,36 @@ describe('IdentityPanel', () => {
 		openBar(
 			span({
 				wokeDisk: true,
-				wakeEvidence: { via: 'ZFS txg flush', detail: 'Wrote to tank/share before TXG 41 flushed', likely: true },
+				wakeEvidence: [
+					{
+						via: 'ZFS txg flush',
+						detail: 'Wrote to tank/share before TXG 41 flushed',
+						confidence: 'medium',
+						likely: true,
+					},
+				],
 			}),
 		);
 
 		await waitFor(() => expect(screen.getByTestId('event-woke')).toHaveTextContent('likely · via ZFS txg flush'));
-		expect(screen.getByText('Wrote to tank/share before TXG 41 flushed')).toBeVisible();
+		expect(screen.getByText(/Wrote to tank\/share before TXG 41 flushed · medium confidence/)).toBeVisible();
+	});
+
+	test('a mixed bar distinguishes confirmed and likely wakes', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		openBar(
+			span({
+				wokeDisk: true,
+				wakeEvidence: [
+					{ via: 'ZFS txg flush', detail: 'Verified writer in TXG 41', confidence: 'high', likely: false },
+					{ via: 'ZFS txg flush', detail: 'Wrote before TXG 42', confidence: 'low', likely: true },
+				],
+			}),
+		);
+		expect(await screen.findByTestId('event-woke')).toHaveTextContent('confirmed and likely wakes');
+		expect(screen.getByText(/Verified writer in TXG 41 · high confidence/)).toBeVisible();
+		expect(screen.getByText(/Wrote before TXG 42 · low confidence/)).toBeVisible();
 	});
 
 	test('TXG commits are shown apart from write calls, and only when there are some', async () => {

@@ -132,11 +132,26 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 		writeCount: s.write_count,
 		open: s.open === 1,
 		wokeDisk: s.woke_disk === 1,
+		wakeEvidence: (s.wake_evidence ?? []).flatMap(actorEvidence),
 		scheduled: toScheduledMatch(s.scheduled),
 	};
 }
 
-const CONFIDENCES = new Set(['high', 'medium', 'low']);
+function confidence(value: string): TimelineCauseEvent['confidence'] {
+	return value === 'high' || value === 'medium' || value === 'low' ? value : 'unknown';
+}
+
+function actorEvidence({
+	source,
+	confidence: level,
+	detail,
+}: {
+	source: string;
+	confidence: string;
+	detail: string | null;
+}) {
+	return isActorSource(source) ? [{ source, confidence: confidence(level), detail }] : [];
+}
 
 // A wake no session or span carries. An actor keeps its process, so it opens the
 // process panel like any session; anything else is a cause with no process.
@@ -157,7 +172,7 @@ function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | TimelineC
 			source: w.source as TimelineCauseEvent['source'],
 			name: w.process_name,
 			detail: w.detail,
-			confidence: CONFIDENCES.has(w.confidence) ? (w.confidence as TimelineCauseEvent['confidence']) : 'unknown',
+			confidence: confidence(w.confidence),
 		};
 	}
 	return {
@@ -176,7 +191,7 @@ function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | TimelineC
 		writeCount: w.write_count,
 		fromWake: true,
 		...(isActorSource(w.source) && { wakeSource: w.source }),
-		wakeDetail: w.detail,
+		wakeEvidence: actorEvidence(w),
 	};
 }
 

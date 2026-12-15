@@ -4,6 +4,22 @@ import { recordMaintenance } from '../poller/maintenance';
 import { queryActivity } from './activity';
 
 type DB = ReturnType<typeof openMemoryDb>;
+const IDENTITY = {
+	rawProcess: 'jellyfin',
+	commandLine: '',
+	parentProcess: '',
+	containerId: '',
+	containerName: '',
+	runtime: '',
+	userId: null,
+	cgroupPath: '/system.slice/jellyfin.service',
+	process: 'jellyfin',
+	containerImage: '',
+	composeProject: '',
+	composeService: '',
+	knownCause: null,
+	kbFingerprint: '',
+};
 
 function wake(db: DB, at: number, attr: Partial<WakeAttribution>) {
 	registerDisk(db, { device: '/dev/sda', serial: 'W1', pool: 'tank' });
@@ -14,6 +30,10 @@ function wake(db: DB, at: number, attr: Partial<WakeAttribution>) {
 		attributions: [
 			{
 				process_name: 'jellyfin',
+				identity:
+					!attr.source || attr.source === 'txg_writer' || attr.source === 'txg_candidate'
+						? { ...IDENTITY, rawProcess: attr.process_name ?? 'jellyfin' }
+						: undefined,
 				pool: 'tank',
 				dataset: 'tank/shared',
 				source: 'txg_writer',
@@ -33,6 +53,7 @@ function session(p: Partial<IoSession> & { started_at: number; ended_at: number 
 	return {
 		id: null,
 		process_name: 'jellyfin',
+		identity: { ...IDENTITY, rawProcess: p.process_name ?? 'jellyfin' },
 		container_id: '',
 		container_name: '',
 		pool: 'tank',
@@ -81,7 +102,60 @@ describe('queryActivity', () => {
 		flushIoSessions(db, [session({ started_at: 1100, ended_at: 1400 })]);
 		const items = queryActivity(db, window);
 		expect(items).toHaveLength(1);
-		expect(items[0]).toMatchObject({ type: 'session', woke_disk: 1 });
+		expect(items[0]).toMatchObject({
+			type: 'session',
+			woke_disk: 1,
+			wake_evidence: [{ source: 'txg_writer', confidence: 'high', detail: null }],
+		});
+	});
+
+	for (const source of ['txg_candidate', 'txg_writer'] as const) {
+		test(`${source} stays with the writing service across a session flush and reload`, () => {
+			const db = openMemoryDb();
+			const evidence =
+				source === 'txg_candidate'
+					? { source, confidence: 'low' as const, detail: 'Wrote to tank/shared before TXG 41 flushed' }
+					: { source, confidence: 'high' as const, detail: 'Verified writer in TXG 41' };
+			wake(db, 1200, evidence);
+			expect(queryActivity(db, window)).toMatchObject([{ type: 'wake', ...evidence }]);
+			const span = { started_at: 1100, ended_at: 1400 };
+			flushIoSessions(db, [
+				session({ ...span, identity: { ...IDENTITY, cgroupPath: '/system.slice/reader.service' } }),
+				session({ ...span, started_at: 1101, read_count: 42, write_count: 17 }),
+			]);
+			for (let i = 0; i < 2; i++)
+				expect(queryActivity(db, window)).toMatchObject([
+					{ type: 'session', woke_disk: 0 },
+					{ type: 'session', woke_disk: 1, read_count: 42, write_count: 17, wake_evidence: [evidence] },
+				]);
+		});
+	}
+
+	test('a single candidate spanning two disjoint runs stays on one standalone bar', () => {
+		const db = openMemoryDb();
+		wake(db, 1200, { source: 'txg_candidate', confidence: 'low' });
+		flushIoSessions(db, [session({ started_at: 1100, ended_at: 1195 }), session({ started_at: 1199, ended_at: 1201 })]);
+		const items = queryActivity(db, window);
+		expect(items.filter(i => i.type === 'wake')).toHaveLength(1);
+		expect(items.filter(i => i.type === 'session' && i.woke_disk)).toHaveLength(0);
+	});
+
+	test('retains evidence for multiple wakes absorbed by one session', () => {
+		const db = openMemoryDb();
+		wake(db, 1200, { source: 'txg_writer', confidence: 'high', detail: 'Verified writer in TXG 9' });
+		wake(db, 1500, { source: 'txg_candidate', confidence: 'medium', detail: 'Candidate before TXG 10' });
+		wake(db, 1550, { source: 'txg_writer', confidence: 'high', detail: 'Verified writer in TXG 9' });
+		flushIoSessions(db, [session({ started_at: 1100, ended_at: 1600 })]);
+		const items = queryActivity(db, window);
+		expect(items).toHaveLength(1);
+		expect(items[0]).toMatchObject({
+			type: 'session',
+			woke_disk: 1,
+			wake_evidence: [
+				{ source: 'txg_writer', confidence: 'high', detail: 'Verified writer in TXG 9' },
+				{ source: 'txg_candidate', confidence: 'medium', detail: 'Candidate before TXG 10' },
+			],
+		});
 	});
 
 	test('a ZFS wake its span already carries is drawn once, as the span', () => {

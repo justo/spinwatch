@@ -108,8 +108,8 @@ export interface SessionSpan {
 	pool: string;
 	/** Null when a cluster spans datasets — there is no one answer to give. */
 	dataset: string | null;
-	/** How a lone wake bar reached the disk; null for sessions and clusters. */
-	wakeEvidence?: { via: string; detail: string | null; likely: boolean } | null;
+	/** Evidence from both standalone wakes and sessions in the selected bar. */
+	wakeEvidence?: { via: string; detail: string | null; confidence: string; likely: boolean }[];
 }
 
 const WAKE_VIA: Partial<Record<string, string>> = {
@@ -158,7 +158,16 @@ function spanCounts(sessions: TimelineProcessEvent[]) {
 }
 
 function wakeEvidence(sessions: TimelineProcessEvent[]): SessionSpan['wakeEvidence'] {
-	const [only] = sessions;
-	const via = sessions.length === 1 && only.fromWake ? WAKE_VIA[only.wakeSource ?? ''] : undefined;
-	return via ? { via, detail: only.wakeDetail ?? null, likely: only.wakeSource === 'txg_candidate' } : null;
+	const seen = new Set<string>();
+	const result: NonNullable<SessionSpan['wakeEvidence']> = [];
+	for (const session of sessions) {
+		for (const { source, detail, confidence } of session.wakeEvidence ?? []) {
+			const via = WAKE_VIA[source];
+			const key = JSON.stringify([source, detail, confidence]);
+			if (!via || seen.has(key)) continue;
+			seen.add(key);
+			result.push({ via, detail, confidence, likely: source === 'txg_candidate' });
+		}
+	}
+	return result;
 }

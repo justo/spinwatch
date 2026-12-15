@@ -59,8 +59,8 @@ export interface TimelineProcessEvent {
 	/** Drawn from the wake's attribution, as no session carried it — `id` is then an attribution id. */
 	fromWake?: boolean;
 	wakeSource?: ActorSource;
-	/** The wake's evidence as recorded on its attribution, e.g. the TXG a verified writer was in. */
-	wakeDetail?: string | null;
+	/** Primary wake evidence on a standalone wake or a session. Session counts always remain calls. */
+	wakeEvidence?: { source: ActorSource; confidence: 'high' | 'medium' | 'low' | 'unknown'; detail: string | null }[];
 }
 
 // What every bar on the process track has in common, whatever produced it.

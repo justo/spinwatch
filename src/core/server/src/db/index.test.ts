@@ -1,14 +1,17 @@
-import { describe, test, expect } from 'bun:test';
-import { openMemoryDb, registerDisk, insertState, insertWake } from './index';
+import { describe, expect, test } from 'bun:test';
 import {
+	endSession,
+	flushIoSessions,
+	type IoSession,
+	insertState,
+	insertWake,
+	openMemoryDb,
+	pruneIoSessions,
+	pruneRetention,
+	reconcileOpenIoSessions,
+	registerDisk,
 	startSession,
 	touchSession,
-	endSession,
-	pruneRetention,
-	flushIoSessions,
-	reconcileOpenIoSessions,
-	pruneIoSessions,
-	type IoSession,
 	type WakeAttribution,
 } from './index';
 import { getSessions, queryIoSessions } from './queries/timeline';
@@ -387,6 +390,22 @@ describe('io_sessions helpers (#84)', () => {
 	// each other, so this is where the link is made — and it has to be the primary
 	// attribution, on the same identity, whose events fall inside the session.
 	describe('queryIoSessions woke_disk', () => {
+		const identity = {
+			rawProcess: 'jellyfin',
+			commandLine: '',
+			parentProcess: '',
+			containerId: '',
+			containerName: '',
+			runtime: '',
+			userId: null,
+			cgroupPath: '/system.slice/jellyfin.service',
+			process: 'jellyfin',
+			containerImage: '',
+			composeProject: '',
+			composeService: '',
+			knownCause: null,
+			kbFingerprint: '',
+		};
 		function wake(db: ReturnType<typeof openMemoryDb>, at: number, attr: Partial<WakeAttribution> = {}) {
 			registerDisk(db, { device: '/dev/sda', serial: 'W1', pool: 'tank' });
 			insertWake(db, {
@@ -398,6 +417,7 @@ describe('io_sessions helpers (#84)', () => {
 						process_name: 'jellyfin',
 						pool: 'tank',
 						dataset: 'tank/shared',
+						identity,
 						source: 'txg_writer',
 						read_count: 1,
 						write_count: 1,
@@ -414,7 +434,13 @@ describe('io_sessions helpers (#84)', () => {
 		test('flags the session whose span contains the attributed IO', () => {
 			const db = openMemoryDb();
 			wake(db, 1200);
-			flushIoSessions(db, [session({ started_at: 1100, ended_at: 1400 })]);
+			flushIoSessions(db, [
+				session({
+					identity,
+					started_at: 1100,
+					ended_at: 1400,
+				}),
+			]);
 			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(1);
 		});
 
@@ -422,8 +448,12 @@ describe('io_sessions helpers (#84)', () => {
 			const db = openMemoryDb();
 			wake(db, 1200);
 			flushIoSessions(db, [
-				session({ started_at: 1100, ended_at: 1400 }),
-				session({ dataset: 'tank', started_at: 1100, ended_at: 1400 }),
+				session({
+					identity,
+					started_at: 1100,
+					ended_at: 1400,
+				}),
+				session({ identity, dataset: 'tank', started_at: 1100, ended_at: 1400 }),
 			]);
 			const rows = queryIoSessions(db, { from: 1000, to: 2000 });
 			expect(rows.map(r => [r.dataset, r.woke_disk])).toEqual([
@@ -435,21 +465,80 @@ describe('io_sessions helpers (#84)', () => {
 		test('leaves a same-identity session at an unrelated time alone', () => {
 			const db = openMemoryDb();
 			wake(db, 1200);
-			flushIoSessions(db, [session({ started_at: 8000, ended_at: 8400 })]);
+			flushIoSessions(db, [session({ identity, started_at: 8000, ended_at: 8400 })]);
 			expect(queryIoSessions(db, { from: 7000, to: 9000 })[0]!.woke_disk).toBe(0);
 		});
 
 		test('does not flag a different process running across the same wake', () => {
 			const db = openMemoryDb();
 			wake(db, 1200);
-			flushIoSessions(db, [session({ process_name: 'smbd', started_at: 1100, ended_at: 1400 })]);
+			flushIoSessions(db, [
+				session({
+					identity: { ...identity, rawProcess: 'smbd' },
+					process_name: 'smbd',
+					started_at: 1100,
+					ended_at: 1400,
+				}),
+			]);
 			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(0);
 		});
 
 		test('does not flag a same-name process in a different container', () => {
 			const db = openMemoryDb();
-			wake(db, 1200, { container_id: 'abc123' });
-			flushIoSessions(db, [session({ container_id: 'other', started_at: 1100, ended_at: 1400 })]);
+			wake(db, 1200, { identity: { ...identity, containerId: 'abc123' }, container_id: 'abc123' });
+			flushIoSessions(db, [
+				session({
+					identity: { ...identity, containerId: 'other' },
+					container_id: 'other',
+					started_at: 1100,
+					ended_at: 1400,
+				}),
+			]);
+			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(0);
+		});
+
+		test('matches a secondary dataset observed by the persisted session', () => {
+			const db = openMemoryDb();
+			wake(db, 1200);
+			const sample = session({
+				identity,
+				dataset: null,
+				pendingDatasets: new Map([
+					['tank/shared', 1199],
+					['tank/media', 1198],
+				]),
+				started_at: 1100,
+				ended_at: 1400,
+			});
+			flushIoSessions(db, [sample]);
+			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(1);
+		});
+
+		test('does not match a secondary dataset absent from persisted session observations', () => {
+			const db = openMemoryDb();
+			wake(db, 1200);
+			const sample = session({
+				identity,
+				dataset: null,
+				pendingDatasets: new Map([['tank/media', 1198]]),
+				started_at: 1100,
+				ended_at: 1400,
+			});
+			flushIoSessions(db, [sample]);
+			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(0);
+		});
+
+		test('does not guess a session identity from its name', () => {
+			const db = openMemoryDb();
+			wake(db, 1200);
+			flushIoSessions(db, [session({ started_at: 1100, ended_at: 1400 })]);
+			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(0);
+		});
+
+		test('leaves a wake with no stored identity separate', () => {
+			const db = openMemoryDb();
+			wake(db, 1200, { identity: undefined });
+			flushIoSessions(db, [session({ identity, started_at: 1100, ended_at: 1400 })]);
 			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(0);
 		});
 
@@ -458,7 +547,7 @@ describe('io_sessions helpers (#84)', () => {
 		test('ignores a non-primary attribution', () => {
 			const db = openMemoryDb();
 			wake(db, 1200, { is_primary: false });
-			flushIoSessions(db, [session({ started_at: 1100, ended_at: 1400 })]);
+			flushIoSessions(db, [session({ identity, started_at: 1100, ended_at: 1400 })]);
 			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(0);
 		});
 
