@@ -141,6 +141,13 @@ describe('ProcessDetail', () => {
 
 		await waitFor(() => expect(screen.getByText('/usr/bin/python3 /usr/local/bin/middlewared')).toBeInTheDocument());
 		expect(screen.getByText('init')).toBeInTheDocument();
+		expect(screen.getByText('real UID').nextElementSibling).toHaveTextContent('—');
+	});
+
+	test('distinguishes a captured root UID from a missing UID', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ identity: identity({ user_id: 0 }) }));
+		show();
+		expect((await screen.findByText('real UID')).nextElementSibling).toHaveTextContent(/^0$/);
 	});
 
 	test('lists the datasets the process touched where it once showed a sample path', async () => {

@@ -334,6 +334,9 @@ export function Facts({
 				<Field label="parent" mono>
 					{orDash(i.parent_process)}
 				</Field>
+				<Field label="real UID" mono>
+					{i.user_id ?? EMPTY}
+				</Field>
 				{/* What launched this process (#176). Worth showing even — especially
 				    — when the knowledge base recognised nothing: "unrecognised, but
 				    middlewared.service started it" is most of what someone needs to

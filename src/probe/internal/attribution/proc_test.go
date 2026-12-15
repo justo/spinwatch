@@ -65,6 +65,36 @@ func TestReadInstanceChecksLifetimeCommAndCgroup(t *testing.T) {
 	}
 }
 
+func TestReadInstanceMetadataCapturesVerifiedParentAndRootUID(t *testing.T) {
+	root := t.TempDir()
+	writeProc(t, root, 77, map[string]string{
+		"stat":    "77 (restic) S 76 77 77 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 4242 100",
+		"status":  "Name:\trestic\nUid:\t0\t1001\t1001\t1001\n",
+		"cmdline": "/fake/bin/restic\x00snapshots\x00",
+	})
+	writeProc(t, root, 76, map[string]string{
+		"stat": "76 (backup-parent) S 1 76 76 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 4000 100",
+	})
+	a := newAttributor(nil, root)
+	got := a.readInstance(77, 4242, "restic", 0, true, false, t.TempDir())
+	if got.ParentCommand != "backup-parent" || got.UserID == nil || *got.UserID != 0 || got.CommandLine != "/fake/bin/restic snapshots" {
+		t.Fatalf("metadata = %+v", got)
+	}
+}
+
+func TestReadInstanceMetadataUnknownParentDoesNotInventAncestry(t *testing.T) {
+	root := t.TempDir()
+	writeProc(t, root, 77, map[string]string{
+		"stat":   "77 (restic) S 76 77 77 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 4242 100",
+		"status": "Name:\trestic\nUid:\t1000\t1000\t1000\t1000\n",
+	})
+	writeProc(t, root, 76, map[string]string{"stat": "76 (reused) S 1 76 76 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 5000 100"})
+	got := newAttributor(nil, root).readInstance(77, 4242, "restic", 0, false, false, t.TempDir())
+	if got.ParentCommand != "" || got.UserID == nil || *got.UserID != 1000 {
+		t.Fatalf("metadata = %+v", got)
+	}
+}
+
 func TestReadInstanceDropsPartialArgv(t *testing.T) {
 	root := t.TempDir()
 	writeProc(t, root, 78, map[string]string{

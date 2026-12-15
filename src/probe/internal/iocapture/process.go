@@ -30,6 +30,8 @@ type execInfo struct {
 type procCommand struct {
 	readAt, execAt time.Time
 	comm, cmdline  string
+	parentCommand  string
+	userID         *uint32
 }
 
 type commandInfo struct {
@@ -104,8 +106,7 @@ func (p *processCache) rows(snapshot ebpf.Snapshot) []Row {
 		if !event.KernelThread && event.TGID != 0 && event.StartBoot != 0 {
 			// If the exec watermark lags this row, the process may already have re-execed.
 			commandUncertain := execLoss || first.Before(p.execLossUntil) || !execThrough.IsZero() && !last.Before(execThrough)
-			var group *containerInfo
-			info.Cmdline, group = p.lookup(event, first, last, now, commandUncertain)
+			group := p.lookup(info, event, first, last, now, commandUncertain)
 			p.setGroup(info, group, now)
 			if group == nil && event.CgroupID != 0 {
 				pending = append(pending, pendingName{info, event.CgroupID})
@@ -152,7 +153,7 @@ func (p *processCache) rows(snapshot ebpf.Snapshot) []Row {
 	return rows
 }
 
-func (p *processCache) lookup(event ebpf.Process, first, last, now time.Time, commandUncertain bool) (string, *containerInfo) {
+func (p *processCache) lookup(info *Process, event ebpf.Process, first, last, now time.Time, commandUncertain bool) *containerInfo {
 	var cmdline string
 	key := processKey{event.TGID, event.StartBoot}
 	cmd := p.commands.get(key, now)
@@ -161,6 +162,7 @@ func (p *processCache) lookup(event ebpf.Process, first, last, now time.Time, co
 	if !commandUncertain {
 		cmdline, execAt, canRead = cmd.commandAt(first, last, event.Comm)
 	}
+	current := !commandUncertain && (cmd == nil || !first.Before(cmd.latest.last))
 	group := p.cgroups.get(event.CgroupID, now)
 	wantCommand := cmdline == "" && canRead
 	wantContainer := group == nil && event.CgroupID != 0
@@ -172,12 +174,20 @@ func (p *processCache) lookup(event ebpf.Process, first, last, now time.Time, co
 		}
 		if wantCommand || wantContainer {
 			read := p.attributor.ReadInstance(int(event.TGID), event.StartTicks(), event.Comm, event.CgroupID, wantCommand, wantContainer)
-			if read.CommandLine != "" {
+			// Keep optional facts in the same exec epoch as argv. Only
+			// use an existing cache fill, never open /proc solely for them.
+			if current &&
+				(read.CommandLine != "" || read.UserID != nil || read.ParentCommand != "") {
 				if cmd == nil {
 					cmd = p.commands.put(key, commandInfo{}, now)
 				}
-				cmd.proc = procCommand{read.CommandAt, execAt, event.Comm, read.CommandLine}
-				cmdline = read.CommandLine
+				if wantCommand || cmd.proc.comm != event.Comm || !cmd.proc.execAt.Equal(execAt) {
+					cmd.proc = procCommand{readAt: read.CommandAt, execAt: execAt, comm: event.Comm, cmdline: read.CommandLine,
+						parentCommand: read.ParentCommand, userID: read.UserID}
+				}
+				if read.CommandLine != "" {
+					cmdline = read.CommandLine
+				}
 			}
 			if read.CgroupVerified {
 				group = p.cgroups.put(event.CgroupID, containerInfo{id: read.ContainerID, path: read.CgroupPath}, now)
@@ -198,7 +208,11 @@ func (p *processCache) lookup(event ebpf.Process, first, last, now time.Time, co
 			}
 		}
 	}
-	return cmdline, group
+	info.Cmdline = cmdline
+	if current && cmd != nil && cmd.proc.comm == event.Comm && cmd.proc.execAt.Equal(execAt) {
+		info.ParentCommand, info.UserID = cmd.proc.parentCommand, cmd.proc.userID
+	}
+	return group
 }
 
 func (p *processCache) setGroup(proc *Process, group *containerInfo, now time.Time) {
@@ -239,7 +253,7 @@ func (c *commandInfo) commandAt(first, last time.Time, comm string) (string, tim
 	if entry.cmdline != "" {
 		return entry.cmdline, entry.last, false
 	}
-	if c.proc.comm == comm && c.proc.execAt.Equal(entry.last) && (canRead || c.proc.readAt.Before(c.latest.first)) {
+	if c.proc.cmdline != "" && c.proc.comm == comm && c.proc.execAt.Equal(entry.last) && (canRead || c.proc.readAt.Before(c.latest.first)) {
 		return c.proc.cmdline, entry.last, false
 	}
 	return "", entry.last, canRead

@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -13,9 +14,11 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/secretmask"
 )
 
-// InstanceMetadata contains only masked argv and independently verified cgroup information.
+// InstanceMetadata holds optional process facts from an instance-checked proc read.
 type InstanceMetadata struct {
 	CommandLine    string
+	ParentCommand  string
+	UserID         *uint32
 	CommandAt      time.Time
 	ContainerID    string
 	CgroupPath     string
@@ -90,6 +93,16 @@ func (a *Attributor) readInstance(pid int, startTicks uint64, comm string, cgrou
 			}
 		}
 	}
+	// These reads share the existing pinned task and its before/after
+	// checks. The parent's stat supplies both start time and comm in one read.
+	info.UserID = readRealUID(task)
+	if before.ppid > 0 {
+		if stat, err := os.ReadFile(a.proc.file(before.ppid, "stat")); err == nil {
+			if started, name, valid := parseParentStat(string(stat)); valid && started <= startTicks {
+				info.ParentCommand = name
+			}
+		}
+	}
 	if command {
 		info.CommandLine = readInstanceCommand(task)
 	}
@@ -97,15 +110,53 @@ func (a *Attributor) readInstance(pid int, startTicks uint64, comm string, cgrou
 		return InstanceMetadata{}
 	}
 	after, ok := matchingStat(task, startTicks, comm)
-	if !ok {
+	if !ok || before != after {
 		return InstanceMetadata{}
 	}
-	if before != after {
-		info.CommandLine = ""
-	} else if info.CommandLine != "" {
+	if info.CommandLine != "" || info.ParentCommand != "" || info.UserID != nil {
 		info.CommandAt = time.Now()
 	}
 	return info
+}
+
+// Linux puts the real UID first, near the start of status. Avoid reading
+// the long memory and capability lists for every short-lived worker.
+func readRealUID(task *os.Root) *uint32 {
+	f, err := task.Open("status")
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	var buf [512]byte
+	n, _ := f.Read(buf[:])
+	for line := range bytes.SplitSeq(buf[:n], []byte("\n")) {
+		if rest, found := bytes.CutPrefix(line, []byte("Uid:")); found {
+			fields := bytes.Fields(rest)
+			if len(fields) != 4 {
+				return nil
+			}
+			if value, err := strconv.ParseUint(string(fields[0]), 10, 32); err == nil {
+				uid := uint32(value)
+				return &uid
+			}
+			break
+		}
+	}
+	return nil
+}
+
+type processStat struct {
+	fingerprint string
+	ppid        int
+}
+
+func parseParentStat(stat string) (uint64, string, bool) {
+	start, end := strings.IndexByte(stat, '('), strings.LastIndexByte(stat, ')')
+	if start < 0 || end <= start {
+		return 0, "", false
+	}
+	startTicks, err := procstat.StartTicks(stat)
+	return startTicks, stat[start+1 : end], err == nil
 }
 
 func readCgroup(task *os.Root) string {
@@ -121,26 +172,34 @@ func readCgroup(task *os.Root) string {
 	return ""
 }
 
-func matchingStat(task *os.Root, startTicks uint64, comm string) (string, bool) {
+func matchingStat(task *os.Root, startTicks uint64, comm string) (processStat, bool) {
 	data, err := task.ReadFile("stat")
 	if err != nil {
-		return "", false
+		return processStat{}, false
 	}
 	stat := string(data)
 	start, end := strings.IndexByte(stat, '('), strings.LastIndexByte(stat, ')')
 	if start < 0 || end <= start || stat[start+1:end] != comm {
-		return "", false
+		return processStat{}, false
 	}
 	ticks, err := procstat.StartTicks(stat)
 	if err != nil || ticks != startTicks {
-		return "", false
+		return processStat{}, false
 	}
 	fields := strings.Fields(stat[end+1:])
-	if len(fields) < 51-2 {
-		return "", true
+	if len(fields) < 2 {
+		return processStat{}, false
+	}
+	ppid, err := strconv.Atoi(fields[1])
+	if err != nil || ppid < 0 {
+		return processStat{}, false
+	}
+	fingerprint := ""
+	if len(fields) >= 51-2 {
+		fingerprint = strings.Join(fields[45-3:51-2], " ")
 	}
 	// Layout changes can expose an exec that left comm unchanged.
-	return strings.Join(fields[45-3:51-2], " "), true
+	return processStat{fingerprint: fingerprint, ppid: ppid}, true
 }
 
 func readInstanceCommand(task *os.Root) string {

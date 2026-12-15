@@ -297,6 +297,8 @@ export type IoCaptureProcess = {
 	compose_project?: string;
 	compose_service?: string;
 	cmdline?: string;
+	parent_command?: string;
+	user_id?: number;
 	kernel_thread?: boolean;
 };
 

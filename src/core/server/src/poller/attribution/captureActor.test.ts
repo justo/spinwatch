@@ -54,6 +54,32 @@ describe('captureActor identity facts', () => {
 		expect(identityHash(thread.identity)).not.toBe(identityHash(user.identity));
 	});
 
+	test('uses optional captured parent and preserves uid zero', () => {
+		const actor = captureActor(
+			row({ pid: 10, start: '200', comm: 'worker', parent_command: 'supervisor', user_id: 0 }),
+			'write',
+		)!;
+		expect(actor.identity.parentProcess).toBe('supervisor');
+		expect(actor.identity.userId).toBe(0);
+	});
+
+	test.each([
+		['asyncio_loop', 'middlewared', 'truenas-middlewared'],
+		['rsync', 'rsync', 'rsync'],
+	])('recognises %s by parent when argv is missing', (comm, parent_command, cause) => {
+		const actor = captureActor(row({ pid: 11, start: '100', comm, parent_command }), 'read')!;
+		expect(actor.knownCause).toBe(cause);
+		expect(actor.identity.userId).toBeNull();
+	});
+	test('partial metadata remains stable across workers but separates services and known UIDs', () => {
+		const hash = (pid: number, cgroup_path: string, user_id?: number) =>
+			identityHash(
+				captureActor(row({ pid, start: String(pid), comm: 'worker', cgroup_path, user_id }), 'read')!.identity,
+			);
+		expect(hash(11, '/a')).toEqual(hash(12, '/a'));
+		expect(hash(11, '/a')).not.toEqual(hash(11, '/b'));
+		expect(hash(11, '/a')).not.toEqual(hash(11, '/a', 0));
+	});
 	// The KB's two parent-keyed signatures have a parent-free sibling that eBPF facts reach.
 	test.each([
 		['asyncio_loop', '/system.slice/middlewared.service', 'truenas-middlewared'],

@@ -57,12 +57,13 @@ export function captureActor(row: IoCaptureRow, op: 'read' | 'write'): Attributi
 				op,
 				at: new Date(row.first_ms).toISOString(),
 				command_line: proc.cmdline,
+				// PF_KTHREAD tasks other than kthreadd itself are forked by kthreadd.
+				parent_process: proc.kernel_thread ? 'kthreadd' : proc.parent_command,
+				user_id: proc.user_id,
 				cgroup_path: proc.cgroup_path,
 				container_image: proc.container_image,
 				compose_project: proc.compose_project,
 				compose_service: proc.compose_service,
-				// PF_KTHREAD tasks other than kthreadd itself are forked by kthreadd.
-				parent_process: proc.kernel_thread ? 'kthreadd' : undefined,
 			},
 		],
 		actorContext,

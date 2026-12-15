@@ -37,6 +37,23 @@ describe('diagnostic process observations', () => {
 		db.close();
 	});
 
+	test('reports only presence for the parent and real UID, including UID zero', () => {
+		const db = openMemoryDb();
+		const insert = db.prepare(`INSERT INTO attribution_identities
+				(identity_hash, parent_process, user_id, first_seen, last_seen) VALUES (?,?,?,?,?)`);
+		insert.run('a', 'private-parent', 0, now, now);
+		insert.run('b', 'private-parent', 987654, now - 1, now - 1);
+		insert.run('c', '', null, now - 2, now - 2);
+		const report = collectDiagnosticProcesses(db, createDiagnosticAliases(), now);
+		expect(report.items.map(({ captured: c }) => [c.parent_process, c.user_id])).toEqual([
+			[true, true],
+			[true, true],
+			[false, false],
+		]);
+		expect(JSON.stringify(report)).not.toMatch(/private-parent|987654/);
+		db.close();
+	});
+
 	test('bounds the output and reports truncation', () => {
 		const db = openMemoryDb();
 		const insert = db.prepare(

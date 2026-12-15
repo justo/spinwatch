@@ -269,6 +269,43 @@ func TestProcCommandHistoryAndExecWatermark(t *testing.T) {
 	}
 }
 
+func TestMetadataFollowsVerifiedCommandEpoch(t *testing.T) {
+	start := time.Unix(5000, 0)
+	actor := ebpf.Process{TGID: 25, StartBoot: 123456789, Comm: "worker"}
+	reads := 0
+	uid := uint32(0)
+	p := processCache{attributor: instanceAttributor{read: func(_ int, _ uint64, _ string, _ uint64, _, _ bool) attribution.InstanceMetadata {
+		reads++
+		return attribution.InstanceMetadata{CommandAt: start, ParentCommand: "supervisor", UserID: &uid}
+	}}}
+	read := func(actor ebpf.Process, at time.Time, execs ...ebpf.Exec) *Process {
+		rows := p.rows(ebpf.Snapshot{At: at.Add(time.Second), Execs: execs, Activity: []ebpf.Activity{activityAt(actor, at, at)}})
+		return rows[0].Proc
+	}
+	for i := range 4 {
+		proc := read(actor, start.Add(time.Duration(i)*time.Second))
+		if proc.ParentCommand != "supervisor" || proc.UserID == nil || *proc.UserID != 0 || proc.Cmdline != "" {
+			t.Fatalf("partial metadata missing: %+v", proc)
+		}
+	}
+	at := start.Add(5 * time.Second)
+	exec := ebpf.Exec{Process: actor, Argv: []string{"worker", "--run"}, First: at, Last: at}
+	if proc := read(actor, at, exec); proc.ParentCommand != "" || proc.UserID != nil || proc.Cmdline != "worker --run" {
+		t.Fatalf("reused pre-exec facts: %+v", proc)
+	}
+	if reads != 1 {
+		t.Fatalf("metadata reads = %d, want one fill", reads)
+	}
+	actor.StartBoot++
+	if proc := read(actor, at.Add(time.Second)); proc.UserID == nil || reads != 2 {
+		t.Fatal("reused PID must fill independently")
+	}
+	stale := p.rows(ebpf.Snapshot{At: at.Add(2 * time.Second), Through: map[ebpf.Stream]time.Time{ebpf.StreamExecs: at}, Activity: []ebpf.Activity{activityAt(actor, at, at)}})[0].Proc
+	if stale.UserID != nil || stale.ParentCommand != "" {
+		t.Fatalf("metadata past exec watermark: %+v", stale)
+	}
+}
+
 func TestCgroupPathSeparatesUnitsAndOutlivesFailedReads(t *testing.T) {
 	at := time.Unix(5000, 0)
 	cron := ebpf.Process{TGID: 21, StartBoot: 100, Comm: "rsync", CgroupID: 41}

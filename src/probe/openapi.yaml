@@ -1692,6 +1692,8 @@ components:
             compose_project: { type: string, description: TrueNAS app name, as middleware reports it. }
             compose_service: { type: string, description: The container's role within its app. }
             cmdline: { type: string, description: Captured exec arguments with secrets masked. }
+            parent_command: { type: string, description: Parent process command captured from the verified process instance. }
+            user_id: { type: integer, minimum: 0, description: Real UID. Omitted when unknown. }
             kernel_thread: { type: boolean }
 
     CaptureState:
