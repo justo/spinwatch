@@ -1,4 +1,6 @@
 import type { Database } from 'bun:sqlite';
+import type { PossibleCause } from '@spinwatch/shared';
+import { wakeContext } from './wakeContext';
 import type { IoSessionRow, SessionRow } from '../index';
 
 // getSessions returns daemon coverage sessions whose interval overlaps
@@ -90,6 +92,7 @@ export function queryIoSessions(
 // A primary wake attribution that no session or span already carries as its
 // `woke_disk`, so the timeline draws it as a bar of its own.
 export type WakeOnlyRow = {
+	possible_cause?: PossibleCause;
 	id: number;
 	source: string;
 	process_name: string;
@@ -117,7 +120,7 @@ export function queryWakeOnlyAttributions(
 	db: Database,
 	opts: { pool?: string | null; from: number; to: number },
 ): WakeOnlyRow[] {
-	let q = `SELECT a.id, a.source, a.process_name, a.raw_process_name, a.identity_id,
+	let q = `SELECT a.wake_event_id, a.id, a.source, a.process_name, a.raw_process_name, a.identity_id,
                     a.container_id, a.container_name, a.pool, a.dataset,
                     a.first_event_at, a.last_event_at, a.read_count, a.write_count,
                     a.confidence, a.detail,
@@ -138,7 +141,49 @@ export function queryWakeOnlyAttributions(
 		params.$pool = opts.pool;
 	}
 	q += ' ORDER BY a.first_event_at ASC';
-	return db.prepare(q).all(params) as WakeOnlyRow[];
+	const rows = db.prepare(q).all(params) as (WakeOnlyRow & { wake_event_id: number })[];
+	const unresolved = db
+		.prepare(`SELECT id FROM wake_events WHERE attribution_status='unresolved'
+		AND woken_at BETWEEN $from AND $to ${opts.pool ? 'AND pool=$pool' : ''}`)
+		.all(params) as { id: number }[];
+	const context = wakeContext(db, [
+		...unresolved.map(w => w.id),
+		...rows.filter(r => r.source === 'txg').map(r => r.wake_event_id),
+	]);
+	const result: WakeOnlyRow[] = rows.map(({ wake_event_id, ...row }) => {
+		const match = context.get(wake_event_id);
+		return match ? { ...row, possible_cause: match.cause } : row;
+	});
+	// With no primary there is no existing bar to carry the association.
+	// Place it at the wake, not across the whole maintenance interval.
+	for (const { id } of unresolved) {
+		const match = context.get(id);
+		if (!match) continue;
+		const { observation: a, cause } = match;
+		result.push({
+			id: a.id,
+			source: a.source,
+			process_name: a.process_name,
+			raw_process_name: a.raw_process_name,
+			pool: a.pool,
+			dataset: a.dataset,
+			first_event_at: a.woken_at,
+			last_event_at: a.woken_at,
+			read_count: 0,
+			write_count: 0,
+			confidence: cause.confidence,
+			detail: null,
+			possible_cause: cause,
+			identity_id: null,
+			container_id: null,
+			container_name: null,
+			container_image: null,
+			compose_project: null,
+			compose_service: null,
+			known_cause: null,
+		});
+	}
+	return result;
 }
 
 // Pool membership intervals overlapping [from, to]. The timeline uses these to

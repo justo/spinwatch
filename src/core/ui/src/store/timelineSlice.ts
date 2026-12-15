@@ -155,7 +155,7 @@ function actorEvidence({
 
 // A wake no session or span carries. An actor keeps its process, so it opens the
 // process panel like any session; anything else is a cause with no process.
-function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | TimelineCauseEvent {
+export function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | TimelineCauseEvent {
 	const base = {
 		id: w.id,
 		pool: w.pool,
@@ -169,10 +169,12 @@ function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | TimelineC
 		return {
 			...base,
 			kind: 'cause',
+			wokeDisk: !w.possible_cause || w.source === 'txg',
 			source: w.source as TimelineCauseEvent['source'],
 			name: w.process_name,
 			detail: w.detail,
 			confidence: confidence(w.confidence),
+			possibleCause: w.possible_cause,
 		};
 	}
 	return {

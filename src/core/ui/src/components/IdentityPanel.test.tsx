@@ -383,6 +383,42 @@ describe('IdentityPanel', () => {
 		expect(getIdentity).not.toHaveBeenCalled();
 	});
 
+	test('a possible cause is identified as possible and uses its cause guidance', async () => {
+		const guidance = {
+			id: 'smart-test',
+			label: 'SMART test',
+			category: 'system',
+			expected: true,
+			advice: 'Review the scheduled SMART test.',
+			docs_url: null,
+			sources: [],
+		};
+		const getGuidance = vi.spyOn(api, 'getCauseGuidance').mockResolvedValue({ guidance });
+		show();
+		useStore.getState().openCause({
+			source: 'journal',
+			name: 'SMART test',
+			pool: 'tank',
+			count: 1,
+			startedAt: 1_770_000_000_000,
+			endedAt: 1_770_000_000_000,
+			detail: null,
+			confidence: 'low',
+			possibleCause: {
+				source: 'journal',
+				name: 'SMART test',
+				detail: 'SMART long test · cron job',
+				confidence: 'low',
+			},
+		});
+		await waitFor(() => expect(screen.getByTestId('guidance')).toBeInTheDocument());
+		expect(screen.getByTestId('detail-name-link')).toHaveAttribute('href', '/processes/journal:SMART%20test');
+		expect(screen.getByTestId('identity-panel')).toHaveTextContent('possible causeSMART test');
+		expect(screen.getByTestId('identity-panel')).toHaveTextContent('basisSMART long test · cron job');
+		expect(screen.getByTestId('identity-panel')).toHaveTextContent('strengthlow');
+		expect(getGuidance).toHaveBeenCalledWith('journal', 'SMART test');
+	});
+
 	describe('guidance for a process-less cause (#182)', () => {
 		const scrubGuidance = {
 			id: 'zfs-scrub',

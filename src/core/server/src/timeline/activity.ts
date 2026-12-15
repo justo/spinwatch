@@ -16,7 +16,7 @@ const startOf = (item: Item): number => (item.type === 'wake' ? item.first_event
 function toActivity(item: Item) {
 	if (item.type === 'session') return sessionActivity(item);
 	if (item.type === 'maintenance') return spanActivity(item);
-	return attributionActivity(item);
+	return item.possible_cause && !item.possible_cause.schedule_only ? null : attributionActivity(item);
 }
 
 // Everything the timeline's activity lane draws for [from, to], oldest first.

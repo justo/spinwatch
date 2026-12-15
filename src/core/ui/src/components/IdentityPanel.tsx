@@ -194,12 +194,32 @@ function MaintenanceBody({ sel, hour12 }: { sel: MaintenanceSelection; hour12: b
 // A wake cause with no process: what the bar knows.
 function CauseBody({ sel, hour12 }: { sel: CauseSelection; hour12: boolean }) {
 	const guidance = useCauseGuidance(sel.source, sel.name);
+	const unresolved = sel.contextOnly || (sel.possibleCause && sel.source !== 'txg');
 	return (
 		<>
 			<div className="sw-detail-note" data-testid="cause-note">
-				{CAUSE_EXPLANATION[sel.source]}
+				{unresolved
+					? 'Cause unresolved. The activity below was observed near the wake.'
+					: CAUSE_EXPLANATION[sel.source]}
 			</div>
 			<Section title={sel.count > 1 ? `THIS BAR · ${sel.count} WAKES` : 'THIS WAKE'}>
+				{sel.possibleCause && (
+					<>
+						<Field label="possible cause" mono>
+							{sel.possibleCause.schedule_only ? (
+								sel.possibleCause.name
+							) : (
+								<Link className="sw-linkish" to={causePath(sel.possibleCause.source, sel.possibleCause.name)}>
+									{sel.possibleCause.name}
+								</Link>
+							)}
+						</Field>
+						<Field label="basis">{sel.possibleCause.detail}</Field>
+						<Field label="strength" mono>
+							{sel.possibleCause.confidence}
+						</Field>
+					</>
+				)}
 				{sel.detail && (
 					<Field label="detail" mono>
 						{sel.detail}
@@ -212,12 +232,12 @@ function CauseBody({ sel, hour12 }: { sel: CauseSelection; hour12: boolean }) {
 				{sel.endedAt !== null && sel.endedAt !== sel.startedAt && (
 					<Field label="last seen">{fmtDatetime(Math.floor(sel.endedAt / 1000), hour12)}</Field>
 				)}
-				{sel.confidence && (
+				{sel.confidence && !unresolved && (
 					<Field label="confidence" mono>
 						{sel.confidence}
 					</Field>
 				)}
-				<Field label="woke disk">
+				<Field label={unresolved ? 'wake observed' : 'woke disk'}>
 					<span data-testid="cause-woke" style={{ color: 'var(--tier-wake)', fontWeight: 600 }}>
 						yes
 					</span>

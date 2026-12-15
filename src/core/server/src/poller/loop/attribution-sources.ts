@@ -75,12 +75,12 @@ export async function fetchSnapshotAttributions(ctx: SourceContext): Promise<Wak
 
 // Host-wide rather than pool-scoped — journald has no notion of a pool — but
 // tagged with the wake's pool for grouping.
-export function fetchJournalAttributions(ctx: SourceContext): Promise<WakeAttribution[]> {
+export function fetchJournalAttributions(ctx: SourceContext, devices?: string[]): Promise<WakeAttribution[]> {
 	return fromSource(
 		'journal',
 		'/journal/query',
 		() => ctx.probe.journalEntries(unixSeconds(ctx.wakeAt), ctx.windowSeconds, ctx.signal),
-		entries => buildJournalAttributions(entries, ctx.wakeAt, ctx.pool),
+		entries => buildJournalAttributions(entries, ctx.wakeAt, ctx.pool, devices),
 		ctx,
 	);
 }

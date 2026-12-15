@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import Events from './Events';
@@ -110,6 +110,31 @@ describe('Events', () => {
 
 		await waitFor(() => expect(screen.getByText('ZFS scrub')).toBeInTheDocument());
 		expect(screen.getByRole('link', { name: 'ZFS scrub' })).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
+	});
+
+	test('shows a possible cause with its basis, strength, and guidance link', async () => {
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
+			pg([
+				event({
+					possible_cause: {
+						source: 'journal',
+						name: 'SMART test',
+						detail: 'SMART long test · cron job',
+						confidence: 'medium',
+					},
+				}),
+			]),
+		);
+		show();
+
+		const possible = await screen.findByTestId('possible-cause');
+		expect(possible).toHaveTextContent('Possible cause · SMART test');
+		expect(possible).toHaveTextContent('SMART long test · cron job');
+		expect(possible).toHaveTextContent('medium confidence');
+		expect(within(possible).getByRole('link', { name: 'SMART test' })).toHaveAttribute(
+			'href',
+			'/processes/journal:SMART%20test',
+		);
 	});
 
 	test('a process wake with no identity leaves the name as plain text', async () => {

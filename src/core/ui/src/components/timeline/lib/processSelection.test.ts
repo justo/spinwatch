@@ -234,6 +234,22 @@ describe('causeFromDatum', () => {
 		});
 	});
 
+	test('keeps possible-cause evidence on the selected cause span', () => {
+		const possibleCause = {
+			source: 'journal' as const,
+			name: 'SMART test',
+			detail: 'SMART long test · cron job',
+			confidence: 'medium' as const,
+		};
+		expect(
+			causeFromDatum(txg(4, 70, { source: 'journal', name: 'SMART test', detail: null, possibleCause })),
+		).toMatchObject({
+			name: 'SMART test',
+			detail: null,
+			possibleCause,
+		});
+	});
+
 	test('a cluster of one cause opens it, spanning every bar', () => {
 		expect(causeFromDatum([txg(1, 50), txg(2, 80)])).toMatchObject({
 			count: 2,

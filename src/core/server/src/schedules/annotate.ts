@@ -94,6 +94,7 @@ export function annotateAttributions<T extends AttributionLike>(db: Database, ro
 
 // A wake row carries its primary attribution inline under waker_* names.
 type WakeLike = {
+	possible_cause?: { schedule_only?: true };
 	pool: string | null;
 	waker_process: string | null;
 	waker_raw_process: string | null;
@@ -104,7 +105,10 @@ type WakeLike = {
 
 export function annotateWakes<T extends WakeLike>(db: Database, rows: T[]): Scheduled<T>[] {
 	return annotate(db, rows, r =>
-		r.waker_process && r.attribution_source && r.waker_first_event_at !== null
+		(!r.possible_cause || r.possible_cause.schedule_only) &&
+		r.waker_process &&
+		r.attribution_source &&
+		r.waker_first_event_at !== null
 			? {
 					startedAt: r.waker_first_event_at,
 					pool: r.pool ?? '',

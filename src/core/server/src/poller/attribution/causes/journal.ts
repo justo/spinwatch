@@ -28,6 +28,32 @@ export const SMART_TEST_GUIDANCE_ID = 'smart-test';
 // How far apart cron's `cronjob.run` line and the sudo it led to may be.
 const CRON_RUN_LINK_SECONDS = 60;
 
+// Only an accepted sudo invocation is evidence. Diagnostics and environment
+// strings can also contain copies of the command.
+function smartInvocation(entry: JournalEntry, devices?: string[]): string | null {
+	if (entry.comm !== 'sudo' || !entry.message.startsWith('@cee:')) return null;
+	try {
+		const argv: unknown = JSON.parse(entry.message.slice(5)).sudo?.accept?.runargv;
+		if (!Array.isArray(argv) || !argv.every(v => typeof v === 'string')) return null;
+		const command = argv.join(' ');
+		if (!/^(?:(?:\/\S+\/)?(?:ba)?sh\s+-c\s+)?(?:\/\S+\/)?midclt\s+call\s+disk\.smart_test\b/i.test(command))
+			return null;
+		const type = smartTestType(command);
+		if (!type || !devices?.length) return type;
+		const list = command.match(/\bdisk\.smart_test\s+\w+\s+['"]?(\[[^\]]*\])/i)?.[1];
+		if (!list) return null;
+		const targets: unknown = JSON.parse(list);
+		const normalize = (v: string) => v.replace(/^(?:\/dev\/|\{serial\})/, '');
+		const members = new Set(devices.map(normalize));
+		return Array.isArray(targets) &&
+			targets.some(v => typeof v === 'string' && (v === '*' || members.has(normalize(v))))
+			? type
+			: null;
+	} catch {
+		return null;
+	}
+}
+
 // buildJournalAttributions collapses entries by daemon into one attribution
 // each, spanning that daemon's first..last log time in the window. A daemon seen
 // before the wake is a candidate cause (medium); one seen only after is a likely
@@ -36,6 +62,7 @@ export function buildJournalAttributions(
 	entries: JournalEntry[],
 	wakeAt: Date,
 	pool: string | null,
+	devices?: string[],
 ): WakeAttribution[] {
 	// Null-tolerant: a probe that predates the nil-slice fix answers `null` here.
 	if (!entries || entries.length === 0) return [];
@@ -63,7 +90,7 @@ export function buildJournalAttributions(
 	// in one window stay two.
 	const smartTests = new Map<number, { type: string; unit: string; at: number }>();
 	for (const e of entries) {
-		const type = smartTestType(e.message);
+		const type = smartInvocation(e, devices);
 		if (type && e.pid && !smartTests.has(e.pid)) smartTests.set(e.pid, { type, unit: e.unit, at: msOf(e) });
 	}
 	// The cron run that started a test is the test too, not a rival cause. cron
@@ -126,6 +153,9 @@ export function buildJournalAttributions(
 	const attrs: WakeAttribution[] = [];
 	for (const g of byDaemon.values()) {
 		const test = g.name === SMART_TEST_PROCESS && g.pid !== null ? smartTests.get(g.pid) : undefined;
+		// The surrounding cron and PAM lines can straddle the wake.
+		const at = test ? Math.floor(test.at / 1000) : null;
+		const before = test ? test.at <= wakeAt.getTime() : g.seenBeforeWake;
 		attrs.push({
 			process_name: g.name,
 			// What sudo ran, so schedules/match.ts finds the cron job by its command
@@ -139,9 +169,9 @@ export function buildJournalAttributions(
 			source: 'journal',
 			read_count: 0,
 			write_count: 0,
-			first_event_at: g.firstUnix,
-			last_event_at: g.lastUnix,
-			confidence: g.seenBeforeWake ? 'medium' : 'low',
+			first_event_at: at ?? g.firstUnix,
+			last_event_at: at ?? g.lastUnix,
+			confidence: before ? 'medium' : 'low',
 			detail: test
 				? [`SMART ${test.type.toLowerCase()} test`, test.unit].filter(Boolean).join(' · ')
 				: journalDetail(g.unit, g.message),

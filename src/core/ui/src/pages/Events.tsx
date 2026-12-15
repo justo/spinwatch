@@ -566,6 +566,29 @@ export default function Events() {
 													{e.attribution_source && <SourceBadge source={e.attribution_source} />}
 													<TiedLine ties={e.waker_ties} />
 													<ScheduledLine m={e.scheduled} />
+													{e.possible_cause && (
+														<div
+															data-testid="possible-cause"
+															style={{
+																whiteSpace: 'normal',
+																overflowWrap: 'anywhere',
+																maxWidth: 370,
+																color: 'var(--color-muted)',
+																fontSize: 11,
+															}}
+														>
+															Possible cause ·{' '}
+															<ProcessLink
+																identityId={null}
+																source={e.possible_cause.schedule_only ? null : e.possible_cause.source}
+																name={e.possible_cause.name}
+															>
+																{e.possible_cause.name}
+															</ProcessLink>{' '}
+															· {e.possible_cause.confidence} confidence
+															<div>{e.possible_cause.detail}</div>
+														</div>
+													)}
 												</td>
 												<td
 													className="sw-mono"

@@ -560,6 +560,11 @@ function ProcessTip({
 							<span style={{ color: 'var(--fg-3)' }}> · {scheduled.schedule}</span>
 						</div>
 					)}
+					{singleCause?.possibleCause && (
+						<div style={{ color: 'var(--fg-2)' }}>
+							Possible cause · {singleCause.possibleCause.name} · {singleCause.possibleCause.confidence} confidence
+						</div>
+					)}
 					{singleCause?.detail && (
 						<div data-testid="cause-detail" style={{ color: 'var(--fg-2)' }}>
 							{singleCause.detail}

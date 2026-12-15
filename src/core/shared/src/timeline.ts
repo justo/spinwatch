@@ -87,6 +87,15 @@ export interface TimelineMaintenanceEvent extends TimelineBarBase {
 
 // Wake causes with no process behind them, as `wake_attributions.source` names them.
 export const CAUSE_SOURCES = ['zfs', 'txg', 'journal'] as const;
+export type PossibleCause = {
+	source: 'journal' | 'zfs';
+	name: string;
+	detail: string;
+	confidence: 'medium' | 'low';
+	// A schedule match alone has no observed cause record to link to.
+	schedule_only?: true;
+};
+
 export type CauseSource = (typeof CAUSE_SOURCES)[number];
 
 // Wake causes that name a process: an eBPF read miss, a writer the probe verified in the
@@ -113,6 +122,7 @@ export interface TimelineCauseEvent extends TimelineBarBase {
 	name: string; // as recorded, e.g. "ZFS txg sync"; with `source`, the cause page's key
 	detail: string | null;
 	confidence: 'high' | 'medium' | 'low' | 'unknown';
+	possibleCause?: PossibleCause | null;
 }
 
 // A bar on the activity lane. Discriminated on `kind`; a process bar carries none.

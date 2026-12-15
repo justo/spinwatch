@@ -35,6 +35,8 @@ export interface CauseSpan {
 	/** Only for a single bar — a cluster's are many. */
 	detail: string | null;
 	confidence: TimelineCauseEvent['confidence'] | null;
+	contextOnly?: boolean;
+	possibleCause?: TimelineCauseEvent['possibleCause'];
 	/** Only when every bar in it started on the same scheduled task (#236). */
 	scheduled?: ScheduledMatch;
 }
@@ -57,6 +59,8 @@ export function causeFromDatum(datum: unknown): CauseSpan | null {
 		endedAt: Math.max(...causes.map(c => c.endedAt ?? c.startedAt)),
 		detail: single ? first.detail : null,
 		confidence: single ? first.confidence : null,
+		contextOnly: causes.every(c => c.possibleCause && c.source !== 'txg') || undefined,
+		possibleCause: single ? first.possibleCause : null,
 		scheduled,
 	};
 }

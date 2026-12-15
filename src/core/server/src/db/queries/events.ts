@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { wakeContext } from './wakeContext';
 
 // Wake events with primary attribution (highest-confidence, earliest-event per
 // wake) and the set of member drives that woke together for this pool wake
@@ -55,13 +56,24 @@ const WAKE_SELECT = `
   LEFT JOIN attribution_identities wi ON wi.id = wa.identity_id`;
 
 // Parse the aggregated member array into a real `disks` field on the response.
-function mapEvent(r: Record<string, unknown>) {
+function mapEvent(r: Record<string, unknown>): Record<string, unknown> {
 	const { disks_json, ties_json, ...rest } = r;
 	return {
 		...rest,
 		disks: disks_json ? JSON.parse(disks_json as string) : [],
 		waker_ties: ties_json ? JSON.parse(ties_json as string) : [],
 	};
+}
+
+function withContext(db: Database, rows: ReturnType<typeof mapEvent>[]) {
+	const ids = rows
+		.filter(row => row.attribution_status === 'unresolved' || row.attribution_source === 'txg')
+		.map(row => Number(row.id));
+	const context = wakeContext(db, ids);
+	return rows.map(row => {
+		const match = context.get(Number(row.id));
+		return match ? { ...row, possible_cause: match.cause } : row;
+	});
 }
 
 export type WakeEventFilter = {
@@ -123,7 +135,7 @@ export function listWakeEventsPage(db: Database, opts: WakeEventFilter): { event
 	const more = rows.length > limit;
 	const events = more ? rows.slice(0, limit) : rows;
 	const last = events[events.length - 1] as { woken_at: number; id: number } | undefined;
-	return { events, next: more && last ? `${last.woken_at}:${last.id}` : null };
+	return { events: withContext(db, events), next: more && last ? `${last.woken_at}:${last.id}` : null };
 }
 
 export function listWakeEvents(db: Database, opts: WakeEventFilter): unknown[] {
@@ -133,7 +145,7 @@ export function listWakeEvents(db: Database, opts: WakeEventFilter): unknown[] {
 // A single wake event by id, or null.
 export function getWakeEvent(db: Database, id: string | number): unknown | null {
 	const event = db.prepare(WAKE_SELECT + ' WHERE we.id=?').get(id) as Record<string, unknown> | null;
-	return event ? mapEvent(event) : null;
+	return event ? withContext(db, [mapEvent(event)])[0] : null;
 }
 
 // All attribution rows for a wake: the primary, its ties, its flush, then by

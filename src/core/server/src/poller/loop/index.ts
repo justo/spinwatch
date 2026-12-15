@@ -949,7 +949,15 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			};
 			const [capture, context] = await Promise.all([
 				capturing ? attributeCaptureWake(pool, bracket, captureContext, false) : CAPTURE_UNAVAILABLE,
-				attributeWake(pool, wakeAt, cfg),
+				attributeWake(
+					pool,
+					wakeAt,
+					cfg,
+					group.flatMap(m => {
+						const serial = drives.find(d => d.device === m.device)?.serial;
+						return serial ? [m.device, serial] : [m.device];
+					}),
+				),
 			]);
 			const attrs = [...capture.attrs, ...context];
 			if (!current()) return;
@@ -1015,7 +1023,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	};
 
 	// eBPF chooses the primary from the power bracket; these feeds are context only.
-	const attributeWake = async (pool: string | null, now: Date, cfg: Config): Promise<WakeAttribution[]> => {
+	const attributeWake = async (
+		pool: string | null,
+		now: Date,
+		cfg: Config,
+		devices: string[],
+	): Promise<WakeAttribution[]> => {
 		const ctx: SourceContext = {
 			probe,
 			wakeAt: now,
@@ -1027,7 +1040,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		};
 		const [zfsAttrs, journalAttrs, snapshotAttrs] = await Promise.all([
 			fetchZfsAttributions(ctx),
-			fetchJournalAttributions(ctx),
+			fetchJournalAttributions(ctx, devices),
 			fetchSnapshotAttributions(ctx),
 		]);
 		return [...zfsAttrs, ...journalAttrs, ...snapshotAttrs];

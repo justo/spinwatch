@@ -1,4 +1,4 @@
-import type { ActorSource, CauseSource, DriveProfile, ProbeSensorFailure } from '@spinwatch/shared';
+import type { ActorSource, CauseSource, PossibleCause, DriveProfile, ProbeSensorFailure } from '@spinwatch/shared';
 
 // Wire types for the browser API. Mirrors what src/core/server/src/routes/api
 // serves; the request layer that fetches them is in ./index.ts.
@@ -94,6 +94,7 @@ export type WakeEvent = {
 	attribution_status?: 'confirmed' | 'unavailable' | 'unresolved' | null;
 	attribution_updated?: true;
 	attribution_confidence: 'high' | 'medium' | 'low' | 'unknown' | null;
+	possible_cause?: PossibleCause | null;
 	// Identity behind the primary attribution (#171). Null on pre-identity wakes
 	// and on non-file causes, which capture no /proc facts to normalise.
 	identity_id: number | null;
@@ -213,6 +214,7 @@ export type WakeActivityDTO = {
 	compose_project: string | null;
 	compose_service: string | null;
 	scheduled?: ScheduledMatchDTO | null;
+	possible_cause?: PossibleCause | null;
 };
 
 export type ActivityItemDTO = ActivitySession | (MaintenanceSpanDTO & { type: 'maintenance' }) | WakeActivityDTO;
