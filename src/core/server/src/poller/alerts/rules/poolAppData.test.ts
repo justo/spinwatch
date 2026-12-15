@@ -44,7 +44,7 @@ describe('poolAppDataRule', () => {
 		const drafts = poolAppDataRule.evaluate(ctx(db));
 		expect(drafts).toHaveLength(1);
 		expect(drafts[0]!.key).toBe('tank:myapp');
-		expect(drafts[0]!.title).toBe('myapp is keeping tank awake');
+		expect(drafts[0]!.title).toBe('myapp has frequent file activity on tank');
 		expect(drafts[0]!.severity).toBe('warn');
 	});
 

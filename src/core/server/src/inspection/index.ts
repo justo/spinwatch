@@ -435,8 +435,12 @@ function poolRestart(ctx: Ctx, pool: string, members: Member[]): InspectionCheck
 	return withAlerts(c, ctx, ['drive_never_sleeps'], pool);
 }
 
+function busyShare(b: BusyObservation): string {
+	return b.lowerBound ? `at least ${Math.floor(b.share * 100)}%` : pct(b.share);
+}
+
 function busyFact(b: BusyObservation): InspectionFact {
-	return { label: `${b.identity}${b.isContainer ? ' (container)' : ''}`, value: `${pct(b.share)} active seconds` };
+	return { label: `${b.identity}${b.isContainer ? ' (container)' : ''}`, value: `${busyShare(b)} active seconds` };
 }
 
 function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
@@ -461,17 +465,17 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 		c = check({
 			...base,
 			verdict: 'flag',
-			summary: `${top.identity} had logical file activity in ${pct(top.share)} of the last ${hours(BUSY_WINDOW)}. The pool cannot sleep while it does.`,
+			summary: `${top.identity} had observed logical file activity in ${busyShare(top)} of the last ${hours(BUSY_WINDOW)}.`,
 			facts,
 			cost: top.share,
-			remedy: { text: `Move this workload to an SSD pool, or stop it, to let ${pool} sleep.` },
+			remedy: { text: `Pause this workload to check whether ${pool} sleeps, or consider moving it to an SSD pool.` },
 		});
 	else
 		c = check({
 			...base,
 			verdict: top ? 'info' : 'none',
 			summary: top
-				? `Busiest identity was ${top.identity} at ${pct(top.share)}; the bar is ${pct(MIN_ACTIVITY_SHARE)}.`
+				? `${top.identity} was active for ${busyShare(top)} of the last ${hours(BUSY_WINDOW)}. The alert threshold is ${pct(MIN_ACTIVITY_SHARE)}.`
 				: `No file activity in the last ${hours(BUSY_WINDOW)} (none recorded, or continuous attribution is off).`,
 			facts,
 		});

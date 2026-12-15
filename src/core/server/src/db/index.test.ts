@@ -297,6 +297,28 @@ describe('io_sessions helpers (#84)', () => {
 		expect(row.open).toBe(0);
 	});
 
+	test('failed bitmap flush retains pending evidence for an idempotent retry', () => {
+		const db = openMemoryDb();
+		const pending = new Set([3600, 3601, 3602]);
+		const s = session({
+			started_at: 3600,
+			ended_at: 3602,
+			pendingSeconds: pending,
+		});
+		expect(() =>
+			flushIoSessions(db, [s], () => {
+				throw new Error('rollback');
+			}),
+		).toThrow('rollback');
+		expect(pending.size).toBe(3);
+		expect(db.query('SELECT 1 FROM io_activity_seconds').get()).toBeNull();
+		flushIoSessions(db, [s]);
+		flushIoSessions(db, [s]);
+		const row = db.query<{ seconds: Uint8Array }, []>('SELECT seconds FROM io_activity_seconds').get()!;
+		expect(pending.size).toBe(0);
+		expect(row.seconds[0]).toBe(0b111);
+	});
+
 	test('a failed coverage write rolls back new session rows before assigning their IDs', () => {
 		const db = openMemoryDb();
 		const s = session({ started_at: 1000, ended_at: 1000 });
@@ -571,9 +593,14 @@ describe('io_sessions helpers (#84)', () => {
 		expect((db.prepare('SELECT COUNT(*) AS n FROM io_sessions').get() as { n: number }).n).toBe(2);
 	});
 
-	test('pruneIoSessions with retentionDays <= 0 keeps everything', () => {
+	test('unlimited session retention still expires old busy evidence', () => {
 		const db = openMemoryDb();
 		flushIoSessions(db, [session({ started_at: 1, ended_at: 1 })]);
-		expect(pruneIoSessions(db, 0)).toBe(0);
+		db.prepare(
+			"INSERT INTO io_activity_seconds (pool, hour_start, workload, is_container, seconds) VALUES ('tank', 0, 'worker', 0, zeroblob(450))",
+		).run();
+		expect(pruneIoSessions(db, 0, 100_000)).toBe(0);
+		expect((db.prepare('SELECT COUNT(*) AS n FROM io_activity_seconds').get() as { n: number }).n).toBe(0);
+		expect((db.prepare('SELECT COUNT(*) AS n FROM io_sessions').get() as { n: number }).n).toBe(1);
 	});
 });

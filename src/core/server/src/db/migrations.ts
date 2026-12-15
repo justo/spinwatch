@@ -686,6 +686,28 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 38,
+		name: 'exact observed seconds for busy workload share (#704)',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS io_activity_seconds (
+          pool       TEXT NOT NULL,
+          hour_start INTEGER NOT NULL,
+          workload   TEXT NOT NULL,
+          is_container INTEGER NOT NULL DEFAULT 0,
+          seconds    BLOB NOT NULL CHECK(length(seconds) = 450),
+          PRIMARY KEY (hour_start, pool, workload)
+        ) WITHOUT ROWID;
+      `);
+			const columns = (db.query('PRAGMA table_info(io_sessions)').all() as { name: string }[]).map(c => c.name);
+			if (!columns.includes('exact_activity')) {
+				db.exec('ALTER TABLE io_sessions ADD COLUMN exact_activity INTEGER NOT NULL DEFAULT 0');
+			}
+			db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_legacy_activity ON io_sessions(ended_at)
+				WHERE capture_kind = 'ebpf_activity' AND exact_activity = 0`);
+		},
+	},
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations

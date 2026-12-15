@@ -5,6 +5,7 @@ import { runMigrations } from './migrations';
 import { prepareMigration, type MigrationBackup } from './premigrate';
 import { prepareDatabaseFile, restrictBackupDirectory } from './files';
 import { forgetIdentityIds, upsertIdentity, type IdentityFields } from './identities';
+import { BUSY_WINDOW_SECONDS, recordActivitySeconds } from './queries/activitySeconds';
 import { recordStandbyChange } from './queries/changeMarkers';
 import { addGrowth, addSession, pruneRollup, storedSession } from '../ioRollup/rollup';
 
@@ -495,6 +496,8 @@ export type IoSession = {
 	write_count: number;
 	sample_count: number;
 	active_seconds: number;
+	// Logical seconds awaiting a successful flush, including any previous failed batch.
+	pendingSeconds?: Set<number>;
 	open: boolean;
 	capture_kind: 'ebpf_activity' | 'ebpf_io';
 	// Captured process facts behind this session, resolved to a row in
@@ -507,7 +510,7 @@ export type IoSession = {
 // joining the session to the wake attributions that overlap it, and joins
 // attribution_identities for the captured comm and recognised program (#78), so
 // the timeline gets both without working either out from unrelated lists.
-export type IoSessionRow = Omit<IoSession, 'id' | 'open' | 'identity' | 'pendingDatasets'> & {
+export type IoSessionRow = Omit<IoSession, 'id' | 'open' | 'identity' | 'pendingDatasets' | 'pendingSeconds'> & {
 	id: number;
 	open: number;
 	woke_disk?: number;
@@ -535,8 +538,8 @@ export function flushIoSessions(db: Database, sessions: IoSession[], writeCovera
       INSERT INTO io_sessions
         (process_name, container_id, container_name, pool, dataset,
          started_at, ended_at, read_count, write_count, sample_count, active_seconds, open,
-         identity_id, capture_kind)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         identity_id, capture_kind, exact_activity)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 		const update = db.prepare(`
       UPDATE io_sessions SET
@@ -574,6 +577,7 @@ export function flushIoSessions(db: Database, sessions: IoSession[], writeCovera
 					s.open ? 1 : 0,
 					identityId,
 					s.capture_kind,
+					s.pendingSeconds ? 1 : 0,
 				);
 				id = Number(r.lastInsertRowid);
 				createdIds.set(s, id);
@@ -588,6 +592,7 @@ export function flushIoSessions(db: Database, sessions: IoSession[], writeCovera
 				updateSingleDataset.run(id);
 			}
 		}
+		recordActivitySeconds(db, sessions);
 		writeCoverage?.();
 	});
 	try {
@@ -598,7 +603,10 @@ export function flushIoSessions(db: Database, sessions: IoSession[], writeCovera
 		throw error;
 	}
 	for (const [session, id] of createdIds) session.id = id;
-	for (const session of sessions) session.pendingDatasets?.clear();
+	for (const session of sessions) {
+		session.pendingDatasets?.clear();
+		session.pendingSeconds?.clear();
+	}
 	return sessions.length;
 }
 
@@ -616,6 +624,8 @@ export function pruneIoSessions(
 	retentionDays: number,
 	now: number = Math.floor(Date.now() / 1000),
 ): number {
+	// Alert evidence has its own rolling window even with unlimited session retention.
+	db.prepare('DELETE FROM io_activity_seconds WHERE hour_start <= ? - 3600').run(now - BUSY_WINDOW_SECONDS);
 	if (!Number.isFinite(retentionDays) || retentionDays <= 0) return 0;
 	const cutoff = now - retentionDays * 86_400;
 	// Count the sessions themselves, excluding their cascading dataset rows.

@@ -59,6 +59,8 @@ export class SessionTable {
 					const pending = (existing.pendingDatasets ??= new Map());
 					for (const [dataset, at] of g.datasets) pending.set(dataset, Math.max(pending.get(dataset) ?? at, at));
 				}
+				const seconds = (existing.pendingSeconds ??= new Set());
+				for (const second of g.seconds) seconds.add(second);
 				dirty.push(existing);
 				continue;
 			}
@@ -130,6 +132,7 @@ export class SessionTable {
 			write_count: g.writeCount,
 			sample_count: 1,
 			active_seconds: this.activeContribution(g, key),
+			pendingSeconds: new Set(g.seconds),
 			open: true,
 			identity: g.identity,
 			capture_kind: 'ebpf_activity',
