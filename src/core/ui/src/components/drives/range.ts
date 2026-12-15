@@ -4,15 +4,73 @@ import { fmtDay } from '../timeline/lib/format';
 export type DriveRange = 'day' | 'month' | 'year' | 'all';
 
 export const RANGES: { key: DriveRange; label: string }[] = [
-	{ key: 'day', label: 'Day' },
+	{ key: 'day', label: 'Last 24 h' },
 	{ key: 'month', label: 'Month' },
 	{ key: 'year', label: 'Year' },
 	{ key: 'all', label: 'All time' },
 ];
 
-export const isRange = (v: string | null): v is DriveRange => RANGES.some(r => r.key === v);
+export const RANGE_PARAMS: Record<DriveRange, string> = { day: '24h', month: '30d', year: '365d', all: 'all' };
+
+export function presetRange(value: string | null): DriveRange {
+	return RANGES.find(({ key }) => key === value || RANGE_PARAMS[key] === value)?.key ?? 'day';
+}
+
+export function powerPath(id?: number | string): string {
+	return id === undefined ? '/power' : `/power/drives/${id}`;
+}
 
 const DAY = 86_400;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})$/;
+const longDate = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+export type PowerWindow = { from: number; to: number; label: string };
+
+export function dateKey(seconds: number): string {
+	const date = new Date(seconds * 1000);
+	return [
+		String(date.getFullYear()).padStart(4, '0'),
+		String(date.getMonth() + 1).padStart(2, '0'),
+		String(date.getDate()).padStart(2, '0'),
+	].join('-');
+}
+
+function calendarDate(value: string): Date | null {
+	if (!DATE.test(value)) return null;
+	const date = new Date(`${value}T00:00:00Z`);
+	return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value ? date : null;
+}
+
+export function shiftDate(value: string, days: number): string {
+	const date = calendarDate(value);
+	if (!date) return '';
+	date.setUTCDate(date.getUTCDate() + days);
+	return date.toISOString().slice(0, 10);
+}
+
+function boundary(value: string): number {
+	if (!calendarDate(value.slice(0, 10))) return NaN;
+	if (DATE.test(value)) return new Date(`${value}T00:00:00`).getTime() / 1000;
+	if (!TIMESTAMP.test(value) || value.slice(11, 13) === '24') return NaN;
+	return Date.parse(value) / 1000;
+}
+
+export function parsePowerWindow(fromValue: string, toValue: string): PowerWindow | null {
+	const from = boundary(fromValue);
+	const to = boundary(toValue);
+	if (!(from >= 0 && to > from)) return null;
+
+	const datesOnly = DATE.test(fromValue) && DATE.test(toValue);
+	const format = datesOnly ? longDate : dateTime;
+	const end = datesOnly ? to - 1 : to;
+	return { from, to, label: format.formatRange(from * 1000, end * 1000) };
+}
+
+export function windowRange(window: PowerWindow): DriveRange {
+	return window.to - window.from <= 26 * 3600 ? 'day' : 'month';
+}
 
 function daysBack(sec: number, days: number): number {
 	const d = new Date(sec * 1000);
@@ -31,11 +89,19 @@ export function viewerTimeZone(): string {
 
 // Day is the last 24h at 1-minute bins; Month and Year are today and the 29 or 364
 // local days before it; All time starts at the drive's first reading. All but Day bin by local day.
-export function rangeQuery(range: DriveRange, now: number, tz = viewerTimeZone()): Record<string, string> {
+export function rangeQuery(
+	range: DriveRange,
+	now: number,
+	window?: PowerWindow,
+): { from: string; to: string; bin: string; tz?: string } {
 	const to = String(now);
-	if (range === 'day') return { from: String(now - DAY), to, bin: '60' };
-	const from = range === 'all' ? 'all' : String(daysBack(now, range === 'month' ? 30 : 365));
-	return { from, to, bin: 'day', tz };
+	if (range === 'day') return { from: String(window?.from ?? now - DAY), to, bin: '60' };
+	const from = window
+		? String(window.from)
+		: range === 'all'
+			? 'all'
+			: String(daysBack(now, range === 'month' ? 30 : 365));
+	return { from, to, bin: 'day', tz: viewerTimeZone() };
 }
 
 export function fleetQuery(range: DriveRange, now: number) {

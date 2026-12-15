@@ -112,12 +112,16 @@ export function DriveTimeline({
 	wakes,
 	activity,
 	unsupported,
+	windowLabel,
+	dayLink,
 }: {
 	power: DrivePower;
 	range: DriveRange;
 	wakes: WakeEvent[] | null;
 	activity: ActivityItemDTO[] | null;
 	unsupported: boolean;
+	windowLabel?: string;
+	dayLink?: (seconds: number) => string;
 }) {
 	const { hour12 } = useTimeFormat();
 	const box = { from: power.from, to: power.to };
@@ -140,6 +144,7 @@ export function DriveTimeline({
 	const columns = columnPaths(bins, box.from, POWER_H);
 	const busy = busyPath(bins, box.from, ACTIVITY_H);
 	const [hover, setHover] = useState<number | null>(null);
+	const [focusedDay, setFocusedDay] = useState<number | null>(null);
 	const hovered = hover === null ? null : (bins[hover] ?? null);
 	const pick = (e: React.MouseEvent<Element>) => {
 		const r = e.currentTarget.getBoundingClientRect();
@@ -166,7 +171,8 @@ export function DriveTimeline({
 	const lanes = activity ? processLanes(activityItems(activity), box) : [];
 	const day = range === 'day';
 	// Past ~5.5 years of history the server bins All time by week instead of day.
-	const weekly = !day && bins.length > 1 && binSpan(bins[0]!) > 3 * 86_400;
+	const weekly = !day && bins.some(bin => binSpan(bin) > 3 * 86_400);
+	const linkDays = weekly ? undefined : dayLink;
 	const ticks = axisTicks(box, day ? 6 : 5);
 	const observed = t.observed_seconds + t.unobserved_seconds;
 	const standbyShare = observed > 0 ? t.standby_seconds / Math.max(1, t.observed_seconds) : null;
@@ -177,7 +183,8 @@ export function DriveTimeline({
 			<div className="sw-dd__bar">
 				<div className="sw-dd__bar-title">
 					<span className="eyebrow">
-						Timeline · {rangeLabel(range, box.from)} · {day ? '1-min bins' : weekly ? 'weekly bins' : 'daily bins'}
+						Timeline · {windowLabel ?? rangeLabel(range, box.from)} ·{' '}
+						{day ? '1-min bins' : weekly ? 'weekly bins' : 'daily bins'}
 					</span>
 				</div>
 				<div className="sw-dd__bar-stats">
@@ -241,7 +248,12 @@ export function DriveTimeline({
 				</span>
 
 				<span className="sw-dd__label sw-dd__label--top">DRAW</span>
-				<div className={`sw-dd__draw${chartTypical ? ' is-estimated' : ''}`} style={{ height: DRAW_H }} {...track}>
+				<div
+					className={`sw-dd__draw${chartTypical ? ' is-estimated' : ''}`}
+					style={{ height: DRAW_H }}
+					{...track}
+					onPointerMove={linkDays ? undefined : track.onPointerMove}
+				>
 					{hovered && (
 						<span
 							className="sw-dd__cursor"
@@ -271,6 +283,40 @@ export function DriveTimeline({
 							<path className={`sw-dd__estimate${benchmarkTypical ? ' is-estimated' : ''}`} d={paths.estimate} />
 							<path className={`sw-dd__trace${traceTypical ? ' is-estimated' : ''}`} d={paths.trace} />
 						</svg>
+					)}
+					{linkDays && (
+						<div className="sw-dd__day-links" role="group" aria-label="Timeline days">
+							{bins.map((bin, i) => (
+								<Link
+									key={bin.from}
+									to={linkDays(bin.from)}
+									aria-label={`View ${fmtDay(bin.from * 1000)}`}
+									tabIndex={i === (focusedDay ?? bins.length - 1) ? 0 : -1}
+									style={{ left: pct(bin.from), width: `${(binSpan(bin) / span) * 100}%` }}
+									onPointerEnter={event => {
+										if (event.pointerType !== 'touch') setHover(i);
+									}}
+									onFocus={() => {
+										setFocusedDay(i);
+										setHover(i);
+									}}
+									onBlur={() => setHover(null)}
+									onKeyDown={event => {
+										const link = event.currentTarget;
+										const neighbor =
+											event.key === 'ArrowLeft'
+												? link.previousElementSibling
+												: event.key === 'ArrowRight'
+													? link.nextElementSibling
+													: null;
+										if (neighbor instanceof HTMLElement) {
+											event.preventDefault();
+											neighbor.focus();
+										}
+									}}
+								/>
+							))}
+						</div>
 					)}
 				</div>
 				<div className="sw-dd__levels" style={{ height: DRAW_H }}>
@@ -378,8 +424,15 @@ export function DriveTimeline({
 						<Readout bin={hovered} range={range} hour12={hour12} unknown={unknownIn(hovered, lines)} />
 					) : (
 						<span className="sw-fg-3">
-							<span className="sw-hover-only">Point at</span>
-							<span className="sw-touch-only">Tap</span> a track for that {day ? 'minute' : 'day'}'s figures.
+							{linkDays ? (
+								'Select a day in the draw chart to open it.'
+							) : (
+								<>
+									<span className="sw-hover-only">Point at</span>
+									<span className="sw-touch-only">Tap</span> a track for that {day ? 'minute' : weekly ? 'week' : 'day'}
+									's figures.
+								</>
+							)}
 						</span>
 					)}
 				</div>
@@ -425,7 +478,9 @@ export function DriveTimeline({
 			{day && wakes && (
 				<div className="sw-dd__wakelist">
 					<span className="eyebrow">Wakes</span>
-					{wakes.length === 0 && <span className="sw-fg-3">No wakes in the last 24 h.</span>}
+					{wakes.length === 0 && (
+						<span className="sw-fg-3">{windowLabel ? 'No wakes in this range.' : 'No wakes in the last 24 h.'}</span>
+					)}
 					{wakes.slice(0, 8).map(w => (
 						<Link key={w.id} to={w.identity_id ? `/processes/${w.identity_id}` : '/events'} className="sw-dd__wakechip">
 							<span className="sw-dd__waketime">{fmtClock(w.woken_at * 1000, hour12)}</span>

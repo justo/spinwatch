@@ -14,7 +14,7 @@ const show = (path: string) =>
 describe('LiveInterruptedBanner', () => {
 	afterEach(() => useStore.getState().setConnectionError(null));
 
-	test.each(['/', '/drives', '/drives/3', '/timeline', '/events'])('shows on live page %s', path => {
+	test.each(['/', '/power', '/power/drives/3', '/timeline', '/events'])('shows on live page %s', path => {
 		useStore.getState().setConnectionError('SSE connection interrupted');
 		show(path);
 		expect(screen.getByRole('status')).toHaveTextContent('Live updates are interrupted');
