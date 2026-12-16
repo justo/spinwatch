@@ -71,6 +71,9 @@ func localTarget(ctx context.Context, uri string, keepName bool, lookup lookupFu
 		out = append(out, v.String())
 	}
 	if len(out) == 0 {
+		if len(resolved) == 1 && resolved[0].Unmap().String() == name {
+			return nil, fmt.Errorf("%s: %w", name, ErrNotThisNAS)
+		}
 		return nil, fmt.Errorf("%s (%s): %w", name, joinAddrs(resolved), ErrNotThisNAS)
 	}
 	return out, nil

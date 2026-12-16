@@ -88,7 +88,7 @@ test('enter a key, preview, apply, then undo', async ({ page, consoleErrors }) =
 	const calls = await stub(page, state);
 	const m = await openManaged(page);
 
-	await expect(m.locator('[data-warning="root"]')).toContainText('as root on your NAS');
+	await expect(m.locator('[data-warning="root"]')).toContainText('can change anything on your NAS');
 	await expect(m.getByRole('button', { name: 'Apply fix' })).toBeDisabled();
 	await m.getByLabel('TrueNAS user').fill('swremedy');
 	await m.getByLabel(/API key/).fill('7-secret');

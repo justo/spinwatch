@@ -153,6 +153,10 @@ func TestLocalTargetNamesWhereTheAddressPoints(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "elsewhere.lan (192.168.1.99)") {
 		t.Fatalf("got %v", err)
 	}
+	_, err = localTarget(context.Background(), "wss://192.168.1.99", false, nil, mine)
+	if err == nil || err.Error() != "192.168.1.99: not this NAS" {
+		t.Fatalf("an address is not repeated: got %v", err)
+	}
 }
 
 func TestLocalTargetFailsClosedWithoutTheHostAddresses(t *testing.T) {
