@@ -157,6 +157,7 @@ func TestAgainstFakeMiddleware(t *testing.T) {
 	s := New(Options{
 		Config:       cfg,
 		Log:          quietLogger(),
+		Target:       anyTarget,
 		PingInterval: 10 * time.Millisecond,
 		MinBackoff:   time.Millisecond,
 		MaxBackoff:   10 * time.Millisecond,
@@ -194,6 +195,7 @@ func TestReconnectsAfterTheServerDropsTheSocket(t *testing.T) {
 	s := New(Options{
 		Config:       cfg,
 		Log:          quietLogger(),
+		Target:       anyTarget,
 		PingInterval: 10 * time.Millisecond,
 		MinBackoff:   time.Millisecond,
 		MaxBackoff:   10 * time.Millisecond,
@@ -217,6 +219,7 @@ func TestRejectedKeyAgainstFakeMiddleware(t *testing.T) {
 	s := New(Options{
 		Config:       cfg,
 		Log:          quietLogger(),
+		Target:       anyTarget,
 		PingInterval: 10 * time.Millisecond,
 		MinBackoff:   time.Millisecond,
 		MaxBackoff:   10 * time.Millisecond,
@@ -230,7 +233,7 @@ func TestRejectedKeyAgainstFakeMiddleware(t *testing.T) {
 // Pinned so the docs describing the difference fail if the client changes.
 func TestPlainAuthSendsTheKeyAndSCRAMIsPreferredWhenOffered(t *testing.T) {
 	fake, cfg := startFakeMiddleware(t)
-	s := New(Options{Config: cfg, Log: quietLogger(), PingInterval: 10 * time.Millisecond, MinBackoff: time.Millisecond, MaxBackoff: 10 * time.Millisecond})
+	s := New(Options{Config: cfg, Log: quietLogger(), Target: anyTarget, PingInterval: 10 * time.Millisecond, MinBackoff: time.Millisecond, MaxBackoff: 10 * time.Millisecond})
 	runSupervisor(t, s)
 	waitFor(t, "connected", func() bool { return s.Status().State == StateConnected })
 

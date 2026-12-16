@@ -74,13 +74,25 @@ func (s *Supervisor) OpenSession(ctx context.Context, cfg Config) (Conn, error) 
 
 func (s *Supervisor) authenticate(ctx context.Context, cfg Config) (Conn, Mechanism, error) {
 	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
-	conn, err := s.dial(dialCtx, cfg.URI(), &truenas.Options{
-		InsecureSkipVerify: cfg.TLSSkipVerify,
-		// Never true: this is what makes middlewared refuse a private method
-		// on the session before it runs.
-		PrivateMethods: false,
-		Logger:         s.log,
-	})
+	uris, err := s.target(dialCtx, cfg.URI(), !cfg.TLSSkipVerify)
+	if err != nil {
+		cancel()
+		return nil, "", err
+	}
+	var conn Conn
+	err = ErrNotThisNAS
+	for _, uri := range uris {
+		conn, err = s.dial(dialCtx, uri, &truenas.Options{
+			InsecureSkipVerify: cfg.TLSSkipVerify,
+			// Never true: this is what makes middlewared refuse a private method
+			// on the session before it runs.
+			PrivateMethods: false,
+			Logger:         s.log,
+		})
+		if err == nil {
+			break
+		}
+	}
 	cancel()
 	if err != nil {
 		return nil, "", fmt.Errorf("%w: dial %s: %w", ErrUnreachable, cfg.URI(), err)
