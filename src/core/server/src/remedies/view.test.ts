@@ -145,6 +145,9 @@ describe('version gating', () => {
 		expect(spindown({ managed: { ...ready, key: { configured: false } } }).managed.reason).toContain(
 			'SYSTEM_CRON_WRITE',
 		);
+		expect(spindown({ managed: { ...ready, key: { configured: false } }, version: '27.0.0' }).managed.reason).toBe(
+			'Needs a TrueNAS API key with the Full Admin role, entered above.',
+		);
 		expect(spindown().managed.available).toBe(false);
 	});
 

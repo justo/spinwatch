@@ -4,18 +4,15 @@ The version policy scoping every ticket under #224.
 
 ## The window
 
-**Current stable plus the one before it.** Today 25.10 (target) and 25.04 (N-1);
-27 is the next stable and is designed in ahead of its release. When 27 ships (GA
-scheduled for early December 2026), it becomes the target and 25.10 becomes N-1.
-**25.04 stays supported as N-2** (decided 2026-10-22) for as long as it costs nothing
-real; the drop clause below applies to it first.
+**TrueNAS 27 is the current target.** SpinWatch supports the previous release,
+25.10, and continues to support 25.04 while doing so adds little maintenance
+(#486). If compatibility becomes costly, reconsider 25.04 first.
 
 27 is the release numbered 26 until its RC, so "26.0" in dated docs and the
 `TS-26.0.0-*` tags in `verifiedIn` and citations mean 27. Those tags are real and
 stay. The work to support it, and the RC.1 audit against 25.10.7, live on epic #358.
 
-Where supporting N-1 causes a real complication we drop it — case by case, with
-the complication named on the ticket, not by default.
+Document any proposed change to the support window and its reason on the relevant issue.
 
 In the catalog, the floor is `annotations.min_scale_version: 25.04` in `app.yaml`,
 applied when #44 submits one. No `max_scale_version` — it would lock users out of
@@ -24,7 +21,7 @@ install only, not upgrade or version selection.
 
 ## What differs across the window
 
-| | 25.04 (N-1) | 25.10 (target) | 27 (next) |
+| | 25.04 (N-2) | 25.10 (N-1) | 27 (target) |
 |---|---|---|---|
 | JSON-RPC `/api/current` | ✅ | ✅ | ✅ |
 | Unix socket root auth | ✅ | ✅ | ✅ (refactored, same semantics) |
@@ -67,14 +64,15 @@ Two consequences:
   the table `zfs mount` lists, which is the same on every release in the window.
   A feature that wants dataset *properties* (#77) calls `zfs.resource.query` as
   a capability, absent on 25.04.
-- **Never build on `127.0.0.1:6000`.** Present on both current trains, gone in 27.
+- **Never build on `127.0.0.1:6000`.** Present on 25.04 and 25.10, removed in 27.
   Only the nginx-fronted `wss://` endpoint spans all three and is reachable from a
   catalog app.
 
 ### The API key across an upgrade to 27
 
-A key created on 25.10 keeps working after an in-place upgrade to 27, and nobody has
-to touch anything (#353, validated twice on the rig with 27.0.0-RC.1's manual update file). The
+A key created on 25.10 keeps working after an in-place upgrade to 27. The probe
+reconnected automatically on the 25.10.7 → 25.10.8 → 27.0.0 upgrade (#488)
+and on both 27.0.0-RC.1 trials (#353). The
 27 migration (`alembic/versions/27.0/…convert-api-keys.py`) derives the SCRAM material
 from the stored `$pbkdf2-sha512$500000$…` hash, so the key the probe holds still
 works, with the same id, user, role and `expiry`. After the upgrade both PLAIN and SCRAM authenticate with it,
@@ -92,7 +90,7 @@ already rehashed, so this only reaches someone skipping those releases.
 
 ## Probe for what exists
 
-**Never branch on a release string.** Call the method and treat "method not found"
+**Detect middleware API support by capability.** Call the method and treat "method not found"
 as absence, or read `core.get_methods` once at connect. The recorded capability set
 is what the code branches on, and #230 surfaces it on `/info` and `/diagnostics`.
 

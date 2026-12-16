@@ -1,37 +1,33 @@
 import { useState } from 'react';
-import { type ManagedPreview, type RemedyActionResult, type RemedyView, remedyTag } from '@spinwatch/shared';
+import {
+	type ManagedPreview,
+	type RemedyActionResult,
+	type RemedyView,
+	remedyTag,
+	remedyWriteRole,
+} from '@spinwatch/shared';
 import { api } from '../../api';
 import { Modal } from '../ui/Modal';
 import { DeleteWriteKey, PausedNote, ROOT_WARNING } from './WriteKeyControls';
 import { ActionError } from '../ui/RequestError';
+import { CheckIcon, WarningIcon } from '../ui/StatusIcons';
 
 // The managed path (#430): SpinWatch makes the TrueNAS entries itself, after the
 // operator has seen them exactly and confirmed.
 
-// TrueNAS 27.0.0 refuses a privilege granting anything but its group roles (Full,
-// Read-only, Sharing, Replication Admin), so System Cron Write alone cannot be given
-// there; the probe accepts a Full Admin key instead (#488).
-const onlyGroupRoles = (nas: string | null) => {
-	const m = /(?:^|\D)(\d{2})\.\d/.exec(nas ?? '');
-	return m !== null && Number(m[1]) >= 27;
-};
-
 function KeyStepsFullAdmin() {
 	return (
 		<>
-			<p>
-				TrueNAS 27 no longer grants System Cron Write on its own, so this key needs Full Admin. Give it a user of its
-				own:
-			</p>
+			<p>TrueNAS 27 requires Full Admin for a new write key. Use a separate account for this fix.</p>
 			<ol className="sw-remedy__how-steps">
 				<li>
-					<strong>Credentials → Users → Add</strong>: name it, e.g. <code>spinwatch-cron</code>, and tick{' '}
-					<strong>Disable Password</strong>. Turn on <strong>TrueNAS Access</strong> with the role{' '}
-					<strong>Full Admin</strong>, and leave the other access toggles off.
+					In <strong>Credentials → Users → Add</strong>, create a user such as <code>spinwatch-cron</code>. Turn off{' '}
+					<strong>SMB Access</strong>, tick <strong>Disable Password</strong> and turn on{' '}
+					<strong>TrueNAS Access</strong> with the role <strong>Full Admin</strong>.
 				</li>
 				<li>
-					Select that user → <strong>Add API Key</strong>. Copy the key, which TrueNAS shows once, and paste it here
-					with that username.
+					In the profile menu, open <strong>My API Keys → Add</strong>. Select that user under <strong>Username</strong>
+					. Copy the key when TrueNAS shows it and paste it here with the username.
 				</li>
 			</ol>
 		</>
@@ -43,25 +39,35 @@ function KeyStepsFullAdmin() {
 function Warnings({ remedy, howTo }: { remedy: RemedyView; howTo: boolean }) {
 	const [open, setOpen] = useState(false);
 	const close = () => setOpen(false);
-	const fullAdmin = onlyGroupRoles(remedy.version.nas);
+	const fullAdmin = remedyWriteRole(remedy.version.nas) === 'Full Admin';
 	return (
 		<>
 			<ul className="sw-remedy__list sw-remedy__warnings" data-section="warnings">
-				<li data-warning="root">
-					{ROOT_WARNING}
-					{howTo && (
-						<>
-							{' '}
-							<button type="button" className="sw-remedy__how" onClick={() => setOpen(true)}>
-								How?
-							</button>
-						</>
-					)}
+				<li className="sw-remedy__iconline" data-warning="root">
+					<span className="sw-remedy__icon sw-remedy__icon--warn">
+						<WarningIcon />
+					</span>
+					<span>
+						{ROOT_WARNING}
+						{howTo && (
+							<>
+								{' '}
+								<button type="button" className="sw-remedy__how" onClick={() => setOpen(true)}>
+									How?
+								</button>
+							</>
+						)}
+					</span>
 				</li>
 				{/* Always shown: status cannot reliably tell whether a tagged entry is left (#485). */}
-				<li data-section="outlives">
-					Stopping or uninstalling SpinWatch leaves this fix in place. Remove it first. If SpinWatch is unavailable,
-					delete the “{remedyTag(remedy.id)}…” cron and init entries in TrueNAS System › Advanced Settings.
+				<li className="sw-remedy__iconline" data-section="outlives">
+					<span className="sw-remedy__icon sw-remedy__icon--warn">
+						<WarningIcon />
+					</span>
+					<span>
+						Stopping or uninstalling SpinWatch leaves this fix in place. Remove it first. If SpinWatch is unavailable,
+						delete the “{remedyTag(remedy.id)}…” cron and init entries in TrueNAS System › Advanced Settings.
+					</span>
 				</li>
 			</ul>
 			<Modal
@@ -154,7 +160,7 @@ function WriteKey({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => 
 						/>
 					</label>
 					<label>
-						<span>API key ({onlyGroupRoles(remedy.version.nas) ? 'Full Admin' : 'SYSTEM_CRON_WRITE'})</span>
+						<span>API key ({remedyWriteRole(remedy.version.nas)})</span>
 						<input
 							className="sw-input sw-platform-input"
 							type="password"
@@ -300,11 +306,21 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 		<div className="sw-remedy__managed">
 			{active ? (
 				<>
-					<p className="sw-remedy__text" data-section="managed-active">
-						{remedy.status.state === 'applied_by_spinwatch'
-							? 'SpinWatch is managing this fix.'
-							: 'SpinWatch is managing this fix, but it is not fully in place.'}
-					</p>
+					{remedy.status.state === 'applied_by_spinwatch' ? (
+						<p className="sw-remedy__text sw-remedy__iconline" data-section="managed-active">
+							{/* Same condition as the badge's check, so the card never shows a check beside "Awaiting hourly run". */}
+							{remedy.status.in_effect !== false && remedy.status.confirmed && (
+								<span className="sw-remedy__icon sw-remedy__icon--ok">
+									<CheckIcon />
+								</span>
+							)}
+							<span>SpinWatch is managing this fix.</span>
+						</p>
+					) : (
+						<p className="sw-remedy__text" data-section="managed-active">
+							SpinWatch is managing this fix, but it is not fully in place.
+						</p>
+					)}
 					{keyUsable ? (
 						<>
 							<div className="sw-remedy__actions">

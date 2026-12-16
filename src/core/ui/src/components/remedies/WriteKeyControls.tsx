@@ -3,7 +3,7 @@ import type { RemedyWriteKeyInfo } from '@spinwatch/shared';
 import { api } from '../../api';
 
 export const ROOT_WARNING =
-	'A SYSTEM_CRON_WRITE key can run any command as root on your NAS. Deleting it here does not revoke it in TrueNAS.';
+	'This write key can run any command as root on your NAS. Deleting it here does not revoke it in TrueNAS.';
 
 // Stored, but lent to nothing while the TrueNAS address differs from its own (#489).
 export function PausedNote({ address }: { address: string }) {

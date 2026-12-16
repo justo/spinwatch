@@ -1,4 +1,4 @@
-import type { VersionGate } from '@spinwatch/shared';
+import { type VersionGate, remedyWriteRole } from '@spinwatch/shared';
 import type { Remedy } from './types';
 import { firstTarget } from './version';
 
@@ -18,7 +18,7 @@ export function managedBlocker(
 	if (gate === 'untargeted') return `Not offered on TrueNAS ${nas}: it targets ${firstTarget(r.targets)} and later.`;
 	if (gate === 'unknown') return 'Needs the NAS’s TrueNAS release, which SpinWatch could not read.';
 	if (!facts.platformConfigured) return 'Needs SpinWatch connected to TrueNAS (Settings › TrueNAS).';
-	if (!facts.key.configured) return 'Needs a TrueNAS API key with the SYSTEM_CRON_WRITE role, entered above.';
+	if (!facts.key.configured) return `Needs a TrueNAS API key with the ${remedyWriteRole(nas)} role, entered above.`;
 	if (facts.key.paused_for !== undefined) return pausedMessage(facts.key.paused_for);
 	return null;
 }
