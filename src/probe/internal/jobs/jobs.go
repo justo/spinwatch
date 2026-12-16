@@ -11,11 +11,12 @@ import (
 	"time"
 )
 
-// Methods are the jobs worth keeping, each naming its task kind. A scheduled
-// scrub arrives as pool.scrub.scrub: cron calls pool.scrub.run, which is not a
-// job and starts this one internally.
+// Methods are the jobs worth keeping, each naming its task kind. Cron calls
+// pool.scrub.run, which is not a job: up to 25.10 it starts pool.scrub.scrub,
+// and from 27 zpool.scrub.run, which the UI's manual scrub does not use.
 var Methods = map[string]string{
 	"pool.scrub.scrub":      "scrub",
+	"zpool.scrub.run":       "scrub",
 	"pool.snapshottask.run": "snapshot",
 	"replication.run":       "replication",
 	"cloudsync.sync":        "cloudsync",
@@ -152,8 +153,13 @@ func target(job *Job, args []json.RawMessage) {
 	}
 	if job.Kind == "scrub" {
 		var pool string
+		var run struct {
+			PoolName string `json:"pool_name"`
+		}
 		if json.Unmarshal(args[0], &pool) == nil {
 			job.Pool = pool
+		} else if json.Unmarshal(args[0], &run) == nil {
+			job.Pool = run.PoolName
 		}
 		return
 	}

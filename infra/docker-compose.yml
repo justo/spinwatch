@@ -10,8 +10,8 @@ services:
       - SYS_RAWIO
       - SYS_PTRACE
     security_opt:
-      - apparmor:unconfined
-      - no-new-privileges:true
+      - apparmor=unconfined
+      - no-new-privileges=true
     pid: host
     # Process attribution needs host-relative cgroup paths (#176).
     cgroup: host
@@ -42,7 +42,7 @@ services:
     cap_drop:
       - ALL
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     ports:
       - target: 3000
         published: "${SPINWATCH_PORT:-7070}"

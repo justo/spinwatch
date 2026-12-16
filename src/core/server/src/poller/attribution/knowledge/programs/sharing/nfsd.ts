@@ -39,7 +39,7 @@ export const nfsd: Program = {
 		{
 			id: 'kernel-thread',
 			process: 'nfsd',
-			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.5', 'TS-27.0.0-RC.1'],
+			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.5', 'TS-27.0.0-RC.1', 'TS-27.0.0'],
 			source: [
 				'https://github.com/truenas/linux/blob/TS-25.04.2.6/fs/nfsd/nfssvc.c#L122',
 				'https://github.com/truenas/linux/blob/TS-25.04.2.6/net/sunrpc/svc.c#L494',
@@ -47,9 +47,9 @@ export const nfsd: Program = {
 				'https://github.com/truenas/linux/blob/TS-25.10.5/fs/nfsd/nfssvc.c#L122',
 				'https://github.com/truenas/linux/blob/TS-25.10.5/net/sunrpc/svc.c#L494',
 				'https://github.com/truenas/linux/blob/TS-25.10.5/net/sunrpc/svc.c#L813',
-				'https://github.com/truenas/linux/blob/TS-27.0.0-RC.1/fs/nfsd/nfssvc.c#L112',
-				'https://github.com/truenas/linux/blob/TS-27.0.0-RC.1/net/sunrpc/svc.c#L549',
-				'https://github.com/truenas/linux/blob/TS-27.0.0-RC.1/net/sunrpc/svc.c#L885',
+				'https://github.com/truenas/linux/blob/TS-27.0.0/fs/nfsd/nfssvc.c#L112',
+				'https://github.com/truenas/linux/blob/TS-27.0.0/net/sunrpc/svc.c#L549',
+				'https://github.com/truenas/linux/blob/TS-27.0.0/net/sunrpc/svc.c#L885',
 			],
 		},
 	],

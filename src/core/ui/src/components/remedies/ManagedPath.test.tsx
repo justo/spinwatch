@@ -117,6 +117,22 @@ describe('the write key', () => {
 		expect(HTMLDialogElement.prototype.close).toHaveBeenCalled();
 	});
 
+	test('on TrueNAS 27, "How?" asks for a Full Admin user, since a System Cron Write privilege is refused there', async () => {
+		const remedy = remedyFixture({ managed: { ...KEYED, key: { configured: false }, available: false } });
+		render(<ManagedPath remedy={{ ...remedy, version: { ...remedy.version, nas: '27.0.0' } }} onChanged={vi.fn()} />);
+		await userEvent.click(screen.getByRole('button', { name: 'How?' }));
+		await inDialog('Done');
+		const dialog = document.querySelector('dialog') as HTMLElement;
+		expect(dialog).toHaveTextContent('Create a Full Admin key');
+		expect(dialog).toHaveTextContent('Turn off SMB Access');
+		expect(dialog).toHaveTextContent('My API Keys');
+		expect(document.body).not.toHaveTextContent('SYSTEM_CRON_WRITE');
+		expect(dialog).toHaveTextContent('TrueNAS Access with the role Full Admin');
+		expect(dialog).not.toHaveTextContent('Privileges');
+		expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
+		expect(screen.getByLabelText('API key (Full Admin)')).toBeInTheDocument();
+	});
+
 	test('saving says what the probe said when the key is refused', async () => {
 		vi.spyOn(api, 'saveRemedyWriteKey').mockRejectedValue(new Error('the key’s user lacks SYSTEM_CRON_WRITE'));
 		const { onChanged } = show({ key: { configured: false }, available: false });

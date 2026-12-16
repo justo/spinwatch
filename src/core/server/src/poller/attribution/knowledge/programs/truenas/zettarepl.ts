@@ -17,7 +17,7 @@ export const zettarepl: Program = {
 		'keeping drives awake.',
 	sources: [
 		'https://github.com/truenas/middleware/blob/TS-25.10.7/src/middlewared/middlewared/plugins/zettarepl.py#L152-L154',
-		'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/plugins/zettarepl.py#L151-L154',
+		'https://github.com/truenas/middleware/blob/TS-27.0.0/src/middlewared/middlewared/plugins/zettarepl.py#L152-L155',
 	],
 	signatures: [
 		{
@@ -32,9 +32,9 @@ export const zettarepl: Program = {
 		{
 			id: 'worker-name-27',
 			process: 'mw-zettarepl',
-			verifiedIn: ['TS-27.0.0-RC.1'],
+			verifiedIn: ['TS-27.0.0-RC.1', 'TS-27.0.0'],
 			source: [
-				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/plugins/zettarepl.py#L151-L152',
+				'https://github.com/truenas/middleware/blob/TS-27.0.0/src/middlewared/middlewared/plugins/zettarepl.py#L152-L153',
 			],
 		},
 	],

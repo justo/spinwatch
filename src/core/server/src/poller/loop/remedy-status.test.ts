@@ -241,7 +241,7 @@ describe('RemedyStatusSync', () => {
 		const db = openMemoryDb();
 		const sync = new RemedyStatusSync(
 			db,
-			fakeProbe(() => ({ version: '27.0', init_scripts: null, cron_jobs: null })).probe,
+			fakeProbe(() => ({ version: '25.04.2.6', init_scripts: null, cron_jobs: null })).probe,
 			log,
 		);
 		await sync.tick(info(false), NOW, false, MAX_GAP);

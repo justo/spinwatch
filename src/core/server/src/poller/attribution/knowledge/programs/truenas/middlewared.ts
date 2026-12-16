@@ -42,7 +42,7 @@ export const middlewared: Program = {
 		'intervals are the settings worth looking at.',
 	sources: [
 		// set_name / set_cmdline — how the rename and the argv rewrite work.
-		'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/utils/prctl.py',
+		'https://github.com/truenas/middleware/blob/TS-27.0.0/src/middlewared/middlewared/utils/prctl.py',
 		// The shipped systemd unit — the cgroup anchor used below.
 		'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/debian/middlewared.service',
 	],
@@ -86,10 +86,8 @@ export const middlewared: Program = {
 			id: 'renamed-bare-argv',
 			process: 'middlewared',
 			commandLine: /^middlewared$/,
-			verifiedIn: ['TS-26.0.0-BETA.2', 'TS-27.0.0-RC.1'],
-			source: [
-				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/main.py#L2002-L2003',
-			],
+			verifiedIn: ['TS-26.0.0-BETA.2', 'TS-27.0.0-RC.1', 'TS-27.0.0'],
+			source: ['https://github.com/truenas/middleware/blob/TS-27.0.0/src/middlewared/middlewared/main.py#L2003-L2004'],
 		},
 		// 25.x only: without the rename the comm is just the interpreter, which
 		// the generic-name enricher would turn into "middlewared" by guesswork.
@@ -109,11 +107,11 @@ export const middlewared: Program = {
 			id: 'cgroup-anchor',
 			cgroupPath: '/system.slice/middlewared.service',
 			process: ['asyncio_loop', 'middlewared', 'python', 'python3'],
-			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.5', 'TS-26.0.0-BETA.2', 'TS-27.0.0-RC.1'],
+			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.5', 'TS-26.0.0-BETA.2', 'TS-27.0.0-RC.1', 'TS-27.0.0'],
 			source: [
 				'https://github.com/truenas/middleware/blob/TS-25.04.2.6/src/middlewared/debian/middlewared.service',
 				'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/debian/middlewared.service',
-				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/debian/middlewared.service',
+				'https://github.com/truenas/middleware/blob/TS-27.0.0/src/middlewared/debian/middlewared.service',
 			],
 		},
 	],
@@ -126,7 +124,7 @@ export const middlewared: Program = {
 			{ process: 'asyncio_loop', parentProcess: 'middlewared' },
 			{ process: 'python3', commandLine: '/usr/bin/python3 /usr/local/bin/middlewared' },
 			// 27 shape — comm and argv both the bare word after set_cmdline,
-			// as observed live on 27.0.0-RC.1.
+			// as observed live on 27.0.0-RC.1 and 27.0.0.
 			{ process: 'middlewared', commandLine: 'middlewared' },
 			{ process: 'middlewared', rawProcess: 'middlewared', commandLine: 'middlewared' },
 			// Unit-anchored (#176). The first is the worker shape that neither

@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import { type ManagedPreview, type RemedyActionResult, type RemedyView, remedyTag } from '@spinwatch/shared';
+import {
+	type ManagedPreview,
+	type RemedyActionResult,
+	type RemedyView,
+	remedyTag,
+	remedyWriteRole,
+} from '@spinwatch/shared';
 import { api } from '../../api';
 import { Modal } from '../ui/Modal';
 import { DeleteWriteKey, PausedNote, ROOT_WARNING } from './WriteKeyControls';
@@ -9,11 +15,31 @@ import { CheckIcon, WarningIcon } from '../ui/StatusIcons';
 // The managed path (#430): SpinWatch makes the TrueNAS entries itself, after the
 // operator has seen them exactly and confirmed.
 
+function KeyStepsFullAdmin() {
+	return (
+		<>
+			<p>TrueNAS 27 requires Full Admin for a new write key. Use a separate account for this fix.</p>
+			<ol className="sw-remedy__how-steps">
+				<li>
+					In <strong>Credentials → Users → Add</strong>, create a user such as <code>spinwatch-cron</code>. Turn off{' '}
+					<strong>SMB Access</strong>, tick <strong>Disable Password</strong> and turn on{' '}
+					<strong>TrueNAS Access</strong> with the role <strong>Full Admin</strong>.
+				</li>
+				<li>
+					In the profile menu, open <strong>My API Keys → Add</strong>. Select that user under <strong>Username</strong>
+					. Copy the key when TrueNAS shows it and paste it here with the username.
+				</li>
+			</ol>
+		</>
+	);
+}
+
 // Under the actions, whatever the fix's state. The steps for a key are offered
 // only while one could be entered.
 function Warnings({ remedy, howTo }: { remedy: RemedyView; howTo: boolean }) {
 	const [open, setOpen] = useState(false);
 	const close = () => setOpen(false);
+	const fullAdmin = remedyWriteRole(remedy.version.nas) === 'Full Admin';
 	return (
 		<>
 			<ul className="sw-remedy__list sw-remedy__warnings" data-section="warnings">
@@ -46,29 +72,36 @@ function Warnings({ remedy, howTo }: { remedy: RemedyView; howTo: boolean }) {
 			</ul>
 			<Modal
 				open={open}
-				title="Create a SYSTEM_CRON_WRITE key"
+				title={fullAdmin ? 'Create a Full Admin key' : 'Create a SYSTEM_CRON_WRITE key'}
 				confirmLabel="Done"
 				hideCancel
 				onConfirm={close}
 				onCancel={close}
 			>
-				<p>A key carries its user's roles, so give it a user of its own:</p>
-				<ol className="sw-remedy__how-steps">
-					<li>
-						<strong>Credentials → Users → Add</strong>: name it, e.g. <code>spinwatch-cron</code>, and tick{' '}
-						<strong>Disable Password</strong>. Leave the access toggles off and the group as <strong>New group</strong>.
-					</li>
-					<li>
-						<strong>Credentials → Privileges → Add</strong> (on 25.10,{' '}
-						<strong>Credentials → Groups → Privileges</strong>
-						): choose that group under <strong>Local Groups</strong>, add the role <strong>System Cron Write</strong>,
-						and leave <strong>Web Shell Access</strong> off.
-					</li>
-					<li>
-						Back in <strong>Credentials → Users</strong>, select that user → <strong>Add API Key</strong>. Copy the key,
-						which TrueNAS shows once, and paste it here with that username.
-					</li>
-				</ol>
+				{fullAdmin ? (
+					<KeyStepsFullAdmin />
+				) : (
+					<>
+						<p>A key carries its user's roles, so give it a user of its own:</p>
+						<ol className="sw-remedy__how-steps">
+							<li>
+								<strong>Credentials → Users → Add</strong>: name it, e.g. <code>spinwatch-cron</code>, and tick{' '}
+								<strong>Disable Password</strong>. Leave the access toggles off and the group as{' '}
+								<strong>New group</strong>.
+							</li>
+							<li>
+								<strong>Credentials → Privileges → Add</strong> (on 25.10,{' '}
+								<strong>Credentials → Groups → Privileges</strong>
+								): choose that group under <strong>Local Groups</strong>, add the role{' '}
+								<strong>System Cron Write</strong>, and leave <strong>Web Shell Access</strong> off.
+							</li>
+							<li>
+								Back in <strong>Credentials → Users</strong>, select that user → <strong>Add API Key</strong>. Copy the
+								key, which TrueNAS shows once, and paste it here with that username.
+							</li>
+						</ol>
+					</>
+				)}
 			</Modal>
 		</>
 	);
@@ -127,7 +160,7 @@ function WriteKey({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => 
 						/>
 					</label>
 					<label>
-						<span>API key (SYSTEM_CRON_WRITE)</span>
+						<span>API key ({remedyWriteRole(remedy.version.nas)})</span>
 						<input
 							className="sw-input sw-platform-input"
 							type="password"

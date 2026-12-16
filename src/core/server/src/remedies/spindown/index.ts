@@ -22,8 +22,13 @@ export const spindown: Remedy = {
 	id: 'truenas-spindown',
 	title: 'Disable TrueNAS drivetemp polling',
 	summary:
-		'TrueNAS 25.10 reads every drive’s temperature every 5 minutes, and some disk models will not spin down because of it. This stops those reads, and the SMART alert checks that do the same.',
-	targets: [{ release: '25.10', verifiedIn: 'TS-25.10.7' }],
+		'TrueNAS 25.10 and 27 read every drive’s temperature every 5 minutes, and some disk models will not spin down because of it. This stops those reads, and the SMART alert checks that do the same.',
+	// 27.0.0 still loads drivetemp, polls without a standby check and runs smartctl -x every
+	// 90 min; NAS-142826 in its notes fixes drivetemp's SCSI error handling, not the reads.
+	targets: [
+		{ release: '25.10', verifiedIn: 'TS-25.10.7' },
+		{ release: '27.0', verifiedIn: 'TS-27.0.0' },
+	],
 	changes: [
 		'Unloads the drivetemp driver at boot and hourly.',
 		'Pauses SMART alert checks, except Sunday 02:00–03:59.',

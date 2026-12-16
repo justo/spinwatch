@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { releaseOf, versionGate } from './version';
+import { releaseOf, remedyWriteRole } from '@spinwatch/shared';
+import { firstTarget, verifiedOn, versionGate } from './version';
 
 describe('releaseOf', () => {
 	const cases: [string | null | undefined, string | null][] = [
@@ -31,9 +32,11 @@ describe('versionGate', () => {
 	test('a 25.10 point release is targeted', () => {
 		for (const v of ['25.10.0', '25.10.7', 'TrueNAS-SCALE-25.10.1']) expect(versionGate(targets, v)).toBe('targeted');
 	});
-	test('another release is untargeted', () => {
-		for (const v of ['25.04.2', '26.0.0-BETA.3', '24.10.2', '27.0.0'])
-			expect(versionGate(targets, v)).toBe('untargeted');
+	test('a later release is targeted, so a TrueNAS upgrade does not switch it off', () => {
+		for (const v of ['26.0.0-BETA.3', '27.0.0', '27.1.0', '28.0.0']) expect(versionGate(targets, v)).toBe('targeted');
+	});
+	test('an earlier release is untargeted', () => {
+		for (const v of ['25.04.2', '24.10.2', '25.4.2']) expect(versionGate(targets, v)).toBe('untargeted');
 	});
 	test('no readable version is unknown, never a guess', () => {
 		for (const v of [null, '', 'garbage']) expect(versionGate(targets, v)).toBe('unknown');
@@ -42,5 +45,33 @@ describe('versionGate', () => {
 		const two = [...targets, { release: '26.0', verifiedIn: 'TS-26.0.0' }];
 		expect(versionGate(two, '26.0.1')).toBe('targeted');
 		expect(versionGate(two, '25.04.1')).toBe('untargeted');
+	});
+	test('the earliest target is the floor, in any order', () => {
+		const two = [
+			{ release: '27.0', verifiedIn: 'TS-27.0.0' },
+			{ release: '25.10', verifiedIn: 'TS-25.10.7' },
+		];
+		expect(firstTarget(two)).toBe('25.10');
+		expect(versionGate(two, '25.10.1')).toBe('targeted');
+		expect(versionGate([], '25.10.1')).toBe('untargeted');
+	});
+});
+
+describe('verifiedOn', () => {
+	const two = [
+		{ release: '25.10', verifiedIn: 'TS-25.10.7' },
+		{ release: '27.0', verifiedIn: 'TS-27.0.0' },
+	];
+	test('only the named trains are verified', () => {
+		for (const v of ['25.10.7', '27.0.0', 'TS-27.0.1']) expect(verifiedOn(two, v)).toBe(true);
+		for (const v of ['27.1.0', '28.0.0', '25.04.2', null]) expect(verifiedOn(two, v)).toBe(false);
+	});
+});
+
+describe('remedyWriteRole', () => {
+	test('27 and later grant SYSTEM_CRON_WRITE only through Full Admin', () => {
+		for (const v of ['27.0.0', 'TS-27.0.1', '28.0.0']) expect(remedyWriteRole(v)).toBe('Full Admin');
+		for (const v of ['25.10.7', '25.04.2.6', '26.0.0-BETA.3', null, 'garbage'])
+			expect(remedyWriteRole(v)).toBe('SYSTEM_CRON_WRITE');
 	});
 });

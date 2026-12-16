@@ -16,6 +16,10 @@ labels the daemon a container (#280).
 | `middlewared-service.txt` | middleware, the control case that was always right |
 | `libvirt-lxc-container.txt` | a `container.*` (libvirt-LXC) container's init, TrueNAS 27.0.0-RC.1 |
 
+On 27.0.0 (2026-12-10, #488) all five read the same: the three services under
+`/system.slice/<unit>.service`, a container at `/docker/<id>`, and a libvirt-LXC init at
+`/machine.slice/machine-lxc\x2d<pid>\x2d<uuid>.scope/libvirt`.
+
 `libvirt-lxc-container.txt` is derived: the capture's controller pid and the
 container UUID were replaced with fictional values of the same length. The
 `libvirt_lxc` controller on the host shares that cgroup.

@@ -17,6 +17,7 @@ absent field is what these pin, never a value.
 | `replication-query.json` | `replication.query` | an automatic replication carries `schedule: null` and fires with `periodic_snapshot_tasks[].schedule` (#236) |
 | `cronjob-query.json` | `cronjob.query` | the literal `command` and the cron `schedule` (#236) |
 | `core-get-jobs.json` | `core.get_jobs [["method","in",[...]]]` | a scheduled scrub is a `pool.scrub.scrub` job with `credentials: null` (cron's `pool.scrub.run` is not a job); a cron job's scheduled run is `cronjob.run [id, true]`, also `null`; a REST login's run carries `LOGIN_PASSWORD` and the username; a shell `midclt` job reads `null` here once its session closed, though the live event named `UNIX_SOCKET` root (#237) |
+| `core-get-jobs-27.json` | `core.get_jobs` over JSON-RPC as a full admin, 27.0.0, 2026-12-10 | cron's `pool.scrub.run` now starts `zpool.scrub.run`, arguments `[{"pool_name": ..., "threshold": ...}]`, `credentials: null` live too; one that is not yet due still runs as a job that finishes at once. The UI's manual scrub is `pool.scrub [<id>, "START"]`, which starts `pool.scrub.scrub [<name>, "START"]` |
 | `disk-query-pools.json` | `disk.query [] {"extra": {"pools": true}}` | `devname` is a bare kernel name; `pool` is set only with the extra; non-members (free disks, a phantom `fd0`) are in the result; the boot pool member carries a pool and no `zfs_guid` |
 | `disk-query-pools-nvme.json` | the same call, 25.10.7, 2026-11-25, with the qemu NVMe and SD disks the `zpool/` README's `status-nvme-*` row describes (#277) | an NVMe row's `devname` is the **namespace** (`nvme0n1`), never the controller, so it is the key `ParentDevice` joins a vdev to; `bus` is `UNKNOWN` and `subsystem` `nvme`. The kernel's `nY` is not the namespace id: `lunid` puts `nvme1n1` at nsid 2 and `nvme1n2` at nsid 1. `mmcblk0` is listed with no pool (it was pooled after this call). `pool2` had failed to import on that instance, and its members, like the free disks, carry a `zfs_guid` and no `pool` |
 | `disk-query-hddstandby.json` | the same call, after `disk.update <sdi> {"hddstandby": "30"}` | a set HDD Standby is the **string** `"30"`, never a number — a number would fail the whole decode and with it discovery; the default is `"ALWAYS ON"` (#291) |
@@ -55,7 +56,7 @@ Captured 2026-11-07 on both VM rigs, 25.10.7 and 27.0.0-RC.1, over
 | `api-key-query-{25.10,27}.json` | `api_key.query` | the probe's key with `expires_at: null` beside one created with an expiry 30 days out, `{"$date": ms}`; 27 adds the SCRAM fields, every secret masked as `********` (#279) |
 | `dataset-attachments-internal-{25.10,27}.json` | `pool.dataset.attachments` on `.system`, `ix-apps`, an `ix-apps` child and (25.10, Incus configured) `.ix-virt` | each is `-32602` with reason `[ENOENT] … does not exist`: middleware hides them, so the sweep must not ask. Steps as in the remedy captures, trace cut to its `class` (#279) |
 | `dataset-attachments-ix-applications-{25.10,27}.json` | `pool.dataset.attachments` on `pool1/ix-applications`, its child `releases`, and `pool1/foobar` | captured 2026-11-17: a pre-25.04 apps leftover, recreated with `zfs create` and destroyed after, is `[ENOENT]` like `ix-apps` (middleware matches the name); `pool1/foobar` answers, so the key could ask (#279) |
-| `system-info-{25.10,27}.json` | `system.info` | `version` is the bare release, `25.10.7` / `27.0.0-RC.1` (#439) |
+| `system-info-{25.10,27}.json` | `system.info` | `version` is the bare release, `25.10.7` / `27.0.0` (#439); the 27 file is from 27.0.0, see below |
 | `system-host-id-{25.10,27}.json` | `system.host_id` | a bare 64-character hex string, readable by `READONLY_ADMIN` (#439) |
 | `{rsynctask,cloudsync}-query-{25.10,27}.json` | `rsynctask.query`, `cloudsync.query` | the description field is `desc` for rsync and `description` for cloud sync, beside `path`, `enabled` and a plain cron `schedule`; 27 adds `dataset` and `relative_path`; credentials come back expanded with every secret `********` (#323) |
 | `cloud-backup-query-{25.10,27}.json` | `cloud_backup.query` | captured 2026-11-17 against an `rclone serve s3` stand-in on the guest, mid-run: the description field is `description`, beside `path`, `enabled` and a plain cron `schedule`; 27 adds `dataset` and `relative_path` as for cloud sync; the running `job` comes back embedded; every credential and repository secret is `********` (#323) |
@@ -81,3 +82,17 @@ Only the files where 25.04 differs from 25.10 are kept, so future code that read
 Everything else matched 25.10 and was not kept. That covers `system.info`, `system.host_id`,
 `docker.config` with no pool, attachments on `.system`/`ix-apps`, and the remedy steps as
 root, `READONLY_ADMIN` and `SYSTEM_CRON_WRITE`, including deleting a missing id (`true`, as on 25.10).
+
+## 27.0.0 (#488)
+
+Captured 2026-12-10 on the 27.0.0 rig by the same steps as the 27.0.0-RC.1 files. Every shape
+matched RC.1, so only `system-info-27.json` was replaced, since its `version` now reads `27.0.0`
+(`27.0.0-RC.1` on the RC). The other RC.1 files stay. That covers `api_key.query`,
+`system.host_id`, `docker.config` with and without a pool, the attachment errors, the three
+path-task queries with the same secrets masked, and the remedy steps as root and as
+`READONLY_ADMIN`.
+
+The `SYSTEM_CRON_WRITE` steps could not be repeated. On 27.0.0 `privilege.create` takes only
+the built-in group roles, such as `READONLY_ADMIN` or `FULL_ADMIN`. A `SYSTEM_CRON_WRITE`
+privilege fails with `[EINVAL] privilege_create.roles.0: Using custom privilege sets is
+deprecated and will be removed in TrueNAS 28.`

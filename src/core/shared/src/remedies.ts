@@ -1,5 +1,13 @@
 // System changes (#425): remedies SpinWatch can guide or apply, each with the evidence it has seen.
 
+import { releaseOf } from './truenasVersion';
+
+// TrueNAS 27 stopped granting SYSTEM_CRON_WRITE as a standalone privilege (#488).
+export function remedyWriteRole(version: string | null | undefined) {
+	const release = releaseOf(version);
+	return release !== null && release >= '27.00' ? 'Full Admin' : 'SYSTEM_CRON_WRITE';
+}
+
 export type RemedyId = 'truenas-spindown';
 
 export const REMEDY_STATES = [

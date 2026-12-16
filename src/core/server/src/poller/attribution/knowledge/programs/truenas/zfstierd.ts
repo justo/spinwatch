@@ -1,6 +1,6 @@
 // truenas_zfstierd — 27's dataset tiering daemon. Rewrites run in-process (no `zfs`
 // child), so its unit holds one program. Unit, argv and the 15-char comm were observed
-// on 27.0.0-RC.1; the package has no public repo, so only middlewared's side is cited.
+// on 27.0.0-RC.1 and 27.0.0; the package has no public repo, so only middlewared's side is cited.
 
 import type { Program } from '../../types';
 
@@ -18,24 +18,24 @@ export const zfstierd: Program = {
 		'completes, the wakes should stop. Tiering is a licensed feature and is off unless it ' +
 		'was turned on.',
 	sources: [
-		'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/plugins/service_/services/truenas_zfstierd.py#L7',
-		'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/plugins/zfs/tier.py#L406',
+		'https://github.com/truenas/middleware/blob/TS-27.0.0/src/middlewared/middlewared/plugins/service_/services/truenas_zfstierd.py#L7',
+		'https://github.com/truenas/middleware/blob/TS-27.0.0/src/middlewared/middlewared/plugins/zfs/tier.py#L387',
 	],
 	signatures: [
 		{
 			id: 'cgroup-anchor',
 			cgroupPath: '/system.slice/truenas_zfstierd.service',
 			process: ['truenas_zfstier', 'python3'],
-			verifiedIn: ['TS-27.0.0-RC.1'],
+			verifiedIn: ['TS-27.0.0-RC.1', 'TS-27.0.0'],
 			source: [
-				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/plugins/service_/services/truenas_zfstierd.py#L7',
+				'https://github.com/truenas/middleware/blob/TS-27.0.0/src/middlewared/middlewared/plugins/service_/services/truenas_zfstierd.py#L7',
 			],
 		},
 		{
 			id: 'interpreter-argv',
 			process: 'truenas_zfstier',
 			commandLine: /\/truenas_zfstierd\b/,
-			verifiedIn: ['TS-27.0.0-RC.1'],
+			verifiedIn: ['TS-27.0.0-RC.1', 'TS-27.0.0'],
 		},
 	],
 	fixtures: {

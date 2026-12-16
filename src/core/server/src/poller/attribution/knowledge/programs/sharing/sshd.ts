@@ -13,19 +13,19 @@ export const sshd: Program = {
 			// 25.x only for pool access: OpenSSH 10 on 27 leaves just the listener as sshd.
 			id: 'comm',
 			process: 'sshd',
-			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.7', 'TS-27.0.0-RC.1'],
+			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.7', 'TS-27.0.0-RC.1', 'TS-27.0.0'],
 			source: [
 				'https://github.com/truenas/middleware/blob/TS-25.04.2.6/src/middlewared/middlewared/plugins/service_/services/ssh.py#L10',
 				'https://github.com/truenas/middleware/blob/TS-25.10.7/src/middlewared/middlewared/plugins/service_/services/ssh.py#L10',
-				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/plugins/service_/services/ssh.py#L10',
+				'https://github.com/truenas/middleware/blob/TS-27.0.0/src/middlewared/middlewared/plugins/service_/services/ssh.py#L10',
 				'https://github.com/truenas/middleware/blob/TS-25.10.7/src/middlewared/middlewared/etc_files/local/ssh/sshd_config.mako#L45',
 			],
 		},
 		{
-			// Logins and internal-sftp transfers, observed on the 27.0.0-RC.1 rig.
+			// Logins and internal-sftp transfers, observed on the 27.0.0-RC.1 rig; logins on 27.0.0.
 			id: 'session',
 			process: 'sshd-session',
-			verifiedIn: ['TS-27.0.0-RC.1'],
+			verifiedIn: ['TS-27.0.0-RC.1', 'TS-27.0.0'],
 		},
 	],
 	fixtures: {

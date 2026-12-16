@@ -1,0 +1,134 @@
+[
+  {
+    "id": 89,
+    "message_ids": [],
+    "method": "zpool.scrub.run",
+    "arguments": [
+      {
+        "pool_name": "pool1",
+        "threshold": 0
+      }
+    ],
+    "transient": false,
+    "description": null,
+    "abortable": false,
+    "logs_path": null,
+    "logs_excerpt": null,
+    "progress": {
+      "percent": 78,
+      "description": "Scrub in progress",
+      "extra": null
+    },
+    "result": null,
+    "result_encoding_error": null,
+    "error": null,
+    "exception": null,
+    "exc_info": null,
+    "state": "RUNNING",
+    "time_started": {
+      "$date": 1796925621000
+    },
+    "time_finished": null,
+    "credentials": null
+  },
+  {
+    "id": 104,
+    "message_ids": [],
+    "method": "zpool.scrub.run",
+    "arguments": [
+      {
+        "pool_name": "pool1",
+        "threshold": 35
+      }
+    ],
+    "transient": false,
+    "description": null,
+    "abortable": false,
+    "logs_path": null,
+    "logs_excerpt": null,
+    "progress": {
+      "percent": 100,
+      "description": "",
+      "extra": null
+    },
+    "result": null,
+    "result_encoding_error": null,
+    "error": null,
+    "exception": null,
+    "exc_info": null,
+    "state": "SUCCESS",
+    "time_started": {
+      "$date": 1796925663000
+    },
+    "time_finished": {
+      "$date": 1796925663000
+    },
+    "credentials": null
+  },
+  {
+    "id": 109,
+    "message_ids": [],
+    "method": "pool.scrub.scrub",
+    "arguments": [
+      "pool2",
+      "START"
+    ],
+    "transient": false,
+    "description": "Scrub of pool 'pool2'",
+    "abortable": false,
+    "logs_path": null,
+    "logs_excerpt": null,
+    "progress": {
+      "percent": 100,
+      "description": "Scrub finished",
+      "extra": null
+    },
+    "result": null,
+    "result_encoding_error": null,
+    "error": null,
+    "exception": null,
+    "exc_info": null,
+    "state": "SUCCESS",
+    "time_started": {
+      "$date": 1796925673000
+    },
+    "time_finished": {
+      "$date": 1796925849000
+    },
+    "credentials": null
+  },
+  {
+    "id": 118,
+    "message_ids": [],
+    "method": "zpool.scrub.run",
+    "arguments": [
+      {
+        "pool_name": "boot-pool",
+        "threshold": 7
+      }
+    ],
+    "transient": false,
+    "description": null,
+    "abortable": false,
+    "logs_path": null,
+    "logs_excerpt": null,
+    "progress": {
+      "percent": 100,
+      "description": "",
+      "extra": null
+    },
+    "result": null,
+    "result_encoding_error": null,
+    "error": null,
+    "exception": null,
+    "exc_info": null,
+    "state": "SUCCESS",
+    "time_started": {
+      "$date": 1796925794000
+    },
+    "time_finished": {
+      "$date": 1796925797000
+    },
+    "credentials": null
+  }
+]
