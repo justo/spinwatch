@@ -12,7 +12,7 @@ import {
 import { REMEDIES } from './registry';
 import { managedBlocker } from './policy';
 import type { Evidence, Remedy, RemedyContext } from './types';
-import { versionGate } from './version';
+import { versionGate, verifiedOn } from './version';
 
 export type ViewInputs = {
 	enabled: boolean;
@@ -56,11 +56,11 @@ function versionView(r: Remedy, nas: string | null, gate: VersionGate): RemedyVe
 	const targets = r.targets.map(t => t.release);
 	const verified = r.targets.map(t => t.verifiedIn).join(', ');
 	const note =
-		gate === 'targeted'
-			? null
-			: gate === 'untargeted'
-				? `Verified on TrueNAS ${targets.join(', ')} (${verified}); this NAS runs ${nas}. Check the upstream bug first.`
-				: `Could not read this NAS’s TrueNAS release. Verified on ${targets.join(', ')} (${verified}).`;
+		gate === 'unknown'
+			? `Could not read this NAS’s TrueNAS release. Verified on ${targets.join(', ')} (${verified}).`
+			: gate === 'targeted' && verifiedOn(r.targets, nas)
+				? null
+				: `Verified on TrueNAS ${targets.join(', ')} (${verified}); this NAS runs ${nas}. Check the upstream bug first.`;
 	return { targets, verified_in: verified, nas, gate, note };
 }
 

@@ -125,7 +125,8 @@ default — shows nothing.
 
 ## Managed remedy write keys
 
-A managed remedy needs a separate SYSTEM_CRON_WRITE key. That key is root on the
+A managed remedy needs a separate SYSTEM_CRON_WRITE key (Full Admin on TrueNAS 27,
+which no longer grants that role on its own). That key is root on the
 NAS, so it only ever travels to the address it was entered for:
 
 - **It is lent only to the address it was entered for.** Change the TrueNAS

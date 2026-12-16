@@ -1,7 +1,7 @@
 # Publishing SpinWatch
 
 Work merges into `develop`, which publishes nothing. A **release** is one manual
-run of the [Release workflow](../.github/workflows/release.yml) that promotes
+run of the [Publish release workflow](../.github/workflows/release.yml) that promotes
 whatever is on `develop` to `main` and publishes it.
 
 There are two kinds, and they are the same workflow:
@@ -15,7 +15,7 @@ There are two kinds, and they are the same workflow:
 
 ## Cutting a release
 
-**Actions → Release → Run workflow.** `ref` defaults to `develop`; override it to
+**Actions → Publish release → Run workflow.** `ref` defaults to `develop`; override it to
 release an older commit. Then:
 
 | Job | What it does | If it fails |
@@ -124,9 +124,9 @@ and nothing here needs that — a catalog install pins an exact version.
 
 [`images.yml`](../.github/workflows/images.yml) does the building, but does not
 decide when to publish — it has no push trigger, and `release.yml` calls it. A
-`git push` to `main` therefore publishes nothing; the Release workflow is the
-only path to `latest` and `edge`. You can also dispatch `images.yml` directly to build a
-branch and check the Dockerfiles still work, which publishes nothing.
+`git push` to `main` therefore publishes nothing; the Publish release workflow is the
+only path to `latest` and `edge`. Use **Build images (no push)** to check that the
+Dockerfiles build on a branch.
 
 Releases run one at a time (a `concurrency` group that queues rather than
 cancels — cancelling mid-release could advance `main` with no images behind it).
@@ -185,7 +185,7 @@ Two ordering traps follow, and they compound with a rename:
 
 - Renaming an image in `infra/docker-compose.yml` re-points the app at a name
   that does not exist on GHCR yet.
-- The Release workflow only builds what is a fast-forward of `main`, so the new
+- The Publish release workflow only builds what is a fast-forward of `main`, so the new
   name cannot be published until the rename has landed there.
 
 So sequence a rename as: land it → release → set the new package public. On the
@@ -200,7 +200,7 @@ For a rollback across the eBPF cutover, use the older build's Compose YAML with
 the pre-upgrade database backup. The old capture needs the mounts in that YAML.
 
 The same pair runs a branch build on a test host: dispatch
-[**Deploy dev images**](../.github/workflows/dev-image.yml) with the branch,
+[**Publish dev images**](../.github/workflows/dev-image.yml) with the branch,
 then set `SPINWATCH_PACKAGE_SUFFIX=-dev` and
 `SPINWATCH_TAG=dev`. `dev` moves to every dispatch, whichever branch it built, so
 a redeploy picks up the latest one; set a `sha-<short>` from the run summary

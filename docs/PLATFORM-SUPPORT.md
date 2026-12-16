@@ -4,18 +4,15 @@ The version policy scoping every ticket under #224.
 
 ## The window
 
-**Current stable plus the one before it.** Today 25.10 (target) and 25.04 (N-1);
-27 is the next stable and is designed in ahead of its release. When 27 ships (GA
-scheduled for early December 2026), it becomes the target and 25.10 becomes N-1.
-**25.04 stays supported as N-2** (decided 2026-10-22) for as long as it costs nothing
-real; the drop clause below applies to it first.
+**TrueNAS 27 is the current target.** SpinWatch supports the previous release,
+25.10, and continues to support 25.04 while doing so adds little maintenance
+(#486). If compatibility becomes costly, reconsider 25.04 first.
 
 27 is the release numbered 26 until its RC, so "26.0" in dated docs and the
 `TS-26.0.0-*` tags in `verifiedIn` and citations mean 27. Those tags are real and
 stay. The work to support it, and the RC.1 audit against 25.10.7, live on epic #358.
 
-Where supporting N-1 causes a real complication we drop it — case by case, with
-the complication named on the ticket, not by default.
+Document any proposed change to the support window and its reason on the relevant issue.
 
 In the catalog, the floor is `annotations.min_scale_version: 25.04` in `app.yaml`,
 applied when #44 submits one. No `max_scale_version` — it would lock users out of
@@ -24,7 +21,7 @@ install only, not upgrade or version selection.
 
 ## What differs across the window
 
-| | 25.04 (N-1) | 25.10 (target) | 27 (next) |
+| | 25.04 (N-2) | 25.10 (N-1) | 27 (target) |
 |---|---|---|---|
 | JSON-RPC `/api/current` | ✅ | ✅ | ✅ |
 | Unix socket root auth | ✅ | ✅ | ✅ (refactored, same semantics) |
@@ -32,18 +29,24 @@ install only, not upgrade or version selection.
 | Loopback TCP site `:6000` | ✅ | ✅ | ❌ removed |
 | `virt.*` | ✅ | ✅ | ❌ renamed `container.*` |
 | `zpool.query` / `zpool.scrub` | ❌ | ❌ | ✅ new |
+| Job a scheduled scrub runs as | `pool.scrub.scrub` | `pool.scrub.scrub` | `zpool.scrub.run` |
 | `disk.query` events | ❌ | ❌ | ✅ new |
 | REST `/api/v2.0` | ✅ deprecated | ✅ deprecated | ❌ removed |
 | SCRAM API-key auth | ❌ | ❌ | ✅ new |
 | S.M.A.R.T. service toggle | ✅ | ❌ | ❌ |
 | `drivetemp` loaded at boot | ❌ | ✅ | ✅ |
-| SMART alert source (`alert/source/smart.py`) | ❌ | ✅ | not checked |
+| SMART alert source (`alert/source/smart.py`) | ❌ | ✅ | ✅ |
 | Add User has **TrueNAS Access** (a role) | ❌ — Auxiliary Groups | ✅ | not checked |
 
 Citations are in `docs/2026-08-28-truenas-platform-integration-research.md`.
 The last four rows were read off the 25.04.2.6 rig (#486, and `smartd` running under
 `smartmontools.service` on 2026-11-27). The `drivetemp` and SMART alert rows are why the
-NAS-137887 patch targets 25.10 only: 25.04 has neither behaviour it stops.
+NAS-137887 patch targets 25.10 and 27, not 25.04: 25.04 has neither behaviour it stops.
+On 27.0.0 both are unchanged from 25.10 (read on the rig 2026-12-10): netdata and the
+temperature alert still read every disk every 5 minutes with no standby check, and the
+SMART alert still runs `smartctl -x` without `-n standby` every 90 minutes. NAS-142826,
+listed in the 27.0.0 notes, fixes error handling in drivetemp's SCSI path, not the reads.
+NAS-137887 is still open.
 
 **25.04 was validated on its rig on 2026-11-22 (#486):** first-run setup in a browser to
 a connected dashboard, with a `READONLY_ADMIN` key made through the 25.04 UI, and every per-release middleware,
@@ -61,14 +64,15 @@ Two consequences:
   the table `zfs mount` lists, which is the same on every release in the window.
   A feature that wants dataset *properties* (#77) calls `zfs.resource.query` as
   a capability, absent on 25.04.
-- **Never build on `127.0.0.1:6000`.** Present on both current trains, gone in 27.
+- **Never build on `127.0.0.1:6000`.** Present on 25.04 and 25.10, removed in 27.
   Only the nginx-fronted `wss://` endpoint spans all three and is reachable from a
   catalog app.
 
 ### The API key across an upgrade to 27
 
-A key created on 25.10 keeps working after an in-place upgrade to 27, and nobody has
-to touch anything (#353, validated twice on the rig with 27.0.0-RC.1's manual update file). The
+A key created on 25.10 keeps working after an in-place upgrade to 27. The probe
+reconnected automatically on the 25.10.7 → 25.10.8 → 27.0.0 upgrade (#488)
+and on both 27.0.0-RC.1 trials (#353). The
 27 migration (`alembic/versions/27.0/…convert-api-keys.py`) derives the SCRAM material
 from the stored `$pbkdf2-sha512$500000$…` hash, so the key the probe holds still
 works, with the same id, user, role and `expiry`. After the upgrade both PLAIN and SCRAM authenticate with it,
@@ -86,7 +90,7 @@ already rehashed, so this only reaches someone skipping those releases.
 
 ## Probe for what exists
 
-**Never branch on a release string.** Call the method and treat "method not found"
+**Detect middleware API support by capability.** Call the method and treat "method not found"
 as absence, or read `core.get_methods` once at connect. The recorded capability set
 is what the code branches on, and #230 surfaces it on `/info` and `/diagnostics`.
 

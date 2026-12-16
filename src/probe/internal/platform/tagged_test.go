@@ -61,7 +61,7 @@ func taggedConn(answers map[string]json.RawMessage, errs map[string]error, calls
 }
 
 func TestTaggedEntries_DecodesTheCapturedShapes(t *testing.T) {
-	versions := map[string]string{"25.10": "25.10.7", "27": "27.0.0-RC.1"}
+	versions := map[string]string{"25.10": "25.10.7", "27": "27.0.0"}
 	for _, release := range []string{"25.10", "27"} {
 		t.Run(release, func(t *testing.T) {
 			got, err := supervisorOn(t, taggedConn(readonlyAnswers(t, release), nil, nil)).

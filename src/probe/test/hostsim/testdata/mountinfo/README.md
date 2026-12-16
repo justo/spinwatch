@@ -1,21 +1,25 @@
 # `/proc/1/mountinfo`
 
-Captured from the VM rigs on 2026-10-22 (#234) and 2026-11-17 (#486), as root on the guest, with Docker
-apps enabled so `/mnt/.ix-apps` and its children are present:
+Captured from the VM rigs on 2026-10-22 (#234), 2026-11-17 (#486) and 2026-12-10 (#488), as root on the
+guest, with Docker apps enabled so `/mnt/.ix-apps` and its children are present:
 
 | File | Release | OpenZFS |
 |---|---|---|
 | `25.04.2.6.txt` | TrueNAS 25.04.2.6, 2026-11-17 (#486) | 2.3.0 |
 | `25.10.7.txt` | TrueNAS 25.10.7 | 2.3.9 |
-| `27.0.0-RC.1.txt` | TrueNAS 27.0.0-RC.1 | 2.4.4 |
+| `27.0.0.txt` | TrueNAS 27.0.0, 2026-12-10 (#488) | 2.4.4 |
 | `25.10.7-stacked.txt` | TrueNAS 25.10.7, a second rig from the same image | 2.3.9 |
-| `27.0.0-RC.1-lxc.txt` | TrueNAS 27.0.0-RC.1 with a running libvirt-LXC container on `pool2`, as `truenas_admin`, 2026-11-16 (#374) | 2.4.4 |
+| `27.0.0-lxc.txt` | TrueNAS 27.0.0 with a running libvirt-LXC container on `pool2`, 2026-12-10 (#488) | 2.4.4 |
 
-`27.0.0-RC.1-lxc.txt` pins 27's container layout: `<pool>/.truenas_containers` at
+`27.0.0-lxc.txt` pins 27's container layout: `<pool>/.truenas_containers` at
 `/mnt/.truenas_containers/<pool>`, with `containers/<name>` and `images/<image>`
 children (image names carry colons). While the container runs, its dataset is
 mounted a second time, idmapped, at `/run/truenas_containers/root/<uuid>`, and
 that is the path `zfs mount -j` lists for it.
+
+The `27.0.0` files replace the 27.0.0-RC.1 captures (#234, #374). Both layouts match
+the RC. The one change is the TrueSearch system dataset, `.system/truesearch` on the RC
+and `.system/truesearchd` on 27.0.0.
 
 Each `<release>-zfs-mount-j.json` beside it is `zfs mount -j` from the same guest a
 moment later, with nothing mounted in between. Dataset discovery used to parse

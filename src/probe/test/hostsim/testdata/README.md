@@ -14,12 +14,12 @@ it is visibly a guess, and the code carries an `UNVALIDATED(#N)` marker.
 |---|---|---|
 | `epc/` | `openSeaChest_PowerControl --showEPCSettings` | 3.4.0, live TrueNAS (#270) |
 | `zpool/` | `zpool status -LP -t`, `zpool events -v` | the VM rig (#271) |
-| `mountinfo/` | `/proc/1/mountinfo`, with `zfs mount -j` beside it | the VM rig, 25.10.7 and 27.0.0-RC.1 (#234) |
+| `mountinfo/` | `/proc/1/mountinfo`, with `zfs mount -j` beside it | the VM rig, 25.10.7 and 27.0.0 (#234, #488) |
 | `txgs/` | `/proc/spl/kstat/zfs/<pool>/txgs` | the VM rig |
 | `diskstats/` | `/proc/diskstats` | the VM rig |
 | `cgroup/` | `/proc/<pid>/cgroup` | the VM rig |
 | `nsenter/` | nsenter's two failure diagnostics | the VM rig |
-| `midclt/` | TrueNAS middleware responses | the VM rig; `remedy-*` on the VM rigs, 2026-11-04, 25.10.7 and 27.0.0-RC.1 (#429); the 25.04.2.6 files differing from 25.10 (#486) |
+| `midclt/` | TrueNAS middleware responses | the VM rig; `remedy-*` on the VM rigs, 2026-11-04, 25.10.7 and 27.0.0-RC.1 (#429); the 25.04.2.6 files differing from 25.10 (#486); `system-info-27.json` on 27.0.0 (#488) |
 | `sysfs/` | `/sys/block/<dev>/device/{vendor,model,vpd_pg89}` | the VM rig, 25.10.7 and 27.0.0-RC.1 (#356) |
 | `smartctl/` | `smartctl --json --nocheck=standby --info` (bundled 7.5) | the VM rig, 25.10.7 and 27.0.0-RC.1 (#356) |
 | `sgraw/` | `sg_raw` CHECK POWER MODE via ATA PASS-THROUGH(16), decoded sense fields | live TrueNAS 25.10, HGST and Seagate drives (#407) |

@@ -1,5 +1,5 @@
-name: CI
-run-name: "CI (${{ inputs.ref || github.ref_name }})"
+name: Run checks
+run-name: "Run checks · ${{ inputs.ref || github.ref_name }}"
 
 # Manual only, to save Actions minutes: run it from the Actions tab, and
 # Release calls it as a gate before anything is built. It includes Security, so a

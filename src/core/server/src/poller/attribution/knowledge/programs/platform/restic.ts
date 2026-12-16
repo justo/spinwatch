@@ -33,11 +33,11 @@ export const restic: Program = {
 			id: 'task-run',
 			process: 'restic',
 			commandLine: /--json\s+-r\s/,
-			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.5', 'TS-27.0.0-RC.1'],
+			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.5', 'TS-27.0.0-RC.1', 'TS-27.0.0'],
 			source: [
 				'https://github.com/truenas/middleware/blob/TS-25.04.2.6/src/middlewared/middlewared/plugins/cloud_backup/restic.py#L27',
 				'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/middlewared/plugins/cloud_backup/restic.py#L32',
-				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/plugins/cloud_backup/restic.py#L31',
+				'https://github.com/truenas/middleware/blob/TS-27.0.0/src/middlewared/middlewared/plugins/cloud_backup/restic.py#L31',
 			],
 		},
 		// Repository cache maintenance — same program, not a backup run.
@@ -45,10 +45,10 @@ export const restic: Program = {
 			id: 'cache-cleanup',
 			process: 'restic',
 			commandLine: /\bcache\b.*--cleanup/,
-			verifiedIn: ['TS-25.10.5', 'TS-27.0.0-RC.1'],
+			verifiedIn: ['TS-25.10.5', 'TS-27.0.0-RC.1', 'TS-27.0.0'],
 			source: [
 				'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/middlewared/plugins/cloud_backup/sync.py#L100',
-				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/plugins/cloud_backup/sync.py#L101',
+				'https://github.com/truenas/middleware/blob/TS-27.0.0/src/middlewared/middlewared/plugins/cloud_backup/sync.py#L101',
 			],
 		},
 		{ id: 'any', process: 'restic' },
