@@ -137,22 +137,21 @@ export function ConnectPlatform({
 							</p>
 							<ol>
 								<li>
-									Profile menu → <strong>My API Keys</strong> → <strong>Add</strong>. Paste the key below with your
-									username.
+									Profile menu → <strong>My API Keys</strong> → <strong>Add</strong>. Paste the key below with that
+									account’s username.
 								</li>
 							</ol>
 						</div>
 					) : (
 						<div role="tabpanel" aria-label="Read-only key">
 							<p className="sw-setup-note">
-								SpinWatch can watch your disks but can't change anything. To apply a fix later, you'll add an admin key
-								then.
+								SpinWatch can watch your disks but can’t change anything. To apply a fix later, you’ll add an admin key.
 							</p>
 							<ol>
 								<li>
-									<strong>Credentials → Users → Add</strong>. Name it <code>spinwatch</code>, tick{' '}
-									<strong>Disable Password</strong>, and turn on <strong>TrueNAS Access</strong> with the role{' '}
-									<strong>Readonly Admin</strong>.
+									<strong>Credentials → Users → Add</strong>. Name it <code>spinwatch</code>, untick{' '}
+									<strong>SMB Access</strong>, tick <strong>Disable Password</strong>, and turn on{' '}
+									<strong>TrueNAS Access</strong> with the role <strong>Readonly Admin</strong>.
 								</li>
 								<li>
 									Profile menu → <strong>My API Keys</strong> → <strong>Add</strong>, choose that user under{' '}

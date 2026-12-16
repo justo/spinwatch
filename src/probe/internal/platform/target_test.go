@@ -68,7 +68,7 @@ func TestHostAddrsReadsTheKernelTablesWithoutLoopback(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := HostAddrs(dir)
+	got, err := hostAddrs(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,14 +82,14 @@ func TestHostAddrsWithoutIPv6(t *testing.T) {
 	dir := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(dir, "net"), 0o755)
 	_ = os.WriteFile(filepath.Join(dir, "net", "fib_trie"), []byte(fibTrie), 0o644)
-	got, err := HostAddrs(dir)
+	got, err := hostAddrs(dir)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("got %v, %v", got, err)
 	}
 }
 
 func TestHostAddrsFailsClosedWhenUnreadable(t *testing.T) {
-	if _, err := HostAddrs(t.TempDir()); err == nil {
+	if _, err := hostAddrs(t.TempDir()); err == nil {
 		t.Fatal("no fib_trie read as no error")
 	}
 }
@@ -131,6 +131,14 @@ func TestLocalTarget(t *testing.T) {
 		{uri: "wss://localhost/api/current", err: ErrNotThisNAS},
 		{uri: "wss://127.0.0.1/api/current", err: ErrNotThisNAS},
 		{uri: "wss://unknown.lan/api/current", err: ErrUnreachable},
+		{uri: "wss://both.lan/api/current", keepName: true, err: ErrNotThisNAS},
+		{uri: "ws://mynas.lan/api/current", keepName: true, want: []string{"ws://192.168.1.20/api/current"}},
+		{uri: "wss://[::ffff:192.168.1.20]/api/current", want: []string{"wss://192.168.1.20/api/current"}},
+		{uri: "wss://[::ffff:192.168.1.99]/api/current", err: ErrNotThisNAS},
+		{uri: "wss://[fd00::abcd%25eth0]/api/current", err: ErrNotThisNAS},
+		{uri: "wss://x@192.168.1.99/api/current", err: ErrNotThisNAS},
+		{uri: "wss://0.0.0.0/api/current", err: ErrNotThisNAS},
+		{uri: "wss://[::]/api/current", err: ErrNotThisNAS},
 	}
 	for _, c := range cases {
 		got, err := localTarget(context.Background(), c.uri, c.keepName, lookup, mine)

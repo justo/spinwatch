@@ -125,6 +125,16 @@ describe('the write key', () => {
 		expect(screen.getByRole('button', { name: 'Apply fix' })).toBeEnabled();
 	});
 
+	test('a write key left from before an admin connection key stays visible and deletable', () => {
+		const { container } = show({
+			key: { configured: true, username: 'swremedy', updated_at: 1 },
+			platform_key_writes: true,
+		});
+		expect(screen.getByRole('button', { name: 'Delete key' })).toBeEnabled();
+		expect(container.querySelector('[data-warning="root"]')).not.toBeNull();
+		expect(screen.getByText(/Not needed while the connection key is Full Admin/)).toBeInTheDocument();
+	});
+
 	test('with an admin connection key, an applied fix is removable without a write key', () => {
 		show(
 			{

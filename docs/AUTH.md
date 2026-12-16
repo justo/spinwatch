@@ -117,8 +117,10 @@ later with an empty dashboard.
 resolves the TrueNAS address, keeps only the results that are this NAS's own
 addresses (from the host's network tables through `/proc/1/net`, loopback left
 out, since from the container that is the container), and dials the address it
-checked rather than resolving again. Anything else is refused as `not_this_nas`
-before a key is sent, so changing the address, by mistake or with a stolen
+checked rather than resolving again. With TLS verification turned on
+(`PLATFORM_TLS_SKIP_VERIFY=false`) it dials the name, so the certificate can be
+checked, and only when every address the name gives is this NAS's. Anything else
+is refused as `not_this_nas` before a key is sent, so changing the address, by mistake or with a stolen
 SpinWatch session, cannot send a key to another machine. A name in your own DNS
 works, and keeps working when the NAS's IP changes, as long as it points here.
 The address is still a port on this NAS: another app publishing that port would

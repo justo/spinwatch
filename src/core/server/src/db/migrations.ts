@@ -412,7 +412,7 @@ export const migrations: Migration[] = [
 		},
 	},
 	{
-		// The current address may have changed since entry; legacy keys stay paused (#489).
+		// Unused since #489: the probe dials only this NAS, so the address binds nothing.
 		id: 22,
 		name: 'bind the write key to its address',
 		up(db) {

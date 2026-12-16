@@ -3,7 +3,12 @@ import type { Database } from 'bun:sqlite';
 import type { ProbeClient, ProbePlatformCredential, ProbePlatformVerdict } from '../../poller/probe-client';
 import { getPlatformStatus } from '../../db/queries/platform';
 import { upsertConfig } from '../../db/queries/config';
-import { REMEDY_HOST_ADMIN_KEY, REMEDY_HOST_ID_KEY, REMEDY_HOST_REVISION_KEY } from '../../db/queries/remedyTarget';
+import {
+	REMEDY_HOST_ADMIN_KEY,
+	REMEDY_HOST_ID_KEY,
+	REMEDY_HOST_REVISION_KEY,
+	remedyHostAdminValue,
+} from '../../db/queries/remedyTarget';
 import { errString, log } from '../../log';
 import {
 	savePlatformCredential,
@@ -79,7 +84,7 @@ export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 		const hostId = verdict?.host_id?.trim().toLowerCase();
 		upsertConfig(db, {
 			[REMEDY_HOST_ID_KEY]: hostId && /^[0-9a-f]+$/.test(hostId) ? hostId : '',
-			[REMEDY_HOST_ADMIN_KEY]: verdict?.privilege?.full_admin === true ? '1' : '',
+			[REMEDY_HOST_ADMIN_KEY]: remedyHostAdminValue(credential.revision, verdict?.privilege?.full_admin === true),
 			[REMEDY_HOST_REVISION_KEY]: String(credential.revision),
 		});
 

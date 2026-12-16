@@ -145,6 +145,7 @@ export function PlatformCard({
 				? 'Key saved and installed on the probe.'
 				: `Key saved. The probe has not taken it yet${result.probe_error ? ` (${result.probe_error})` : ''}.`;
 			setNotice({ tone: 'ok', text });
+			setAskHost(false);
 			setSaved(result.privilege);
 			setSavedKey(result.key);
 			setForm(f => ({ ...f, api_key: '' }));

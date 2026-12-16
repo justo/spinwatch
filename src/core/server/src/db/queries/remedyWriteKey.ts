@@ -1,10 +1,8 @@
 import type { Database } from 'bun:sqlite';
 import type { RemedyWriteKeyInfo } from '@spinwatch/shared';
 
-// The Full Admin write key for the managed path (#430), when the connection key is
-// read-only: root-equivalent, stored
-// recoverably because core lends it to the probe per action. `getRemedyWriteKey`
-// is the one reader that sees it, and its only caller is the action sender.
+// The Full Admin write key (#430) for a read-only connection key: root-equivalent, stored
+// recoverably because core lends it per action. `getRemedyWriteKey` is its one reader.
 
 export type RemedyWriteKey = {
 	username: string;

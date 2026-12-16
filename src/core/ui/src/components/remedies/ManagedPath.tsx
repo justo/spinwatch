@@ -16,7 +16,7 @@ function Warnings({ remedy, howTo }: { remedy: RemedyView; howTo: boolean }) {
 	return (
 		<>
 			<ul className="sw-remedy__list sw-remedy__warnings" data-section="warnings">
-				{!remedy.managed.platform_key_writes && (
+				{(!remedy.managed.platform_key_writes || remedy.managed.key.configured) && (
 					<li data-warning="root">
 						{ROOT_WARNING}
 						{howTo && (
@@ -84,6 +84,7 @@ function WriteKey({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => 
 				<div className="sw-remedy__key-row">
 					<span className="sw-remedy__text">
 						A write key for <code>{key.username}</code> is stored.
+						{remedy.managed.platform_key_writes && ' Not needed while the connection key is Full Admin.'}
 					</span>
 					<DeleteWriteKey onDeleted={onChanged} onError={setError} />
 				</div>
@@ -277,7 +278,7 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 				</>
 			) : (
 				<>
-					{!m.platform_key_writes && <WriteKey remedy={remedy} onChanged={onChanged} />}
+					{(!m.platform_key_writes || m.key.configured) && <WriteKey remedy={remedy} onChanged={onChanged} />}
 					<div className="sw-remedy__actions">
 						{applyButton('Apply fix')}
 						{removeButton}

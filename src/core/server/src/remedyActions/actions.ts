@@ -6,7 +6,12 @@ import { upsertConfig } from '../db/queries/config';
 import { getPlatformCredential, type PlatformCredential } from '../db/queries/platformCredential';
 import { ENTRIES_CHANGED_KEY, getRemedyManaged, recordRemedyManaged } from '../db/queries/remedyManaged';
 import { getRemedyWriteKey, saveRemedyWriteKey } from '../db/queries/remedyWriteKey';
-import { REMEDY_HOST_ADMIN_KEY, REMEDY_HOST_ID_KEY, REMEDY_HOST_REVISION_KEY } from '../db/queries/remedyTarget';
+import {
+	REMEDY_HOST_ADMIN_KEY,
+	REMEDY_HOST_ID_KEY,
+	REMEDY_HOST_REVISION_KEY,
+	remedyHostAdminValue,
+} from '../db/queries/remedyTarget';
 import { errString, log } from '../log';
 import type { ProbeClient, ProbeRemedyCredential } from '../poller/probe-client';
 import { managedFacts, TRUENAS_VERSION_KEY } from '../remedies/context';
@@ -62,7 +67,7 @@ async function readTarget(db: Database, probe: RemedyProbe) {
 	const fullAdmin = identity.privilege?.full_admin === true;
 	upsertConfig(db, {
 		[REMEDY_HOST_ID_KEY]: hostId,
-		[REMEDY_HOST_ADMIN_KEY]: fullAdmin ? '1' : '',
+		[REMEDY_HOST_ADMIN_KEY]: remedyHostAdminValue(platform.revision, fullAdmin),
 		[REMEDY_HOST_REVISION_KEY]: String(platform.revision),
 	});
 	return {

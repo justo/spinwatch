@@ -108,15 +108,19 @@ func (c Config) URI() string {
 	if raw == "" {
 		return ""
 	}
-	if !strings.Contains(raw, "://") {
+	bare := !strings.Contains(raw, "://")
+	if bare {
 		raw = "wss://" + raw
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Host == "" {
 		return ""
 	}
+	// A web UI address (pasted from the browser, path and all) means its API.
+	webUI := true
 	switch parsed.Scheme {
 	case "ws", "wss":
+		webUI = bare
 	case "http":
 		parsed.Scheme = "ws"
 	case "https":
@@ -124,8 +128,8 @@ func (c Config) URI() string {
 	default:
 		return ""
 	}
-	if parsed.Path == "" || parsed.Path == "/" {
-		parsed.Path = "/api/current"
+	if webUI || parsed.Path == "" || parsed.Path == "/" {
+		parsed.Path, parsed.RawPath, parsed.RawQuery, parsed.Fragment = "/api/current", "", "", ""
 	}
 	return parsed.String()
 }

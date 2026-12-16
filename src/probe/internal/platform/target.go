@@ -22,7 +22,7 @@ type TargetFunc func(ctx context.Context, uri string, keepName bool) ([]string, 
 // in src/probe/AGENTS.md.
 func LocalTarget(ctx context.Context, uri string, keepName bool) ([]string, error) {
 	return localTarget(ctx, uri, keepName, net.DefaultResolver.LookupNetIP, func() ([]netip.Addr, error) {
-		return HostAddrs(hostProc)
+		return hostAddrs(hostProc)
 	})
 }
 
@@ -53,13 +53,12 @@ func localTarget(ctx context.Context, uri string, keepName bool, lookup lookupFu
 	// Every one of this NAS's addresses the name gives, in order: on 27 the default
 	// name gives the bridge's IPv4 and IPv6, and the UI may listen on only one.
 	var out []string
+	foreign := false
 	for _, ip := range resolved {
 		ip = ip.Unmap()
 		if ip.IsLoopback() || !containsAddr(mine, ip) {
+			foreign = true
 			continue
-		}
-		if keepName {
-			return []string{uri}, nil
 		}
 		// Dial the address just checked, so a DNS answer cannot change in between.
 		v := *u
@@ -70,7 +69,12 @@ func localTarget(ctx context.Context, uri string, keepName bool, lookup lookupFu
 		}
 		out = append(out, v.String())
 	}
-	if len(out) == 0 {
+	// A certificate check needs the name, and the dial then resolves it again: only
+	// when every address it gives is this NAS's.
+	if keepName && u.Scheme == "wss" && len(out) > 0 && !foreign {
+		return []string{uri}, nil
+	}
+	if len(out) == 0 || (keepName && u.Scheme == "wss") {
 		if len(resolved) == 1 && resolved[0].Unmap().String() == name {
 			return nil, fmt.Errorf("%s: %w", name, ErrNotThisNAS)
 		}
@@ -103,10 +107,10 @@ func joinAddrs(addrs []netip.Addr) string {
 	return strings.Join(out, ", ")
 }
 
-// HostAddrs lists the addresses assigned to the host's interfaces, from the
+// hostAddrs lists the addresses assigned to the host's interfaces, from the
 // kernel's own tables under proc (normally /proc/1). Loopback is left out:
 // from inside the container it reaches the container, not the NAS.
-func HostAddrs(proc string) ([]netip.Addr, error) {
+func hostAddrs(proc string) ([]netip.Addr, error) {
 	f, err := os.Open(filepath.Join(proc, "net", "fib_trie"))
 	if err != nil {
 		return nil, err

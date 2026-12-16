@@ -93,7 +93,7 @@ describe('step 2 — connecting to TrueNAS', () => {
 		const readOnly = await screen.findByRole('tab', { name: 'Read-only key (recommended)' });
 		expect(readOnly).toHaveAttribute('aria-selected', 'true');
 		expect(screen.getByRole('tabpanel', { name: 'Read-only key' })).toHaveTextContent(
-			'To apply a fix later, you’ll add an admin key then.'.replace('’', "'"),
+			'To apply a fix later, you’ll add an admin key.',
 		);
 		expect(screen.queryByRole('tabpanel', { name: 'Admin key' })).toBeNull();
 		expect(screen.getByText(/Readonly Admin/)).toBeInTheDocument();
@@ -108,6 +108,8 @@ describe('step 2 — connecting to TrueNAS', () => {
 		render(<ConnectPlatform onDone={vi.fn()} />);
 		const steps = await screen.findByRole('tabpanel', { name: 'Read-only key' });
 		expect(steps.querySelectorAll('li')).toHaveLength(2);
+		// TrueNAS refuses Disable Password for an SMB user.
+		expect(steps).toHaveTextContent('untick SMB Access, tick Disable Password');
 		expect(steps.textContent).not.toMatch(/Privileges/);
 	});
 

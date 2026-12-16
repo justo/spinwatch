@@ -80,8 +80,9 @@ func (s *Supervisor) authenticate(ctx context.Context, cfg Config) (Conn, Mechan
 		return nil, "", err
 	}
 	var conn Conn
-	err = ErrNotThisNAS
+	var errs []error
 	for _, uri := range uris {
+		var err error
 		conn, err = s.dial(dialCtx, uri, &truenas.Options{
 			InsecureSkipVerify: cfg.TLSSkipVerify,
 			// Never true: this is what makes middlewared refuse a private method
@@ -92,10 +93,11 @@ func (s *Supervisor) authenticate(ctx context.Context, cfg Config) (Conn, Mechan
 		if err == nil {
 			break
 		}
+		errs = append(errs, err)
 	}
 	cancel()
-	if err != nil {
-		return nil, "", fmt.Errorf("%w: dial %s: %w", ErrUnreachable, cfg.URI(), err)
+	if conn == nil {
+		return nil, "", fmt.Errorf("%w: dial %s: %w", ErrUnreachable, cfg.URI(), errors.Join(errs...))
 	}
 
 	negCtx, cancel := context.WithTimeout(ctx, detectTimeout)

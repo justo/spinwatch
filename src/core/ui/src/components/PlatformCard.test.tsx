@@ -124,6 +124,7 @@ describe('saving a key', () => {
 		await waitFor(() =>
 			expect(savePlatformCredential).toHaveBeenLastCalledWith(expect.objectContaining({ host: 'mynas.lan:8443' })),
 		);
+		await waitFor(() => expect(screen.queryByText(/What address do you open its web UI at\?/)).toBeNull());
 	});
 
 	test('a refused key does not ask for an address', async () => {
