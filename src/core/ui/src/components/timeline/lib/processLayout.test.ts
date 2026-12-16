@@ -65,21 +65,31 @@ describe('layoutProcessBars', () => {
 		expect(bars.every(b => b.items.length === 1)).toBe(true);
 	});
 
-	it('inflates a sub-pixel session to a hittable dot centred on its instant', () => {
+	it('starts a minimum-width mark at the timestamp of an instant', () => {
 		const [bar] = layoutProcessBars([ev(1, 500, 500)], win, scale, 1000).bars;
 		expect(bar.w).toBe(MIN_BAR_PX);
-		expect(bar.x + bar.w / 2).toBeCloseTo(500, 6);
+		expect(bar.x).toBeCloseTo(500, 6);
 	});
 
-	it('a short session dot stays aligned with a simultaneous flush as activity continues', () => {
+	it('keeps the same left edge as a 53-second session grows or zooms past the minimum width', () => {
 		const window = { start: 0, end: 2_730_000 };
 		const at = 1_175_000;
-		for (const end of [at + 53_000, null]) {
-			const { bars } = layoutProcessBars([ev(1, at, end), txg(2, at)], window, makeScale(window, 388), at + 60_000);
-			expect(bars).toHaveLength(2);
-			expect(bars[0].x).toBeCloseTo(bars[1].x, 6);
-			expect(bars[0].w).toBe(MIN_BAR_PX);
+		for (const width of [388, 600, 1200]) {
+			const zoom = makeScale(window, width);
+			for (const end of [at + 53_000, null]) {
+				const now = at + 60_000;
+				const { bars } = layoutProcessBars([ev(1, at, end), txg(2, at)], window, zoom, now);
+				expect(bars).toHaveLength(2);
+				expect(bars[0].x).toBeCloseTo(zoom.xOf(at), 6);
+				expect(bars[1].x).toBeCloseTo(zoom.xOf(at), 6);
+				expect(bars[0].w).toBeCloseTo(Math.max(10, zoom.xOf(end ?? now) - zoom.xOf(at)), 6);
+			}
 		}
+	});
+
+	it('anchors short wake marks inside a cluster to their own start', () => {
+		const [bar] = layoutProcessBars([ev(1, 100, 101), ev(2, 105, 106, { wokeDisk: true })], win, scale, 1000).bars;
+		expect(bar).toMatchObject({ x: 100, w: 15, wakeMarks: [{ x: 105, w: 10 }] });
 	});
 
 	it('merges pixel-adjacent sessions into one cluster', () => {

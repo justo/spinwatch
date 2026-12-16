@@ -72,6 +72,20 @@ describe('ProcessActivityTrack', () => {
 		expect(container.querySelectorAll('[data-testid="process-bar"]')).toHaveLength(2);
 	});
 
+	it('keeps the visible start and duration independent of the padded pointer target', () => {
+		renderTrack([ev(1, 10, 11), ev(2, 40, 52)]);
+		const [dot, pill] = screen.getAllByTestId('process-bar');
+		expect(dot.style.left).toBe('10px');
+		expect(dot.style.width).toBe('10px');
+		expect(pill.style.left).toBe('40px');
+		expect(pill.style.width).toBe('12px');
+		for (const bar of [dot, pill]) {
+			const target = bar.firstElementChild as HTMLElement;
+			const width = parseFloat(bar.style.width) - parseFloat(target.style.left) - parseFloat(target.style.right);
+			expect(width).toBeGreaterThanOrEqual(PROCESS_LANE_H);
+		}
+	});
+
 	it('shows the display name and the captured comm together', () => {
 		// The user sees `middlewared` on the timeline but `asyncio_loop` in `ps` —
 		// the tooltip has to reconcile the two.

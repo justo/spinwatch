@@ -43,11 +43,10 @@ import { ArrowIcon } from '../../ui/ArrowIcon';
 
 export const PROCESS_LANE_H = 13;
 export const PROCESS_LANE_GAP = 2;
-// What is painted is slimmer than the lane it lives in: a solid 10px pill, or a 10px
-// dot for a run too short to be one. The lane stays 13px so a hover target keeps
-// its size — the transparent `hit` child pads the painted shape back out to it.
-const PILL_H = 10;
-const DOT_D = PILL_H;
+// A minimum-width pill is round. Preserve its larger invisible tap target.
+const PILL_H = MIN_BAR_PX;
+const PAD_Y = Math.round((PROCESS_LANE_H - PILL_H) / 2);
+const HIT_SIZE = PILL_H + 2 * PAD_Y;
 
 // Tooltip geometry, needed up front to keep it inside the viewport on a phone.
 const TIP_W = 220;
@@ -255,14 +254,7 @@ export function ProcessActivityTrack({
 				// A cluster that is not all wakes keeps the process fill and marks only
 				// its wakers orange, so the wake covers the session rather than the run.
 				const wakeFill = hot ? hot.wake : bar.woke && bar.wakeMarks.length === 0;
-				// A run too short to be a pill is a dot.
-				const dot = !cluster && bar.w <= MIN_BAR_PX + 0.5;
-				const shapeH = PILL_H;
-				const shapeW = dot ? DOT_D : bar.w;
-				// Whole pixels: a fractional left snaps the dot and its hollow centre differently,
-				// which reads as an off-centre ring.
-				const shapeX = dot ? Math.round(bar.x + (bar.w - DOT_D) / 2) : bar.x;
-				const pad = Math.round((PROCESS_LANE_H - shapeH) / 2);
+				const padX = Math.max(0, (HIT_SIZE - bar.w) / 2);
 				return (
 					<div
 						key={bar.key}
@@ -290,10 +282,10 @@ export function ProcessActivityTrack({
 						onClick={onTap(bar, datum, !!(maintenanceFromDatum(datum) || cause || barIdentity !== null))}
 						style={{
 							position: 'absolute',
-							left: shapeX,
-							width: shapeW,
-							top: bar.lane * (PROCESS_LANE_H + PROCESS_LANE_GAP) + pad,
-							height: shapeH,
+							left: bar.x,
+							width: bar.w,
+							top: bar.lane * (PROCESS_LANE_H + PROCESS_LANE_GAP) + PAD_Y,
+							height: PILL_H,
 							// A cluster carries a low-contrast diagonal texture so it reads as
 							// "several sessions" rather than one long run. The colour stays a
 							// theme token on `backgroundColor`; the hatch on top is a neutral
@@ -332,13 +324,13 @@ export function ProcessActivityTrack({
 							boxShadow: selected ? '0 0 0 1.5px var(--fg-0)' : undefined,
 							opacity: dim ? 0.2 : undefined,
 							transition: 'opacity 120ms, filter 120ms',
-							borderRadius: shapeH / 2,
+							borderRadius: PILL_H / 2,
 							cursor: 'pointer',
 						}}
 					>
 						<span
 							aria-hidden
-							style={{ position: 'absolute', top: -pad, bottom: -pad, left: dot ? -pad : 0, right: dot ? -pad : 0 }}
+							style={{ position: 'absolute', top: -PAD_Y, bottom: -PAD_Y, left: -padX, right: -padX }}
 						/>
 						{marks.map(m => (
 							<span
@@ -350,13 +342,13 @@ export function ProcessActivityTrack({
 									width: m.w,
 									top: 0,
 									bottom: 0,
-									borderRadius: shapeH / 2,
+									borderRadius: PILL_H / 2,
 									backgroundColor: 'var(--tier-wake)',
 									pointerEvents: 'none',
 								}}
 							/>
 						))}
-						{scheduled && !cluster && !dot && bar.w >= CLOCK_MIN_W && (
+						{scheduled && !cluster && bar.w >= CLOCK_MIN_W && (
 							<span
 								style={{
 									position: 'absolute',

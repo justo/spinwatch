@@ -8,10 +8,8 @@ import type { TimeScale, TimeWindow } from './timeWindow';
 // ACTIVITY sparkline, which is intensity-normalized and has no such ceiling.
 export const MAX_PROCESS_LANES = 5;
 
-// The smallest bar we will paint. A sub-second session at a 30d zoom is 0.001px
-// wide, so every bar is inflated to at least this — otherwise it is invisible and
-// unhoverable. It doubles as the minimum pointer target.
-export const MIN_BAR_PX = 13;
+// A short run paints as a dot. The track pads its pointer target separately.
+export const MIN_BAR_PX = 10;
 
 // Two bars whose painted extents come within this many pixels of each other are
 // indistinguishable, so they merge into one cluster. This is what bounds the bar
@@ -153,9 +151,6 @@ export function layoutProcessBars(
 	return { bars, laneCount, groupedCount };
 }
 
-// A single session's painted extent. Sessions too short to draw as a bar become a
-// round dot of diameter `minBarPx`, centered on the timestamp so the mark still
-// sits where the event happened.
 // maintenance_spans and io_sessions are separate tables with separate
 // autoincrement counters, so `id` is only unique within one of them — and both
 // feed this one track. Without the prefix a span and a session that happen to
@@ -166,12 +161,9 @@ function barKey(item: TimelineBar): string {
 }
 
 export function extentOf(item: TimelineBar, scale: TimeScale, now: number, minBarPx: number): { x: number; w: number } {
-	const x0 = scale.xOf(item.startedAt);
-	const raw = scale.xOf(item.endedAt ?? now) - x0;
-	// A process dot marks its first activity. Centering it on the whole
-	// session would make its start drift later as more calls arrive.
-	if (raw < minBarPx && isProcessBar(item)) return { x: x0 - minBarPx / 2, w: minBarPx };
-	return { x: raw < minBarPx ? x0 - (minBarPx - raw) / 2 : x0, w: Math.max(minBarPx, raw) };
+	// Keep the start fixed across zoom levels. Only the right edge grows.
+	const x = scale.xOf(item.startedAt);
+	return { x, w: Math.max(minBarPx, scale.xOf(item.endedAt ?? now) - x) };
 }
 
 function barFor(item: TimelineBar, lane: number, scale: TimeScale, now: number, minBarPx: number): ProcessBar {
