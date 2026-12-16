@@ -168,6 +168,9 @@ function barKey(item: TimelineBar): string {
 export function extentOf(item: TimelineBar, scale: TimeScale, now: number, minBarPx: number): { x: number; w: number } {
 	const x0 = scale.xOf(item.startedAt);
 	const raw = scale.xOf(item.endedAt ?? now) - x0;
+	// A process dot marks its first activity. Centering it on the whole
+	// session would make its start drift later as more calls arrive.
+	if (raw < minBarPx && isProcessBar(item)) return { x: x0 - minBarPx / 2, w: minBarPx };
 	return { x: raw < minBarPx ? x0 - (minBarPx - raw) / 2 : x0, w: Math.max(minBarPx, raw) };
 }
 

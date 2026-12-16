@@ -219,51 +219,102 @@ function actorAttribution(
 // TXG birth a writer from the previous TXG can be named. The wake then names the wrong likely writer, or only the flush.
 export const LIKELY_WRITER_LOOKBACK_MS = 10_000;
 
-type LikelyWriter = { attr: WakeAttribution; lastMs: number; kernelThread: boolean };
+// UNVALIDATED(#649): A cached read can dirty access time. When tracing misses the
+// writer, an application seen just before sync and writing during spin-up can
+// also be incidental. Never infer membership from the later write.
+const ACCESS_BEFORE_SYNC_MS = 1_000;
+const WRITE_DURING_WAKE_MS = 10_000;
 
-// Logical writes to the flushing pool while its TXG was open.
-function likelyWriters(
+type Writer = { attr: WakeAttribution; firstMs: number; kernelThread: boolean };
+
+// Verified rows arrive at call return, sometimes after the sync. Use the first
+// logical write from that same process instance and dataset when we have it.
+function writersForSync(
 	feed: IoCaptureResult,
-	pool: string,
+	txg: TxgSample,
 	syncMs: number,
 	birth: number | null,
-	txg: number,
-): { named: WakeAttribution[]; rest: WakeAttribution[] } {
+	verified: IoCaptureRow[],
+	confidence: WakeAttribution['confidence'],
+	wakeEndMs: number,
+) {
 	const from = Math.max(birth ?? 0, syncMs - LIKELY_WRITER_LOOKBACK_MS);
-	const writers = new Map<string, LikelyWriter>();
-	for (const w of feed.rows) {
-		if (w.kind !== 'activity' || w.op !== 'write' || w.pool !== pool || !w.proc?.comm || !validCaptureRow(w)) continue;
-		if (w.dataset?.split('/')[0] !== pool || w.first_ms > syncMs || w.last_ms < from) continue;
-		const firstAt = Math.floor(Math.max(w.first_ms, from) / 1_000);
-		const lastMs = Math.min(w.last_ms, syncMs);
-		const attr = actorAttribution(w, w.first_ms, 'write', 'low');
+	const activity = feed.rows.filter(
+		w =>
+			w.kind === 'activity' &&
+			w.pool === txg.pool &&
+			w.proc?.comm &&
+			w.dataset?.split('/')[0] === txg.pool &&
+			validCaptureRow(w) &&
+			w.first_ms <= wakeEndMs &&
+			w.last_ms >= from,
+	);
+	const writes = activity.filter(w => w.op === 'write' && w.first_ms <= syncMs);
+	const instance = (w: IoCaptureRow) => JSON.stringify([w.proc!.pid, w.proc!.start, w.proc!.comm, w.dataset]);
+	const starts = new Map<string, number>();
+	if (verified.length) {
+		for (const w of writes) {
+			const key = instance(w);
+			starts.set(key, Math.min(starts.get(key) ?? Infinity, Math.max(w.first_ms, from)));
+		}
+	}
+
+	const writers = new Map<string, Writer>();
+	function add(w: IoCaptureRow, firstMs: number, lastMs: number) {
+		const exact = w.kind === 'txg_writer';
+		const attr = actorAttribution(w, firstMs, 'write', exact ? confidence : 'low');
+		attr.last_event_at = Math.floor(lastMs / 1_000);
 		const key = JSON.stringify([identityHash(attr.identity!), attr.dataset]);
 		const existing = writers.get(key);
 		if (existing) {
 			existing.attr.write_count += attr.write_count;
-			existing.attr.first_event_at = Math.min(existing.attr.first_event_at, firstAt);
-			existing.lastMs = Math.max(existing.lastMs, lastMs);
-			continue;
+			existing.firstMs = Math.min(existing.firstMs, firstMs);
+			existing.attr.first_event_at = Math.min(existing.attr.first_event_at, attr.first_event_at);
+			existing.attr.last_event_at = Math.max(existing.attr.last_event_at, attr.last_event_at);
+			return;
 		}
-		writers.set(key, {
-			attr: {
-				...attr,
-				source: 'txg_candidate',
-				first_event_at: firstAt,
-				detail: `Wrote to ${attr.dataset} before TXG ${txg} flushed · membership not verified`,
-			},
-			lastMs,
-			kernelThread: w.proc.kernel_thread === true,
-		});
+		attr.source = exact ? 'txg_writer' : 'txg_candidate';
+		if (exact) attr.detail = `Verified writer in TXG ${txg.txg}`;
+		else if (w.first_ms > syncMs)
+			attr.detail = `Read from ${attr.dataset} just before TXG ${txg.txg} flushed and wrote during spin-up`;
+		else attr.detail = `Wrote to ${attr.dataset} before TXG ${txg.txg} flushed · membership not verified`;
+		writers.set(key, { attr, firstMs, kernelThread: w.proc!.kernel_thread === true });
 	}
+
+	for (const w of verified) {
+		const start = starts.get(instance(w));
+		if (start !== undefined && start < w.first_ms) add(w, start, start);
+		else add(w, w.first_ms, w.last_ms);
+	}
+	if (txg.ndirty > 0 && !verified.some(w => !w.proc!.kernel_thread)) {
+		for (const w of writes) {
+			if (!w.proc!.kernel_thread || verified.length === 0)
+				add(w, Math.max(w.first_ms, from), Math.min(w.last_ms, syncMs));
+		}
+	}
+
+	// Last resort for an access that spans spin-up. Match actual observations
+	// on both sides, never a session total or a process first seen after sync.
+	if (txg.ndirty > 0 && !writers.size && wakeEndMs > syncMs) {
+		const before = Math.max(from, syncMs - ACCESS_BEFORE_SYNC_MS);
+		const until = Math.min(wakeEndMs, syncMs + WRITE_DURING_WAKE_MS);
+		const readers = new Set<string>();
+		for (const w of activity) {
+			if (w.op !== 'read' || w.proc!.kernel_thread || !w.proc!.start || w.proc!.start === '0' || w.proc!.pid <= 0)
+				continue;
+			if ([w.first_ms, w.last_ms].some(ms => before <= ms && ms <= syncMs)) readers.add(instance(w));
+		}
+		for (const w of activity) {
+			if (w.op !== 'write' || w.proc!.kernel_thread || w.first_ms <= syncMs || w.first_ms > until) continue;
+			if (readers.has(instance(w))) add(w, w.first_ms, Math.min(w.last_ms, until));
+		}
+	}
+
 	const named: WakeAttribution[] = [];
 	const rest: WakeAttribution[] = [];
 	const seen = new Set<string>();
-	const ranked = [...writers.entries()].sort(
-		([ka, a], [kb, b]) => b.lastMs - a.lastMs || b.attr.write_count - a.attr.write_count || ka.localeCompare(kb),
-	);
-	for (const [, { attr, lastMs, kernelThread }] of ranked) {
-		attr.last_event_at = Math.floor(lastMs / 1_000);
+	const ranked = [...writers.entries()].sort(([ka, a], [kb, b]) => a.firstMs - b.firstMs || ka.localeCompare(kb));
+	for (const [, { attr, kernelThread }] of ranked) {
 		const identity = identityHash(attr.identity!);
 		if (kernelThread || seen.has(identity)) rest.push(attr);
 		else {
@@ -384,48 +435,25 @@ export function buildCaptureAttribution(
 			overlaps(inactive, birth ?? 0, row.first_ms) ||
 			overlaps(loss, birth ?? bracket.from, bracket.to) ||
 			observedWriters.some(w => overlaps(loss, w.first_ms, Math.max(w.last_ms, row.last_ms)));
-		const writers = new Map<string, { attr: WakeAttribution; kernelThread: boolean }>();
-		for (const writer of observedWriters) {
-			const attr = actorAttribution(writer, row.first_ms, 'write', ambiguous || writersIncomplete ? 'medium' : 'high');
-			const key = JSON.stringify([identityHash(attr.identity!), attr.dataset]);
-			const existing = writers.get(key);
-			if (existing) existing.attr.write_count += attr.write_count;
-			else {
-				writers.set(key, {
-					attr: { ...attr, detail: `Verified writer in TXG ${txg.txg}` },
-					kernelThread: writer.proc?.kernel_thread === true,
-				});
-			}
-		}
 		if (writersIncomplete) {
 			const why = zvols ? ' (zvol writes are not visible)' : '';
-			const incomplete = { ...flush, detail: `${flush.detail} · writer capture incomplete${why}` };
-			// Likely writers only stand in for verified ones that cannot arrive: none observed, none still settling.
-			const likely =
-				observedWriters.length === 0 && (settled || final) && txg.ndirty > 0
-					? likelyWriters(feed, pool, row.first_ms, birth, txg.txg)
-					: { named: [], rest: [] };
-			// With zvols the flush may carry no file data at all, so a likely writer is never named as the cause.
-			if (likely.named.length > 0 && !zvols) {
-				attrs.push(...likely.named);
-				details.push(...likely.rest, { ...incomplete, relation: 'flush' });
-				continue;
-			}
-			attrs.push(incomplete);
-			details.push(...Array.from(writers.values(), ({ attr }) => attr), ...likely.named, ...likely.rest);
-			continue;
+			flush.detail += ` · writer capture incomplete${why}`;
 		}
-		const seen = new Set<string>();
-		for (const [, { attr, kernelThread }] of [...writers.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-			const identity = identityHash(attr.identity!);
-			if (kernelThread || seen.has(identity)) details.push(attr);
-			else {
-				seen.add(identity);
-				attrs.push(attr);
-			}
-		}
-		if (seen.size > 0) details.push({ ...flush, relation: 'flush' });
-		else attrs.push(flush);
+		// Gaps can hide additional contributors. They do not erase a known writer.
+		const { named, rest } = writersForSync(
+			feed,
+			txg,
+			row.first_ms,
+			birth,
+			observedWriters,
+			ambiguous || writersIncomplete ? 'medium' : 'high',
+			writersIncomplete ? bracket.to : row.first_ms,
+		);
+		details.push(...rest);
+		if (named.length) {
+			attrs.push(...named);
+			details.push({ ...flush, relation: 'flush' });
+		} else attrs.push(flush);
 	}
 	attrs[0]!.is_primary = true;
 	for (const attr of attrs.slice(1)) attr.relation = 'tie';

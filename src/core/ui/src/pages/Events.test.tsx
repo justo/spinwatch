@@ -262,6 +262,32 @@ describe('Events', () => {
 		expect(screen.getByRole('link', { name: 'rclone' })).toHaveAttribute('href', '/processes/77');
 	});
 
+	test.each(['txg_candidate', 'txg_writer'] as const)(
+		'a shared %s wake links the other writers as contributors',
+		async source => {
+			vi.spyOn(api, 'getEventsPage').mockResolvedValue(
+				pg([
+					event({
+						waker_process: 'smbd',
+						attribution_source: source,
+						identity_id: null,
+						waker_ties: [{ process_name: 'restic', source, identity_id: 9 }],
+					}),
+				]),
+			);
+			vi.spyOn(api, 'getEventAttributions').mockResolvedValue([
+				attribution({ process_name: 'smbd', source }),
+				attribution({ id: 11, process_name: 'restic', source, is_primary: false, relation: 'tie' }),
+			]);
+			show();
+			const line = await screen.findByTestId('tied-line');
+			expect(line).toHaveTextContent('Also wrote · restic');
+			expect(within(line).getByRole('link', { name: 'restic' })).toHaveAttribute('href', '/processes/9');
+			await userEvent.click(screen.getByText('smbd'));
+			expect(await screen.findByTestId('relation-tie')).toHaveTextContent('Also wrote');
+		},
+	);
+
 	test('a wake that could not choose names the causes it tied with, each linked (#299)', async () => {
 		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
 			pg([

@@ -367,10 +367,10 @@ for (const mode of ['writers', 'slow-writers', 'legacy-writers'] as const) {
 			await fixture.poller.started;
 			await wait(() => fixture.events.some(e => e.type === 'wake'));
 			const initial = fixture.wake();
-			expect(initial).toMatchObject({ id: 1, attribution_status: 'confirmed', attribution_source: 'txg' });
-			expect(summary()[0]).toEqual(['txg', 'ZFS txg sync', 1]);
+			expect(initial).toMatchObject({ id: 1, attribution_status: 'confirmed', attribution_source: 'txg_writer' });
+			expect(summary()[0]).toEqual(['txg_writer', 'early-writer', 1]);
 			expect(summary().slice(1).sort()).toEqual([
-				['txg_writer', 'early-writer', 0],
+				['txg', 'ZFS txg sync', 0],
 				['zfs', 'ZFS scrub', 0],
 			]);
 
@@ -420,7 +420,7 @@ for (const mode of ['writers', 'slow-writers', 'legacy-writers'] as const) {
 	});
 }
 
-test('a flush on a pool with zvols keeps the flush primary after its writers settle (#677)', async () => {
+test('a flush on a pool with zvols keeps the first writer primary after its writers settle (#677)', async () => {
 	const fixture = replay({ state: 'active', txg_writers: true }, true, 'writers', undefined, {
 		zvols: true,
 	});
@@ -429,11 +429,13 @@ test('a flush on a pool with zvols keeps the flush primary after its writers set
 		await wait(() => fixture.events.some(e => e.type === 'wake-attribution'));
 		const attrs = listAttributions(fixture.db, 1) as (AttributionRow & { detail: string | null })[];
 		const primary = attrs.filter(a => a.is_primary);
-		expect(primary.map(a => [a.source, a.process_name])).toEqual([['txg', 'ZFS txg sync']]);
-		expect(primary[0]!.detail).toContain('writer capture incomplete (zvol writes are not visible)');
+		expect(primary.map(a => [a.source, a.process_name])).toEqual([['txg_writer', 'early-writer']]);
+		expect(attrs.find(a => a.relation === 'flush')!.detail).toContain(
+			'writer capture incomplete (zvol writes are not visible)',
+		);
 		const writers = attrs.filter(a => a.source === 'txg_writer');
 		expect(writers.map(a => a.process_name).sort()).toEqual(['early-writer', 'late-writer']);
-		expect(writers.every(a => !a.is_primary && a.relation === null)).toBe(true);
+		expect(writers.find(a => !a.is_primary)?.relation).toBe('tie');
 		const now = Math.floor(Date.now() / 1_000);
 		expect(getCaptureCoverage(fixture.db, now).pools).toEqual([
 			expect.objectContaining({ pool: 'tank', has_zvols: true }),

@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import type { WakeEvent, WakeAttribution, WakeTie, AttributionSource, ScheduledMatchDTO } from '../api';
-import { containerIdentityLabel, isActorSource } from '@spinwatch/shared';
+import { containerIdentityLabel, isActorSource, isTxgWriterSource } from '@spinwatch/shared';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { Link } from 'react-router';
 import { useStore } from '../store';
@@ -38,7 +38,7 @@ const SOURCE_BADGE: Record<AttributionSource, { label: string; title: string }> 
 	},
 	txg_candidate: {
 		label: 'WRITER',
-		title: 'This process wrote to the pool before ZFS flushed it to disk',
+		title: 'SpinWatch matched this process to the wake by its activity on the pool',
 	},
 	zfs: {
 		label: 'ZFS',
@@ -133,15 +133,19 @@ function ScheduledLine({ m }: { m: ScheduledMatchDTO | null | undefined }) {
 
 const NOTE_STYLE = { color: 'var(--color-muted)', fontSize: 11 } as const;
 
-// The causes a wake could not choose between, named beside the primary rather
-// than hidden behind whichever one the list order happened to pick.
-function TiedLine({ ties }: { ties: WakeTie[] | undefined }) {
+function TiedLine({ source, ties }: { source: WakeEvent['attribution_source']; ties: WakeTie[] | undefined }) {
 	if (!ties || ties.length === 0) return null;
+	const writers = isTxgWriterSource(source) && ties.every(t => isTxgWriterSource(t.source));
 	return (
-		<div data-testid="tied-line" title="These operations overlapped the wake window" style={NOTE_STYLE}>
+		<div
+			data-testid="tied-line"
+			title={writers ? 'Other writers on this wake' : 'These operations overlapped the wake window'}
+			style={NOTE_STYLE}
+		>
+			{writers ? 'Also wrote · ' : 'or '}
 			{ties.map((t, i) => (
-				<Fragment key={`${t.source}:${t.process_name}`}>
-					{i === 0 ? 'or ' : ', '}
+				<Fragment key={`${t.source}:${t.identity_id}:${t.process_name}`}>
+					{i > 0 && ', '}
 					<ProcessLink identityId={t.identity_id} source={t.source} name={t.process_name}>
 						{t.process_name}
 					</ProcessLink>
@@ -193,7 +197,11 @@ function AttrRow({ a, smbWake, timedFlush }: { a: WakeAttribution; smbWake: Wake
 				) : (
 					a.relation && (
 						<div data-testid={`relation-${a.relation}`} style={NOTE_STYLE}>
-							{a.relation === 'tie' ? 'Also active at wake' : 'ZFS flushed the pool'}
+							{a.relation === 'flush'
+								? 'ZFS flushed the pool'
+								: isTxgWriterSource(a.source)
+									? 'Also wrote'
+									: 'Also active at wake'}
 						</div>
 					)
 				)}
@@ -238,7 +246,7 @@ function CauseCount({ source, read, write }: { source: string; read: number; wri
 	if (source === 'disk_read')
 		return <span title="Reads that missed ARC and went to the pool">{plural(read, 'read miss', 'read misses')}</span>;
 	if (source === 'txg_candidate')
-		return <span title="File-system write calls before the flush">{plural(write, 'write call', 'write calls')}</span>;
+		return <span title="File-system write calls in the wake window">{plural(write, 'write call', 'write calls')}</span>;
 	if (read === 0 && write === 0) return <>—</>;
 	return (
 		<span title="Reads and writes recorded with this cause">
@@ -537,7 +545,7 @@ export default function Events() {
 														</span>
 													)}
 													{e.attribution_source && <SourceBadge source={e.attribution_source} />}
-													<TiedLine ties={e.waker_ties} />
+													<TiedLine source={e.attribution_source} ties={e.waker_ties} />
 													<ScheduledLine m={e.scheduled} />
 													{cause?.schedule_only && !e.scheduled && <WakeContext cause={cause} />}
 												</td>

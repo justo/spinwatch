@@ -343,6 +343,34 @@ describe('selecting a drive', () => {
 		expect(timeline.querySelector('.sw-dd__trace')).not.toHaveClass('is-estimated');
 	});
 
+	test('a shared write links to the first writer and names the others', async () => {
+		mockApi([disk()]);
+		vi.mocked(api.getEvents).mockResolvedValue([
+			{
+				id: 1,
+				pool: 'tank',
+				woken_at: NOW - 100,
+				disks: [{ disk_id: 1, device: '/dev/sda', label: 'tank-1' }],
+				waker_pid: 5,
+				waker_process: 'smbd',
+				container_id: null,
+				container_name: null,
+				container_image: null,
+				compose_project: null,
+				compose_service: null,
+				attribution_source: 'txg_writer',
+				attribution_confidence: 'high',
+				identity_id: 3,
+				waker_ties: [{ process_name: 'restic', identity_id: 4, source: 'txg_writer' }],
+			},
+		]);
+		renderAt();
+		expect(await screen.findByRole('link', { name: /smbd · write \(with restic\)/ })).toHaveAttribute(
+			'href',
+			'/processes/3',
+		);
+	});
+
 	test('the timeline shows standby share, wakes and only the power levels used', async () => {
 		mockApi([disk()]);
 		renderAt();

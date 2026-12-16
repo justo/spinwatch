@@ -94,7 +94,7 @@ describe('eBPF wake evidence', () => {
 		const outcomes = known([kstat(41)], [40]);
 		const result = buildCaptureAttribution(feed(rows), 'tank', bracket, outcomes, true, false);
 		expect(result.attrs.map(a => [a.process_name, a.first_event_at, a.is_primary ?? false])).toEqual([
-			['writer', 11, true],
+			['writer', 7, true],
 			['ZFS txg sync', 11, false],
 		]);
 		expect(result.attrs[1]).toMatchObject({ detail: 'txg 41 · 512 B flushed', relation: 'flush' });
@@ -122,6 +122,7 @@ describe('eBPF wake evidence', () => {
 		const { attrs } = buildCaptureAttribution(feed(rows), 'tank', bracket, known([kstat(41)]), true, false);
 		expect(attrs).toHaveLength(3);
 		expect(attrs[0]?.is_primary).toBe(true);
+		expect(attrs[0]?.process_name).toBe('smbd');
 		expect(attrs[1]?.relation).toBe('tie');
 		expect(attrs.slice(0, 2)).toEqual(
 			expect.arrayContaining([
@@ -377,14 +378,11 @@ describe('eBPF wake evidence', () => {
 		}
 	});
 
-	test('a writer gap keeps the flush but withholds writer promotion', () => {
+	test('a writer gap is recorded on the flush without hiding the verified writer', () => {
 		const sync = row('txg_sync', 12_000, { last_ms: 12_400, txg: 41 });
 		const writer = row('txg_writer', 6_000, { last_ms: 6_500, txg: 41, proc: actor('writer'), verified: true });
 		const attribute = (gaps: IoCaptureResult['gaps']) =>
 			buildCaptureAttribution(feed([sync, writer], { gaps }), 'tank', bracket, known([kstat(41)]), true, false);
-		const withheld = [
-			{ process_name: 'ZFS txg sync', is_primary: true, detail: 'txg 41 · 512 B flushed · writer capture incomplete' },
-		];
 		for (const gaps of [
 			[{ from_ms: 13_000, to_ms: 13_100, stream: 'txg_writers' }],
 			[{ from_ms: 8_000, to_ms: 8_100, stream: 'txg_writers' }],
@@ -394,9 +392,13 @@ describe('eBPF wake evidence', () => {
 		]) {
 			const result = attribute(gaps);
 			expect(result.status).toBe('confirmed');
-			expect(result.attrs).toEqual([
-				expect.objectContaining(withheld[0]!),
-				expect.objectContaining({ process_name: 'writer', source: 'txg_writer', detail: 'Verified writer in TXG 41' }),
+			expect(result.attrs).toMatchObject([
+				{ process_name: 'writer', source: 'txg_writer', is_primary: true, detail: 'Verified writer in TXG 41' },
+				{
+					process_name: 'ZFS txg sync',
+					relation: 'flush',
+					detail: 'txg 41 · 512 B flushed · writer capture incomplete',
+				},
 			]);
 			expect(result.attrs[0]?.relation).toBeUndefined();
 		}
@@ -433,8 +435,8 @@ describe('eBPF wake evidence', () => {
 			).attrs;
 
 		expect(attr(8_000, sync, [writer])).toMatchObject([
-			{ source: 'txg', is_primary: true, detail: expect.stringContaining('writer capture incomplete') },
-			{ source: 'txg_writer', detail: 'Verified writer in TXG 41' },
+			{ source: 'txg_writer', is_primary: true, detail: 'Verified writer in TXG 41' },
+			{ source: 'txg', relation: 'flush', detail: expect.stringContaining('writer capture incomplete') },
 		]);
 		expect(attr(10_000, { ...sync, first_ms: 11_000, last_ms: 11_000 }, [writer])[0]).toMatchObject({
 			source: 'txg_writer',
@@ -446,7 +448,7 @@ describe('eBPF wake evidence', () => {
 		});
 	});
 
-	test('keeps the flush primary until its writers settle, then names writers that returned late', () => {
+	test('names the first writer while waiting for late returns', () => {
 		const sync = row('txg_sync', 12_000, { txg: 41 });
 		const early = row('txg_writer', 11_000, { txg: 41, proc: actor('early'), verified: true });
 		const late = row('txg_writer', 12_400, { txg: 41, proc: actor('late'), verified: true });
@@ -467,10 +469,10 @@ describe('eBPF wake evidence', () => {
 		for (const pending of [attribute([early], 11_999), attribute([early], undefined, false, true)]) {
 			expect(pending).toMatchObject({ status: 'confirmed', retry: true, flushes });
 			expect(summary(pending.attrs)).toEqual([
-				['txg', 'ZFS txg sync', true, null],
-				['txg_writer', 'early', false, null],
+				['txg_writer', 'early', true, null],
+				['txg', 'ZFS txg sync', false, 'flush'],
 			]);
-			expect(pending.attrs[0]?.detail).toContain('writer capture incomplete');
+			expect(pending.attrs[1]?.detail).toContain('writer capture incomplete');
 		}
 		for (const settled of [attribute([early, late], 12_000), attribute([early, late], undefined, true, true)]) {
 			expect(settled).toMatchObject({ status: 'confirmed', retry: false, flushes });
@@ -484,8 +486,8 @@ describe('eBPF wake evidence', () => {
 		}
 		const expired = attribute([early], 11_999, true);
 		expect(expired).toMatchObject({ retry: false, flushes });
-		expect(expired.attrs[0]).toMatchObject({ source: 'txg', is_primary: true });
-		expect(expired.attrs[0]?.detail).toContain('writer capture incomplete');
+		expect(expired.attrs[0]).toMatchObject({ source: 'txg_writer', is_primary: true });
+		expect(expired.attrs[1]?.detail).toContain('writer capture incomplete');
 	});
 
 	test('a writer gap leaves an earlier read primary and never masks it', () => {

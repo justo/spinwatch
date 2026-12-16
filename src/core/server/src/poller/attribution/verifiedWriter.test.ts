@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { insertWake, openMemoryDb, registerDisk } from '../../db';
+import { flushIoSessions, insertWake, openMemoryDb, registerDisk } from '../../db';
 import { readRegistry, reconcileScheduledTasks } from '../../db/queries/scheduledTasks';
 import { apiRoutes } from '../../routes/api';
 import { EventStream } from '../../stream';
@@ -123,15 +123,52 @@ describe('a verified TXG writer is the actor; its flush is the evidence', () => 
 	});
 
 	test('a flush shared by two verified writers is one pool wake naming both', async () => {
-		const { get } = setup(writer('smbd', 2, 'tank/share'), writer('restic', 3, 'tank/backups'));
-
+		const first = writer('smbd', 2, 'tank/share');
+		const second = writer('restic', 3, 'tank/backups');
+		second.first_ms = second.last_ms = first.first_ms + 1;
+		const { get, db, attrs } = setup(second, first);
 		const events = await get<Row[]>('/events');
 		expect(events).toHaveLength(1);
-		expect(events[0]!.attribution_source).toBe('txg_writer');
-		expect(events[0]!.waker_ties).toEqual([expect.objectContaining({ source: 'txg_writer' })]);
+		expect(events[0]).toMatchObject({
+			waker_process: 'smbd',
+			attribution_source: 'txg_writer',
+			waker_ties: [{ process_name: 'restic', source: 'txg_writer' }],
+		});
 
-		const activity = await get<Row[]>(`/activity?pool=tank&${range}`);
-		expect(activity).toHaveLength(1);
+		const detail = 'Verified writer in TXG 41 · Also wrote · restic';
+		expect(await get<Row[]>(`/activity?pool=tank&${range}`)).toMatchObject([
+			{ type: 'wake', process_name: 'smbd', detail },
+		]);
+
+		flushIoSessions(
+			db,
+			attrs.slice(0, 2).map(a => ({
+				id: null,
+				identity: a.identity,
+				process_name: a.process_name,
+				pool: 'tank',
+				dataset: a.dataset!,
+				container_id: '',
+				container_name: '',
+				capture_kind: 'ebpf_activity' as const,
+				started_at: T - 8,
+				ended_at: T + 45,
+				open: false,
+				read_count: 12,
+				write_count: 4,
+				sample_count: 3,
+				active_seconds: 8,
+			})),
+		);
+		const recorded = await get<Row[]>(`/activity?pool=tank&${range}`);
+		expect(recorded).toHaveLength(2);
+		expect(recorded.find(r => r.process_name === 'smbd')).toMatchObject({
+			type: 'session',
+			woke_disk: 1,
+			write_count: 4,
+			wake_evidence: [{ source: 'txg_writer', detail }],
+		});
+		expect(recorded.find(r => r.process_name === 'restic')).toMatchObject({ type: 'session', woke_disk: 0 });
 
 		const causes = await get<{ rows: Row[]; attributed_wakes: number; total_wakes: number }>(`/stats/causes?${range}`);
 		expect(causes).toMatchObject({ total_wakes: 1, attributed_wakes: 1 });

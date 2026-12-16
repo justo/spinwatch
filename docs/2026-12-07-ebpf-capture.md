@@ -167,16 +167,20 @@ same. Choose the earliest eligible candidate inside that pool bracket.
   stay in activity. Name workers such as `z_rd_int` by comm and use the existing
   ZFS maintenance feed for scrub and resilver context.
 - **Write.** The earliest `spa_sync` start with kstat `nwritten > 0` for the
-  same pool and TXG ID. A verified writer joined by that ID is the actor:
-  store it as `txg_writer` with its identity, further verified writers as
-  ties, and the flush as `txg` evidence with `relation: 'flush'`, as a file
-  writer explained by a flush is stored. With the writer capability off, or
-  incomplete with no verified writer once writers have settled, logical
-  writers to a resolved dataset on the pool that were active between the TXG's
-  birth and its sync start are likely writers: `txg_candidate`, `low`
-  confidence, ties and the flush relation as for verified writers. They count
-  apart from verified writers. A metadata sync or no such writer leaves the
-  `txg` flush as the cause. Keep the cause unavailable
+  same pool and TXG ID. Name the first verified application writer, using
+  logical write times for the same process instance and dataset when available.
+  A coverage gap or the presence of zvols stays in the flush evidence.
+  If no application writer is verified for a data flush, use logical writes to
+  that pool's datasets between TXG birth and sync start, looking back up to 10s.
+  With incomplete writer capture and no writer, also check for the same process
+  instance reading that dataset in the last second before sync and writing
+  within 10s after sync, by the first awake observation. This timing match
+  needs physical validation (#649).
+  Store verified writers as `txg_writer` and timing matches as `txg_candidate`.
+  Order each set by first write in milliseconds. The first writer gets the wake,
+  additional writers get `relation: 'tie'`, and the flush gets `relation: 'flush'`.
+  Without a named writer, keep the data or metadata flush as the cause.
+  Keep the cause unavailable
   if an earlier sync has no kstat confirmation. ZIL-first wakes without a
   qualifying TXG stay unresolved.
 

@@ -8,8 +8,8 @@ export const zfsTxgSync: Guidance = {
 	category: 'system',
 	expected: true,
 	advice:
-		'ZFS batches writes and flushes them to disk every few seconds. Check the writers listed for this wake, ' +
-		'then check any matching task in TrueNAS job history. Common sources include logs, databases and shared files. ' +
+		'ZFS flushed pending writes to disk. SpinWatch could not identify the writer. ' +
+		'Check any matching task in TrueNAS job history. Common sources include logs, databases and shared files. ' +
 		'Moving frequent writes to another pool lets these drives stay asleep.',
 	sources: [`${ZFS}/module/zfs/txg.c#L116`, `${ZFS}/man/man4/zfs.4#L2350-L2352`, `${ZFS}/man/man4/zfs.4#L1338-L1340`],
 };

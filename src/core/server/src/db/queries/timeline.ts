@@ -20,6 +20,9 @@ export function getSessions(db: Database, from: number, to: number): SessionRow[
 // Only a primary writer can colour a logical session. Process display names
 // can change or be shared by multiple services. A missing identity leaves the
 // wake on its own bar. Multi-dataset sessions store their members separately.
+// Older sessions can lack all dataset evidence. Only match a logical write
+// entirely inside one such session with enough recorded calls to account for
+// it. Verified commit counts cannot be compared to logical call counts.
 const matchesSession = (a: string, s: string) => `
       ${a}.identity_id = ${s}.identity_id
       AND ${a}.pool = ${s}.pool
@@ -29,6 +32,11 @@ const matchesSession = (a: string, s: string) => `
       AND (${a}.dataset IS ${s}.dataset OR EXISTS (
         SELECT 1 FROM io_session_datasets d
         WHERE d.session_id = ${s}.id AND d.dataset = ${a}.dataset
+      ) OR (
+        ${a}.source = 'txg_candidate' AND ${s}.dataset IS NULL
+        AND ${a}.first_event_at >= ${s}.started_at AND ${a}.last_event_at <= ${s}.ended_at
+        AND ${a}.write_count > 0 AND ${s}.write_count >= ${a}.write_count
+        AND NOT EXISTS (SELECT 1 FROM io_session_datasets d WHERE d.session_id = ${s}.id)
       ))`;
 
 // A candidate's write window can span two runs. Leave an ambiguous match
@@ -53,8 +61,20 @@ export const spanCarries = (a: string, m: string) => `
 export const WOKE_DISK_SQL = `
   EXISTS (SELECT 1 FROM wake_attributions a WHERE ${sessionCarries('a', 's')}) AS woke_disk`;
 
+// A shared flush still draws one wake. Keep the other writers in the selected
+// bar's detail even when continuous recording is off and they have no sessions.
+const WAKE_DETAIL_SQL = `
+  CASE WHEN a.source IN ('txg_candidate', 'txg_writer') THEN
+    a.detail || COALESCE((
+      SELECT ' · Also wrote · ' || group_concat(t.process_name, ', ' ORDER BY t.id)
+      FROM wake_attributions t
+      WHERE t.wake_event_id = a.wake_event_id AND t.relation = 'tie'
+        AND t.source IN ('txg_candidate', 'txg_writer')
+    ), '')
+  ELSE a.detail END`;
+
 const SESSION_WAKE_EVIDENCE_SQL = `
-  (SELECT json_group_array(DISTINCT json_object('source', a.source, 'confidence', a.confidence, 'detail', a.detail)
+  (SELECT json_group_array(DISTINCT json_object('source', a.source, 'confidence', a.confidence, 'detail', ${WAKE_DETAIL_SQL})
                            ORDER BY a.first_event_at, a.id)
      FROM wake_attributions a WHERE ${sessionCarries('a', 's')}) AS wake_evidence`;
 
@@ -123,7 +143,7 @@ export function queryWakeOnlyAttributions(
 	let q = `SELECT a.wake_event_id, a.id, a.source, a.process_name, a.raw_process_name, a.identity_id,
                     a.container_id, a.container_name, a.pool, a.dataset,
                     a.first_event_at, a.last_event_at, a.read_count, a.write_count,
-                    a.confidence, a.detail,
+                    a.confidence, ${WAKE_DETAIL_SQL} AS detail,
                     i.known_cause, i.container_image, i.compose_project, i.compose_service
              FROM wake_attributions a
              LEFT JOIN attribution_identities i ON i.id = a.identity_id

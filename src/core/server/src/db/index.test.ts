@@ -519,6 +519,19 @@ describe('io_sessions helpers (#84)', () => {
 			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(0);
 		});
 
+		test('a writer with no stored session dataset needs one run covering its write times and count', () => {
+			const db = openMemoryDb();
+			wake(db, 1200, { source: 'txg_candidate', write_count: 3 });
+			const run = { identity, dataset: null, started_at: 1195, ended_at: 1248, write_count: 3 };
+			const marks = () => queryIoSessions(db, { from: 1100, to: 1300 }).map(r => r.woke_disk);
+			flushIoSessions(db, [session({ ...run, write_count: 2 }), session({ ...run, started_at: 1196 })]);
+			expect(marks()).toEqual([0, 0]);
+			flushIoSessions(db, [session(run)]);
+			expect(marks().filter(Boolean)).toHaveLength(1);
+			flushIoSessions(db, [session({ ...run, started_at: 1194 })]);
+			expect(marks()).toEqual([0, 0, 0, 0]);
+		});
+
 		test('matches a secondary dataset observed by the persisted session', () => {
 			const db = openMemoryDb();
 			wake(db, 1200);
@@ -538,7 +551,7 @@ describe('io_sessions helpers (#84)', () => {
 
 		test('does not match a secondary dataset absent from persisted session observations', () => {
 			const db = openMemoryDb();
-			wake(db, 1200);
+			wake(db, 1200, { source: 'txg_candidate' });
 			const sample = session({
 				identity,
 				dataset: null,

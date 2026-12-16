@@ -71,6 +71,17 @@ describe('layoutProcessBars', () => {
 		expect(bar.x + bar.w / 2).toBeCloseTo(500, 6);
 	});
 
+	it('a short session dot stays aligned with a simultaneous flush as activity continues', () => {
+		const window = { start: 0, end: 2_730_000 };
+		const at = 1_175_000;
+		for (const end of [at + 53_000, null]) {
+			const { bars } = layoutProcessBars([ev(1, at, end), txg(2, at)], window, makeScale(window, 388), at + 60_000);
+			expect(bars).toHaveLength(2);
+			expect(bars[0].x).toBeCloseTo(bars[1].x, 6);
+			expect(bars[0].w).toBe(MIN_BAR_PX);
+		}
+	});
+
 	it('merges pixel-adjacent sessions into one cluster', () => {
 		const events = [ev(1, 500, 501), ev(2, 504, 505), ev(3, 508, 509)];
 		const { bars, groupedCount } = layoutProcessBars(events, win, scale, 1000);

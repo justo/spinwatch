@@ -36,12 +36,12 @@ const WAKE_SELECT = `
     -- panel (#171). Null on wakes recorded before identities existed, and on
     -- non-file causes, which carry no captured /proc facts to normalise.
     wa.identity_id  AS identity_id,
-    -- Causes the evidence cannot separate from the primary (#299), so a row can
-    -- say "this or that" rather than pick one by list order.
+    -- Other writers in first-write order, or simultaneous causes (#299).
+    -- IDs preserve the poller's millisecond ordering after storage in seconds.
     (SELECT json_group_array(json_object(
         'process_name', t.process_name,
         'source',       t.source,
-        'identity_id',  t.identity_id))
+        'identity_id',  t.identity_id) ORDER BY t.id)
      FROM wake_attributions t
      WHERE t.wake_event_id = we.id AND t.relation = 'tie') AS ties_json
   FROM wake_events we
@@ -164,6 +164,7 @@ export function listAttributions(db: Database, eventId: string | number): unknow
     WHERE wa.wake_event_id = ?
     ORDER BY wa.is_primary DESC,
              CASE wa.relation WHEN 'tie' THEN 0 WHEN 'flush' THEN 1 ELSE 2 END,
+             CASE WHEN wa.relation = 'tie' THEN wa.id END,
              CASE wa.confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
              wa.read_count + wa.write_count DESC
   `)

@@ -99,7 +99,7 @@ export type PossibleCause = {
 export type CauseSource = (typeof CAUSE_SOURCES)[number];
 
 // Wake causes that name a process: an eBPF read miss, a writer the probe verified in the
-// flushing TXG, and a likely writer seen writing to the pool before that flush (unverified).
+// flushing TXG, and a writer matched by activity timing on the pool.
 // The flush itself stays a `txg` cause.
 export const ACTOR_SOURCES = ['disk_read', 'txg_writer', 'txg_candidate'] as const;
 export type ActorSource = (typeof ACTOR_SOURCES)[number];

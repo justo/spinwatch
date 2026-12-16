@@ -108,13 +108,36 @@ describe('a buffered write with enhanced tracing off names its likely writers', 
 		expect(flush!.detail).toContain('writer capture incomplete');
 	});
 
-	test('two writers are one primary and one tie, the closer to the flush first', () => {
-		const result = capture([write('smbd', 2, ms(T - 8)), write('restic', 3, ms(T - 6), { dataset: 'tank/backups' })]);
+	test('the first write wins across drains even when another writer writes more and finishes later', () => {
+		const rows = [
+			write('smbd', 2, SYNC - 10),
+			write('restic', 3, SYNC - 99, { last_ms: SYNC, count: 100 }),
+			write('smbd', 2, SYNC - 100),
+		];
+		for (const order of [rows, [...rows].reverse()]) {
+			const result = capture(order);
+			expect(summary(result)).toEqual([
+				['txg_candidate', 'smbd', true, null],
+				['txg_candidate', 'restic', false, 'tie'],
+				['txg', 'ZFS txg sync', false, 'flush'],
+			]);
+			expect(result.attrs[0]?.write_count).toBe(6);
+		}
+	});
+
+	test('a slow verified call is ordered by its logical write and can still match its session', () => {
+		const slow = { ...verified('smbd', 2), first_ms: SYNC + 1, last_ms: SYNC + 1 };
+		const result = capture([verified('restic', 3), slow, write('smbd', 2, ms(T - 8))]);
 		expect(summary(result)).toEqual([
-			['txg_candidate', 'restic', true, null],
-			['txg_candidate', 'smbd', false, 'tie'],
+			['txg_writer', 'smbd', true, null],
+			['txg_writer', 'restic', false, 'tie'],
 			['txg', 'ZFS txg sync', false, 'flush'],
 		]);
+		expect(result.attrs[0]).toMatchObject({ first_event_at: T - 8, write_count: 1 });
+		const otherInstance = { ...slow, proc: { ...slow.proc!, start: '101' } };
+		expect(capture([verified('restic', 3), otherInstance, write('smbd', 2, ms(T - 8))]).attrs[0]?.process_name).toBe(
+			'restic',
+		);
 	});
 
 	test('one writer across several drains and datasets is named once', () => {
@@ -124,14 +147,14 @@ describe('a buffered write with enhanced tracing off names its likely writers', 
 			write('smbd', 2, ms(T - 6), { dataset: 'tank/other' }),
 		]);
 		expect(result.attrs.filter(a => a.is_primary || a.relation === 'tie')).toHaveLength(1);
-		expect(result.attrs.find(a => a.is_primary)).toMatchObject({ dataset: 'tank/other', write_count: 3 });
+		expect(result.attrs.find(a => a.is_primary)).toMatchObject({ dataset: 'tank/share', write_count: 6 });
 		expect(result.attrs.find(a => a.dataset === 'tank/share')).toMatchObject({
 			source: 'txg_candidate',
 			write_count: 6,
 			first_event_at: T - 8,
 			last_event_at: T - 7,
 		});
-		expect(result.attrs.find(a => a.dataset === 'tank/share')!.relation).toBeUndefined();
+		expect(result.attrs.find(a => a.dataset === 'tank/other')!.relation).toBeUndefined();
 	});
 
 	test.each([
@@ -147,6 +170,33 @@ describe('a buffered write with enhanced tracing off names its likely writers', 
 		const result = capture([row]);
 		expect(summary(result)).toEqual([['txg', 'ZFS txg sync', true, null]]);
 		expect(result.attrs[0]!.detail).toBe('txg 41 · 4.0 KiB flushed · writer capture incomplete');
+	});
+
+	test('an application reading just before sync and writing during spin-up takes an otherwise unnamed data flush', () => {
+		const read = write('smbd', 2, SYNC - 200, { op: 'read' });
+		const later = write('smbd', 2, SYNC + 2000);
+		const result = capture([later, read]);
+		expect(summary(result)).toEqual([
+			['txg_candidate', 'smbd', true, null],
+			['txg', 'ZFS txg sync', false, 'flush'],
+		]);
+		expect(result.attrs[0]).toMatchObject({
+			first_event_at: T - 3,
+			detail: 'Read from tank/share just before TXG 41 flushed and wrote during spin-up',
+		});
+		expect(capture([later, read, write('restic', 3, SYNC - 20)]).attrs[0]?.process_name).toBe('restic');
+		expect(capture([later, read], { gaps: [] }).attrs[0]?.source).toBe('txg');
+		expect(capture([later, read], { txg: { ndirty: 0 } }).attrs[0]?.source).toBe('txg');
+		for (const rows of [
+			[read],
+			[later],
+			[later, { ...read, first_ms: SYNC + 1, last_ms: SYNC + 1 }],
+			[later, { ...read, first_ms: SYNC - 1001, last_ms: SYNC - 1001 }],
+			[later, { ...read, proc: { ...read.proc!, start: '101' } }],
+			[later, { ...read, dataset: 'tank/other' }],
+			[read, write('smbd', 2, bracket.to + 1)],
+		])
+			expect(capture(rows).attrs[0]?.source).toBe('txg');
 	});
 
 	test('a writer still running when the flush starts was active by it', () => {
@@ -185,17 +235,20 @@ describe('a buffered write with enhanced tracing off names its likely writers', 
 		expect(result.attrs[0]).toMatchObject({ confidence: 'high', detail: 'Verified writer in TXG 41' });
 	});
 
-	test('complete writer coverage that saw no writer names no likely writer', () => {
+	test('a logical writer is used when no verified process was named', () => {
 		const result = capture([write('restic', 3, ms(T - 6))], { gaps: [] });
-		expect(summary(result)).toEqual([['txg', 'ZFS txg sync', true, null]]);
+		expect(summary(result)).toEqual([
+			['txg_candidate', 'restic', true, null],
+			['txg', 'ZFS txg sync', false, 'flush'],
+		]);
 	});
 
-	test('partial coverage keeps an observed verified writer as #663 shows it, without likely writers', () => {
+	test('partial coverage keeps an observed verified writer primary', () => {
 		const gaps: IoCaptureGap[] = [{ from_ms: ms(T - 9), to_ms: ms(T - 8), stream: 'txg_writers' }];
 		const result = capture([verified('smbd', 2), write('restic', 3, ms(T - 6))], { gaps });
 		expect(summary(result)).toEqual([
-			['txg', 'ZFS txg sync', true, null],
-			['txg_writer', 'smbd', false, null],
+			['txg_writer', 'smbd', true, null],
+			['txg', 'ZFS txg sync', false, 'flush'],
 		]);
 	});
 
@@ -207,14 +260,15 @@ describe('a buffered write with enhanced tracing off names its likely writers', 
 		]);
 	});
 
-	test('while verified writers may still arrive the flush waits; once final the likely writers stand', () => {
+	test('the observed writer stays visible while awaiting verification', () => {
 		const rows = [write('restic', 3, ms(T - 6))];
 		const feed = { writers_settled_ms: SYNC - 1 };
 		const pending = capture(rows, { gaps: [], feed });
 		expect(pending.retry).toBe(true);
-		expect(summary(pending)).toEqual([['txg', 'ZFS txg sync', true, null]]);
+
 		const final = capture(rows, { gaps: [], feed, final: true });
 		expect(final.retry).toBe(false);
+		expect(summary(pending)).toEqual(summary(final));
 		expect(summary(final)).toEqual([
 			['txg_candidate', 'restic', true, null],
 			['txg', 'ZFS txg sync', false, 'flush'],
@@ -330,14 +384,18 @@ describe('a likely writer reads the same on every surface, and never as verified
 		]);
 		const events = await get<Row[]>('/events');
 		expect(events).toHaveLength(1);
-		expect(events[0]).toMatchObject({ waker_process: 'restic', attribution_source: 'txg_candidate' });
-		expect(events[0]!.waker_ties).toEqual([expect.objectContaining({ process_name: 'smbd', source: 'txg_candidate' })]);
-		expect(await get<Row[]>(`/activity?pool=tank&${range}`)).toHaveLength(1);
+		expect(events[0]).toMatchObject({ waker_process: 'smbd', attribution_source: 'txg_candidate' });
+		expect(events[0]!.waker_ties).toEqual([
+			expect.objectContaining({ process_name: 'restic', source: 'txg_candidate' }),
+		]);
+		expect(await get<Row[]>(`/activity?pool=tank&${range}`)).toMatchObject([
+			{ process_name: 'smbd', source: 'txg_candidate' },
+		]);
 		const causes = await get<{ rows: Row[]; total_wakes: number; attributed_wakes: number }>(`/stats/causes?${range}`);
 		expect(causes).toMatchObject({ total_wakes: 1, attributed_wakes: 1 });
 		expect(causes.rows.reduce((n, r) => n + (r.wakes as number), 0)).toBe(1);
 		expect(wakeStreamPayload(1, 'tank', T, [], attrs, 'confirmed').waker_ties).toEqual([
-			expect.objectContaining({ process_name: 'smbd', source: 'txg_candidate' }),
+			expect.objectContaining({ process_name: 'restic', source: 'txg_candidate' }),
 		]);
 	});
 
@@ -364,26 +422,26 @@ describe('a likely writer reads the same on every surface, and never as verified
 	});
 });
 
-describe('a flush on a pool with zvols never names a file writer as complete (#677)', () => {
-	const zvolFlush = ['txg', 'ZFS txg sync', true, null];
+describe('zvol coverage limits stay in the flush evidence (#677)', () => {
+	const flush = ['txg', 'ZFS txg sync', false, 'flush'];
 
-	test('a likely writer stays evidence and the flush says why', () => {
+	test('a logical writer takes the wake', () => {
 		const result = capture([write('smbd', 2, ms(T - 7))], { zvols: true });
-		expect(summary(result)).toEqual([zvolFlush, ['txg_candidate', 'smbd', false, null]]);
-		expect(result.attrs[0]!.detail).toBe(
+		expect(summary(result)).toEqual([['txg_candidate', 'smbd', true, null], flush]);
+		expect(result.attrs[1]!.detail).toBe(
 			'txg 41 · 4.0 KiB flushed · writer capture incomplete (zvol writes are not visible)',
 		);
 	});
 
-	test('a verified writer is kept as evidence, not as the cause', () => {
+	test('a verified writer takes the wake', () => {
 		const result = capture([verified('smbd', 2)], { gaps: [], zvols: true });
-		expect(summary(result)).toEqual([zvolFlush, ['txg_writer', 'smbd', false, null]]);
-		expect(result.attrs[1]).toMatchObject({ confidence: 'medium', detail: 'Verified writer in TXG 41' });
+		expect(summary(result)).toEqual([['txg_writer', 'smbd', true, null], flush]);
+		expect(result.attrs[0]).toMatchObject({ confidence: 'medium', detail: 'Verified writer in TXG 41' });
 	});
 
-	test('complete file coverage that saw no writer still says the set is incomplete', () => {
-		const result = capture([write('restic', 3, ms(T - 6))], { gaps: [], zvols: true });
-		expect(summary(result)).toEqual([zvolFlush, ['txg_candidate', 'restic', false, null]]);
+	test('without a file writer the flush stays primary', () => {
+		const result = capture([], { gaps: [], zvols: true });
+		expect(summary(result)).toEqual([['txg', 'ZFS txg sync', true, null]]);
 		expect(result.attrs[0]!.detail).toContain('zvol writes are not visible');
 	});
 

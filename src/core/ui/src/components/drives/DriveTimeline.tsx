@@ -1,6 +1,6 @@
 import { type ReactNode, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import type { DrivePower, PowerBin } from '@spinwatch/shared';
+import { isTxgWriterSource, type DrivePower, type PowerBin } from '@spinwatch/shared';
 import type { ActivityItemDTO, WakeEvent } from '../../api';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { fmtClock, fmtDay, fmtDur } from '../timeline/lib/format';
@@ -27,6 +27,13 @@ function wakeLabel(w: WakeEvent) {
 	const cause = w.possible_cause;
 	if (cause && !cause.schedule_only) return cause.name;
 	const name = w.waker_process ?? (w.attribution_status === 'unavailable' ? 'Capture unavailable' : 'Unknown cause');
+	if (
+		isTxgWriterSource(w.attribution_source) &&
+		w.waker_ties?.length &&
+		w.waker_ties.every(t => isTxgWriterSource(t.source))
+	) {
+		return `${name} · write (with ${w.waker_ties.map(t => t.process_name).join(', ')})`;
+	}
 	const names = [name, ...(w.waker_ties ?? []).map(t => t.process_name)].join(' or ');
 	if (w.waker_ties?.some(t => t.source !== w.attribution_source)) return names;
 	switch (w.attribution_source) {

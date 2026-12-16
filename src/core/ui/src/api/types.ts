@@ -98,7 +98,7 @@ export type WakeEvent = {
 	// Identity behind the primary attribution (#171). Null on pre-identity wakes
 	// and on non-file causes, which capture no /proc facts to normalise.
 	identity_id: number | null;
-	// Causes the evidence cannot separate from the primary (#299).
+	// Other writers in first-write order, or simultaneous causes (#299).
 	waker_ties?: WakeTie[];
 	scheduled?: ScheduledMatchDTO | null;
 };
