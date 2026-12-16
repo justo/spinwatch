@@ -107,7 +107,6 @@ describe('PUT /platform/credential', () => {
 	});
 
 	test.each([
-		[{ ...VALID, host: '' }, 'host is required'],
 		[{ ...VALID, username: '  ' }, 'username is required'],
 		[{ ...VALID, api_key: '' }, 'api_key is required'],
 		[{ ...VALID, auth_mechanism: 'kerberos' }, 'auth_mechanism must be one of'],
@@ -120,6 +119,28 @@ describe('PUT /platform/credential', () => {
 		expect(((await res.json()) as { error: string }).error).toContain(message);
 		expect(getPlatformCredential(db)).toBeNull();
 		expect(pushes).toHaveLength(0);
+	});
+
+	test('a blank address is this NAS’s default one', async () => {
+		const { app, db, validated } = makeApp();
+
+		const res = await app.fetch(put({ ...VALID, host: '  ' }));
+
+		expect(res.status).toBe(200);
+		expect(validated.at(-1)?.host).toBe('host.docker.internal');
+		expect(getPlatformCredential(db)?.host).toBe('host.docker.internal');
+	});
+
+	test('an address that is not this NAS comes back with the probe’s code, unstored', async () => {
+		const { app, db } = makeApp({
+			verdict: { ok: false, code: 'not_this_nas', message: 'elsewhere.lan (192.0.2.9): not this NAS' },
+		});
+
+		const res = await app.fetch(put({ ...VALID, host: 'elsewhere.lan' }));
+
+		expect(res.status).toBe(400);
+		expect(await res.json()).toMatchObject({ code: 'not_this_nas' });
+		expect(getPlatformCredential(db)).toBeNull();
 	});
 
 	test('rejects a body that is not JSON', async () => {

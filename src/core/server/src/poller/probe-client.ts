@@ -187,7 +187,7 @@ export type ProbePlatformVerdict = {
 	host_id?: string;
 	version?: string;
 	ok: boolean;
-	code: 'ok' | 'invalid' | 'unreachable' | 'auth_failed' | 'missing_role';
+	code: 'ok' | 'invalid' | 'unreachable' | 'auth_failed' | 'missing_role' | 'not_this_nas';
 	message: string;
 	privilege?: ProbePlatformPrivilege;
 	key?: ProbePlatformKey;

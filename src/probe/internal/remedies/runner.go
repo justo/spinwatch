@@ -106,6 +106,8 @@ func NewRunner(open Opener, log *slog.Logger) *Runner {
 	return &Runner{open: open, log: log, jobWait: 60 * time.Second, jobPoll: time.Second}
 }
 
+// Full Admin is what the instructions ask for (27 refuses a custom privilege);
+// a 25.10 key with System Cron Write alone still works.
 const writeRole = "SYSTEM_CRON_WRITE"
 
 func (r *Runner) Run(ctx context.Context, req Request) Result {
@@ -176,7 +178,7 @@ func (r *Runner) session(ctx context.Context, cred Credential, res Result) (sess
 	}
 	if !priv.FullAdmin && !slices.Contains(priv.Roles, writeRole) {
 		closeFn()
-		out := fail(res, CodeMissingRole, "the key's user lacks "+writeRole)
+		out := fail(res, CodeMissingRole, "the key's user is not a Full Admin")
 		return session{}, nil, &out
 	}
 	return s, closeFn, nil

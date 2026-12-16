@@ -63,7 +63,7 @@ test('an existing database is tightened without touching logs or unrelated files
 test('internal backups retain credentials, sessions and managed-fix records after a live key is deleted', () => {
 	const db = open();
 	savePlatformCredential(db, { host: 'mynas', username: 'reader', apiKey: 'demo-read-key' });
-	saveRemedyWriteKey(db, { hostId: 'aaa', address: 'mynas', username: 'writer', apiKey: 'demo-write-key' }, 1);
+	saveRemedyWriteKey(db, { hostId: 'aaa', username: 'writer', apiKey: 'demo-write-key' }, 1);
 	insertAdminAccount(db, 'admin', 'demo-hash');
 	createApiKey(db, 'demo-integration');
 	db.query("INSERT INTO auth_state (key, value) VALUES ('session_secret', 'demo-signing-secret')").run();

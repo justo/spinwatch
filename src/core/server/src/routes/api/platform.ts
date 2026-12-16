@@ -3,7 +3,7 @@ import type { Database } from 'bun:sqlite';
 import type { ProbeClient, ProbePlatformCredential, ProbePlatformVerdict } from '../../poller/probe-client';
 import { getPlatformStatus } from '../../db/queries/platform';
 import { upsertConfig } from '../../db/queries/config';
-import { REMEDY_HOST_ID_KEY, REMEDY_HOST_REVISION_KEY } from '../../db/queries/remedyTarget';
+import { REMEDY_HOST_ADMIN_KEY, REMEDY_HOST_ID_KEY, REMEDY_HOST_REVISION_KEY } from '../../db/queries/remedyTarget';
 import { errString, log } from '../../log';
 import {
 	savePlatformCredential,
@@ -16,6 +16,8 @@ import {
 // accepts a key, GET returns everything about it except the key, and no route
 // returns it. A PUT is validated against the live NAS before it is stored
 // (#243) — see the `src/routes/api/platform.ts` row in src/core/server/AGENTS.md.
+export const DEFAULT_PLATFORM_HOST = 'host.docker.internal';
+
 export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 	const app = new Hono();
 
@@ -48,7 +50,8 @@ export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 		}
 
 		const candidate: ProbePlatformCredential = {
-			host: typeof body?.host === 'string' ? body.host.trim() : '',
+			// Blank is this NAS's default address; setup asks for one only when that fails.
+			host: (typeof body?.host === 'string' ? body.host.trim() : '') || DEFAULT_PLATFORM_HOST,
 			username: typeof body?.username === 'string' ? body.username.trim() : '',
 			api_key: typeof body?.api_key === 'string' ? body.api_key : '',
 			tls_skip_verify: body.tls_skip_verify ?? true,
@@ -74,9 +77,11 @@ export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 		}
 
 		const hostId = verdict?.host_id?.trim().toLowerCase();
-		if (hostId && /^[0-9a-f]+$/.test(hostId)) {
-			upsertConfig(db, { [REMEDY_HOST_ID_KEY]: hostId, [REMEDY_HOST_REVISION_KEY]: String(credential.revision) });
-		}
+		upsertConfig(db, {
+			[REMEDY_HOST_ID_KEY]: hostId && /^[0-9a-f]+$/.test(hostId) ? hostId : '',
+			[REMEDY_HOST_ADMIN_KEY]: verdict?.privilege?.full_admin === true ? '1' : '',
+			[REMEDY_HOST_REVISION_KEY]: String(credential.revision),
+		});
 
 		// Saved either way: the poll loop replays the credential every tick, so a
 		// probe that is down right now picks it up on its own. `delivered` is what

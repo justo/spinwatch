@@ -135,6 +135,7 @@ describe('version gating', () => {
 		const ready: ManagedFacts = {
 			key: { configured: true, username: 'swremedy', updated_at: 1 },
 			platformConfigured: true,
+			platformAdmin: false,
 			recorded: new Map(),
 		};
 		expect(spindown({ managed: ready }).managed).toMatchObject({ available: true, reason: '', can_undo: false });
@@ -142,9 +143,11 @@ describe('version gating', () => {
 		expect(spindown({ managed: { ...ready, platformConfigured: false } }).managed.reason).toContain(
 			'connected to TrueNAS',
 		);
-		expect(spindown({ managed: { ...ready, key: { configured: false } } }).managed.reason).toContain(
-			'SYSTEM_CRON_WRITE',
-		);
+		expect(spindown({ managed: { ...ready, key: { configured: false } } }).managed.reason).toContain('Full Admin');
+		expect(spindown({ managed: { ...ready, key: { configured: false }, platformAdmin: true } }).managed).toMatchObject({
+			available: true,
+			platform_key_writes: true,
+		});
 		expect(spindown().managed.available).toBe(false);
 	});
 
@@ -153,10 +156,14 @@ describe('version gating', () => {
 		const facts: ManagedFacts = {
 			key: { configured: true, username: 'swremedy', updated_at: 1 },
 			platformConfigured: true,
+			platformAdmin: false,
 			recorded,
 		};
 		const moved = spindown({ managed: facts, version: '25.04.2.6' }).managed;
 		expect([moved.available, moved.can_undo]).toEqual([false, true]);
 		expect(spindown({ managed: { ...facts, key: { configured: false } } }).managed.can_undo).toBe(false);
+		expect(spindown({ managed: { ...facts, key: { configured: false }, platformAdmin: true } }).managed.can_undo).toBe(
+			true,
+		);
 	});
 });

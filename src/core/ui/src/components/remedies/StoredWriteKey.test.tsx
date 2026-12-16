@@ -11,7 +11,7 @@ describe('StoredWriteKey on Settings', () => {
 		vi.spyOn(api, 'getRemedyWriteKey').mockResolvedValue({ configured: true, username: 'swremedy', updated_at: 1 });
 		const del = vi.spyOn(api, 'deleteRemedyWriteKey').mockResolvedValue({ configured: false });
 		const { container } = render(<StoredWriteKey />);
-		expect(await screen.findByText(/as root on your NAS/)).toBeInTheDocument();
+		expect(await screen.findByText(/change anything on your NAS/)).toBeInTheDocument();
 		await userEvent.click(screen.getByRole('button', { name: 'Delete key' }));
 		await userEvent.click(screen.getByRole('button', { name: 'Delete it now' }));
 		expect(del).toHaveBeenCalledOnce();

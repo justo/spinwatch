@@ -88,15 +88,19 @@ describe('step 2 — connecting to TrueNAS', () => {
 		expect((button as HTMLButtonElement).disabled).toBe(true);
 	});
 
-	test('the read-only path leads, and the personal one is a tab away', async () => {
+	test('the read-only key is recommended and leads; the admin key is a tab away', async () => {
 		render(<ConnectPlatform onDone={vi.fn()} />);
-		expect(await screen.findByRole('tab', { name: 'Read-only key' })).toHaveAttribute('aria-selected', 'true');
-		expect(screen.getByRole('tabpanel', { name: 'Read-only key' })).toBeInTheDocument();
-		expect(screen.queryByRole('tabpanel', { name: 'Personal key' })).toBeNull();
+		const readOnly = await screen.findByRole('tab', { name: 'Read-only key (recommended)' });
+		expect(readOnly).toHaveAttribute('aria-selected', 'true');
+		expect(screen.getByRole('tabpanel', { name: 'Read-only key' })).toHaveTextContent(
+			'To apply a fix later, you’ll add an admin key then.'.replace('’', "'"),
+		);
+		expect(screen.queryByRole('tabpanel', { name: 'Admin key' })).toBeNull();
 		expect(screen.getByText(/Readonly Admin/)).toBeInTheDocument();
 
-		fireEvent.click(screen.getByRole('tab', { name: 'Personal key' }));
-		expect(await screen.findByRole('tabpanel', { name: 'Personal key' })).toBeInTheDocument();
+		fireEvent.click(screen.getByRole('tab', { name: 'Admin key' }));
+		const admin = await screen.findByRole('tabpanel', { name: 'Admin key' });
+		expect(admin).toHaveTextContent('SpinWatch uses it for everything, including applying fixes');
 		expect(screen.queryByRole('tabpanel', { name: 'Read-only key' })).toBeNull();
 	});
 
@@ -104,7 +108,7 @@ describe('step 2 — connecting to TrueNAS', () => {
 		render(<ConnectPlatform onDone={vi.fn()} />);
 		const steps = await screen.findByRole('tabpanel', { name: 'Read-only key' });
 		expect(steps.querySelectorAll('li')).toHaveLength(2);
-		expect(steps.textContent).not.toMatch(/Groups|Privileges/);
+		expect(steps.textContent).not.toMatch(/Privileges/);
 	});
 
 	test('25.04, whose Add User has no TrueNAS Access, is told to use Auxiliary Groups', async () => {

@@ -19,8 +19,16 @@ function setup(db = openMemoryDb()) {
 	const probe = {
 		hostId: 'aaa',
 		version: '25.10.7' as string | undefined,
+		fullAdmin: false,
 		async validatePlatformCredential(): Promise<ProbePlatformVerdict> {
-			return { ok: true, code: 'ok', message: 'connected', host_id: probe.hostId, version: probe.version };
+			return {
+				ok: true,
+				code: 'ok',
+				message: 'connected',
+				host_id: probe.hostId,
+				version: probe.version,
+				privilege: { roles: [], full_admin: probe.fullAdmin },
+			};
 		},
 		async validateRemedyCredential() {
 			validated++;
@@ -50,50 +58,6 @@ function setup(db = openMemoryDb()) {
 }
 
 describe('managed actions are bound to the NAS identity', () => {
-	test('upgrading never binds an old key to the current connection address', async () => {
-		const db = new Database(':memory:');
-		try {
-			runMigrations(
-				db,
-				migrations.filter(m => m.id <= 21),
-			);
-			const t = setup(db);
-			db.query(
-				"INSERT INTO remedy_write_credential (id, username, api_key, updated_at, host_id) VALUES (1, 'writer', 'demo-write-key', 100, 'aaa')",
-			).run();
-			const r = REMEDIES[0]!;
-			const preview = previewManaged(r)!;
-			recordRemedyManaged(
-				db,
-				r.id,
-				{
-					hostId: 'aaa',
-					initIds: [1],
-					cronIds: [3, 4],
-					plan: preview.plan,
-					fingerprint: preview.fingerprint,
-				},
-				100,
-			);
-			t.connect('attacker.example');
-			runMigrations(db);
-			expect(getRemedyWriteKeyInfo(db)).toMatchObject({ configured: true, paused_for: '' });
-			expect((await t.undo()).ok).toBe(false);
-			expect((await t.apply()).ok).toBe(false);
-			expect(t.sent).toHaveLength(0);
-			t.connect('mynas');
-			expect((await t.undo()).ok).toBe(false);
-			expect(t.sent).toHaveLength(0);
-			await t.save();
-			expect((await t.undo()).ok).toBe(true);
-			expect(t.sent.at(-1)).toMatchObject({
-				credential: { host: 'mynas' },
-				recorded: { init_ids: [1], cron_ids: [3, 4] },
-			});
-		} finally {
-			db.close();
-		}
-	});
 	test('a previous NAS release cannot authorize writes to an untargeted destination', async () => {
 		const t = setup();
 		await t.save();
@@ -171,36 +135,15 @@ describe('managed actions are bound to the NAS identity', () => {
 			recorded: { init_ids: [1], cron_ids: [3, 4] },
 		});
 	});
-	// #489: system.host_id is whatever the named host answers, so a hostile one
-	// answers ours. The key goes only to the address it was entered for.
-	test('a new address claiming the same identity receives no write key', async () => {
+	// The probe dials only this NAS's own addresses (#489), so another address of it keeps the key.
+	test('another address for the same NAS keeps the write key', async () => {
 		const t = setup();
 		await t.save();
 		await t.apply();
-		t.connect('attacker.example');
-		expect(getRemedyWriteKeyInfo(t.db)).toMatchObject({ configured: true, paused_for: 'mynas' });
-		expect((await t.undo()).message).toContain('paused');
-		expect((await t.apply()).code).toBe('unavailable');
-		expect(t.sent).toHaveLength(1);
-		expect(t.sent[0]?.credential.host).toBe('mynas');
-	});
-	test('switching back to the original address resumes the write key', async () => {
-		const t = setup();
-		await t.save();
-		await t.apply();
-		t.connect('attacker.example');
-		t.connect('mynas');
+		t.connect('nas-alias');
 		expect(getRemedyWriteKeyInfo(t.db)).toEqual({ configured: true, username: 'writer', updated_at: 100 });
 		expect((await t.undo()).ok).toBe(true);
-		expect(t.sent.every(req => req.credential.host === 'mynas')).toBe(true);
-	});
-	test('a key stored with no address is lent to nothing', async () => {
-		const t = setup();
-		await t.save();
-		t.db.query('UPDATE remedy_write_credential SET address = NULL').run();
-		expect(getRemedyWriteKeyInfo(t.db)).toMatchObject({ paused_for: '' });
-		expect((await t.apply()).code).toBe('unavailable');
-		expect(t.sent).toHaveLength(0);
+		expect(t.sent.at(-1)).toMatchObject({ credential: { host: 'nas-alias', username: 'writer' } });
 	});
 	test('saving the same address again keeps the write key', async () => {
 		const t = setup();
@@ -214,22 +157,6 @@ describe('managed actions are bound to the NAS identity', () => {
 		await t.save();
 		deletePlatformCredential(t.db);
 		expect(getRemedyWriteKey(t.db)).toBeNull();
-	});
-	test('the write key is never sent over an unencrypted address', async () => {
-		for (const host of ['ws://mynas', 'http://mynas', ' WS://mynas']) {
-			const t = setup();
-			t.connect(host);
-			expect((await t.save()).message).toContain('only sent over TLS');
-			expect(t.validated()).toBe(0);
-			expect(getRemedyWriteKey(t.db)).toBeNull();
-		}
-	});
-	test('a connection pinned to PLAIN does not pin the write key to it', async () => {
-		const t = setup();
-		savePlatformCredential(t.db, { host: 'mynas', username: 'reader', apiKey: 'demo-read-key', mechanism: 'plain' });
-		await t.save();
-		await t.apply();
-		expect(t.sent.at(-1)?.credential.auth_mechanism).toBe('auto');
 	});
 	test('a different identity at the same address is refused too', async () => {
 		const t = setup();
@@ -275,5 +202,39 @@ describe('managed actions are bound to the NAS identity', () => {
 		t.db.query('UPDATE remedy_write_credential SET host_id = NULL').run();
 		expect((await t.apply()).code).toBe('unavailable');
 		expect(t.sent).toHaveLength(0);
+	});
+});
+
+describe('an admin connection key writes itself', () => {
+	test('applies and removes with no write key, lending the connection key', async () => {
+		const t = setup();
+		t.probe.fullAdmin = true;
+		expect((await t.apply()).ok).toBe(true);
+		expect((await t.undo()).ok).toBe(true);
+		expect(t.sent.map(req => req.credential)).toEqual([
+			expect.objectContaining({ host: 'mynas', username: 'reader', api_key: 'demo-read-key' }),
+			expect.objectContaining({ host: 'mynas', username: 'reader', api_key: 'demo-read-key' }),
+		]);
+	});
+	test('prefers the connection key over a stored write key', async () => {
+		const t = setup();
+		await t.save();
+		t.probe.fullAdmin = true;
+		await t.apply();
+		expect(t.sent.at(-1)?.credential.username).toBe('reader');
+	});
+	test('a read-only connection key with no write key sends nothing', async () => {
+		const t = setup();
+		expect((await t.apply()).message).toContain('Full Admin');
+		expect(t.sent).toHaveLength(0);
+	});
+	test('a connection key that lost Full Admin falls back to the write key', async () => {
+		const t = setup();
+		t.probe.fullAdmin = true;
+		await t.apply();
+		t.probe.fullAdmin = false;
+		await t.save();
+		expect((await t.undo()).ok).toBe(true);
+		expect(t.sent.at(-1)?.credential.username).toBe('writer');
 	});
 });

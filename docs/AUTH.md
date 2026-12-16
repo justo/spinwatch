@@ -20,10 +20,13 @@ in two steps:
 1. **Create the admin account** — username and password. Nothing else is
    reachable until this exists.
 2. **Connect to TrueNAS** — paste an API key. Without it SpinWatch cannot
-   discover drives, so this is required rather than optional. The page walks
-   through creating one, either scoped to `READONLY_ADMIN` (recommended: Add
-   User grants that role directly, so it is a user and a key) or for your own
-   admin account. A full-admin key is accepted, with an advisory.
+   discover drives, so this is required rather than optional. The page offers
+   two keys: a Readonly Admin one (recommended: Add User grants that role
+   directly, so it is a user and a key), or a key for any Full Admin account,
+   which SpinWatch then also uses to apply fixes. An admin key is accepted with
+   an advisory. There is no address to type: the probe reaches this NAS at
+   `host.docker.internal`, and the page asks for an address only when that
+   does not answer.
 
 **Whoever reaches the app first claims it.** There is no invite, no token in the
 logs, no time limit. This is the same model as Grafana or Portainer on first
@@ -110,6 +113,18 @@ It should be scoped to `READONLY_ADMIN`, which is every TrueNAS role ending in
 it and tells you which role is missing if it is under-scoped, rather than failing
 later with an empty dashboard.
 
+**It only ever goes to this NAS** (#489). On every connection the probe
+resolves the TrueNAS address, keeps only the results that are this NAS's own
+addresses (from the host's network tables through `/proc/1/net`, loopback left
+out, since from the container that is the container), and dials the address it
+checked rather than resolving again. Anything else is refused as `not_this_nas`
+before a key is sent, so changing the address, by mistake or with a stolen
+SpinWatch session, cannot send a key to another machine. A name in your own DNS
+works, and keeps working when the NAS's IP changes, as long as it points here.
+The address is still a port on this NAS: another app publishing that port would
+receive the login. On 27, which offers SCRAM, the key itself never crosses the
+connection; on 25.x, which offers only PLAIN, it does.
+
 If the key is revoked, expires, or loses its roles, the app returns to setup
 step 2 with the reason shown. A *transient* failure — `middlewared` restarting
 during a system update — does not: that shows a banner and reconnects.
@@ -122,32 +137,26 @@ before it dies rather than after. SpinWatch reads the expiry from the NAS with
 and simply has no expiry to warn about. A key created without an expiry — the
 default — shows nothing.
 
-## Managed remedy write keys
+## Writing to the NAS
 
-A managed remedy needs a separate SYSTEM_CRON_WRITE key (Full Admin on TrueNAS 27,
-which no longer grants that role on its own). That key is root on the
-NAS, so it only ever travels to the address it was entered for:
+A managed remedy needs a Full Admin key. When the connection key is Full Admin,
+SpinWatch uses it; otherwise the fix's card asks for a separate one, which is
+stored apart and used only to apply or remove a fix. A 25.10 key holding only
+System Cron Write also works; 27 can no longer grant that role on its own.
+Forgetting the connection deletes the separate key.
 
-- **It is lent only to the address it was entered for.** Change the TrueNAS
-  address and the key is paused: still stored, sent nowhere. Switching back
-  resumes it; entering it again binds it to the new address.
-- Forgetting the connection deletes it.
-- It is never sent over `ws://` or `http://`, and never with PLAIN where the NAS
-  offers SCRAM, whatever the connection's own mechanism is set to.
+Before a write, SpinWatch authenticates with the connection key and asks
+`system.host_id` for the NAS's identity, and decides from that same answer
+whether the connection key is Full Admin. Write keys and recorded entry IDs are
+bound to the identity, so another NAS's entry IDs are never sent to this one,
+for example after a database import. The address rule above is what keeps a key
+on this NAS; the identity is a guard against mistakes. The identity read
+requires READONLY_ADMIN; an unavailable identity blocks managed changes without
+blocking monitoring.
 
-Before saving or using the key, SpinWatch also authenticates with the read
-credential and asks `system.host_id` for the destination's identity. Write keys
-and recorded entry IDs are bound to it, so another NAS's entry IDs are never
-sent to this one. The identity is what the named host answers, which is why it
-is a guard against mistakes and the address rule above is the guard against a
-hostile host (#489). The identity read requires READONLY_ADMIN; an unavailable
-identity blocks managed changes without blocking monitoring.
-
-Records for different NAS identities stay separate. Changing only the address
-of the same NAS retains its records, and they are usable again once the key is
-entered for that address. Keys stored before identity or address binding must
-be entered again; old records without an identity remain unbound and cannot be
-used for automatic undo.
+Records for different NAS identities stay separate. Keys stored before identity
+binding must be entered again; old records without an identity remain unbound
+and cannot be used for automatic undo.
 
 ## Credentials on disk (#497)
 

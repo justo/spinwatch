@@ -113,7 +113,7 @@ export function ConnectPlatform({
 	onDone: () => void;
 	connectionError?: React.ReactNode;
 }) {
-	const [personal, setPersonal] = useState(false);
+	const [admin, setAdmin] = useState(false);
 	const [configured, setConfigured] = useState(false);
 
 	return (
@@ -121,45 +121,49 @@ export function ConnectPlatform({
 			<div className="sw-setup-column">
 				<Brand caption="first run · step 2 of 2" />
 
-				<p className="sw-setup-lede">SpinWatch needs a TrueNAS API key.</p>
+				<p className="sw-setup-lede">SpinWatch needs a TrueNAS API key. Choose one:</p>
 				{connectionError}
 
 				<div className="sw-setup-steps">
-					<p className="sw-setup-note">A read-only key is safer: it cannot change your NAS.</p>
-
-					<div className="sw-tabs" role="tablist" aria-label="Ways to create the key">
-						<KeyTab label="Read-only key" selected={!personal} onSelect={() => setPersonal(false)} />
-						<KeyTab label="Personal key" selected={personal} onSelect={() => setPersonal(true)} />
+					<div className="sw-tabs" role="tablist" aria-label="Which key to use">
+						<KeyTab label="Read-only key (recommended)" selected={!admin} onSelect={() => setAdmin(false)} />
+						<KeyTab label="Admin key" selected={admin} onSelect={() => setAdmin(true)} />
 					</div>
-
-					{personal ? (
-						<ol role="tabpanel" aria-label="Personal key">
-							<li>
-								Profile menu → <strong>My API Keys</strong> → <strong>Add</strong>.
-							</li>
-							<li>
-								Name it and leave <strong>Username</strong> as your own.
-							</li>
-							<li>Copy the key and paste it below. TrueNAS shows the secret only once.</li>
-						</ol>
+					{admin ? (
+						<div role="tabpanel" aria-label="Admin key">
+							<p className="sw-setup-note">
+								A key for any Full Admin account, such as your own. SpinWatch uses it for everything, including applying
+								fixes, so it can change anything on your NAS.
+							</p>
+							<ol>
+								<li>
+									Profile menu → <strong>My API Keys</strong> → <strong>Add</strong>. Paste the key below with your
+									username.
+								</li>
+							</ol>
+						</div>
 					) : (
-						<>
-							<ol role="tabpanel" aria-label="Read-only key">
+						<div role="tabpanel" aria-label="Read-only key">
+							<p className="sw-setup-note">
+								SpinWatch can watch your disks but can't change anything. To apply a fix later, you'll add an admin key
+								then.
+							</p>
+							<ol>
 								<li>
 									<strong>Credentials → Users → Add</strong>. Name it <code>spinwatch</code>, tick{' '}
-									<strong>TrueNAS Access</strong> and set the role to <strong>Readonly Admin</strong>. Untick{' '}
-									<strong>SMB Access</strong> and tick <strong>Disable Password</strong>.
+									<strong>Disable Password</strong>, and turn on <strong>TrueNAS Access</strong> with the role{' '}
+									<strong>Readonly Admin</strong>.
 								</li>
 								<li>
-									Profile menu → <strong>My API Keys</strong> → <strong>Add</strong>, and choose that user under{' '}
-									<strong>Username</strong>. Paste the key below with that username.
+									Profile menu → <strong>My API Keys</strong> → <strong>Add</strong>, choose that user under{' '}
+									<strong>Username</strong>, and paste the key below with that username.
 								</li>
 							</ol>
 							<p className="sw-setup-note">
 								TrueNAS 25.04 has no <strong>TrueNAS Access</strong>: add the user to{' '}
 								<code>truenas_readonly_administrators</code> under <strong>Auxiliary Groups</strong> instead.
 							</p>
-						</>
+						</div>
 					)}
 				</div>
 
