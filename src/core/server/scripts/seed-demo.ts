@@ -931,9 +931,8 @@ insertWake(db, {
 	attributionStatus: 'unavailable',
 });
 
-// What the poll loop stamps from /info and each drain (#687): capture active with writer
-// tracing on, tank covered for the day bar a probe restart, backup for its two weeks bar
-// the stretch around its unattributed wake.
+// Preserve the last reported status and coverage history. The unreachable-probe
+// demo below makes that status stale, so System shows “Not reported”.
 db.run("UPDATE config SET updated_at = ? WHERE key = 'continuous_attribution_enabled'", [now - 15 * DAY]);
 stampCaptureStatus(
 	db,

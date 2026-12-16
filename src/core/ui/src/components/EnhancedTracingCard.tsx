@@ -55,7 +55,8 @@ export function EnhancedTracingCard() {
 				<div>
 					<div className="sw-set-label">Trace ZFS writes</div>
 					<div className="sw-set-help">
-						Match writers to the exact ZFS flush that woke the disk. This adds tracing overhead.
+						Match writers to the exact ZFS flush that woke the disk. Tracing adds overhead on all ZFS pools, including
+						excluded SSD pools.
 					</div>
 					<div className="sw-set-help" role="status">
 						{setting ? (

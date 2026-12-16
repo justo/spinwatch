@@ -349,10 +349,14 @@ describe('migration 12: recompute tiers (#396)', () => {
 });
 
 test('a pre-eBPF database upgrades through provenance and the purge, keeping its power history', () => {
-	const db = openMemoryDb();
+	const db = new Database(':memory:');
+	// Stop before later migrations can create indexes on the provenance columns
+	// that the current base schema already includes.
+	runMigrations(
+		db,
+		migrations.filter(m => m.id < 30),
+	);
 	db.exec(`
-		DELETE FROM schema_migrations WHERE id IN (30, 35);
-		ALTER TABLE disk_states DROP COLUMN checked_at;
 		ALTER TABLE wake_events DROP COLUMN attribution_status;
 		ALTER TABLE io_sessions DROP COLUMN capture_kind;
 		INSERT INTO disks (id, serial) VALUES (1, 'FIXTURE-1');
@@ -370,6 +374,7 @@ test('a pre-eBPF database upgrades through provenance and the purge, keeping its
 		woken_at: 100,
 	});
 	expect(db.query('SELECT COUNT(*) AS n FROM io_sessions').get()).toEqual({ n: 0 });
+	expect(objects(db, 'index')).toContain('idx_sessions_legacy_activity');
 	db.close();
 });
 

@@ -90,8 +90,6 @@ watch grants. The upgrade keeps power history and wake records. It clears all
 causes on pre-eBPF wakes, fanotify attributions and sessions, sample file paths,
 and capture-change markers. It also drops hourly totals that include fanotify
 activity, including the eBPF activity in those mixed hours.
-To view the old activity, use the earlier images and YAML with the pre-upgrade
-database backup. [Rollback instructions](docs/RELEASING.md#rolling-back)
 
 `latest` tracks the newest stable release. Set
 `SPINWATCH_TAG=edge` to follow every build instead. **To pin or roll back**, set
@@ -131,7 +129,7 @@ and your history are in `core`, which has none.
 │ probe  (Go, privileged)              │        │ core  (Bun, unprivileged)            │
 │                                      │        │                                      │
 │ SYS_ADMIN, SYS_RAWIO, SYS_PTRACE     │        │ no added capabilities                │
-│ host PID namespace, /dev            │        │ read-only host files                 │
+│ host PID namespace, /dev             │        │ read-only host files                 │
 │                                      │        │                                      │
 │ • Drive power state and disk I/O     │◀───────│ • Detects wakes, finds the cause     │
 │ • eBPF activity, by process          │        │ • Alerts and explanations            │

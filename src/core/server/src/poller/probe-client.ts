@@ -474,8 +474,8 @@ export class ProbeClient {
 		return this.getList<Drive>('/drives', query.size > 0 ? query : undefined, signal);
 	}
 
-	// Pool health as zpool reports it (ONLINE, DEGRADED, …). Pools whose status
-	// the probe couldn't read are omitted (#126).
+	// An unreadable pool is still present. Keep its last known health until
+	// the next successful status read (#615).
 	async pools(signal?: AbortSignal): Promise<PoolHealth[]> {
 		return this.getList<PoolHealth>('/pools', undefined, signal);
 	}
