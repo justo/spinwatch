@@ -212,19 +212,28 @@ export function axisTicks(box: Box, count: number): number[] {
 	return out;
 }
 
+export type ActivitySpan = Box & { name: string };
+
+export function clipActivity(item: ActivitySpan, box: Box): ActivitySpan | null {
+	const from = Math.max(item.from, box.from);
+	const to = Math.min(Math.max(item.to, item.from), box.to);
+	if (from >= box.to || to < from || (to === from && from !== item.from)) return null;
+	return { name: item.name, from, to };
+}
+
 export type Lane = { name: string; bars: Box[]; seconds: number };
 
 // Process lanes: the busiest few names get a lane each, the rest share one.
-export function processLanes(items: { name: string; from: number; to: number }[], box: Box, max = 4): Lane[] {
+export function processLanes(items: ActivitySpan[], box: Box, max = 4): Lane[] {
 	const byName = new Map<string, Lane>();
 	for (const it of items) {
-		const from = Math.max(it.from, box.from);
-		const to = Math.min(Math.max(it.to, it.from), box.to);
-		if (to < from) continue;
-		const lane = byName.get(it.name) ?? { name: it.name, bars: [], seconds: 0 };
+		const clipped = clipActivity(it, box);
+		if (!clipped) continue;
+		const { name, from, to } = clipped;
+		const lane = byName.get(name) ?? { name, bars: [], seconds: 0 };
 		lane.bars.push({ from, to });
 		lane.seconds += to - from;
-		byName.set(it.name, lane);
+		byName.set(name, lane);
 	}
 	const lanes = [...byName.values()].sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name));
 	if (lanes.length <= max) return lanes;

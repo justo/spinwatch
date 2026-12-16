@@ -5,7 +5,7 @@ import type { DrivePower, FleetPower, PowerBin } from '@spinwatch/shared';
 import { useStore } from '../store';
 import Drives, { LegacyPowerRedirect } from './Drives';
 import { api } from '../api';
-import type { Disk } from '../api';
+import type { ActivityItemDTO, Disk } from '../api';
 import { GENERIC_PROFILE } from '../test/profileFixture';
 import { IoAttribution } from '../components/drives/IoAttribution';
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -112,6 +112,9 @@ function mockApi(disks: Disk[], f?: FleetPower) {
 	const power = vi.spyOn(api, 'getDrivePower').mockImplementation(async id => drivePower(id));
 	vi.spyOn(api, 'getEvents').mockResolvedValue([]);
 	vi.spyOn(api, 'getActivity').mockResolvedValue([]);
+	vi.spyOn(api, 'getMemberships').mockResolvedValue(
+		disks.map(d => ({ id: d.id, disk_id: d.id, pool: d.pool ?? '', device: d.device, joined_at: 0, left_at: null })),
+	);
 	vi.spyOn(api, 'getDriveIo').mockResolvedValue({
 		pool: 'tank',
 		from: NOW - 86_400,
@@ -357,7 +360,9 @@ describe('selecting a drive', () => {
 			expect.anything(),
 		);
 		expect(api.getEvents).toHaveBeenLastCalledWith({ disk_id: 7, from, to: to - 1, limit: 500 }, expect.anything());
-		expect(api.getActivity).toHaveBeenLastCalledWith({ pool: 'tank', from, to }, expect.anything());
+		await waitFor(() =>
+			expect(api.getActivity).toHaveBeenLastCalledWith({ pool: 'tank', from, to }, expect.anything()),
+		);
 		expect(api.getDriveIo).toHaveBeenLastCalledWith(
 			7,
 			{ from: String(from), to: String(to), bin: '3600' },
@@ -370,6 +375,60 @@ describe('selecting a drive', () => {
 		await userEvent.click(screen.getByRole('button', { name: 'Forward' }));
 		expect(await screen.findByText(/Timeline · .*2025 · 1-min bins/)).toBeInTheDocument();
 		expect(screen.getByTestId('location')).toHaveTextContent(day);
+	});
+
+	test('a dated bookmark for an unavailable drive does not fetch another drive', async () => {
+		const { power } = mockApi([disk({ id: 2, label: 'other-drive' })]);
+		const dates = '?from=2025-06-04&to=2025-06-05';
+		renderAt('/power/drives/7' + dates);
+
+		expect(await screen.findByText(/The drive in this link is unavailable/)).toBeInTheDocument();
+		expect(power).not.toHaveBeenCalled();
+		expect(api.getDriveIo).not.toHaveBeenCalled();
+
+		await userEvent.click(screen.getByRole('button', { name: /^other-drive/ }));
+		await waitFor(() => expect(power).toHaveBeenCalledWith(2, expect.anything(), expect.anything()));
+		expect(screen.getByTestId('location')).toHaveTextContent('/power/drives/2' + dates);
+	});
+
+	test('uses only activity during each pool membership in a dated window', async () => {
+		const from = new Date(2025, 5, 4).getTime() / 1000;
+		const to = new Date(2025, 5, 5).getTime() / 1000;
+		const movedAt = from + 3600;
+		const { power } = mockApi([disk({ id: 7, pool: 'new-pool' })]);
+		power.mockResolvedValue(drivePower(7, { from, to, bins: [bin(from, to)] }));
+		vi.mocked(api.getMemberships).mockResolvedValue([
+			{ id: 1, disk_id: 7, pool: 'old-pool', device: '/dev/sda', joined_at: from - 100, left_at: movedAt },
+			{ id: 2, disk_id: 7, pool: 'new-pool', device: '/dev/sda', joined_at: movedAt, left_at: null },
+			{ id: 3, disk_id: 8, pool: 'unrelated-pool', device: '/dev/sdb', joined_at: from, left_at: null },
+		]);
+		const span = (kind: string, started_at: number, ended_at: number): ActivityItemDTO => ({
+			id: started_at,
+			type: 'maintenance',
+			pool: 'old-pool',
+			kind,
+			started_at,
+			ended_at,
+			woke_disk: 0,
+		});
+		vi.mocked(api.getActivity).mockImplementation(async params =>
+			params?.pool === 'old-pool'
+				? [span('scrub', movedAt - 100, movedAt + 100), span('after move', movedAt, movedAt + 100)]
+				: [span('trim', movedAt - 100, movedAt + 100), span('next day', to, to + 100)],
+		);
+		renderAt('/power/drives/7?from=2025-06-04&to=2025-06-05');
+
+		expect(await screen.findByText('ZFS scrub')).toBeInTheDocument();
+		expect(screen.getByText('ZFS trim')).toBeInTheDocument();
+		expect(screen.queryByText('ZFS after move')).not.toBeInTheDocument();
+		expect(screen.queryByText('ZFS next day')).not.toBeInTheDocument();
+		expect(api.getActivity).toHaveBeenCalledTimes(2);
+		expect(api.getActivity).toHaveBeenCalledWith({ pool: 'old-pool', from, to: movedAt }, expect.anything());
+		expect(api.getActivity).toHaveBeenCalledWith({ pool: 'new-pool', from: movedAt, to }, expect.anything());
+		const scrub = document.querySelector<HTMLElement>('[title^="ZFS scrub"]');
+		const trim = document.querySelector<HTMLElement>('[title^="ZFS trim"]');
+		expect(parseFloat(scrub?.style.width ?? '')).toBeCloseTo((100 / (to - from)) * 100);
+		expect(parseFloat(trim?.style.left ?? '')).toBeCloseTo((3600 / (to - from)) * 100);
 	});
 
 	test('an inclusive date picker writes an exclusive end and uses daily bins for a longer range', async () => {
@@ -444,7 +503,7 @@ describe('live updates (#528)', () => {
 		useStore.getState().setDrives([disk({ id: 1, current_tier: 'sleep' })]);
 		renderAt();
 		await waitFor(() => expect(fleetStrip().getByText(/standby/)).toBeInTheDocument());
-		act(() => useStore.getState().updateDrive({ id: 1, current_tier: 'spinning' }));
+		act(() => useStore.getState().updateDrive({ id: 1, current_tier: 'spinning', last_state_change: NOW }));
 		expect(await fleetStrip().findByText(/spinning/)).toBeInTheDocument();
 	});
 

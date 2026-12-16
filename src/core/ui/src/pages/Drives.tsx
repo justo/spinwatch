@@ -9,6 +9,7 @@ import { useNow } from '../hooks/useNow';
 import { FleetStrip } from '../components/drives/FleetStrip';
 import { DriveHead } from '../components/drives/DriveHead';
 import { DriveTimeline } from '../components/drives/DriveTimeline';
+import { getDriveActivity } from '../components/drives/activity';
 import { PowerDateForm } from '../components/drives/PowerDateForm';
 import { PowerSection } from '../components/drives/PowerSection';
 import { SystemPower } from '../components/drives/SystemPower';
@@ -244,10 +245,8 @@ export default function Drives() {
 	}, [order]);
 
 	const disks = useMemo(() => (order ?? []).map(d => live[d.id] ?? d), [order, live]);
-	const requested = Number(id);
-	const current = disks.find(d => d.id === requested) ?? disks[0] ?? null;
+	const current = (id === undefined ? disks[0] : disks.find(d => d.id === Number(id))) ?? null;
 	const currentId = current?.id ?? null;
-	const currentPool = current?.pool ?? null;
 
 	const readFleet = useCallback(
 		(signal: AbortSignal) =>
@@ -282,15 +281,13 @@ export default function Drives() {
 
 	const readActivity = useCallback(
 		(signal: AbortSignal) =>
-			range !== 'day' || invalidDates
+			currentId === null || range !== 'day' || invalidDates
 				? Promise.resolve(null)
-				: currentPool === null
-					? Promise.resolve([])
-					: api.getActivity({ pool: currentPool, from: Number(from), to: Number(to) }, signal),
-		[currentPool, range, from, to, invalidDates],
+				: getDriveActivity(currentId, { from: Number(from), to: Number(to) }, signal),
+		[currentId, range, from, to, invalidDates],
 	);
 	const activityRequest = useRequest(readActivity, {
-		key: JSON.stringify([currentPool, rangeKey]),
+		key: JSON.stringify([currentId, rangeKey]),
 		revision: fetchSec,
 	});
 
@@ -383,7 +380,9 @@ export default function Drives() {
 		return (
 			<>
 				{pinned}
-				<div className="sw-sysempty">No monitored drives yet.</div>
+				<div className="sw-sysempty">
+					{id === undefined ? 'No monitored drives yet.' : 'The drive in this link is unavailable.'}
+				</div>
 			</>
 		);
 
@@ -441,7 +440,7 @@ export default function Drives() {
 					Select a drive for its timeline, power and settings
 				</PageHeading>
 				<FleetStrip disks={disks} power={fleetById} selected={currentId} onSelect={select} />
-				{current && (
+				{current ? (
 					<section className="sw-dd__detail" aria-label="Selected drive">
 						<DriveHead disk={current} now={shown?.now ?? null} nowSec={nowSec} />
 						{powerRequest.error && (
@@ -505,6 +504,8 @@ export default function Drives() {
 							</div>
 						</div>
 					</section>
+				) : (
+					<p role="status">The drive in this link is unavailable. Select a monitored drive to view its history.</p>
 				)}
 			</section>
 		</div>

@@ -2,6 +2,7 @@
 // a Month or All time view bins by the viewer's calendar day.
 
 export const MAX_BINS = 2000;
+const DAY = 86_400;
 
 export function stepEdges(from: number, to: number, step: number): number[] {
 	const out = [from];
@@ -32,12 +33,14 @@ function offsetSeconds(t: number, fmt: Intl.DateTimeFormat): number {
 	return asUtc / 1000 - t;
 }
 
-function localMidnight(t: number, fmt: Intl.DateTimeFormat): number {
-	const local = t + offsetSeconds(t, fmt);
-	const day = Math.floor(local / 86_400) * 86_400;
-	let guess = day - offsetSeconds(t, fmt);
-	guess = day - offsetSeconds(guess, fmt);
-	return guess;
+function localMidnight(day: number, fmt: Intl.DateTimeFormat): number {
+	const before = day - offsetSeconds(day - DAY, fmt);
+	const after = day - offsetSeconds(day + DAY, fmt);
+	if (before === after) return before;
+	// Match Date's local-time resolution: the earlier repeated midnight or the
+	// time advanced by the size of the gap when midnight is skipped.
+	const earliest = Math.min(before, after);
+	return earliest + offsetSeconds(earliest, fmt) === day ? earliest : Math.max(before, after);
 }
 
 export function dayEdges(from: number, to: number, tz: string): number[] {
@@ -52,13 +55,11 @@ export function dayEdges(from: number, to: number, tz: string): number[] {
 		second: 'numeric',
 	});
 	const out = [from];
-	// 26h clears a DST day; the next midnight is then found from inside it.
-	let m = localMidnight(from, fmt);
-	for (let days = 0; days < 100 * 366; days++) {
-		const next = localMidnight(m + 26 * 3600, fmt);
-		if (!Number.isFinite(next) || next <= m || next >= to) break;
-		m = next;
-		if (m > out[out.length - 1]!) out.push(m);
+	const firstDay = Math.floor((from + offsetSeconds(from, fmt)) / DAY) * DAY;
+	for (let day = firstDay; day - firstDay <= 100 * 366 * DAY; day += DAY) {
+		const next = localMidnight(day, fmt);
+		if (!Number.isFinite(next) || next >= to) break;
+		if (next > out[out.length - 1]!) out.push(next);
 	}
 	out.push(to);
 	return out;

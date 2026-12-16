@@ -237,6 +237,30 @@ describe('dayEdges', () => {
 			'2025-11-04T05:00:00.000Z',
 		]);
 	});
+
+	test.each([
+		[
+			'America/Havana',
+			'2025-11-01T12:00:00Z',
+			'2025-11-03T12:00:00Z',
+			['2025-11-02T04:00:00.000Z', '2025-11-03T05:00:00.000Z'],
+		],
+		[
+			'America/Havana',
+			'2025-03-08T12:00:00Z',
+			'2025-03-10T12:00:00Z',
+			['2025-03-09T05:00:00.000Z', '2025-03-10T04:00:00.000Z'],
+		],
+		[
+			'Pacific/Apia',
+			'2011-12-29T12:00:00Z',
+			'2011-12-31T12:00:00Z',
+			['2011-12-30T10:00:00.000Z', '2011-12-31T10:00:00.000Z'],
+		],
+	] as const)('resolves repeated or skipped midnights in %s from %s', (zone, from, to, expected) => {
+		const edges = dayEdges(Date.parse(from) / 1000, Date.parse(to) / 1000, zone);
+		expect(edges.slice(1, -1).map(edge => new Date(edge * 1000).toISOString())).toEqual(expected);
+	});
 });
 
 describe('long ranges', () => {

@@ -1,10 +1,11 @@
 import { type ReactNode, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { DrivePower, PowerBin } from '@spinwatch/shared';
-import type { ActivityItemDTO, WakeEvent } from '../../api';
+import type { WakeEvent } from '../../api';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { fmtClock, fmtDay, fmtDur } from '../timeline/lib/format';
 import {
+	type ActivitySpan,
 	axisTicks,
 	binAt,
 	busyPath,
@@ -41,14 +42,6 @@ function noFigure(l: { state: string; guess: number | null; estimate_basis?: str
 
 const binTime = (b: PowerBin, range: DriveRange, hour12: boolean) =>
 	range === 'day' ? fmtClock(b.from * 1000, hour12) : fmtDay(b.from * 1000);
-
-function activityItems(items: ActivityItemDTO[]) {
-	return items.flatMap(it => {
-		if (it.type === 'session') return [{ name: it.process_name, from: it.started_at, to: it.ended_at }];
-		if (it.type === 'wake') return [{ name: it.process_name, from: it.first_event_at, to: it.last_event_at }];
-		return [{ name: `ZFS ${it.kind}`, from: it.started_at, to: it.ended_at ?? Math.floor(Date.now() / 1000) }];
-	});
-}
 
 function Readout({
 	bin: b,
@@ -118,7 +111,7 @@ export function DriveTimeline({
 	power: DrivePower;
 	range: DriveRange;
 	wakes: WakeEvent[] | null;
-	activity: ActivityItemDTO[] | null;
+	activity: ActivitySpan[] | null;
 	unsupported: boolean;
 	windowLabel?: string;
 	dayLink?: (seconds: number) => string;
@@ -168,7 +161,7 @@ export function DriveTimeline({
 			if (touch.current) pick(e);
 		},
 	};
-	const lanes = activity ? processLanes(activityItems(activity), box) : [];
+	const lanes = activity ? processLanes(activity, box) : [];
 	const day = range === 'day';
 	// Past ~5.5 years of history the server bins All time by week instead of day.
 	const weekly = !day && bins.some(bin => binSpan(bin) > 3 * 86_400);
