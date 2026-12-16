@@ -12,8 +12,8 @@ const SOURCE_LABEL: Record<CauseSource, string> = { zfs: 'ZFS', txg: 'TXG', jour
 
 export const CAUSE_EXPLANATION: Record<CauseSource, string> = {
 	zfs: 'ZFS maintenance runs inside the kernel, so it has no process or files to show.',
-	txg: 'A ZFS transaction-group flush. The write or ZFS operation behind it may have finished seconds earlier.',
-	journal: 'Recognised from a system journal line, not a file access.',
+	txg: 'ZFS grouped pending changes and wrote them to disk in one flush.',
+	journal: 'SpinWatch found this activity in the system journal.',
 };
 
 export function CauseSourceBadge({ source }: { source: CauseSource }) {
@@ -29,7 +29,7 @@ export function CauseExplanation({ detail, heading = null }: { detail: CauseDeta
 		<Section title={heading}>
 			<p className="sw-detail-prose">{CAUSE_EXPLANATION[detail.source]}</p>
 			{detail.kind === 'attribution' && (
-				<div className="sw-detail-field-note">Each event is a wake this was blamed for.</div>
+				<div className="sw-detail-field-note">Events include both wake causes and related activity.</div>
 			)}
 		</Section>
 	);
@@ -138,7 +138,7 @@ export function CauseEvents({ detail, hour12 }: { detail: CauseDetail; hour12: b
 					<th>Started</th>
 					<th>Duration</th>
 					<th>Pool</th>
-					<th>{detail.kind === 'maintenance' ? 'Woke disk' : 'Confidence'}</th>
+					<th>{detail.kind === 'maintenance' ? 'Woke disk' : 'Role'}</th>
 					<th>Detail</th>
 				</tr>
 			</thead>
@@ -159,8 +159,8 @@ export function CauseEvents({ detail, hour12 }: { detail: CauseDetail; hour12: b
 						<td className="sw-mono" data-label="Pool">
 							<PoolTag pool={i.pool} />
 						</td>
-						<td className="sw-mono" data-label={detail.kind === 'maintenance' ? 'Woke disk' : 'Confidence'}>
-							{detail.kind === 'maintenance' ? (i.wokeDisk ? 'yes' : 'no') : (i.confidence ?? '—')}
+						<td className="sw-mono" data-label={detail.kind === 'maintenance' ? 'Woke disk' : 'Role'}>
+							{detail.kind === 'maintenance' ? (i.wokeDisk ? 'yes' : 'no') : i.wokeDisk ? 'Waker' : 'Related activity'}
 						</td>
 						<td className="sw-mono" data-label="Detail">
 							{i.detail ?? '—'}

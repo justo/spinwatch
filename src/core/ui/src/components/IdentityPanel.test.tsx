@@ -241,17 +241,15 @@ describe('IdentityPanel', () => {
 		openBar(
 			span({
 				wokeDisk: true,
-				wakeEvidence: [
-					{ via: 'ZFS txg flush', detail: 'Verified writer in TXG 41', confidence: 'high', likely: false },
-				],
+				wakeEvidence: [{ via: 'write', detail: 'Verified writer in TXG 41', confidence: 'high', likely: false }],
 			}),
 		);
 
-		await waitFor(() => expect(screen.getByTestId('event-woke')).toHaveTextContent('yes · via ZFS txg flush'));
-		expect(screen.getByText(/Verified writer in TXG 41 · high confidence/)).toBeVisible();
+		await waitFor(() => expect(screen.getByTestId('event-woke')).toHaveTextContent('yes · write'));
+		expect(screen.getByText(/Verified writer in TXG 41/)).toBeVisible();
 	});
 
-	test('a likely writer bar says likely, never yes', async () => {
+	test('a writer identified by timing shows the wake and when the write happened', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
 		openBar(
@@ -259,7 +257,7 @@ describe('IdentityPanel', () => {
 				wokeDisk: true,
 				wakeEvidence: [
 					{
-						via: 'ZFS txg flush',
+						via: 'write',
 						detail: 'Wrote to tank/share before TXG 41 flushed',
 						confidence: 'medium',
 						likely: true,
@@ -268,25 +266,25 @@ describe('IdentityPanel', () => {
 			}),
 		);
 
-		await waitFor(() => expect(screen.getByTestId('event-woke')).toHaveTextContent('likely · via ZFS txg flush'));
-		expect(screen.getByText(/Wrote to tank\/share before TXG 41 flushed · medium confidence/)).toBeVisible();
+		await waitFor(() => expect(screen.getByTestId('event-woke')).toHaveTextContent('yes · write'));
+		expect(screen.getByText(/Wrote to tank\/share before TXG 41 flushed/)).toBeVisible();
 	});
 
-	test('a mixed bar distinguishes confirmed and likely wakes', async () => {
+	test('a mixed bar keeps both write observations', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
 		openBar(
 			span({
 				wokeDisk: true,
 				wakeEvidence: [
-					{ via: 'ZFS txg flush', detail: 'Verified writer in TXG 41', confidence: 'high', likely: false },
-					{ via: 'ZFS txg flush', detail: 'Wrote before TXG 42', confidence: 'low', likely: true },
+					{ via: 'write', detail: 'Verified writer in TXG 41', confidence: 'high', likely: false },
+					{ via: 'write', detail: 'Wrote before TXG 42', confidence: 'low', likely: true },
 				],
 			}),
 		);
-		expect(await screen.findByTestId('event-woke')).toHaveTextContent('confirmed and likely wakes');
-		expect(screen.getByText(/Verified writer in TXG 41 · high confidence/)).toBeVisible();
-		expect(screen.getByText(/Wrote before TXG 42 · low confidence/)).toBeVisible();
+		expect(await screen.findByTestId('event-woke')).toHaveTextContent('yes · write');
+		expect(screen.getByText(/Verified writer in TXG 41/)).toBeVisible();
+		expect(screen.getByText(/Wrote before TXG 42/)).toBeVisible();
 	});
 
 	test('TXG commits are shown apart from write calls, and only when there are some', async () => {
@@ -413,9 +411,9 @@ describe('IdentityPanel', () => {
 		});
 		await waitFor(() => expect(screen.getByTestId('guidance')).toBeInTheDocument());
 		expect(screen.getByTestId('detail-name-link')).toHaveAttribute('href', '/processes/journal:SMART%20test');
-		expect(screen.getByTestId('identity-panel')).toHaveTextContent('possible causeSMART test');
+		expect(screen.getByTestId('identity-panel')).toHaveTextContent('activitySMART test');
 		expect(screen.getByTestId('identity-panel')).toHaveTextContent('basisSMART long test · cron job');
-		expect(screen.getByTestId('identity-panel')).toHaveTextContent('strengthlow');
+		expect(screen.getByTestId('identity-panel')).not.toHaveTextContent(/confidence|strength|possible cause/i);
 		expect(getGuidance).toHaveBeenCalledWith('journal', 'SMART test');
 	});
 

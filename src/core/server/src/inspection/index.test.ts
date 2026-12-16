@@ -115,6 +115,23 @@ describe('buildSleepInspection', () => {
 		expect(verdicts).toEqual(['flag', 'none', 'none']);
 	});
 
+	test('a writer identified by timing counts as an attributed wake', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		const wake = db.prepare("INSERT INTO wake_events (woken_at, pool) VALUES (?, 'tank')");
+		const id = wake.run(NOW - H).lastInsertRowid;
+		wake.run(NOW - 2 * H);
+		db.prepare(`INSERT INTO wake_attributions (wake_event_id, process_name, pool, write_count, read_count, first_event_at,
+			last_event_at, source, is_primary, confidence) VALUES (?, 'worker', 'tank', 1, 0, ?, ?, 'txg_candidate', 1, 'low')`).run(
+			id,
+			NOW - H - 2,
+			NOW - H - 1,
+		);
+		const check = find(buildSleepInspection(db, NOW).pools[0]!.checks, 'unexplained');
+		expect(check.facts.map(f => f.value)).toEqual(['2', '1', '1']);
+		expect(check.summary).toContain('1 of 2');
+	});
+
 	test('the knowledge row names the guidance each waking cause carries (#180)', () => {
 		const db = setup();
 		member(db, '/dev/sda', 'tank');

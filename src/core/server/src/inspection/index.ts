@@ -316,7 +316,6 @@ type PrimaryRow = {
 	raw_process_name: string | null;
 	container_name: string | null;
 	source: string;
-	confidence: string;
 	first_event_at: number;
 	known_cause: string | null;
 };
@@ -326,7 +325,7 @@ function poolData(ctx: Ctx, pool: string): PoolData {
 	const primaries = ctx.db
 		.prepare(`
       SELECT we.pool AS pool, wa.dataset, wa.process_name, wa.raw_process_name,
-             wa.container_name, wa.source, wa.confidence, wa.first_event_at, ai.known_cause
+             wa.container_name, wa.source, wa.first_event_at, ai.known_cause
         FROM wake_events we
         JOIN wake_attributions wa ON wa.wake_event_id = we.id AND wa.is_primary = 1
         LEFT JOIN attribution_identities ai ON ai.id = wa.identity_id
@@ -637,7 +636,6 @@ function parseNames(raw: string): string {
 }
 
 function unexplainedWakes(data: PoolData): InspectionCheck {
-	const weak = data.primaries.filter(p => p.confidence === 'low' || p.confidence === 'unknown').length;
 	const none = data.wakes - data.primaries.length;
 	return check({
 		id: 'unexplained',
@@ -648,11 +646,11 @@ function unexplainedWakes(data: PoolData): InspectionCheck {
 		summary:
 			data.wakes === 0
 				? 'No wakes in 7d.'
-				: `${none + weak} of ${data.wakes} wakes in 7d have no cause above low confidence. No recurrence analysis is run.`,
+				: `SpinWatch identified the cause of ${data.primaries.length} of ${data.wakes} wakes in the last 7 days.`,
 		facts: [
 			{ label: 'Wakes, 7d', value: String(data.wakes) },
 			{ label: 'No attribution', value: String(none) },
-			{ label: 'Low/unknown confidence', value: String(weak) },
+			{ label: 'Attributed', value: String(data.primaries.length) },
 		],
 	});
 }

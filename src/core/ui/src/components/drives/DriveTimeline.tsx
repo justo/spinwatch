@@ -24,16 +24,19 @@ import { type DriveRange, fmtPct, rangeLabel } from './range';
 import { InfoPopover } from '../ui/InfoPopover';
 
 function wakeLabel(w: WakeEvent) {
-	const name = w.waker_process ?? 'unattributed';
+	const cause = w.possible_cause;
+	if (cause && !cause.schedule_only) return cause.name;
+	const name = w.waker_process ?? (w.attribution_status === 'unavailable' ? 'Capture unavailable' : 'Unknown cause');
+	const names = [name, ...(w.waker_ties ?? []).map(t => t.process_name)].join(' or ');
+	if (w.waker_ties?.some(t => t.source !== w.attribution_source)) return names;
 	switch (w.attribution_source) {
 		case 'disk_read':
-			return name + ' · read miss';
+			return names + ' · read';
 		case 'txg_candidate':
-			return name + ' · likely writer';
 		case 'txg_writer':
-			return name + ' · verified TXG contributor';
+			return names + ' · write';
 		default:
-			return name;
+			return names;
 	}
 }
 

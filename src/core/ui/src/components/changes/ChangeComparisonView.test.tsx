@@ -89,11 +89,10 @@ describe('ChangeComparisonView', () => {
 		const causes = [{ process: 'writer', source: 'txg_writer', before: null, after: 3 }];
 		render(<ChangeComparisonView comparison={{ ...c, subjects: [{ ...s, causes }] }} />);
 		const row = screen.getByRole('row', { name: /writer/ });
-		expect(
-			within(row).getByTitle('None named here, but attribution on this side could have hidden it'),
-		).toHaveTextContent('—');
+		expect(within(row).getByTitle('Incomplete wake data')).toHaveTextContent('—');
+		expect(within(row).getByText('Writer · traced')).toBeVisible();
 		expect(within(row).getByText('3')).toBeInTheDocument();
-		expect(screen.getByText(/attribution there could have hidden this cause/)).toBeInTheDocument();
+		expect(screen.getByText(/Incomplete wake data for this cause/)).toBeInTheDocument();
 	});
 
 	test('a short comparison warns, and an empty one says why', () => {

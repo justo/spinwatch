@@ -5,6 +5,7 @@ type Counts = Pick<DriveIoProcess, 'wakes' | 'read_misses' | 'likely_writers' | 
 
 export function WakeEvidence({ name, counts }: { name: string; counts: Counts }) {
 	const { wakes, read_misses, likely_writers, txg_contributors } = counts;
+	const writes = likely_writers + txg_contributors;
 	const total = wakes.toLocaleString();
 	if (!read_misses && !likely_writers && !txg_contributors) return <>{total}</>;
 	return (
@@ -21,17 +22,22 @@ export function WakeEvidence({ name, counts }: { name: string; counts: Counts })
 				{name} · {total} {wakes === 1 ? 'wake' : 'wakes'}
 			</strong>
 			<div className="sw-tnum">
-				<div>
-					{read_misses} {read_misses === 1 ? 'read miss' : 'read misses'}
-				</div>
-				<div>
-					{likely_writers} likely writer {likely_writers === 1 ? 'match' : 'matches'}
-				</div>
-				<div>
-					{txg_contributors} verified TXG {txg_contributors === 1 ? 'contribution' : 'contributions'}
-				</div>
+				{read_misses > 0 && (
+					<div>
+						{read_misses.toLocaleString()} read {read_misses === 1 ? 'wake' : 'wakes'}
+					</div>
+				)}
+				{writes > 0 && (
+					<div>
+						{writes.toLocaleString()} write {writes === 1 ? 'wake' : 'wakes'}
+					</div>
+				)}
+				{txg_contributors > 0 && (
+					<div className="sw-fg-3">
+						Enhanced tracing matched {txg_contributors.toLocaleString()} of {writes.toLocaleString()} to a ZFS flush.
+					</div>
+				)}
 			</div>
-			<div className="sw-fg-3">Each wake counts once, under its primary attribution.</div>
 		</InfoPopover>
 	);
 }

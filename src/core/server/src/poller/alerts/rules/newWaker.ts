@@ -118,23 +118,19 @@ export const newWakerRule: AlertRule = {
 				const reads = sources.filter(s => s === 'disk_read').length;
 				const likely = sources.filter(s => s === 'txg_candidate').length;
 				const verified = sources.filter(s => s === 'txg_writer').length;
+				const writes = likely + verified;
 				const evidence = [
-					reads && `${reads} read miss${reads === 1 ? '' : 'es'}`,
-					likely && `${likely} likely writer match${likely === 1 ? '' : 'es'}`,
-					verified && `${verified} verified TXG contribution${verified === 1 ? '' : 's'}`,
+					reads && `${reads} read wake${reads === 1 ? '' : 's'}`,
+					writes && `${writes} write wake${writes === 1 ? '' : 's'}`,
 				]
 					.filter(Boolean)
 					.join(', ');
 				const days = Math.floor((candidateFrom - f.from) / 86_400);
-				let label = 'New waker';
-				if (likely === sources.length) label = 'New likely writer';
-				else if (verified === sources.length) label = 'New verified TXG contributor';
-				else if (likely || verified) label = 'New wake activity';
 				return {
 					key,
 					severity: 'warn' as const,
-					title: `${label} on ${f.pool}: ${f.identity}`,
-					detail: `${f.identity}${f.container ? ' (container)' : ''} was linked to ${sources.length} wakes on ${f.pool} in the last 24h${evidence ? ` (${evidence})` : ''}. No wakes were attributed to it in the preceding ${days} days.`,
+					title: `New waker on ${f.pool}: ${f.identity}`,
+					detail: `${f.identity}${f.container ? ' (container)' : ''} woke ${f.pool} ${sources.length} times in the last 24h${evidence ? ` (${evidence})` : ''}. It had no wakes in the previous ${days} days.`,
 					pool: f.pool,
 					context: { pool: f.pool, identity: f.identity, wakes: sources.length, reads, likely, verified },
 				};

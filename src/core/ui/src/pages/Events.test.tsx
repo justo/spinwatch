@@ -112,10 +112,13 @@ describe('Events', () => {
 		expect(screen.getByRole('link', { name: 'ZFS scrub' })).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
 	});
 
-	test('shows a possible cause with its basis, strength, and guidance link', async () => {
+	test('leads with observed SMART activity and links to its guidance', async () => {
 		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
 			pg([
 				event({
+					attribution_source: null,
+					waker_process: null,
+					attribution_status: 'unresolved',
 					possible_cause: {
 						source: 'journal',
 						name: 'SMART test',
@@ -128,13 +131,52 @@ describe('Events', () => {
 		show();
 
 		const possible = await screen.findByTestId('possible-cause');
-		expect(possible).toHaveTextContent('Possible cause · SMART test');
+		expect(possible).toHaveTextContent('SMART test');
 		expect(possible).toHaveTextContent('SMART long test · cron job');
-		expect(possible).toHaveTextContent('medium confidence');
+		expect(screen.queryByText(/cause unresolved|possible cause|confidence/i)).toBeNull();
 		expect(within(possible).getByRole('link', { name: 'SMART test' })).toHaveAttribute(
 			'href',
 			'/processes/journal:SMART%20test',
 		);
+	});
+
+	test('a schedule match stays distinct from an observed operation', async () => {
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
+			pg([
+				event({
+					waker_process: 'ZFS txg sync',
+					attribution_source: 'txg',
+					identity_id: null,
+					possible_cause: {
+						source: 'zfs',
+						name: 'ZFS snapshot',
+						schedule_only: true,
+						confidence: 'low',
+						detail: 'Backup was due 3s before wake',
+					},
+				}),
+			]),
+		);
+		show();
+		expect(await screen.findByText('Scheduled · ZFS snapshot')).toBeVisible();
+		expect(screen.queryByRole('link', { name: 'ZFS snapshot' })).toBeNull();
+		expect(screen.getByRole('link', { name: 'ZFS txg sync' })).toBeVisible();
+	});
+
+	test('activity that follows the wake is marked as context', async () => {
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([event()]));
+		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([
+			attribution({
+				process_name: 'SMART test',
+				source: 'journal',
+				is_primary: false,
+				confidence: 'low',
+				first_event_at: 1_770_000_001,
+			}),
+		]);
+		show();
+		await userEvent.click(await screen.findByText('tank-1'));
+		expect(await screen.findByText('First seen after wake')).toBeVisible();
 	});
 
 	test('a process wake with no identity leaves the name as plain text', async () => {
@@ -158,7 +200,7 @@ describe('Events', () => {
 		);
 		show();
 
-		expect(await screen.findByText('READ MISS')).toBeInTheDocument();
+		expect(await screen.findByText('READER')).toBeInTheDocument();
 		expect(screen.getByRole('link', { name: 'z_rd_int_0' })).toHaveAttribute('href', '/processes/20');
 		expect(screen.getByText('Attribution unavailable')).toBeInTheDocument();
 		expect(screen.getByText('Cause unresolved')).toBeInTheDocument();
@@ -203,7 +245,7 @@ describe('Events', () => {
 		expect(await screen.findByText('2r · 1w')).toHaveAttribute('title', expect.stringMatching(/^Reads and writes/));
 		expect(screen.getByText('3 read misses')).toBeInTheDocument();
 		expect(screen.getByText('1 write call')).toBeInTheDocument();
-		expect(screen.getByRole('columnheader', { name: 'Count' })).toBeInTheDocument();
+		expect(screen.getByRole('columnheader', { name: 'Details' })).toBeInTheDocument();
 	});
 
 	test('an attribution row links to its own process page', async () => {
@@ -266,8 +308,8 @@ describe('Events', () => {
 		await waitFor(() => expect(screen.getByText('smbd')).toBeInTheDocument());
 		await userEvent.click(screen.getByText('smbd'));
 
-		expect(await screen.findByTestId('relation-tie')).toHaveTextContent('As likely as the primary');
-		expect(screen.getByTestId('relation-flush')).toHaveTextContent('Committed the change above');
+		expect(await screen.findByTestId('relation-tie')).toHaveTextContent('Also active at wake');
+		expect(screen.getByTestId('relation-flush')).toHaveTextContent('ZFS flushed the pool');
 		expect(screen.getAllByTestId(/^relation-/)).toHaveLength(2);
 	});
 
@@ -368,7 +410,7 @@ describe('Events', () => {
 		show();
 
 		await waitFor(() => expect(screen.getByRole('link', { name: 'smbd' })).toHaveAttribute('href', '/processes/51'));
-		expect(screen.getByText('TXG WRITER')).toBeInTheDocument();
+		expect(screen.getByText('WRITER')).toBeInTheDocument();
 		await userEvent.click(screen.getByText('tank-1'));
 
 		await waitFor(() => expect(screen.getByTestId('smb-session')).toHaveTextContent('192.0.2.50 · alice · laptop1'));
@@ -387,7 +429,7 @@ describe('Events', () => {
 		expect(screen.getByTestId('relation-flush')).toBeInTheDocument();
 	});
 
-	test('a likely Samba writer is badged as likely, counts write calls and keeps the SMB sample as evidence', async () => {
+	test('a Samba writer identified by timing shows the write calls and SMB sample without a confidence grade', async () => {
 		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
 			pg([event({ id: 9, waker_process: 'smbd', attribution_source: 'txg_candidate', identity_id: 51 })]),
 		);
@@ -425,16 +467,18 @@ describe('Events', () => {
 		show();
 
 		await waitFor(() => expect(screen.getByRole('link', { name: 'smbd' })).toHaveAttribute('href', '/processes/51'));
-		expect(screen.getByText('LIKELY WRITER')).toBeInTheDocument();
-		expect(screen.queryByText('TXG WRITER')).toBeNull();
+		expect(screen.getByText('WRITER')).toBeInTheDocument();
+		expect(screen.queryByText(/confidence/i)).toBeNull();
 		await userEvent.click(screen.getByText('tank-1'));
 
 		await waitFor(() => expect(screen.getByTestId('smb-clients')).toBeInTheDocument());
 		expect(screen.getByTestId('smb-clients')).not.toHaveTextContent('SMB connection context');
 		expect(screen.getByText('2 write calls')).toBeInTheDocument();
 		expect(screen.queryByText('2 commits')).toBeNull();
-		expect(screen.getByTestId('relation-flush')).toHaveTextContent('likely joined');
-		expect(screen.getAllByText('LIKELY WRITER')).toHaveLength(2);
+		expect(screen.getByTestId('relation-flush')).toHaveTextContent('ZFS flushed the pool');
+		expect(screen.getByText('Wrote to tank/share before TXG 41 flushed')).toBeVisible();
+		expect(screen.queryByText(/not verified|writer capture incomplete|confidence|^low$/i)).toBeNull();
+		expect(screen.getAllByText('WRITER')).toHaveLength(2);
 	});
 
 	test('a live verified-writer row with no identity yet is plain text, not a cause link', async () => {

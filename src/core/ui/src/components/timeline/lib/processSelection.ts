@@ -117,9 +117,9 @@ export interface SessionSpan {
 }
 
 const WAKE_VIA: Partial<Record<string, string>> = {
-	txg_writer: 'ZFS txg flush',
-	txg_candidate: 'ZFS txg flush',
-	disk_read: 'ZFS read miss',
+	txg_writer: 'write',
+	txg_candidate: 'write',
+	disk_read: 'read',
 };
 
 // Null wherever identityFromDatum is: a bar that opens no panel has no run to

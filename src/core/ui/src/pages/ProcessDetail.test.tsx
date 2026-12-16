@@ -386,9 +386,9 @@ describe('ProcessDetail', () => {
 		show('/processes/journal:zed');
 
 		await waitFor(() => expect(screen.getByText(/^4 events/)).toBeInTheDocument());
-		expect(screen.getByText(/a wake this was blamed for/)).toBeInTheDocument();
+		expect(screen.getByText(/wake causes and related activity/)).toBeInTheDocument();
 		expect(screen.getByText('zed.service · scrub_start')).toBeInTheDocument();
-		expect(screen.getByText('medium')).toBeInTheDocument();
+		expect(screen.getByText('Waker')).toBeInTheDocument();
 	});
 
 	test('a failed cause read shows an error and can be retried', async () => {

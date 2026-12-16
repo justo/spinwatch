@@ -7,6 +7,7 @@ import type { SessionSpan } from './timeline/lib/processSelection';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { maintenanceLabel, zfsCauseName } from '@spinwatch/shared';
 import { fmtDur } from './timeline/lib/format';
+import { wakeDetail } from './wakeDetail';
 import {
 	CALL_LABEL,
 	CommandLine,
@@ -39,8 +40,6 @@ import { CAUSE_EXPLANATION, CauseGuidance, useCauseGuidance } from './identity/C
 function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: boolean }) {
 	const end = session.endedAt ?? Date.now();
 	const evidence = session.wakeEvidence ?? [];
-	const likely = evidence.some(e => e.likely);
-	const mixed = likely && evidence.some(e => !e.likely);
 	const routes = [...new Set(evidence.map(e => e.via))];
 	return (
 		<Section title={session.count > 1 ? `THIS BAR · ${session.count} EVENTS` : 'THIS EVENT'}>
@@ -104,19 +103,21 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 			<Field label="woke disk">
 				{session.wokeDisk ? (
 					<span data-testid="event-woke" style={{ color: 'var(--tier-wake)', fontWeight: 600 }}>
-						{mixed ? 'confirmed and likely wakes' : likely ? 'likely' : 'yes'}
-						{routes.length > 0 && ` · via ${routes.join(', ')}`}
+						yes
+						{routes.length > 0 && ` · ${routes.join(', ')}`}
 					</span>
 				) : (
 					<span style={{ color: 'var(--fg-3)' }}>no</span>
 				)}
 			</Field>
-			{evidence.map(({ detail, confidence, likely, via }, index) => (
-				<Field key={index} label={mixed ? (likely ? 'likely' : 'confirmed') : 'evidence'}>
-					{detail ?? via}
-					{confidence !== 'unknown' && ` · ${confidence} confidence`}
-				</Field>
-			))}
+			{evidence.map(
+				({ detail, via }, index) =>
+					detail && (
+						<Field key={index} label={via}>
+							{wakeDetail(detail)}
+						</Field>
+					),
+			)}
 		</Section>
 	);
 }
@@ -194,18 +195,16 @@ function MaintenanceBody({ sel, hour12 }: { sel: MaintenanceSelection; hour12: b
 // A wake cause with no process: what the bar knows.
 function CauseBody({ sel, hour12 }: { sel: CauseSelection; hour12: boolean }) {
 	const guidance = useCauseGuidance(sel.source, sel.name);
-	const unresolved = sel.contextOnly || (sel.possibleCause && sel.source !== 'txg');
+	const contextOnly = sel.contextOnly || (sel.possibleCause && sel.source !== 'txg');
 	return (
 		<>
 			<div className="sw-detail-note" data-testid="cause-note">
-				{unresolved
-					? 'Cause unresolved. The activity below was observed near the wake.'
-					: CAUSE_EXPLANATION[sel.source]}
+				{CAUSE_EXPLANATION[sel.source]}
 			</div>
 			<Section title={sel.count > 1 ? `THIS BAR · ${sel.count} WAKES` : 'THIS WAKE'}>
 				{sel.possibleCause && (
 					<>
-						<Field label="possible cause" mono>
+						<Field label={sel.possibleCause.schedule_only ? 'scheduled' : 'activity'} mono>
 							{sel.possibleCause.schedule_only ? (
 								sel.possibleCause.name
 							) : (
@@ -215,9 +214,6 @@ function CauseBody({ sel, hour12 }: { sel: CauseSelection; hour12: boolean }) {
 							)}
 						</Field>
 						<Field label="basis">{sel.possibleCause.detail}</Field>
-						<Field label="strength" mono>
-							{sel.possibleCause.confidence}
-						</Field>
 					</>
 				)}
 				{sel.detail && (
@@ -232,12 +228,7 @@ function CauseBody({ sel, hour12 }: { sel: CauseSelection; hour12: boolean }) {
 				{sel.endedAt !== null && sel.endedAt !== sel.startedAt && (
 					<Field label="last seen">{fmtDatetime(Math.floor(sel.endedAt / 1000), hour12)}</Field>
 				)}
-				{sel.confidence && !unresolved && (
-					<Field label="confidence" mono>
-						{sel.confidence}
-					</Field>
-				)}
-				<Field label={unresolved ? 'wake observed' : 'woke disk'}>
+				<Field label={contextOnly ? 'wake observed' : 'woke disk'}>
 					<span data-testid="cause-woke" style={{ color: 'var(--tier-wake)', fontWeight: 600 }}>
 						yes
 					</span>

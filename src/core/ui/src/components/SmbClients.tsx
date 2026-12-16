@@ -10,13 +10,8 @@ export const SAMPLE_RETRY_MS = 3_000;
 // Bounds polling by count too, since the age test reads the browser clock against the NAS's.
 export const SAMPLE_RETRIES = Math.ceil((SAMPLE_GRACE_SECONDS * 1000) / SAMPLE_RETRY_MS);
 
-const EVIDENCE_NOTE =
-	'Clients Samba held when the wake was detected. A connected client is not proof it caused the wake, ' +
-	'and one that disconnected before the sample is missing.';
-const CONTEXT_NOTE =
-	'Clients Samba held when the wake was detected. smbd was verified writing the data that woke the pool; ' +
-	'these connections are context for which client it served, not proof of one. ' +
-	'A client that disconnected before the sample is missing.';
+const EVIDENCE_NOTE = 'Clients connected to Samba when SpinWatch sampled the wake.';
+const CONTEXT_NOTE = 'ZFS traced the write to smbd. These clients were connected when SpinWatch sampled the wake.';
 
 // Matches the collapsed `smbd` identity and per-client comms recorded before it (`smbd[192.0.2.`).
 // A containerised smbd is excluded: the probe samples the host's Samba, which knows none of its clients.

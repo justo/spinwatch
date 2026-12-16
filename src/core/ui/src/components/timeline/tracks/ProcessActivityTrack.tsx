@@ -562,7 +562,10 @@ function ProcessTip({
 					)}
 					{singleCause?.possibleCause && (
 						<div style={{ color: 'var(--fg-2)' }}>
-							Possible cause · {singleCause.possibleCause.name} · {singleCause.possibleCause.confidence} confidence
+							{singleCause.possibleCause.schedule_only ? 'Scheduled · ' : ''}
+							{singleCause.possibleCause.name === singleCause.name
+								? singleCause.possibleCause.detail
+								: singleCause.possibleCause.name}
 						</div>
 					)}
 					{singleCause?.detail && (

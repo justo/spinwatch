@@ -54,9 +54,9 @@ describe('WakeCausesCard', () => {
 		expect(screen.getByRole('link', { name: 'middlewared' })).toHaveAttribute('href', '/processes/42');
 		fireEvent.click(screen.getByRole('button', { name: 'Wake evidence for middlewared, 38 wakes' }));
 		const evidence = screen.getByRole('dialog', { name: 'Wake evidence' });
-		expect(evidence).toHaveTextContent('6 read misses');
-		expect(evidence).toHaveTextContent('32 likely writer matches');
-		expect(evidence).toHaveTextContent('0 verified TXG contributions');
+		expect(evidence).toHaveTextContent('6 read wakes');
+		expect(evidence).toHaveTextContent('32 write wakes');
+		expect(evidence).not.toHaveTextContent(/Enhanced tracing|likely/i);
 	});
 
 	test('a late verification refreshes the open breakdown without changing the total', async () => {
@@ -66,12 +66,12 @@ describe('WakeCausesCard', () => {
 			.mockResolvedValue(summary(cause({ likely_writers: 5, txg_contributors: 1 })));
 		show();
 		fireEvent.click(await screen.findByRole('button', { name: 'Wake evidence for middlewared, 12 wakes' }));
-		expect(screen.getByRole('dialog')).toHaveTextContent('6 likely writer matches');
+		expect(screen.getByRole('dialog')).toHaveTextContent('6 write wakes');
 		act(() =>
 			useStore.getState().setLatestWakeEvent({ id: 32, attribution_updated: true } as import('../api').WakeEvent),
 		);
-		await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('1 verified TXG contribution'));
-		expect(screen.getByRole('dialog')).toHaveTextContent('5 likely writer matches');
+		await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('Enhanced tracing matched 1 of 6'));
+		expect(screen.getByRole('dialog')).toHaveTextContent('6 write wakes');
 		expect(read).toHaveBeenCalledTimes(2);
 		act(() => useStore.setState({ latestWakeEvent: null }));
 	});

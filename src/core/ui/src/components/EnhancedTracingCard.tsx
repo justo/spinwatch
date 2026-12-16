@@ -53,10 +53,9 @@ export function EnhancedTracingCard() {
 		<Card title="Enhanced tracing">
 			<div className="sw-set-row">
 				<div>
-					<div className="sw-set-label">Exact ZFS transaction group writers</div>
+					<div className="sw-set-label">Trace ZFS writes</div>
 					<div className="sw-set-help">
-						Enable during an investigation to identify processes that contributed to a flush. This adds tracing
-						overhead.
+						Match writers to the exact ZFS flush that woke the disk. This adds tracing overhead.
 					</div>
 					<div className="sw-set-help" role="status">
 						{setting ? (

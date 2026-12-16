@@ -104,10 +104,10 @@ describe('sessionFromDatum', () => {
 			wakeEvidence: [{ source: 'txg_writer', detail: 'Verified writer in TXG 41', confidence: 'high' }],
 		});
 		expect(sessionFromDatum(writer)).toMatchObject({
-			wakeEvidence: [{ via: 'ZFS txg flush', detail: 'Verified writer in TXG 41', confidence: 'high', likely: false }],
+			wakeEvidence: [{ via: 'write', detail: 'Verified writer in TXG 41', confidence: 'high', likely: false }],
 		});
 		expect(sessionFromDatum(run(2))).toMatchObject({ wakeEvidence: [] });
-		expect(sessionFromDatum([writer, run(2)])).toMatchObject({ wakeEvidence: [{ via: 'ZFS txg flush' }] });
+		expect(sessionFromDatum([writer, run(2)])).toMatchObject({ wakeEvidence: [{ via: 'write' }] });
 	});
 
 	test('absorbed flushes retain both confidence levels without adding TXG counts to calls', () => {
@@ -147,7 +147,7 @@ describe('sessionFromDatum', () => {
 			readsCounted: false,
 			writeCount: 4,
 			commitCount: 0,
-			wakeEvidence: [{ via: 'ZFS txg flush', confidence: 'low', likely: true }],
+			wakeEvidence: [{ via: 'write', confidence: 'low', likely: true }],
 		});
 	});
 
