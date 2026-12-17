@@ -1,3 +1,4 @@
+import { UNNAMED_READ } from '../poller/attribution/transport';
 // Before/after around one change marker (#428). Pure: the loaders live in
 // `load.ts`. See the `src/changes/` row in src/core/server/AGENTS.md.
 
@@ -40,6 +41,8 @@ export type WakeRecord = {
 	source: string | null;
 	status?: string | null;
 };
+
+const unnamedRead = (w: WakeRecord) => w.source === 'zfs' && w.process === UNNAMED_READ;
 
 export type WindowPlan = { seconds: number; limitedBy: ComparisonLimit[] };
 
@@ -170,7 +173,8 @@ export function sideStats(window: Interval, covered: Interval[], members: Member
 	for (const w of wakes) {
 		if (w.at < window.from || w.at >= window.to || !within(cov, w.at)) continue;
 		side.wakes++;
-		if (w.status === 'unavailable' || w.source === 'txg' || isTxgWriterSource(w.source)) side.hiding.push(w);
+		if (unnamedRead(w) || w.status === 'unavailable' || w.source === 'txg' || isTxgWriterSource(w.source))
+			side.hiding.push(w);
 		if (w.process === null || w.source === null) {
 			side.unattributed++;
 			continue;
@@ -201,7 +205,7 @@ export function topCauses(before: SideCounts, after: SideCounts, n = TOP_CAUSES)
 	}
 	const total = (c: ComparisonCause) => (c.before ?? 0) + (c.after ?? 0);
 	const unknown = (side: SideCounts, c: ComparisonCause, n: number | null) =>
-		n === 0 && side.hiding.some(w => hidesActor(w, c.source));
+		n === 0 && side.hiding.some(w => hidesActor(w, c.source) || (c.source === 'disk_read' && unnamedRead(w)));
 	return [...all.values()]
 		.sort((a, b) => total(b) - total(a) || a.process.localeCompare(b.process))
 		.slice(0, n)

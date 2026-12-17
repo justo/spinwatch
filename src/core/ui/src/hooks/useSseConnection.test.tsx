@@ -1,3 +1,4 @@
+import { GENERIC_PROFILE } from '../test/profileFixture';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { AUTH_WAIT_MS, SILENCE_MS, STALE_AFTER_MS, useSseConnection } from './useSseConnection';
@@ -56,6 +57,39 @@ afterEach(() => {
 });
 
 describe('useSseConnection (#528)', () => {
+	test('a late member adds one drive wake without recounting the leader on attribution changes', () => {
+		const { drives, latestWakeEvent } = useStore.getState();
+		try {
+			const disk = (id: number, count: number) => ({
+				id,
+				device: 'disk' + id,
+				label: null,
+				pool: 'tank',
+				model: null,
+				serial: null,
+				last_seen_at: null,
+				present: true,
+				spec_id: null,
+				current_raw_state: null,
+				current_tier: null,
+				last_state_change: null,
+				wake_count_24h: count,
+				wake_count_7d: count,
+				profile: GENERIC_PROFILE,
+			});
+			useStore.setState({ drives: { 1: disk(1, 1), 2: disk(2, 0) } });
+			renderHook(() => useSseConnection());
+			const es = FakeEventSource.made[0]!;
+			const event = { id: 1, disks: [{ disk_id: 1 }, { disk_id: 2 }] };
+			es.send('wake-attribution', { ...event, joined_disk_ids: [2] });
+			es.send('wake-attribution', event);
+			expect(useStore.getState().drives[1]?.wake_count_24h).toBe(1);
+			expect(useStore.getState().drives[2]?.wake_count_24h).toBe(1);
+		} finally {
+			useStore.setState({ drives, latestWakeEvent });
+		}
+	});
+
 	test('reads connecting, not connected, while the browser retries', () => {
 		renderHook(() => useSseConnection());
 		FakeEventSource.made[0]!.fire('open', FakeEventSource.OPEN);

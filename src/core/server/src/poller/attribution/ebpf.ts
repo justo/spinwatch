@@ -1,3 +1,4 @@
+import { isTransport, continuesRead, READ_EVIDENCE, UNNAMED_READ } from './transport';
 import type { WakeAttribution, WakeAttributionStatus } from '../../db';
 import { identityHash } from '../../db/identities';
 import type {
@@ -27,6 +28,8 @@ export type CaptureAttribution = {
 // `final`: stop waiting for unsettled writers and report the set as incomplete.
 // `zvols`: the pool holds zvols, whose writes no hook sees (#677), so no writer set is complete.
 export type WriterEvidence = { from: number; untracked: boolean; final: boolean; zvols: boolean };
+// `peerAwake`: another drive in the pool was awake by the end of the bracket, so it could have served a read.
+export type ReadEvidence = { zeroReadWindow: PowerBracket; peerAwake: boolean };
 
 const KSTAT_WINDOW_SECONDS = 300;
 const actorContext: PipelineContext = { wakeAt: new Date(0), windowSeconds: 0, pool: null };
@@ -225,7 +228,34 @@ export const LIKELY_WRITER_LOOKBACK_MS = 10_000;
 const ACCESS_BEFORE_SYNC_MS = 1_000;
 const WRITE_DURING_WAKE_MS = 10_000;
 
-type Writer = { attr: WakeAttribution; firstMs: number; kernelThread: boolean };
+const isCompletion = (r: IoCaptureRow) => continuesRead(r.proc?.comm ?? '');
+const isZfsWorker = (r: IoCaptureRow) => isTransport(r.proc?.comm ?? '', r.proc?.kernel_thread === true);
+const isApplication = (r: IoCaptureRow) => Boolean(r.proc?.comm) && !isZfsWorker(r);
+
+// UNVALIDATED(#649): A drive can still answer standby while a read waits for it to spin up. If a drive can serve a
+// read and be back in standby this soon, the wake names a reader that did not cause it.
+const READ_BEFORE_STANDBY_CHECK_MS = LIKELY_WRITER_LOOKBACK_MS;
+
+// Applications whose read misses were waiting at the standby check, first miss first.
+// A ZFS operation that missed before all of them leaves the wake with ZFS.
+function waitingReaders(feed: IoCaptureResult, pool: string, bracket: PowerBracket, until: number): IoCaptureRow[] {
+	const misses = feed.rows
+		.filter(
+			r =>
+				r.kind === 'disk_read' &&
+				r.pool === pool &&
+				validCaptureRow(r) &&
+				!isCompletion(r) &&
+				r.first_ms >= bracket.from - READ_BEFORE_STANDBY_CHECK_MS &&
+				r.first_ms <= until &&
+				r.last_ms < bracket.from,
+		)
+		.sort((a, b) => a.first_ms - b.first_ms);
+	const apps = misses.filter(isApplication);
+	return apps[0]?.first_ms === misses[0]?.first_ms ? apps : [];
+}
+
+type Writer = { attr: WakeAttribution; firstMs: number };
 
 // Verified rows arrive at call return, sometimes after the sync. Use the first
 // logical write from that same process instance and dataset when we have it.
@@ -243,7 +273,7 @@ function writersForSync(
 		w =>
 			w.kind === 'activity' &&
 			w.pool === txg.pool &&
-			w.proc?.comm &&
+			isApplication(w) &&
 			w.dataset?.split('/')[0] === txg.pool &&
 			validCaptureRow(w) &&
 			w.first_ms <= wakeEndMs &&
@@ -278,7 +308,7 @@ function writersForSync(
 		else if (w.first_ms > syncMs)
 			attr.detail = `Read from ${attr.dataset} just before TXG ${txg.txg} flushed and wrote during spin-up`;
 		else attr.detail = `Wrote to ${attr.dataset} before TXG ${txg.txg} flushed · membership not verified`;
-		writers.set(key, { attr, firstMs, kernelThread: w.proc!.kernel_thread === true });
+		writers.set(key, { attr, firstMs });
 	}
 
 	for (const w of verified) {
@@ -286,11 +316,8 @@ function writersForSync(
 		if (start !== undefined && start < w.first_ms) add(w, start, start);
 		else add(w, w.first_ms, w.last_ms);
 	}
-	if (txg.ndirty > 0 && !verified.some(w => !w.proc!.kernel_thread)) {
-		for (const w of writes) {
-			if (!w.proc!.kernel_thread || verified.length === 0)
-				add(w, Math.max(w.first_ms, from), Math.min(w.last_ms, syncMs));
-		}
+	if (txg.ndirty > 0 && !verified.length) {
+		for (const w of writes) add(w, Math.max(w.first_ms, from), Math.min(w.last_ms, syncMs));
 	}
 
 	// Last resort for an access that spans spin-up. Match actual observations
@@ -300,12 +327,11 @@ function writersForSync(
 		const until = Math.min(wakeEndMs, syncMs + WRITE_DURING_WAKE_MS);
 		const readers = new Set<string>();
 		for (const w of activity) {
-			if (w.op !== 'read' || w.proc!.kernel_thread || !w.proc!.start || w.proc!.start === '0' || w.proc!.pid <= 0)
-				continue;
+			if (w.op !== 'read' || !w.proc!.start || w.proc!.start === '0' || w.proc!.pid <= 0) continue;
 			if ([w.first_ms, w.last_ms].some(ms => before <= ms && ms <= syncMs)) readers.add(instance(w));
 		}
 		for (const w of activity) {
-			if (w.op !== 'write' || w.proc!.kernel_thread || w.first_ms <= syncMs || w.first_ms > until) continue;
+			if (w.op !== 'write' || w.first_ms <= syncMs || w.first_ms > until) continue;
 			if (readers.has(instance(w))) add(w, w.first_ms, Math.min(w.last_ms, until));
 		}
 	}
@@ -314,9 +340,9 @@ function writersForSync(
 	const rest: WakeAttribution[] = [];
 	const seen = new Set<string>();
 	const ranked = [...writers.entries()].sort(([ka, a], [kb, b]) => a.firstMs - b.firstMs || ka.localeCompare(kb));
-	for (const [, { attr, kernelThread }] of ranked) {
+	for (const [, { attr }] of ranked) {
 		const identity = identityHash(attr.identity!);
-		if (kernelThread || seen.has(identity)) rest.push(attr);
+		if (seen.has(identity)) rest.push(attr);
 		else {
 			seen.add(identity);
 			named.push(attr);
@@ -334,9 +360,9 @@ export function buildCaptureAttribution(
 	outcomes: TxgOutcomes | null,
 	lastAttempt: boolean,
 	mixedVdevs: boolean,
-	evidence: Partial<WriterEvidence> & { zeroReadWindow?: PowerBracket } = {},
+	evidence: Partial<WriterEvidence & ReadEvidence> = {},
 ): CaptureAttribution {
-	const { from: writerFrom = 0, untracked = false, final = false, zvols = false, zeroReadWindow } = evidence;
+	const { from: writerFrom = 0, untracked = false, final = false, zvols = false, zeroReadWindow, peerAwake } = evidence;
 	let awaitingWriters = false;
 	if (!captureCovers(feed, pool, bracket)) {
 		const noGaps = Array.isArray(feed.gaps) && !intersectsGap(feed, pool, bracket);
@@ -354,7 +380,7 @@ export function buildCaptureAttribution(
 			r.last_ms >= bracket.from &&
 			r.first_ms <= bracket.to,
 	);
-	if (reads.some(r => r.first_ms <= bracket.from)) return unavailable();
+	if (reads.some(r => r.first_ms <= bracket.from && !isCompletion(r))) return unavailable();
 
 	const syncs = captureSyncs(feed, pool, bracket);
 	if (syncs.some(r => r.first_ms === bracket.from)) return unavailable();
@@ -367,31 +393,40 @@ export function buildCaptureAttribution(
 	if (!first) return { attrs: [], status: 'unresolved', retry: false };
 
 	const simultaneous = candidates.filter(r => r.first_ms === first.first_ms);
-	const attrs: WakeAttribution[] = [];
+	const apps: WakeAttribution[] = [];
+	const zfsReads: WakeAttribution[] = [];
+	const zfsFlushes: WakeAttribution[] = [];
 	const actors = new Set<string>();
 	const details: WakeAttribution[] = [];
 	const flushes: string[] = [];
 	for (const row of simultaneous) {
 		const ambiguous = mixedVdevs || simultaneous.length > 1;
 		if (row.kind === 'disk_read') {
-			const worker = row.proc?.kernel_thread || /^z_rd_int(?:$|[_/])/.test(row.proc?.comm ?? '');
+			if (!isApplication(row)) {
+				const at = Math.floor(row.first_ms / 1000);
+				zfsReads.push({
+					source: 'zfs',
+					process_name: UNNAMED_READ,
+					pool,
+					confidence: 'medium',
+					read_count: row.last_ms > bracket.to ? 1 : (row.count ?? 1),
+					write_count: 0,
+					first_event_at: at,
+					last_event_at: at,
+					detail: row.proc?.comm ? `ZFS handled the read in ${row.proc.comm}.` : 'The issuing process is unknown.',
+				});
+				continue;
+			}
 			const noWakingReads = zeroReadWindow && zeroReadWindow.from <= row.first_ms && row.first_ms <= zeroReadWindow.to;
-			const attr = actorAttribution(
-				row,
-				row.first_ms,
-				'read',
-				ambiguous || noWakingReads || worker || !row.proc?.comm ? 'medium' : 'high',
-			);
+			const attr = actorAttribution(row, row.first_ms, 'read', ambiguous || noWakingReads ? 'medium' : 'high');
 			if (row.last_ms > bracket.to) attr.read_count = 1;
-			if (worker) attr.detail = 'Read miss observed in a ZFS worker. The original issuer is unknown.';
-			else if (!row.proc?.comm) attr.detail = 'The issuing process is unknown.';
-			else if (noWakingReads)
+			if (noWakingReads)
 				attr.detail = 'Pool read miss with an awake peer and zero sampled read completions on the waking drives.';
 			else if (mixedVdevs) attr.detail = 'This pool has alternate vdevs. The read miss identifies the pool.';
 			const key = attr.identity ? identityHash(attr.identity) : attr.process_name;
 			if (actors.has(key)) continue;
 			actors.add(key);
-			attrs.push(attr);
+			apps.push(attr);
 			continue;
 		}
 
@@ -415,7 +450,7 @@ export function buildCaptureAttribution(
 				w.pool === pool &&
 				w.txg === txg.txg &&
 				w.verified === true &&
-				w.proc?.comm &&
+				isApplication(w) &&
 				validCaptureRow(w),
 		);
 		const writerGaps = streamGaps(feed.gaps, pool, 'txg_writers');
@@ -451,10 +486,37 @@ export function buildCaptureAttribution(
 		);
 		details.push(...rest);
 		if (named.length) {
-			attrs.push(...named);
+			apps.push(...named);
 			details.push({ ...flush, relation: 'flush' });
-		} else attrs.push(flush);
+		} else zfsFlushes.push(flush);
 	}
+
+	// Only a completion worker proves an earlier read. For other ZFS I/O, an awake peer or
+	// alternate vdev could have served that read without waking these drives.
+	const from = bracket.from - READ_BEFORE_STANDBY_CHECK_MS;
+	const historyMissing = feed.from_ms > from || overlaps(streamGaps(feed.gaps, pool, 'disk_reads'), from, bracket.from);
+	if (!apps.length && (simultaneous.some(isCompletion) || (peerAwake === false && !mixedVdevs && !historyMissing))) {
+		const waiting = waitingReaders(feed, pool, bracket, first.first_ms);
+		const uncertain =
+			mixedVdevs ||
+			peerAwake === true ||
+			zeroReadWindow !== undefined ||
+			waiting[0]?.first_ms === waiting[1]?.first_ms ||
+			historyMissing;
+		for (const row of waiting) {
+			const attr = actorAttribution(row, row.first_ms, 'read', uncertain ? 'low' : 'medium');
+			const key = identityHash(attr.identity!);
+			if (actors.has(key)) continue;
+			actors.add(key);
+			attr.detail = 'Read miss just before the last standby check, followed by disk I/O during spin-up.';
+			apps.push(attr);
+		}
+	}
+	if (!apps.length && first.first_ms <= bracket.from) return unavailable();
+
+	const attrs = apps.length ? apps : [zfsFlushes.shift() ?? zfsReads.shift()!];
+	for (const read of zfsReads) read.process_name = READ_EVIDENCE;
+	details.unshift(...zfsReads, ...zfsFlushes.map(f => ({ ...f, relation: 'flush' as const })));
 	attrs[0]!.is_primary = true;
 	for (const attr of attrs.slice(1)) attr.relation = 'tie';
 	return {

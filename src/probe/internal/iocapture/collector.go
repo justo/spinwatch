@@ -229,8 +229,14 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 				filterChangedAt = now.UnixMilli()
 				if started.IsZero() {
 					started = now
-				} else if !installed.without(inactivePools).equal(desired.without(inactivePools)) {
-					gaps = append(gaps, Gap{FromMS: lastTopology.UnixMilli(), ToMS: now.UnixMilli()})
+				} else {
+					changed := installed.without(inactivePools).lossesUntil(desired.without(inactivePools), observed)
+					for _, gap := range changed {
+						gap.FromMS, gap.ToMS = lastTopology.UnixMilli(), now.UnixMilli()
+						gaps = append(gaps, gap)
+					}
+					c.cfg.Log.Debug("eBPF filters changed", "pools", len(desired.pools), "datasets", len(desired.datasets),
+						"previous_datasets", len(installed.datasets), "gaps", len(changed))
 				}
 				installed = desired
 			}

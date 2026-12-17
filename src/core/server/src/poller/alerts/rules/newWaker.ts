@@ -1,3 +1,4 @@
+import { UNNAMED_READ } from '../../attribution/transport';
 import { isActorSource, isTxgWriterSource } from '@spinwatch/shared';
 import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
@@ -29,7 +30,12 @@ type Candidate = {
 	source: string;
 	woken_at: number;
 };
-type PoolHistory = { pool: string; hidden_all: number | null; hidden_writer: number | null; latest_old: number | null };
+type PoolHistory = {
+	pool: string;
+	hidden_reader: number | null;
+	hidden_writer: number | null;
+	latest_old: number | null;
+};
 
 export const newWakerRule: AlertRule = {
 	id: 'new_waker',
@@ -48,7 +54,8 @@ export const newWakerRule: AlertRule = {
                  we.woken_at AS woken_at
           FROM wake_attributions wa
           JOIN wake_events we ON we.id = wa.wake_event_id
-          WHERE wa.is_primary = 1 AND we.pool != '' AND wa.source != 'txg'`;
+          WHERE wa.is_primary = 1 AND we.pool != '' AND wa.source != 'txg'
+            AND NOT (wa.source='zfs' AND wa.process_name='${UNNAMED_READ}')`;
 		const candidates = ctx.db
 			.prepare(`
         WITH attrs AS (${attrs})
@@ -68,7 +75,7 @@ export const newWakerRule: AlertRule = {
 				ctx.db
 					.prepare(`
         SELECT we.pool,
-               MAX(CASE WHEN we.attribution_status = 'unavailable' THEN we.woken_at END) AS hidden_all,
+               MAX(CASE WHEN we.attribution_status = 'unavailable' OR (pa.source='zfs' AND pa.process_name='${UNNAMED_READ}') THEN we.woken_at END) AS hidden_reader,
                MAX(CASE WHEN we.attribution_status = 'unavailable' OR pa.source = 'txg' THEN we.woken_at END) AS hidden_writer,
                MAX(CASE WHEN we.woken_at < ?2 THEN we.woken_at END) AS latest_old
         FROM wake_events we
@@ -84,7 +91,7 @@ export const newWakerRule: AlertRule = {
 			if (!h || h.latest_old === null) return null;
 			// ZFS and journal causes come from their own sensors, which capture coverage cannot hide.
 			if (!isActorSource(c.source)) return baselineFrom;
-			const hidden = isTxgWriterSource(c.source) ? h.hidden_writer : h.hidden_all;
+			const hidden = isTxgWriterSource(c.source) ? h.hidden_writer : h.hidden_reader;
 			if (hidden != null && h.latest_old <= hidden) return null;
 			return Math.max(baselineFrom, hidden == null ? 0 : hidden + 1);
 		};

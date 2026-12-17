@@ -1,3 +1,4 @@
+import { UNNAMED_READ } from '../../poller/attribution/transport';
 import type { PossibleCause } from '@spinwatch/shared';
 import type { Database } from 'bun:sqlite';
 import { SMART_TEST_PROCESS, smartTestType } from '../../schedules/smartTest';
@@ -31,7 +32,7 @@ export function wakeContext(db: Database, ids: number[]) {
 	const result = new Map<number, { observation: Observation; cause: PossibleCause }>();
 	if (!ids.length) return result;
 	const observations = db
-		.query<Observation, [string, number]>(`
+		.query<Observation, [string, number, string]>(`
 		SELECT a.id,a.wake_event_id,we.pool,we.woken_at,a.first_event_at,a.last_event_at,
 		       a.process_name,a.raw_process_name,a.source,a.dataset,a.detail
 		FROM wake_events we JOIN wake_attributions a ON a.wake_event_id=we.id
@@ -40,10 +41,10 @@ export function wakeContext(db: Database, ids: number[]) {
 		  AND a.confidence IN ('medium','high')
 		  AND a.last_event_at BETWEEN we.woken_at - ? AND we.woken_at
 		  AND NOT EXISTS (SELECT 1 FROM wake_attributions p WHERE p.wake_event_id=we.id
-		                  AND (p.is_primary=1 OR p.relation='tie') AND p.source <> 'txg')
+		                  AND (p.is_primary=1 OR p.relation='tie') AND p.source <> 'txg' AND NOT (p.source='zfs' AND p.process_name=?))
 		ORDER BY a.source='txg', a.last_event_at DESC, a.id
 	`)
-		.all(JSON.stringify(ids), RECENT_SECONDS);
+		.all(JSON.stringify(ids), RECENT_SECONDS, UNNAMED_READ);
 	const specific = observations.filter(a =>
 		a.source === 'journal'
 			? a.process_name === SMART_TEST_PROCESS && smartTestType(a.raw_process_name) !== null

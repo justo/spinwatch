@@ -1,3 +1,4 @@
+import { READ_EVIDENCE, UNNAMED_READ } from '../poller/attribution/transport';
 import { Database } from 'bun:sqlite';
 import type { Tier } from '@spinwatch/hdddb';
 import type { AlertSeverity, AlertSurface } from '@spinwatch/shared';
@@ -403,8 +404,8 @@ export function finishWakeAttribution(
 		if (updated.changes === 0) return false;
 		if (expectedStatus === 'confirmed') {
 			db.prepare(
-				"DELETE FROM wake_attributions WHERE wake_event_id = ? AND source IN ('disk_read', 'txg', 'txg_writer', 'txg_candidate')",
-			).run(wakeEventId);
+				"DELETE FROM wake_attributions WHERE wake_event_id = ? AND (source IN ('disk_read', 'txg', 'txg_writer', 'txg_candidate') OR (source='zfs' AND process_name IN (?,?)))",
+			).run(wakeEventId, UNNAMED_READ, READ_EVIDENCE);
 		}
 		insertWakeAttributions(db, wakeEventId, wokenAt, attrs);
 		return true;

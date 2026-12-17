@@ -274,3 +274,15 @@ describe('affectsDrive', () => {
 		expect(affectsDrive({ type: 'system' }, 3, null)).toBe(true);
 	});
 });
+
+test('an unknown issuer can hide a reader when comparing wakes', () => {
+	const result = compareSubject({
+		subject: { kind: 'pool', pool: 'tank', disk_id: null, name: 'tank' },
+		at: T,
+		seconds: DAY,
+		covered: ALWAYS,
+		members: [drive([[T - DAY, 'spinning']])],
+		wakes: [{ ...wake(T - H, 'Disk read (unknown process)'), source: 'zfs' }, wake(T + H, 'reader')],
+	});
+	expect(result.causes).toContainEqual({ process: 'reader', source: 'disk_read', before: null, after: 1 });
+});

@@ -33,6 +33,7 @@ function seed(db: ReturnType<typeof openMemoryDb>) {
 			{
 				source: 'disk_read',
 				process_name: 'php-fpm',
+				is_primary: true,
 				container_name: 'nextcloud',
 				read_count: 0,
 				write_count: 2,

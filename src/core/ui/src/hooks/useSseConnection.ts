@@ -120,23 +120,23 @@ export function useSseConnection(): void {
 			}
 		};
 
+		const countWake = (id: number) => {
+			const drive = useStore.getState().drives[id];
+			if (drive)
+				useStore
+					.getState()
+					.updateDrive({ id, wake_count_24h: drive.wake_count_24h + 1, wake_count_7d: drive.wake_count_7d + 1 });
+		};
 		const onWake = (e: MessageEvent) => {
 			const event = JSON.parse(e.data) as WakeEvent;
-			// A pool wake bumps the count of every member drive that spun up (#23).
-			for (const d of event.disks) {
-				const drive = useStore.getState().drives[d.disk_id];
-				if (drive) {
-					useStore.getState().updateDrive({
-						id: d.disk_id,
-						wake_count_24h: drive.wake_count_24h + 1,
-					});
-				}
-			}
+			for (const d of event.disks) countWake(d.disk_id);
 			useStore.getState().setLatestWakeEvent(event);
 		};
 
 		const onWakeAttribution = (e: MessageEvent) => {
-			useStore.getState().setLatestWakeEvent({ ...(JSON.parse(e.data) as WakeEvent), attribution_updated: true });
+			const { joined_disk_ids, ...event } = JSON.parse(e.data) as WakeEvent & { joined_disk_ids?: number[] };
+			for (const id of joined_disk_ids ?? []) countWake(id);
+			useStore.getState().setLatestWakeEvent({ ...event, attribution_updated: true });
 		};
 
 		const onAlert = (e: MessageEvent) => {

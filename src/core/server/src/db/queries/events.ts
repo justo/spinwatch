@@ -1,3 +1,4 @@
+import { UNNAMED_READ } from '../../poller/attribution/transport';
 import type { Database } from 'bun:sqlite';
 import { wakeContext } from './wakeContext';
 
@@ -67,7 +68,12 @@ function mapEvent(r: Record<string, unknown>): Record<string, unknown> {
 
 function withContext(db: Database, rows: ReturnType<typeof mapEvent>[]) {
 	const ids = rows
-		.filter(row => row.attribution_status === 'unresolved' || row.attribution_source === 'txg')
+		.filter(
+			row =>
+				row.attribution_status === 'unresolved' ||
+				row.attribution_source === 'txg' ||
+				(row.attribution_source === 'zfs' && row.waker_process === UNNAMED_READ),
+		)
 		.map(row => Number(row.id));
 	const context = wakeContext(db, ids);
 	return rows.map(row => {

@@ -28,7 +28,8 @@ export function getStats(db: Database): Record<string, unknown> {
     SELECT wa.container_name, COUNT(DISTINCT wa.wake_event_id) AS wake_count
     FROM wake_attributions wa
     JOIN wake_events we ON we.id=wa.wake_event_id
-    WHERE we.woken_at>=unixepoch('now','-7 days') AND wa.container_name IS NOT NULL
+    WHERE we.woken_at>=unixepoch('now','-7 days') AND we.${MONITORED}
+      AND wa.is_primary = 1 AND wa.container_name <> ''
     GROUP BY wa.container_name ORDER BY wake_count DESC LIMIT 1
   `)
 		.get() as { container_name: string; wake_count: number } | null;

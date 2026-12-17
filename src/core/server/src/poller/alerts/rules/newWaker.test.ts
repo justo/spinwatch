@@ -182,3 +182,14 @@ describe('newWakerRule', () => {
 		expect(newWakerRule.evaluate(ctx(db)).map(d => d.key)).toEqual(['tank:ZFS snapshot']);
 	});
 });
+
+test('unnamed reads neither raise new-waker alerts nor establish an app was absent', () => {
+	const db = openMemoryDb();
+	setup(db);
+	for (let i = 1; i <= 3; i++) wake(db, NOW - i * H, 'Disk read (unknown process)', '', 'zfs');
+	expect(newWakerRule.evaluate(ctx(db))).toEqual([]);
+	wake(db, NOW - 2 * D, 'Disk read (unknown process)', '', 'zfs');
+	for (let i = 1; i <= 3; i++) wake(db, NOW - i * H, 'reader');
+	expect(newWakerRule.evaluate(ctx(db))).toEqual([]);
+	db.close();
+});

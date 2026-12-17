@@ -172,3 +172,12 @@ test('snapshot matches a task on its own dataset, a schedule alone is weaker', (
 		detail: expect.stringContaining('schedule only'),
 	});
 });
+
+test('independent maintenance still explains a read without an application issuer', () => {
+	const { event, timeline } = replay(
+		[{ ...flush, source: 'zfs', process_name: 'Disk read (unknown process)' }, ...scrub()],
+		'confirmed',
+	);
+	expect(event().possible_cause).toMatchObject({ name: 'ZFS scrub' });
+	expect(timeline()).toMatchObject([{ possible_cause: event().possible_cause }]);
+});

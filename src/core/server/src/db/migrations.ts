@@ -1,3 +1,4 @@
+import { repairWorkerWakes } from './repairWorkerWakes';
 import { Database } from 'bun:sqlite';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
@@ -708,6 +709,7 @@ export const migrations: Migration[] = [
 				WHERE capture_kind = 'ebpf_activity' AND exact_activity = 0`);
 		},
 	},
+	{ id: 39, name: 'separate internal I/O workers from wake issuers', up: repairWorkerWakes },
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations

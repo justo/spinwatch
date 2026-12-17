@@ -185,6 +185,124 @@ func TestCollectorPoolResumeLeavesAnInactiveGapOnlyForThatPool(t *testing.T) {
 	}
 }
 
+func TestMountChangesLoseOnlyWhatTheNewFilterMissed(t *testing.T) {
+	zfs := func(device, source string) mounttable.Mount {
+		return mounttable.Mount{FSType: "zfs", Device: device, Source: source}
+	}
+	both := map[string]Rotation{"tank": Rotational, "backup": Rotational, "ssd": SolidState}
+	tankOnly := map[string]Rotation{"tank": Rotational, "ssd": SolidState}
+	media, photos := zfs("0:40", "tank/media"), zfs("0:50", "backup/photos")
+	datasetGaps := func(from, to int64, pool string) []Gap {
+		return []Gap{
+			{FromMS: from, ToMS: to, Stream: ebpf.StreamActivity, Pool: pool},
+			{FromMS: from, ToMS: to, Stream: ebpf.StreamTxgWriters, Pool: pool},
+		}
+	}
+	for _, tt := range []struct {
+		name   string
+		mounts [][]mounttable.Mount // one mount table per drain, a second apart; filters install 10 ms later
+		pools  []map[string]Rotation
+		want   []Gap
+	}{
+		{
+			name: "replication mounts received datasets one after another",
+			mounts: [][]mounttable.Mount{
+				{media, photos},
+				{media, photos, zfs("0:51", "backup/a")},
+				{media, photos, zfs("0:51", "backup/a"), zfs("0:52", "backup/b")},
+				{media, photos, zfs("0:51", "backup/a"), zfs("0:52", "backup/b")},
+				{media, photos, zfs("0:51", "backup/a"), zfs("0:52", "backup/b")},
+			},
+			want: datasetGaps(10011, 12010, "backup"),
+		},
+		{
+			name:   "unmount",
+			mounts: [][]mounttable.Mount{{media, photos}, {media}, {media}},
+		},
+		{
+			name:   "remount on the same device seen unmounted in between",
+			mounts: [][]mounttable.Mount{{media, photos}, {media}, {media, photos}},
+			want:   datasetGaps(11000, 12010, "backup"),
+		},
+		{
+			name:   "remount on a new device",
+			mounts: [][]mounttable.Mount{{media, photos}, {media, zfs("0:53", "backup/photos")}},
+			want:   datasetGaps(10011, 11010, "backup"),
+		},
+		{
+			name:   "device reused by a snapshot of an unwatched pool",
+			mounts: [][]mounttable.Mount{{media, photos}, {media, zfs("0:50", "ssd/apps@auto")}},
+			want:   datasetGaps(10011, 11010, "backup"),
+		},
+		{
+			name:   "device reused by another watched pool",
+			mounts: [][]mounttable.Mount{{media, photos}, {media, zfs("0:50", "tank/new")}},
+			want: []Gap{
+				{FromMS: 10011, ToMS: 11010, Stream: ebpf.StreamActivity, Pool: "backup"},
+				{FromMS: 10011, ToMS: 11010, Stream: ebpf.StreamActivity, Pool: "tank"},
+				{FromMS: 10011, ToMS: 11010, Stream: ebpf.StreamTxgWriters, Pool: "backup"},
+				{FromMS: 10011, ToMS: 11010, Stream: ebpf.StreamTxgWriters, Pool: "tank"},
+			},
+		},
+		{
+			name:   "unwatched pool mount",
+			mounts: [][]mounttable.Mount{{media, photos}, {media, photos, zfs("0:60", "ssd/apps")}},
+		},
+		{
+			name:   "pool added",
+			mounts: [][]mounttable.Mount{{media}, {media, photos}},
+			pools:  []map[string]Rotation{tankOnly, both},
+			want:   []Gap{{FromMS: 10011, ToMS: 11010, Pool: "backup"}},
+		},
+		{
+			name:   "pool removed",
+			mounts: [][]mounttable.Mount{{media, photos}, {media}},
+			pools:  []map[string]Rotation{both, tankOnly},
+			want:   []Gap{{FromMS: 10011, ToMS: 11010, Pool: "backup"}},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			clock, tick := time.UnixMilli(10000), 0
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			c := New(Config{Topology: func() (map[string]Rotation, bool) {
+				if tt.pools != nil {
+					return tt.pools[min(tick, len(tt.pools)-1)], true
+				}
+				return both, true
+			}})
+			c.ExcludePools(nil)
+			c.now = func() time.Time { return clock }
+			c.readMounts = func() ([]mounttable.Mount, error) {
+				clock = clock.Add(10 * time.Millisecond)
+				return tt.mounts[min(tick, len(tt.mounts)-1)], nil
+			}
+			var feed Feed
+			fake := &fakeKernel{drain: func() ebpf.Snapshot {
+				if tick++; tick > len(tt.mounts) {
+					feed = c.Drain(0) // before shutdown adds its own gap
+					cancel()
+				}
+				clock = time.UnixMilli(10000 + int64(tick)*1000)
+				return testSnapshot(clock)
+			}}
+			c.open = func(ebpf.Config) (kernelCapture, error) { return fake, nil }
+			ticks := make(chan time.Time, len(tt.mounts))
+			for range cap(ticks) {
+				ticks <- clock
+			}
+			c.run(ctx, ticks)
+			got := slices.DeleteFunc(feed.Gaps, func(gap Gap) bool { return gap.Reason == "inactive" })
+			if len(got) == 0 && len(tt.want) == 0 {
+				return
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("gaps = %+v\nwant %+v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestPublishRestartsActiveTimestampsWhenTheFeedClockResets(t *testing.T) {
 	for _, shift := range []time.Duration{-2 * time.Minute, 2 * time.Minute} {
 		base := time.UnixMilli(250000)

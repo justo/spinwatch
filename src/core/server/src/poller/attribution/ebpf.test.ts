@@ -1,3 +1,4 @@
+import { READ_EVIDENCE, UNNAMED_READ } from './transport';
 import { describe, expect, test } from 'bun:test';
 import type { IoCaptureGap, IoCaptureResult, IoCaptureRow, ProbeClient, TxgOutcomes, TxgSample } from '../probe-client';
 import { buildCaptureAttribution, poolPowerBracket, readTxgOutcomes } from './ebpf';
@@ -509,12 +510,192 @@ describe('eBPF wake evidence', () => {
 		const worker = row('disk_read', 11_000, { proc: { ...actor('z_rd_int_7'), kernel_thread: true } });
 		const read = row('disk_read', 11_000, { proc: actor('reader') });
 		expect(buildCaptureAttribution(feed([worker, read]), 'tank', bracket, null, false, false).attrs).toMatchObject([
-			{ process_name: 'z_rd_int_7', confidence: 'medium', detail: expect.stringContaining('ZFS worker') },
-			{ process_name: 'reader', relation: 'tie', confidence: 'medium' },
+			{ process_name: 'reader', is_primary: true, confidence: 'medium' },
+			{ process_name: READ_EVIDENCE, confidence: 'medium', detail: expect.stringContaining('z_rd_int_7') },
 		]);
 		expect(buildCaptureAttribution(feed([read]), 'tank', bracket, null, false, true).attrs[0]).toMatchObject({
 			confidence: 'medium',
 			detail: expect.stringContaining('alternate vdevs'),
 		});
+	});
+});
+
+describe('applications rank ahead of ZFS transport', () => {
+	const bracket = { from: 20_000, to: 25_000 };
+	const kernel = (comm: string, pid = 9) => ({ pid, start: '1', comm, kernel_thread: true });
+	const app = (comm: string, at: number, pid = 2, extras: Partial<IoCaptureRow> = {}) =>
+		row('disk_read', at, { proc: { ...actor(comm), pid }, ...extras });
+	const worker = row('disk_read', 22_000, { proc: kernel('z_rd_int') });
+	const sync = row('txg_sync', 22_000, { txg: 41 });
+	type Evidence = Parameters<typeof buildCaptureAttribution>[6];
+	const attribute = (
+		rows: IoCaptureRow[],
+		{
+			mixed = false,
+			evidence = {},
+			...extras
+		}: Partial<IoCaptureResult> & { mixed?: boolean; evidence?: Evidence } = {},
+	) =>
+		buildCaptureAttribution(
+			feed(rows, { from_ms: 1, through_ms: bracket.to, ...extras }),
+			'tank',
+			bracket,
+			known([kstat(41)]),
+			true,
+			mixed,
+			evidence,
+		);
+	const summary = (rows: IoCaptureRow[], options?: Parameters<typeof attribute>[1]) =>
+		attribute(rows, options).attrs.map(a => [a.process_name, a.is_primary ?? false, a.relation ?? null]);
+
+	// One mirror member was already spinning up while its sibling still answered standby.
+	test('a read miss waiting at the standby check takes the wake from the worker that continued it', () => {
+		const rows = [
+			worker,
+			row('disk_read', 24_000, { proc: kernel('z_rd_int') }),
+			app('foobar', 17_000),
+			row('activity', 17_000, { last_ms: 24_900, op: 'read', dataset: 'tank/media', proc: actor('foobar') }),
+		];
+		const result = attribute(rows);
+		expect(result).toMatchObject({ status: 'confirmed', retry: false });
+		expect(result.attrs).toMatchObject([
+			{
+				process_name: 'foobar',
+				source: 'disk_read',
+				confidence: 'medium',
+				first_event_at: 17,
+				last_event_at: 17,
+				is_primary: true,
+				detail: expect.stringContaining('just before the last standby check'),
+			},
+			{ process_name: READ_EVIDENCE, first_event_at: 22, detail: expect.stringContaining('z_rd_int') },
+		]);
+		expect(result.attrs[1]?.relation).toBeUndefined();
+		expect(summary([...rows].reverse())).toEqual(summary(rows));
+	});
+
+	test('competing readers rank by their first miss and are each named once', () => {
+		const rows = [app('late', 19_000, 3), app('early', 18_500), app('early', 18_000), worker];
+		expect(summary(rows)).toEqual([
+			['early', true, null],
+			['late', false, 'tie'],
+			[READ_EVIDENCE, false, null],
+		]);
+		expect(attribute(rows).attrs[0]).toMatchObject({ first_event_at: 18, confidence: 'medium' });
+		expect(attribute([app('one', 18_000), app('two', 18_000, 3), worker]).attrs[0]?.confidence).toBe('low');
+	});
+
+	test.each([
+		['on another pool', app('foobar', 18_000, 2, { pool: 'pool2' })],
+		['served from cache', row('activity', 18_000, { last_ms: 24_000, op: 'read', proc: actor('foobar') })],
+		['over ten seconds before the standby check', app('foobar', 9_999)],
+		['after the worker', app('foobar', 22_001)],
+		['with no process', row('disk_read', 18_000)],
+		['from another worker', row('disk_read', 18_000, { proc: kernel('z_rd_int_2') })],
+	])('a read %s does not turn worker evidence into a named wake', (_, read) => {
+		const result = attribute([read, worker]);
+		expect(result.attrs).toHaveLength(1);
+		expect(result.attrs[0]).toMatchObject({
+			process_name: UNNAMED_READ,
+			source: 'zfs',
+			is_primary: true,
+			detail: expect.stringContaining('z_rd_int'),
+		});
+	});
+
+	test('a read miss exactly ten seconds before the standby check still counts', () => {
+		expect(summary([app('foobar', 10_000), worker])[0]).toEqual(['foobar', true, null]);
+	});
+
+	test('a ZFS operation that missed before the application keeps the wake with ZFS', () => {
+		const scan = row('disk_read', 17_000, { proc: kernel('dsl_scan_iss') });
+		expect(summary([scan, app('foobar', 18_000), worker])).toEqual([[UNNAMED_READ, true, null]]);
+		expect(summary([{ ...scan, first_ms: 19_000, last_ms: 19_000 }, app('foobar', 18_000), worker])[0]?.[0]).toBe(
+			'foobar',
+		);
+	});
+
+	test('a reader whose coverage or device is uncertain is low confidence', () => {
+		const rows = [app('foobar', 18_000), worker];
+		for (const options of [
+			{ mixed: true },
+			{ evidence: { peerAwake: true } },
+			{ evidence: { zeroReadWindow: bracket } },
+			{ from_ms: 15_000 },
+			{ gaps: [{ from_ms: 16_000, to_ms: 16_100, stream: 'disk_reads' }] },
+		])
+			expect(attribute(rows, options).attrs[0]).toMatchObject({ process_name: 'foobar', confidence: 'low' });
+		const unrelated = [{ from_ms: 16_000, to_ms: 16_100, stream: 'disk_reads', pool: 'pool2' }];
+		expect(attribute(rows, { gaps: unrelated }).attrs[0]?.confidence).toBe('medium');
+	});
+
+	test('a worker row spanning the standby check needs an earlier application miss', () => {
+		const spanning = { ...worker, first_ms: 19_800, last_ms: 20_400 };
+		expect(summary([app('foobar', 18_000), spanning])[0]).toEqual(['foobar', true, null]);
+		for (const rows of [[spanning], [spanning, app('foobar', 19_900)], [spanning, app('foobar', 21_000)]])
+			expect(attribute(rows)).toEqual({ status: 'unavailable', retry: false, attrs: [] });
+	});
+
+	test('a waiting read outranks other ZFS I/O only when no awake peer or alternate vdev could serve it', () => {
+		const read = app('foobar', 18_000);
+		const alone = { evidence: { peerAwake: false } };
+		expect(summary([read, sync], alone)).toEqual([
+			['foobar', true, null],
+			['ZFS txg sync', false, 'flush'],
+		]);
+		const zvol = row('disk_read', 22_000, { proc: kernel('zvol_tq-0') });
+		expect(summary([read, zvol], alone)).toEqual([
+			['foobar', true, null],
+			[READ_EVIDENCE, false, null],
+		]);
+		for (const options of [{}, { evidence: { peerAwake: true } }, { ...alone, mixed: true }]) {
+			expect(summary([read, sync], options)).toEqual([['ZFS txg sync', true, null]]);
+			expect(summary([read, zvol], options)).toEqual([[UNNAMED_READ, true, null]]);
+		}
+	});
+
+	test('genuine ZFS work with no application read or write stays primary', () => {
+		const cached = row('activity', 21_000, { op: 'read', dataset: 'tank/media', proc: actor('foobar') });
+		const alone = { evidence: { peerAwake: false } };
+		expect(summary([cached, sync], alone)).toEqual([['ZFS txg sync', true, null]]);
+		for (const comm of ['zvol_tq-0', 'dsl_scan_iss', 'txg_sync'])
+			expect(summary([cached, row('disk_read', 22_000, { proc: kernel(comm) })], alone)).toEqual([
+				[UNNAMED_READ, true, null],
+			]);
+	});
+
+	test('NFS serves the workload even though it runs in the kernel', () => {
+		expect(summary([row('disk_read', 22_000, { proc: kernel('nfsd') })])).toEqual([['nfsd', true, null]]);
+		const writer = (comm: string) => row('txg_writer', 21_500, { txg: 41, verified: true, proc: kernel(comm) });
+		expect(summary([sync, writer('nfsd'), writer('txg_sync')])).toEqual([
+			['nfsd', true, null],
+			['ZFS txg sync', false, 'flush'],
+		]);
+		expect(
+			summary([
+				sync,
+				writer('txg_sync'),
+				row('activity', 21_000, { op: 'write', dataset: 'tank/share', proc: actor('client') }),
+			])[0]?.[0],
+		).toBe('client');
+	});
+
+	test('an application seen in the bracket keeps the wake over an earlier reader', () => {
+		const alone = { evidence: { peerAwake: false } };
+		expect(summary([app('earlier', 18_000, 3), app('foobar', 21_000), worker], alone)).toEqual([
+			['foobar', true, null],
+		]);
+	});
+
+	test('the first writer is primary when a ZFS worker misses in the same millisecond as its flush', () => {
+		const writer = (comm: string, at: number, pid: number) =>
+			row('txg_writer', at, { txg: 41, verified: true, dataset: 'tank/share', proc: { ...actor(comm), pid } });
+		const rows = [worker, sync, writer('second', 21_500, 3), writer('first', 21_000, 2), app('earlier', 18_000, 4)];
+		expect(summary(rows, { evidence: { peerAwake: false } })).toEqual([
+			['first', true, null],
+			['second', false, 'tie'],
+			[READ_EVIDENCE, false, null],
+			['ZFS txg sync', false, 'flush'],
+		]);
 	});
 });

@@ -420,6 +420,13 @@ that window can reach past `Through` into the next snapshot's rows. A
 consumer marks the whole window as a gap. An unpaired call is counted when it
 is found, which can be long after the call.
 
+`internal/iocapture` adds the loss a filter change can cause, from the last
+mount table read until the new filter is installed. A newly watched dataset
+costs its own pool `activity` and `txg_writers`, as does an unmounted one whose
+device another ZFS mount now holds. Disk reads and syncs are filtered by pool
+name, so they lose nothing, and neither does a plain unmount. A pool added or
+removed loses every stream. Other pools keep their coverage.
+
 ## Adding a hook
 
 1. **C:** add `HOOK_<NAME>` before `HOOK_COUNT` and a

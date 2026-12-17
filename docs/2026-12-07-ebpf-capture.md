@@ -122,7 +122,9 @@ backend, attach verdict, missing optional hooks and failure reason under
 `/info.capture`. [Probe API](../src/probe/openapi.yaml)
 
 Gaps are inclusive and can name the affected stream. An unscoped gap applies
-to the whole feed, such as during a pool filter change. The common watermark
+to the whole feed. Adding or removing a pool affects that pool alone. A new
+dataset or a reused device number affects only activity and writer coverage
+on the affected pools. A plain unmount costs no coverage. The common watermark
 still bounds wake queries. A read-miss or sync gap can change which operation
 came first. An exec gap limits command enrichment. A writer gap can leave the
 flush observable while the contributor set remains incomplete.
@@ -160,12 +162,17 @@ Check known-size and short reads and writes plus the overhead gate for bytes.
 For each waking drive, retain its last reliable standby `checked_at` and first
 awake `checked_at`. Bracket the pool's wake with the earliest of each across
 the waking members. Refresh the standby observation even when state stays the
-same. Choose the earliest eligible candidate inside that pool bracket.
+same. Keep one dated standby through one unreadable check if the same disk
+in the same pool next answers awake. Use that awake time and keep the raw
+failed check. A late member can join its sibling's wake.
 
 - **Read.** The earliest eligible miss `first_ms`. Store `disk_read` in
   `wake_attributions.source` and name the captured actor. Cached ZPL reads
-  stay in activity. Name workers such as `z_rd_int` by comm and use the existing
-  ZFS maintenance feed for scrub and resilver context.
+  stay in activity. A completion worker can follow a miss that was waiting
+  at the last standby check. Look back up to 10s for that pool's first
+  application miss. Other anonymous I/O needs continuous read coverage,
+  no awake peer and no alternate vdev for this inference. Keep worker names
+  in the evidence only. NFS server threads remain named workloads.
 - **Write.** The earliest `spa_sync` start with kstat `nwritten > 0` for the
   same pool and TXG ID. Name the first verified application writer, using
   logical write times for the same process instance and dataset when available.

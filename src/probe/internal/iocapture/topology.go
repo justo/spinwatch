@@ -34,6 +34,46 @@ func (f filters) without(excluded map[string]bool) filters {
 	return result
 }
 
+// A new dataset can miss ZPL calls until the filter refreshes. An unmount
+// alone loses nothing unless another ZFS mount reuses the device number.
+func (f filters) lossesUntil(next filters, devs map[ebpf.Dev]bool) []Gap {
+	lost := make(map[string]bool) // pool to whether it lost every stream
+	before, after := setOf(f.datasets), setOf(next.datasets)
+	for dataset := range after {
+		if !before[dataset] {
+			lost[dataset.Pool()] = false
+		}
+	}
+	for dataset := range before {
+		if !after[dataset] && devs[dataset.Dev] {
+			lost[dataset.Pool()] = false
+		}
+	}
+	poolsBefore, poolsAfter := setOf(f.pools), setOf(next.pools)
+	for _, pool := range slices.Concat(f.pools, next.pools) {
+		if poolsBefore[pool] != poolsAfter[pool] {
+			lost[pool] = true
+		}
+	}
+	var gaps []Gap
+	for pool, everything := range lost {
+		if everything {
+			gaps = append(gaps, Gap{Pool: pool})
+			continue
+		}
+		gaps = append(gaps, Gap{Pool: pool, Stream: ebpf.StreamActivity}, Gap{Pool: pool, Stream: ebpf.StreamTxgWriters})
+	}
+	return gaps
+}
+
+func setOf[T comparable](items []T) map[T]bool {
+	set := make(map[T]bool, len(items))
+	for _, item := range items {
+		set[item] = true
+	}
+	return set
+}
+
 type Rotation uint8
 
 const (

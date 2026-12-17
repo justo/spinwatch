@@ -1,3 +1,4 @@
+import { isTransport } from '../../poller/attribution/transport';
 import type { Database } from 'bun:sqlite';
 import { clipIntervals, type Interval } from '../../changes/comparison';
 import { gapAffects } from '../../poller/attribution/ebpf';
@@ -209,16 +210,21 @@ export function observedPoolIo(db: Database, pool: string, window: Interval): Po
 	const coverage = captureCoverage(db, pool, window);
 	const allowed = { reads: intersect(awake, coverage.reads), writers: intersect(awake, coverage.writers) };
 	const rows = db
-		.query<{ name: string; isContainer: number; read: number; from: number; to: number }, [string, number, number]>(`
-			SELECT COALESCE(NULLIF(container_name, ''), process_name) AS name,
-			       container_name != '' AS isContainer, read_count > 0 AS read,
+		.query<
+			{ name: string; comm: string; kernel: number; isContainer: number; read: number; from: number; to: number },
+			[string, number, number]
+		>(`
+			SELECT COALESCE(NULLIF(s.container_name, ''), s.process_name) AS name,
+			       COALESCE(i.raw_process, s.process_name) AS comm, i.parent_process = 'kthreadd' AS kernel,
+			       s.container_name != '' AS isContainer, read_count > 0 AS read,
 			       started_at AS "from", ended_at + 1 AS "to"
-			FROM io_sessions
+			FROM io_sessions s LEFT JOIN attribution_identities i ON i.id=s.identity_id
 			WHERE pool = ?1 AND capture_kind = 'ebpf_io' AND ended_at >= ?2 AND started_at < ?3
 		`)
 		.all(pool, window.from, window.to);
 	const byActor = new Map<string, { name: string; isContainer: boolean; spans: Interval[] }>();
 	for (const row of rows) {
+		if (isTransport(row.comm, row.kernel === 1)) continue;
 		const spans = intersect([{ from: row.from, to: row.to }], allowed[row.read ? 'reads' : 'writers']);
 		if (spans.length === 0) continue;
 		const key = JSON.stringify([row.name, row.isContainer]);

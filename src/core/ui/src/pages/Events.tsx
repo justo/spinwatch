@@ -428,7 +428,11 @@ export default function Events() {
 		if (latestWake === null || latestWake === wakeAtMount.current) return;
 		if (poolRef.current && latestWake.pool !== poolRef.current) return;
 		if (latestWake.attribution_updated) void loadAttributions(latestWake.id);
-		setEvents(prev => (prev.some(w => w.id === latestWake.id) ? prev : [latestWake, ...prev]));
+		setEvents(prev => {
+			if (!prev.some(w => w.id === latestWake.id)) return [latestWake, ...prev].sort(newestFirst);
+			if (!latestWake.attribution_updated) return prev;
+			return prev.map(w => (w.id === latestWake.id ? latestWake : w));
+		});
 		load();
 	}, [latestWake, load, loadAttributions]);
 

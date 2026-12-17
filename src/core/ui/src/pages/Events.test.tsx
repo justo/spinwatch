@@ -193,7 +193,7 @@ describe('Events', () => {
 	test('renders eBPF disk misses and unavailable or unresolved causes', async () => {
 		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
 			pg([
-				event({ id: 1, waker_process: 'z_rd_int_0', attribution_source: 'disk_read', identity_id: 20 }),
+				event({ id: 1, waker_process: 'reader', attribution_source: 'disk_read', identity_id: 20 }),
 				event({ id: 2, waker_process: null, attribution_source: null, attribution_status: 'unavailable' }),
 				event({ id: 3, waker_process: null, attribution_source: null, attribution_status: 'unresolved' }),
 			]),
@@ -201,9 +201,30 @@ describe('Events', () => {
 		show();
 
 		expect(await screen.findByText('READER')).toBeInTheDocument();
-		expect(screen.getByRole('link', { name: 'z_rd_int_0' })).toHaveAttribute('href', '/processes/20');
+		expect(screen.getByRole('link', { name: 'reader' })).toHaveAttribute('href', '/processes/20');
 		expect(screen.getByText('Attribution unavailable')).toBeInTheDocument();
 		expect(screen.getByText('Cause unresolved')).toBeInTheDocument();
+	});
+
+	test('corrects a loaded wake even outside the refreshed first page', async () => {
+		vi.spyOn(api, 'getEventsPage')
+			.mockResolvedValueOnce(
+				pg([event({ waker_process: 'ZFS txg sync', attribution_source: 'txg', identity_id: null })]),
+			)
+			.mockResolvedValue(pg([event({ id: 2 })]));
+		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([]);
+		show();
+		await screen.findByText('ZFS txg sync');
+		act(() =>
+			useStore
+				.getState()
+				.setLatestWakeEvent(
+					event({ attribution_updated: true, waker_process: 'late-writer', attribution_source: 'txg_writer' }),
+				),
+		);
+		await screen.findByText('middlewared');
+		expect(screen.getByRole('link', { name: 'late-writer' })).toHaveAttribute('href', '/processes/42');
+		expect(screen.queryByText('ZFS txg sync')).not.toBeInTheDocument();
 	});
 
 	test('refreshes expanded attribution rows when a late cause lands', async () => {

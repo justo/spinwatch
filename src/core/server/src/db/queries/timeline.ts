@@ -1,3 +1,4 @@
+import { UNNAMED_READ } from '../../poller/attribution/transport';
 import type { Database } from 'bun:sqlite';
 import type { PossibleCause } from '@spinwatch/shared';
 import { wakeContext } from './wakeContext';
@@ -168,7 +169,9 @@ export function queryWakeOnlyAttributions(
 		.all(params) as { id: number }[];
 	const context = wakeContext(db, [
 		...unresolved.map(w => w.id),
-		...rows.filter(r => r.source === 'txg').map(r => r.wake_event_id),
+		...rows
+			.filter(r => r.source === 'txg' || (r.source === 'zfs' && r.process_name === UNNAMED_READ))
+			.map(r => r.wake_event_id),
 	]);
 	const result: WakeOnlyRow[] = rows.map(({ wake_event_id, ...row }) => {
 		const match = context.get(wake_event_id);

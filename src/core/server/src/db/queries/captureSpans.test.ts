@@ -179,3 +179,35 @@ test('counts observed seconds inside coverage, unioned and keyed by identity kin
 		{ name: 'writer', isContainer: true, seconds: 1 },
 	]);
 });
+
+test('a mount gap affects only target activity and enabled writers', () => {
+	const db = openMemoryDb();
+	recordCaptureDrain(
+		db,
+		['tank', 'pool2'],
+		100,
+		120,
+		['activity', 'txg_writers'].map(stream => ({ pool: 'tank', stream, from_ms: 105 * S, to_ms: 106 * S })),
+	);
+	const gap = [{ from: 105, to: 107 }];
+	expect(captureLoss(db, 'tank', window)).toEqual({ activity: gap, writers: gap, reads: [] });
+	expect(captureLoss(db, 'pool2', window)).toEqual({ activity: [], writers: [], reads: [] });
+	db.close();
+});
+
+test('internal workers stay in the physical record without ranking as workloads', () => {
+	const db = openMemoryDb();
+	awakeTank(db, 90);
+	recordCaptureDrain(db, ['tank'], 100, 110, []);
+	for (const name of ['z_rd_int', 'txg_sync', 'nfsd']) {
+		physical(db).run(name, '', 101, 104, 4, 0);
+		db.run(
+			"INSERT INTO attribution_identities(identity_hash,raw_process,process,parent_process,first_seen,last_seen) VALUES (?,?,?,'kthreadd',101,104)",
+			[name, name, name],
+		);
+		db.run('UPDATE io_sessions SET identity_id=last_insert_rowid() WHERE process_name=?', [name]);
+	}
+	expect(observedPoolIo(db, 'tank', window)).toEqual([{ name: 'nfsd', isContainer: false, seconds: 4 }]);
+	expect(db.query('SELECT count(*) AS n FROM io_sessions').get()).toEqual({ n: 3 });
+	db.close();
+});
