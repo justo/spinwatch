@@ -133,6 +133,7 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 		open: s.open === 1,
 		wokeDisk: s.woke_disk === 1,
 		wakeEvidence: (s.wake_evidence ?? []).flatMap(actorEvidence),
+		wakeReadMissCount: s.wake_evidence?.reduce((sum, e) => sum + (e.miss_count ?? 0), 0),
 		scheduled: toScheduledMatch(s.scheduled),
 	};
 }

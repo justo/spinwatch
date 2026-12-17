@@ -515,7 +515,7 @@ export type IoSessionRow = Omit<IoSession, 'id' | 'open' | 'identity' | 'pending
 	id: number;
 	open: number;
 	woke_disk?: number;
-	wake_evidence?: { source: string; confidence: string; detail: string | null }[];
+	wake_evidence?: { source: string; confidence: string; detail: string | null; miss_count?: number }[];
 	identity_id: number | null;
 	// Null for sessions written before identities existed, or when the join misses.
 	raw_process: string | null;

@@ -18,9 +18,9 @@ export function getSessions(db: Database, from: number, to: number): SessionRow[
 		.all(to, from) as SessionRow[];
 }
 
-// Only a primary writer can colour a logical session. Process display names
-// can change or be shared by multiple services. A missing identity leaves the
-// wake on its own bar. Multi-dataset sessions store their members separately.
+// Match the captured identity, since different services can share a name.
+// A pool read miss may have no dataset. When it does, require a match against
+// the session's single dataset or one of its recorded members.
 // Older sessions can lack all dataset evidence. Only match a logical write
 // entirely inside one such session with enough recorded calls to account for
 // it. Verified commit counts cannot be compared to logical call counts.
@@ -30,7 +30,8 @@ const matchesSession = (a: string, s: string) => `
       AND ${s}.capture_kind = 'ebpf_activity'
       AND ${a}.last_event_at >= ${s}.started_at
       AND ${a}.first_event_at <= ${s}.ended_at
-      AND (${a}.dataset IS ${s}.dataset OR EXISTS (
+      AND ((${a}.source = 'disk_read' AND ${a}.dataset IS NULL)
+        OR ${a}.dataset IS ${s}.dataset OR EXISTS (
         SELECT 1 FROM io_session_datasets d
         WHERE d.session_id = ${s}.id AND d.dataset = ${a}.dataset
       ) OR (
@@ -40,11 +41,10 @@ const matchesSession = (a: string, s: string) => `
         AND NOT EXISTS (SELECT 1 FROM io_session_datasets d WHERE d.session_id = ${s}.id)
       ))`;
 
-// A candidate's write window can span two runs. Leave an ambiguous match
-// standalone instead of attaching one flush to both bars.
+// Leave an ambiguous wake standalone so it cannot colour two runs.
 export const sessionCarries = (a: string, s: string) => `
       ${a}.is_primary = 1
-      AND ${a}.source IN ('txg_candidate', 'txg_writer')
+      AND ${a}.source IN ('disk_read', 'txg_candidate', 'txg_writer')
       AND ${matchesSession(a, s)}
       AND NOT EXISTS (
         SELECT 1 FROM io_sessions other WHERE other.id <> ${s}.id AND ${matchesSession(a, 'other')}
@@ -74,10 +74,18 @@ const WAKE_DETAIL_SQL = `
     ), '')
   ELSE a.detail END`;
 
+// Show identical explanations once, but count each wake's physical misses.
+// Session read_count and write_count always measure logical calls.
 const SESSION_WAKE_EVIDENCE_SQL = `
-  (SELECT json_group_array(DISTINCT json_object('source', a.source, 'confidence', a.confidence, 'detail', ${WAKE_DETAIL_SQL})
-                           ORDER BY a.first_event_at, a.id)
-     FROM wake_attributions a WHERE ${sessionCarries('a', 's')}) AS wake_evidence`;
+  (SELECT json_group_array(json_object('source', source, 'confidence', confidence,
+                                      'detail', explanation, 'miss_count', misses))
+     FROM (
+       SELECT a.source, a.confidence, ${WAKE_DETAIL_SQL} AS explanation,
+              SUM(CASE WHEN a.source = 'disk_read' THEN a.read_count ELSE 0 END) AS misses
+         FROM wake_attributions a WHERE ${sessionCarries('a', 's')}
+        GROUP BY a.source, a.confidence, explanation
+        ORDER BY MIN(a.first_event_at), MIN(a.id)
+     )) AS wake_evidence`;
 
 // queryIoSessions returns IO activity sessions whose [started_at, ended_at]
 // interval overlaps [from, to], optionally restricted to one pool, oldest-first.

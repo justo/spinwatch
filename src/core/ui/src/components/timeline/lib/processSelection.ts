@@ -153,6 +153,7 @@ function spanCounts(sessions: TimelineProcessEvent[]) {
 		if (unit === 'read_misses') counts.missCount += s.readCount;
 		else if (unit === 'txg_commits') counts.commitCount += s.writeCount;
 		else {
+			counts.missCount += s.wakeReadMissCount ?? 0;
 			counts.readCount += s.readCount;
 			counts.writeCount += s.writeCount;
 		}

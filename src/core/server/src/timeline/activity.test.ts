@@ -109,6 +109,77 @@ describe('queryActivity', () => {
 		});
 	});
 
+	const readMiss = {
+		source: 'disk_read',
+		identity: IDENTITY,
+		dataset: null,
+		first_event_at: 1195,
+		last_event_at: 1195,
+		write_count: 0,
+		detail: 'Read missed the cache',
+	} as const;
+
+	test('one three-second run carries its read wake, both call counts and separate misses', () => {
+		const db = openMemoryDb();
+		wake(db, 1200, readMiss);
+		expect(queryActivity(db, window)).toMatchObject([{ type: 'wake', source: 'disk_read', read_count: 1 }]);
+		flushIoSessions(db, [session({ started_at: 1195, ended_at: 1198, read_count: 7, write_count: 3 })]);
+		expect(queryActivity(db, window)).toMatchObject([
+			{
+				type: 'session',
+				woke_disk: 1,
+				read_count: 7,
+				write_count: 3,
+				wake_evidence: [{ source: 'disk_read', detail: readMiss.detail, miss_count: 1 }],
+			},
+		]);
+	});
+
+	test('counts repeated read misses even with identical detail and a write wake on the same session', () => {
+		const db = openMemoryDb();
+		wake(db, 1200, readMiss);
+		wake(db, 1300, { ...readMiss, first_event_at: 1295, last_event_at: 1295, read_count: 2, dataset: 'tank/shared' });
+		wake(db, 1400, { source: 'txg_writer' });
+		flushIoSessions(db, [session({ started_at: 1190, ended_at: 1400, read_count: 8, write_count: 4 })]);
+		expect(queryActivity(db, window)).toMatchObject([
+			{
+				type: 'session',
+				woke_disk: 1,
+				read_count: 8,
+				write_count: 4,
+				wake_evidence: [
+					{ source: 'disk_read', miss_count: 3 },
+					{ source: 'txg_writer', miss_count: 0 },
+				],
+			},
+		]);
+	});
+
+	test('a shared name, other pool, disjoint run or conflicting dataset cannot take the read wake', () => {
+		const db = openMemoryDb();
+		wake(db, 1200, { ...readMiss, dataset: 'tank/shared' });
+		const span = { started_at: 1195, ended_at: 1198 };
+		flushIoSessions(db, [
+			session({ ...span, identity: { ...IDENTITY, cgroupPath: '/system.slice/other.service' } }),
+			session({ ...span, pool: 'pool2' }),
+			session({ ...span, started_at: 1196 }),
+			session({ ...span, dataset: 'tank/other' }),
+			session({ ...span, capture_kind: 'ebpf_io' }),
+		]);
+		const items = queryActivity(db, { from: window.from, to: window.to });
+		expect(items.filter(i => i.type === 'wake')).toMatchObject([{ source: 'disk_read' }]);
+		expect(items.filter(i => i.type === 'session' && i.woke_disk)).toHaveLength(0);
+	});
+
+	test('a read with no dataset stays standalone when two runs overlap it', () => {
+		const db = openMemoryDb();
+		wake(db, 1200, readMiss);
+		flushIoSessions(db, [session({ started_at: 1190, ended_at: 1195 }), session({ started_at: 1195, ended_at: 1198 })]);
+		const items = queryActivity(db, window);
+		expect(items.filter(i => i.type === 'wake')).toHaveLength(1);
+		expect(items.filter(i => i.type === 'session' && i.woke_disk)).toHaveLength(0);
+	});
+
 	for (const source of ['txg_candidate', 'txg_writer'] as const) {
 		test(`${source} stays with the writing service across a session flush and reload`, () => {
 			const db = openMemoryDb();

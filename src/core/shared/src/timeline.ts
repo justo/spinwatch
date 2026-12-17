@@ -59,6 +59,8 @@ export interface TimelineProcessEvent {
 	/** Drawn from the wake's attribution, as no session carried it — `id` is then an attribution id. */
 	fromWake?: boolean;
 	wakeSource?: ActorSource;
+	/** Physical read misses from wakes carried by a logical session. */
+	wakeReadMissCount?: number;
 	/** Primary wake evidence on a standalone wake or a session. Session counts always remain calls. */
 	wakeEvidence?: { source: ActorSource; confidence: 'high' | 'medium' | 'low' | 'unknown'; detail: string | null }[];
 }

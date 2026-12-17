@@ -296,14 +296,26 @@ describe('IdentityPanel', () => {
 		expect(screen.getByTestId('event-stats')).toHaveTextContent('2TXG commits');
 	});
 
-	test('calls carry their own label', async () => {
+	test('one read wake shows both call counts alongside the physical miss', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
-		openBar(span({ countUnit: 'calls', readCount: 7, writeCount: 3 }));
+		openBar(
+			span({
+				countUnit: 'calls',
+				readCount: 7,
+				writeCount: 3,
+				missCount: 1,
+				wokeDisk: true,
+				wakeEvidence: [{ via: 'read', confidence: 'high', detail: null, likely: false }],
+			}),
+		);
 
 		const stats = () => screen.getByTestId('event-stats');
 		await waitFor(() => expect(stats()).toHaveTextContent('7read calls'));
 		expect(stats()).toHaveTextContent('3write calls');
+		expect(stats()).not.toHaveTextContent('read miss');
+		expect(screen.getByTestId('event-woke')).toHaveTextContent('yes · read (1 cache miss)');
+		expect(screen.getByText('THIS EVENT')).toBeVisible();
 		expect(stats()).not.toHaveTextContent('events');
 	});
 

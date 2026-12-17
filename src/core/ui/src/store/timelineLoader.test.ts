@@ -2,6 +2,7 @@ import { describe, test, expect, beforeEach, vi } from 'vitest';
 import { create } from 'zustand';
 import type { TimelineStatesResponse } from '@spinwatch/shared';
 import { createTimelineSlice, TILE_SECONDS, type TimelineSlice, type TimelineDriveRef } from './timelineSlice';
+import { sessionFromDatum } from '../components/timeline/lib/processSelection';
 import { seriesToSegments, stateAt } from '../components/timeline/lib/stateSeries';
 
 const getActivity = vi.fn();
@@ -252,7 +253,10 @@ describe('loadTimelineWindow', () => {
 								woke_disk: 1,
 								read_count: 42,
 								write_count: 17,
-								wake_evidence: [{ source: 'txg_candidate', confidence: 'low', detail: 'Wrote before TXG 42' }],
+								wake_evidence: [
+									{ source: 'disk_read', confidence: 'high', detail: 'Read missed the cache', miss_count: 2 },
+									{ source: 'txg_candidate', confidence: 'low', detail: 'Wrote before TXG 42' },
+								],
 							},
 						],
 			),
@@ -290,7 +294,19 @@ describe('loadTimelineWindow', () => {
 			wokeDisk: true,
 			readCount: 42,
 			writeCount: 17,
-			wakeEvidence: [{ source: 'txg_candidate', confidence: 'low', detail: 'Wrote before TXG 42' }],
+			wakeEvidence: [
+				{ source: 'disk_read', confidence: 'high', detail: 'Read missed the cache' },
+				{ source: 'txg_candidate', confidence: 'low', detail: 'Wrote before TXG 42' },
+			],
+		});
+		expect(sessionFromDatum(matched)).toMatchObject({
+			count: 1,
+			wokeDisk: true,
+			readsCounted: true,
+			readCount: 42,
+			writeCount: 17,
+			missCount: 2,
+			wakeEvidence: [{ via: 'read' }, { via: 'write' }],
 		});
 		expect(matched).not.toHaveProperty('fromWake');
 	});

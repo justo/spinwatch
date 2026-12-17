@@ -41,6 +41,8 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 	const end = session.endedAt ?? Date.now();
 	const evidence = session.wakeEvidence ?? [];
 	const routes = [...new Set(evidence.map(e => e.via))];
+	// In a session these misses describe only the wake, while calls cover the entire run.
+	const showWakeMisses = session.readsCounted && session.missCount > 0 && routes.includes('read');
 	return (
 		<Section title={session.count > 1 ? `THIS BAR · ${session.count} EVENTS` : 'THIS EVENT'}>
 			<div className="sw-detail-stats" data-testid="event-stats">
@@ -66,10 +68,10 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 						</div>
 					</>
 				)}
-				{session.missCount > 0 && (
+				{session.missCount > 0 && !showWakeMisses && (
 					<div>
 						<b>{session.missCount.toLocaleString()}</b>
-						<span>read misses</span>
+						<span>{session.missCount === 1 ? 'read miss' : 'read misses'}</span>
 					</div>
 				)}
 				{session.commitCount > 0 && (
@@ -105,6 +107,8 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 					<span data-testid="event-woke" style={{ color: 'var(--tier-wake)', fontWeight: 600 }}>
 						yes
 						{routes.length > 0 && ` · ${routes.join(', ')}`}
+						{showWakeMisses &&
+							` (${session.missCount.toLocaleString()} cache ${session.missCount === 1 ? 'miss' : 'misses'})`}
 					</span>
 				) : (
 					<span style={{ color: 'var(--fg-3)' }}>no</span>
