@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite';
 import type { ProbeClient, ProbeInfo, ProbePlatformSummary } from '../probe-client';
 import { getPlatformCredential, type PlatformCredential } from '../../db/queries/platformCredential';
 import { upsertConfig } from '../../db/queries/config';
+import { REMEDY_HOST_ADMIN_KEY, remedyHostAdminValue } from '../../db/queries/remedyTarget';
 import { errString, failureLatch, type FailureLatch, type Logger } from '../../log';
 
 /**
@@ -69,8 +70,16 @@ export class PlatformCredentialSync {
 		}
 		this.warnedNoTransport = false;
 
-		if (!this.shouldPush(stored, info.platform)) return;
-		await this.push(stored);
+		if (this.shouldPush(stored, info.platform)) {
+			await this.push(stored);
+			return;
+		}
+		// The probe held this revision before this tick's /info, so a save made while it was
+		// down still lands. A probe restarted on its env key is the push rule's residual case.
+		const privilege = info.platform.privilege;
+		if (info.platform.state === 'connected' && privilege) {
+			upsertConfig(this.db, { [REMEDY_HOST_ADMIN_KEY]: remedyHostAdminValue(stored.revision, privilege.full_admin) });
+		}
 	}
 
 	// Never on `unreachable`/`unauthenticated`: re-sending the same key restarts

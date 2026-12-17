@@ -44,8 +44,9 @@ async function stub(page: Page, state: State) {
 						},
 						managed: {
 							available: state.key,
-							reason: state.key ? '' : 'Needs a TrueNAS API key with the SYSTEM_CRON_WRITE role, entered above.',
+							reason: state.key ? '' : 'Needs a Full Admin TrueNAS API key, entered above.',
 							key: state.key ? KEY : { configured: false },
+							platform_key_writes: false,
 							recorded: state.recorded ? { init_ids: [1], cron_ids: [3, 4], applied_at: 1 } : null,
 							can_undo: state.recorded && state.key,
 						},
@@ -87,7 +88,7 @@ test('enter a key, preview, apply, then undo', async ({ page, consoleErrors }) =
 	const calls = await stub(page, state);
 	const m = await openManaged(page);
 
-	await expect(m.locator('[data-warning="root"]')).toContainText('as root on your NAS');
+	await expect(m.locator('[data-warning="root"]')).toContainText('can change anything on your NAS');
 	await expect(m.getByRole('button', { name: 'Apply fix' })).toBeDisabled();
 	await m.getByLabel('TrueNAS user').fill('swremedy');
 	await m.getByLabel(/API key/).fill('7-secret');
@@ -161,7 +162,7 @@ test('the key help returns focus to its trigger after Escape or Done', async ({ 
 	await stub(page, { key: false, recorded: false });
 	const m = await openManaged(page);
 	const help = m.getByRole('button', { name: 'How?' });
-	const dialog = page.getByRole('dialog', { name: 'Create a SYSTEM_CRON_WRITE key' });
+	const dialog = page.getByRole('dialog', { name: 'Create a Full Admin key' });
 
 	await help.click();
 	await expect(dialog).toBeVisible();

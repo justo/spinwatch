@@ -318,7 +318,7 @@ export type PlatformSaveResult = {
 // What a refused save carries back, so the form can name the missing role.
 export type PlatformSaveRefusal = {
 	error: string;
-	code?: 'invalid' | 'unreachable' | 'auth_failed' | 'missing_role';
+	code?: 'invalid' | 'unreachable' | 'auth_failed' | 'missing_role' | 'not_this_nas';
 	privilege?: PlatformPrivilege;
 };
 

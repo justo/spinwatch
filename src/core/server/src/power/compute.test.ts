@@ -259,7 +259,7 @@ describe('dayEdges', () => {
 		],
 	] as const)('resolves repeated or skipped midnights in %s from %s', (zone, from, to, expected) => {
 		const edges = dayEdges(Date.parse(from) / 1000, Date.parse(to) / 1000, zone);
-		expect(edges.slice(1, -1).map(edge => new Date(edge * 1000).toISOString())).toEqual(expected);
+		expect(edges.slice(1, -1).map(edge => new Date(edge * 1000).toISOString())).toEqual([...expected]);
 	});
 });
 

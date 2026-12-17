@@ -31,10 +31,11 @@ HTTPS proxy.
 - Complete initial account setup before making the app accessible to
   other users.
 - To serve HTTPS, give core a certificate (`docs/HTTPS.md`); the cookie is then `Secure`. Behind your own HTTPS proxy, set `AUTH_COOKIE_SECURE=true`.
-- Use a dedicated TrueNAS account with a `READONLY_ADMIN` API key for
-  monitoring.
-- Only configure a `SYSTEM_CRON_WRITE` key if you use managed remedies.
-  This key can execute commands as root on the NAS.
+- Use a dedicated TrueNAS account with a Readonly Admin API key for
+  monitoring. An admin key works too, but then a copy of SpinWatch's
+  database holds full admin access.
+- Only add a Full Admin key for managed remedies if you use them. It can
+  change anything on the NAS.
 - Removing a key from SpinWatch does not revoke it in TrueNAS. Revoke it
   there if you no longer need it or suspect exposure.
 - Protect SpinWatch's data volume and backups: they contain sensitive

@@ -1,13 +1,5 @@
 // System changes (#425): remedies SpinWatch can guide or apply, each with the evidence it has seen.
 
-import { releaseOf } from './truenasVersion';
-
-// TrueNAS 27 stopped granting SYSTEM_CRON_WRITE as a standalone privilege (#488).
-export function remedyWriteRole(version: string | null | undefined) {
-	const release = releaseOf(version);
-	return release !== null && release >= '27.00' ? 'Full Admin' : 'SYSTEM_CRON_WRITE';
-}
-
 export type RemedyId = 'truenas-spindown';
 
 export const REMEDY_STATES = [
@@ -139,17 +131,15 @@ export type RemedyActionResult = {
 	runs: { cron_id: number; job_id: number; state: string; error?: string }[];
 };
 
-// The SYSTEM_CRON_WRITE key: never the key itself, on any route.
-// `paused_for` is set while the TrueNAS address differs from the one the key was
-// entered for (empty when that is unknown): stored, but lent to nothing.
-export type RemedyWriteKeyInfo =
-	| { configured: false }
-	| { configured: true; username: string; updated_at: number; paused_for?: string };
+// The Full Admin write key: never the key itself, on any route.
+export type RemedyWriteKeyInfo = { configured: false } | { configured: true; username: string; updated_at: number };
 
 export type RemedyManagedView = {
 	available: boolean;
 	reason: string;
 	key: RemedyWriteKeyInfo;
+	// The connection key is Full Admin and applies fixes itself, so no write key is asked for.
+	platform_key_writes: boolean;
 	// The entries SpinWatch created and may undo; null when it created none.
 	recorded: { init_ids: number[]; cron_ids: number[]; applied_at: number } | null;
 	can_undo: boolean;

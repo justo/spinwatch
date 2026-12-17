@@ -62,9 +62,12 @@ export class SessionExpiredError extends Error {}
 
 export class HttpError extends Error {
 	status: number;
-	constructor(message: string, status: number) {
+	// The server's machine-readable reason, where it gives one (the probe's verdict code).
+	code?: string;
+	constructor(message: string, status: number, code?: string) {
 		super(message);
 		this.status = status;
+		this.code = code;
 	}
 }
 
@@ -129,8 +132,8 @@ async function remedyAction(path: string, op: string, body: unknown): Promise<Re
 
 async function reasonFromResponse(res: Response, path: string): Promise<Error> {
 	try {
-		const body = (await res.json()) as { error?: string };
-		if (body?.error) return new HttpError(body.error, res.status);
+		const body = (await res.json()) as { error?: string; code?: string };
+		if (body?.error) return new HttpError(body.error, res.status, body.code);
 	} catch {
 		// Non-JSON error body — fall through to the status-code message.
 	}

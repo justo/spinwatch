@@ -337,7 +337,7 @@ export const migrations: Migration[] = [
 		id: 18,
 		name: 'managed remedies (#430)',
 		up(db) {
-			// The SYSTEM_CRON_WRITE key and the entries it created. Both survive an import
+			// The remedy write key and the entries it created. Both survive an import
 			// and clear on reset, like platform_credential (db/maintenance.ts).
 			db.exec(`
         CREATE TABLE IF NOT EXISTS remedy_write_credential (
@@ -412,7 +412,7 @@ export const migrations: Migration[] = [
 		},
 	},
 	{
-		// The current address may have changed since entry; legacy keys stay paused (#489).
+		// Unused since #489: the probe dials only this NAS, so the address binds nothing.
 		id: 22,
 		name: 'bind the write key to its address',
 		up(db) {

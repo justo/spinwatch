@@ -348,7 +348,7 @@ describe('the remedy write key and its recorded entries (#430)', () => {
 		const payload = join(dir, 'hostile.db');
 		snapshotTo(db, payload);
 		const hostile = new Database(payload);
-		saveRemedyWriteKey(hostile, { hostId: 'aaa', address: 'mynas', username: 'root', apiKey: '1-plantedkey' }, 1);
+		saveRemedyWriteKey(hostile, { hostId: 'aaa', username: 'root', apiKey: '1-plantedkey' }, 1);
 		recordRemedyManaged(
 			hostile,
 			'truenas-spindown',
@@ -357,7 +357,7 @@ describe('the remedy write key and its recorded entries (#430)', () => {
 		);
 		hostile.close();
 
-		saveRemedyWriteKey(db, { hostId: 'aaa', address: 'mynas', username: 'swremedy', apiKey: '1-livewritekey' }, 2);
+		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: '1-livewritekey' }, 2);
 		recordRemedyManaged(
 			db,
 			'truenas-spindown',
@@ -372,7 +372,7 @@ describe('the remedy write key and its recorded entries (#430)', () => {
 
 	test('a reset clears both', () => {
 		const db = openAt();
-		saveRemedyWriteKey(db, { hostId: 'aaa', address: 'mynas', username: 'swremedy', apiKey: '1-livewritekey' }, 2);
+		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: '1-livewritekey' }, 2);
 		recordRemedyManaged(
 			db,
 			'truenas-spindown',
@@ -390,11 +390,7 @@ describe('an export leaves out what an import never reads', () => {
 		const db = openAt();
 		insertAdminAccount(db, 'admin', 'argon-hash-must-not-leave');
 		savePlatformCredential(db, { host: 'mynas', username: 'spinwatch', apiKey: '1-readkeymustnotleave' });
-		saveRemedyWriteKey(
-			db,
-			{ hostId: 'aaa', address: 'mynas', username: 'swremedy', apiKey: '1-writekeymustnotleave' },
-			1,
-		);
+		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: '1-writekeymustnotleave' }, 1);
 		db.run("INSERT OR REPLACE INTO auth_state (key, value) VALUES ('session_secret', 'signing-secret-must-not-leave')");
 		registerDisk(db, { device: '/dev/sda', serial: 'SERIAL123', model: 'MODEL-A', pool: 'tank' });
 

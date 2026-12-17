@@ -25,6 +25,7 @@ type Options struct {
 	Config       Config
 	Log          *slog.Logger
 	Dial         DialFunc
+	Target       TargetFunc
 	PingInterval time.Duration
 	MinBackoff   time.Duration
 	MaxBackoff   time.Duration
@@ -35,6 +36,7 @@ type Options struct {
 type Supervisor struct {
 	log          *slog.Logger
 	dial         DialFunc
+	target       TargetFunc
 	pingInterval time.Duration
 	minBackoff   time.Duration
 	maxBackoff   time.Duration
@@ -62,6 +64,7 @@ func New(opts Options) *Supervisor {
 	s := &Supervisor{
 		log:          opts.Log,
 		dial:         opts.Dial,
+		target:       opts.Target,
 		pingInterval: opts.PingInterval,
 		minBackoff:   opts.MinBackoff,
 		maxBackoff:   opts.MaxBackoff,
@@ -74,6 +77,9 @@ func New(opts Options) *Supervisor {
 	}
 	if s.dial == nil {
 		s.dial = Dial
+	}
+	if s.target == nil {
+		s.target = LocalTarget
 	}
 	if s.pingInterval <= 0 {
 		s.pingInterval = defaultPingInterval

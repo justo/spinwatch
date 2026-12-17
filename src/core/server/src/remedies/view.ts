@@ -27,10 +27,17 @@ export type ViewInputs = {
 export type ManagedFacts = {
 	key: RemedyWriteKeyInfo;
 	platformConfigured: boolean;
+	// The connection key is Full Admin, so it applies fixes itself.
+	platformAdmin: boolean;
 	recorded: Map<RemedyId, NonNullable<RemedyManagedView['recorded']>>;
 };
 
-const NO_MANAGED_FACTS: ManagedFacts = { key: { configured: false }, platformConfigured: false, recorded: new Map() };
+const NO_MANAGED_FACTS: ManagedFacts = {
+	key: { configured: false },
+	platformConfigured: false,
+	platformAdmin: false,
+	recorded: new Map(),
+};
 
 export const NOT_CHECKED: RemedyStatusView = {
 	state: 'unknown',
@@ -73,9 +80,9 @@ function managed(r: Remedy, gate: VersionGate, nas: string | null, facts: Manage
 		available: blocker === null,
 		reason: blocker ?? '',
 		key: facts.key,
+		platform_key_writes: facts.platformAdmin,
 		recorded,
-		can_undo:
-			recorded !== null && facts.key.configured && facts.key.paused_for === undefined && facts.platformConfigured,
+		can_undo: recorded !== null && (facts.platformAdmin || facts.key.configured) && facts.platformConfigured,
 	};
 }
 

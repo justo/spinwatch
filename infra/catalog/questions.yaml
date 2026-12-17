@@ -33,10 +33,8 @@ questions:
         - variable: host
           label: Middleware host
           description: >-
-            Leave as host.docker.internal to reach middlewared on this system.
-            The app pins it to the host gateway, so no network configuration is
-            needed. Never 127.0.0.1:6000 — that listener is present on 25.04
-            and 25.10 but removed in 27.
+            Leave as host.docker.internal. If that fails, use this NAS's IP
+            and the TrueNAS web UI port. Bypass any reverse proxy.
           schema:
             type: string
             default: host.docker.internal
@@ -44,9 +42,7 @@ questions:
         - variable: api_user
           label: API key user
           description: >-
-            The TrueNAS user the API key belongs to. Both authentication
-            mechanisms name the user, and the key does not identify it. Give
-            this user the READONLY_ADMIN role through a Privilege on its group.
+            Enter the TrueNAS username that owns the API key.
           schema:
             type: string
             default: ""
@@ -54,9 +50,8 @@ questions:
         - variable: api_key
           label: API key
           description: >-
-            An API key for the user above, scoped to READONLY_ADMIN — a role
-            made of every *_READ role, which structurally cannot write. Revoke
-            or expire it without touching that user's own login.
+            Use a Readonly Admin key for monitoring. A Full Admin key also
+            lets SpinWatch apply and remove fixes when you confirm them.
           schema:
             type: string
             default: ""
@@ -76,8 +71,7 @@ questions:
           label: Authentication mechanism
           description: >-
             auto negotiates SCRAM where the server offers it (27+) and PLAIN
-            otherwise. No pinned value works across the whole support window, so
-            change this only when the host above is a remote NAS.
+            otherwise. Leave this on auto across TrueNAS releases.
           schema:
             type: string
             default: auto

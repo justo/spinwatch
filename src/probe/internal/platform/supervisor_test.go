@@ -101,12 +101,16 @@ func configuredTestConfig() Config {
 	}
 }
 
+// anyTarget stands in for LocalTarget: these tests dial fakes, never a NAS.
+func anyTarget(_ context.Context, uri string, _ bool) ([]string, error) { return []string{uri}, nil }
+
 func newTestSupervisor(t *testing.T, cfg Config, dial DialFunc) *Supervisor {
 	t.Helper()
 	return New(Options{
 		Config:       cfg,
 		Log:          quietLogger(),
 		Dial:         dial,
+		Target:       anyTarget,
 		PingInterval: 5 * time.Millisecond,
 		MinBackoff:   time.Millisecond,
 		MaxBackoff:   5 * time.Millisecond,

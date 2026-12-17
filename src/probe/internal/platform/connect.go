@@ -5,7 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/http/httptrace"
+	"net/netip"
+	"net/url"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	truenas "github.com/truenas/api-client-go"
@@ -35,6 +40,42 @@ type DialFunc func(ctx context.Context, uri string, opts *truenas.Options) (Conn
 
 // Dial is the production DialFunc.
 func Dial(ctx context.Context, uri string, opts *truenas.Options) (Conn, error) {
+	u, err := url.Parse(uri)
+	if err != nil {
+		return nil, ErrNotConfigured
+	}
+	if u.Scheme == "wss" && (opts == nil || !opts.InsecureSkipVerify) && net.ParseIP(u.Hostname()) == nil {
+		mine, err := hostAddrs(hostProc)
+		if err != nil {
+			return nil, fmt.Errorf("%w: cannot read host addresses: %w", ErrUnreachable, err)
+		}
+		return dialCheckedName(ctx, uri, opts, mine)
+	}
+	return dialWebsocket(ctx, uri, opts)
+}
+
+// Certificate verification needs the name, so the client resolves it again.
+// Check the socket peer before login and fail closed if the client stops reporting it.
+func dialCheckedName(ctx context.Context, uri string, opts *truenas.Options, mine []netip.Addr) (Conn, error) {
+	var local atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(info httptrace.GotConnInfo) {
+			addr, ok := info.Conn.RemoteAddr().(*net.TCPAddr)
+			local.Store(ok && containsAddr(mine, addr.AddrPort().Addr().Unmap()))
+		},
+	})
+	conn, err := dialWebsocket(ctx, uri, opts)
+	if err != nil {
+		return nil, err
+	}
+	if !local.Load() {
+		conn.Close()
+		return nil, ErrNotThisNAS
+	}
+	return conn, nil
+}
+
+func dialWebsocket(ctx context.Context, uri string, opts *truenas.Options) (Conn, error) {
 	c, err := truenas.ConnectContext(ctx, uri, opts)
 	if err != nil {
 		return nil, err
@@ -74,16 +115,30 @@ func (s *Supervisor) OpenSession(ctx context.Context, cfg Config) (Conn, error) 
 
 func (s *Supervisor) authenticate(ctx context.Context, cfg Config) (Conn, Mechanism, error) {
 	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
-	conn, err := s.dial(dialCtx, cfg.URI(), &truenas.Options{
-		InsecureSkipVerify: cfg.TLSSkipVerify,
-		// Never true: this is what makes middlewared refuse a private method
-		// on the session before it runs.
-		PrivateMethods: false,
-		Logger:         s.log,
-	})
-	cancel()
+	uris, err := s.target(dialCtx, cfg.URI(), !cfg.TLSSkipVerify)
 	if err != nil {
-		return nil, "", fmt.Errorf("%w: dial %s: %w", ErrUnreachable, cfg.URI(), err)
+		cancel()
+		return nil, "", err
+	}
+	var conn Conn
+	var errs []error
+	for _, uri := range uris {
+		var err error
+		conn, err = s.dial(dialCtx, uri, &truenas.Options{
+			InsecureSkipVerify: cfg.TLSSkipVerify,
+			// Never true: this is what makes middlewared refuse a private method
+			// on the session before it runs.
+			PrivateMethods: false,
+			Logger:         s.log,
+		})
+		if err == nil {
+			break
+		}
+		errs = append(errs, err)
+	}
+	cancel()
+	if conn == nil {
+		return nil, "", fmt.Errorf("%w: dial %s: %w", ErrUnreachable, cfg.URI(), errors.Join(errs...))
 	}
 
 	negCtx, cancel := context.WithTimeout(ctx, detectTimeout)

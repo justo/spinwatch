@@ -11,6 +11,7 @@ const KEYED: RemedyView['managed'] = {
 	available: true,
 	reason: '',
 	key: { configured: true, username: 'swremedy', updated_at: 1 },
+	platform_key_writes: false,
 	recorded: null,
 	can_undo: false,
 };
@@ -89,7 +90,7 @@ describe('the write key', () => {
 		expect(screen.getByLabelText(/API key/)).toHaveAttribute('type', 'password');
 		unmount();
 		const stored = show();
-		expect(stored.container.querySelector('[data-warning="root"]')).toHaveTextContent('as root on your NAS');
+		expect(stored.container.querySelector('[data-warning="root"]')).toHaveTextContent('change anything on your NAS');
 		expect(screen.getByText(/swremedy/)).toBeInTheDocument();
 	});
 
@@ -103,43 +104,72 @@ describe('the write key', () => {
 		expect(container.querySelector('.sw-remedy__text--warn')).toBeNull();
 	});
 
-	test('"How?" opens the steps for creating the key, and Done closes them', async () => {
-		show({ key: { configured: false }, available: false });
+	test.each(['25.10.7', '27.0.0'])('"How?" asks for a Full Admin key on %s, and Done closes it', async nas => {
+		const remedy = remedyFixture({ managed: { ...KEYED, key: { configured: false }, available: false } });
+		render(<ManagedPath remedy={{ ...remedy, version: { ...remedy.version, nas } }} onChanged={vi.fn()} />);
+		expect(screen.getByLabelText('API key (Full Admin)')).toHaveAttribute('type', 'password');
 		await userEvent.click(screen.getByRole('button', { name: 'How?' }));
 		const done = await inDialog('Done');
 		const dialog = document.querySelector('dialog') as HTMLElement;
 		expect(dialog.closest('[data-warning="root"]')).toBeNull();
-		expect(dialog).toHaveTextContent('SYSTEM_CRON_WRITE');
-		expect(within(dialog).getAllByRole('listitem')).toHaveLength(3);
+		expect(dialog).toHaveTextContent('Create a Full Admin key');
+		expect(dialog).toHaveTextContent('My API Keys');
+		expect(dialog).not.toHaveTextContent(/Privileges|System Cron Write/);
+		expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
 		expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();
 		await userEvent.click(done);
 		await waitFor(() => expect(document.querySelector('dialog')).toBeNull());
 		expect(HTMLDialogElement.prototype.close).toHaveBeenCalled();
 	});
 
-	test('on TrueNAS 27, "How?" asks for a Full Admin user, since a System Cron Write privilege is refused there', async () => {
-		const remedy = remedyFixture({ managed: { ...KEYED, key: { configured: false }, available: false } });
-		render(<ManagedPath remedy={{ ...remedy, version: { ...remedy.version, nas: '27.0.0' } }} onChanged={vi.fn()} />);
-		await userEvent.click(screen.getByRole('button', { name: 'How?' }));
-		await inDialog('Done');
-		const dialog = document.querySelector('dialog') as HTMLElement;
-		expect(dialog).toHaveTextContent('Create a Full Admin key');
-		expect(dialog).toHaveTextContent('Turn off SMB Access');
-		expect(dialog).toHaveTextContent('My API Keys');
-		expect(document.body).not.toHaveTextContent('SYSTEM_CRON_WRITE');
-		expect(dialog).toHaveTextContent('TrueNAS Access with the role Full Admin');
-		expect(dialog).not.toHaveTextContent('Privileges');
-		expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
-		expect(screen.getByLabelText('API key (Full Admin)')).toBeInTheDocument();
+	test('an admin connection key asks for no write key and warns about none', () => {
+		const { container } = show({ key: { configured: false }, platform_key_writes: true });
+		expect(screen.queryByLabelText(/API key/)).toBeNull();
+		expect(screen.queryByRole('button', { name: 'How?' })).toBeNull();
+		expect(container.querySelector('[data-warning="root"]')).toBeNull();
+		expect(screen.getByRole('button', { name: 'Apply fix' })).toBeEnabled();
+	});
+
+	test.each([false, true])(
+		'a leftover write key is identified and deletable with an admin connection (applied %s)',
+		applied => {
+			const { container } = show(
+				{
+					key: { configured: true, username: 'swremedy', updated_at: 1 },
+					platform_key_writes: true,
+					recorded: applied ? { init_ids: [1], cron_ids: [3], applied_at: 1 } : null,
+					can_undo: applied,
+				},
+				applied ? 'applied_by_spinwatch' : 'not_applied',
+			);
+			expect(screen.getByText('swremedy')).toBeInTheDocument();
+			expect(screen.getByRole('button', { name: 'Delete key' })).toBeEnabled();
+			expect(container.querySelector('[data-warning="root"]')).not.toBeNull();
+			expect(screen.getByText(/Not needed while the connection key is Full Admin/)).toBeInTheDocument();
+		},
+	);
+
+	test('with an admin connection key, an applied fix is removable without a write key', () => {
+		show(
+			{
+				key: { configured: false },
+				platform_key_writes: true,
+				recorded: { init_ids: [1], cron_ids: [3], applied_at: 1 },
+				can_undo: true,
+			},
+			'applied_by_spinwatch',
+		);
+		expect(screen.getByRole('button', { name: 'Remove fix' })).toBeEnabled();
+		expect(screen.queryByRole('button', { name: 'Delete key' })).toBeNull();
 	});
 
 	test('saving says what the probe said when the key is refused', async () => {
-		vi.spyOn(api, 'saveRemedyWriteKey').mockRejectedValue(new Error('the key’s user lacks SYSTEM_CRON_WRITE'));
+		vi.spyOn(api, 'saveRemedyWriteKey').mockRejectedValue(new Error('the key’s user is not a Full Admin'));
 		const { onChanged } = show({ key: { configured: false }, available: false });
 		await userEvent.type(screen.getByLabelText(/TrueNAS user/), 'swremedy');
 		await userEvent.type(screen.getByLabelText(/API key/), '7-secret');
 		await userEvent.click(screen.getByRole('button', { name: 'Check and save' }));
-		expect(await screen.findByRole('alert')).toHaveTextContent('lacks SYSTEM_CRON_WRITE');
+		expect(await screen.findByRole('alert')).toHaveTextContent('is not a Full Admin');
 		expect(onChanged).not.toHaveBeenCalled();
 	});
 
@@ -277,6 +307,6 @@ describe('undo', () => {
 	test('without a key, says removing needs one', () => {
 		show({ recorded, can_undo: false, key: { configured: false }, available: false });
 		expect(screen.queryByRole('button', { name: 'Remove fix' })).toBeNull();
-		expect(screen.getByText(/Removing it needs a write key/)).toBeInTheDocument();
+		expect(screen.getByText(/Removing it needs a Full Admin key/)).toBeInTheDocument();
 	});
 });

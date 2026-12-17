@@ -1081,7 +1081,7 @@ paths:
       description: >
         Available in diagnostic mode. An empty JSON object clears the
         credential. A successful update schedules a reconnect. The probe
-        uses a READONLY_ADMIN-scoped TrueNAS key for platform monitoring.
+        accepts a Readonly Admin or Full Admin key for monitoring this NAS.
       requestBody:
         required: true
         content:
@@ -1164,7 +1164,7 @@ paths:
     post:
       operationId: validateRemedyCredential
       summary: Check that a TrueNAS credential can manage remedies
-      description: Available in diagnostic mode. Checks for the SYSTEM_CRON_WRITE role without changing TrueNAS.
+      description: Available in diagnostic mode. Checks for Full Admin or SYSTEM_CRON_WRITE without changing TrueNAS.
       requestBody:
         required: true
         content:
@@ -1390,7 +1390,7 @@ components:
       description: Supply host, username, and API key together to configure a credential.
       properties:
         host:
-          description: TrueNAS hostname or middleware URL.
+          description: Hostname, web UI address or middleware URL of this NAS.
           type: string
         username: { type: string }
         api_key: { type: string, writeOnly: true }
@@ -1406,7 +1406,7 @@ components:
         ok: { type: boolean }
         code:
           type: string
-          enum: [ok, invalid, unreachable, auth_failed, missing_role]
+          enum: [ok, invalid, unreachable, auth_failed, missing_role, not_this_nas]
         message: { type: string }
         privilege:
           $ref: "#/components/schemas/PlatformPrivilege"

@@ -90,6 +90,8 @@ func TestURI(t *testing.T) {
 		{"https://mynas.example", "wss://mynas.example/api/current"},
 		{"http://127.0.0.1:9999", "ws://127.0.0.1:9999/api/current"},
 		{"ws://127.0.0.1:9999/api/current", "ws://127.0.0.1:9999/api/current"},
+		{"https://192.168.1.20/ui/dashboard", "wss://192.168.1.20/api/current"},
+		{"mynas.lan:8443/ui/dashboard?x=1", "wss://mynas.lan:8443/api/current"},
 		{"wss://mynas.example/api/v25.10.0", "wss://mynas.example/api/v25.10.0"},
 		{"", ""},
 		{"ssh://mynas.example", ""},
