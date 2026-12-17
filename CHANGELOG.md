@@ -5,6 +5,47 @@ newest first. A section is written in a pull request before the release runs —
 the Release workflow refuses a version that has no section here, and copies the
 section into the GitHub Release. How: [docs/RELEASING.md](docs/RELEASING.md#release-notes).
 
+## 0.0.4 — 2026-12-17
+
+Power lets you go from a month or year of drive history to the wakes and
+activity on a single day. This is the last release to use fanotify before
+SpinWatch switches to eBPF.
+
+### Features
+
+- On **Power**, select a day in Month or Year view, or pick a custom range
+  with **Dates**. Copy the link to reopen the same drive and dates. (#714)
+- Connect with a Readonly Admin key for monitoring, or use one Full Admin
+  key for both monitoring and managing fixes. With a read-only connection,
+  SpinWatch asks for a separate key when you apply a fix. (#715)
+- **System Patches** offers the spin-down fix on TrueNAS 27 and shows
+  **Fix is active** once SpinWatch confirms it. On newer releases, the card
+  tells you which versions have been tested. (#645, #672)
+- SpinWatch recognizes TrueNAS 27's TrueSearch indexer and search service
+  when they access a pool. (#672)
+- The live-updates warning appears only on Dashboard, Power, Timeline and
+  Events. (#645)
+
+### Fixes
+
+- The database reset dialog now reminds you to restart SpinWatch in TrueNAS
+  after a reset. Until you restart, a drive that stays in the same power
+  state can show no reading. (#671)
+
+### Security
+
+- The probe includes Go HTTP fixes for excessive CPU use and a connection
+  reuse bug that could expose HTTPS requests to a configured proxy. (#674)
+
+### Upgrade notes
+
+- SpinWatch now connects only to the NAS it runs on. If automatic setup
+  fails or you set `PLATFORM_HOST`, use that NAS's IP address and the
+  TrueNAS web UI's own port. Bypass any reverse proxy. (#715)
+- On TrueNAS 27, use Full Admin when creating a new key to manage fixes.
+  Existing System Cron Write keys carried over from 25.10 still work.
+  Monitoring alone needs only Readonly Admin. (#672, #715)
+
 ## 0.0.3 — 2026-12-07
 
 SpinWatch masks recognized credentials in captured command lines and lets you
