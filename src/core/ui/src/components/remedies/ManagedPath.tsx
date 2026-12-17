@@ -4,6 +4,7 @@ import { api } from '../../api';
 import { Modal } from '../ui/Modal';
 import { DeleteWriteKey, ROOT_WARNING } from './WriteKeyControls';
 import { ActionError } from '../ui/RequestError';
+import { CheckIcon, WarningIcon } from '../ui/StatusIcons';
 
 // The managed path (#430): SpinWatch makes the TrueNAS entries itself, after the
 // operator has seen them exactly and confirmed.
@@ -17,22 +18,32 @@ function Warnings({ remedy, howTo }: { remedy: RemedyView; howTo: boolean }) {
 		<>
 			<ul className="sw-remedy__list sw-remedy__warnings" data-section="warnings">
 				{(!remedy.managed.platform_key_writes || remedy.managed.key.configured) && (
-					<li data-warning="root">
-						{ROOT_WARNING}
-						{howTo && (
-							<>
-								{' '}
-								<button type="button" className="sw-remedy__how" onClick={() => setOpen(true)}>
-									How?
-								</button>
-							</>
-						)}
+					<li className="sw-remedy__iconline" data-warning="root">
+						<span className="sw-remedy__icon sw-remedy__icon--warn">
+							<WarningIcon />
+						</span>
+						<span>
+							{ROOT_WARNING}
+							{howTo && (
+								<>
+									{' '}
+									<button type="button" className="sw-remedy__how" onClick={() => setOpen(true)}>
+										How?
+									</button>
+								</>
+							)}
+						</span>
 					</li>
 				)}
 				{/* Always shown: status cannot reliably tell whether a tagged entry is left (#485). */}
-				<li data-section="outlives">
-					Stopping or uninstalling SpinWatch leaves this fix in place. Remove it first. If SpinWatch is unavailable,
-					delete the “{remedyTag(remedy.id)}…” cron and init entries in TrueNAS System › Advanced Settings.
+				<li className="sw-remedy__iconline" data-section="outlives">
+					<span className="sw-remedy__icon sw-remedy__icon--warn">
+						<WarningIcon />
+					</span>
+					<span>
+						Stopping or uninstalling SpinWatch leaves this fix in place. Remove it first. If SpinWatch is unavailable,
+						delete the “{remedyTag(remedy.id)}…” cron and init entries in TrueNAS System › Advanced Settings.
+					</span>
 				</li>
 			</ul>
 			<Modal
@@ -254,18 +265,31 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 		<div className="sw-remedy__managed">
 			{active ? (
 				<>
-					<p className="sw-remedy__text" data-section="managed-active">
-						{remedy.status.state === 'applied_by_spinwatch'
-							? 'SpinWatch is managing this fix.'
-							: 'SpinWatch is managing this fix, but it is not fully in place.'}
-					</p>
+					{remedy.status.state === 'applied_by_spinwatch' ? (
+						<p className="sw-remedy__text sw-remedy__iconline" data-section="managed-active">
+							{/* Same condition as the badge's check, so the card never shows a check beside "Awaiting hourly run". */}
+							{remedy.status.in_effect !== false && remedy.status.confirmed && (
+								<span className="sw-remedy__icon sw-remedy__icon--ok">
+									<CheckIcon />
+								</span>
+							)}
+							<span>SpinWatch is managing this fix.</span>
+						</p>
+					) : (
+						<p className="sw-remedy__text" data-section="managed-active">
+							SpinWatch is managing this fix, but it is not fully in place.
+						</p>
+					)}
 					{keyUsable ? (
 						<>
 							<div className="sw-remedy__actions">
 								{remedy.status.state !== 'applied_by_spinwatch' && applyButton('Re-apply fix')}
 								{removeButton}
-								{m.key.configured && <DeleteWriteKey onDeleted={onChanged} onError={setError} />}
+								{m.key.configured && !m.platform_key_writes && (
+									<DeleteWriteKey onDeleted={onChanged} onError={setError} />
+								)}
 							</div>
+							{m.key.configured && m.platform_key_writes && <WriteKey remedy={remedy} onChanged={onChanged} />}
 						</>
 					) : (
 						<>

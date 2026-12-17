@@ -59,6 +59,7 @@ describe('DatabaseCard — nothing fires without confirmation', () => {
 		await userEvent.click(screen.getByRole('button', { name: 'Reset' }));
 
 		expect(screen.getByText('Reset database?')).toBeTruthy();
+		expect(screen.getByText(/restart the SpinWatch app in TrueNAS/)).toBeTruthy();
 		expect(reset).not.toHaveBeenCalled();
 	});
 

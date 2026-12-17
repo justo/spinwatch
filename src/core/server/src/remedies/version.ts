@@ -1,13 +1,5 @@
-import type { VersionGate } from '@spinwatch/shared';
+import { type VersionGate, releaseOf } from '@spinwatch/shared';
 import type { VersionTarget } from './types';
-
-// The release train a version string belongs to: "25.10" from "25.10.7",
-// "TrueNAS-SCALE-25.10.1" or "TS-25.10.7". Null for anything without one.
-export function releaseOf(version: string | null | undefined): string | null {
-	if (!version) return null;
-	const m = /(?:^|[^\d.])(\d{2})\.(\d{1,2})(?:\.\d+)*(?:[-.][\w.]+)?$/.exec(version.trim());
-	return m ? `${m[1]}.${m[2]!.padStart(2, '0')}` : null;
-}
 
 // The earliest release a remedy names, as written there ("25.10").
 export function firstTarget(targets: VersionTarget[]): string | null {

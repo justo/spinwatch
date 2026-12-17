@@ -54,9 +54,13 @@ const result = (o: Partial<RemedyActionResult> = {}): RemedyActionResult => ({
 	...o,
 });
 
-function show(managed: Partial<RemedyView['managed']> = {}, state: RemedyView['status']['state'] = 'not_applied') {
+function show(
+	managed: Partial<RemedyView['managed']> = {},
+	state: RemedyView['status']['state'] = 'not_applied',
+	extra: Partial<RemedyView['status']> = {},
+) {
 	const onChanged = vi.fn();
-	const status = { state, summary: '', facts: [], in_effect: null, confirmed: false };
+	const status = { state, summary: '', facts: [], in_effect: null, confirmed: false, ...extra };
 	const view = render(
 		<ManagedPath remedy={remedyFixture({ managed: { ...KEYED, ...managed }, status })} onChanged={onChanged} />,
 	);
@@ -100,8 +104,9 @@ describe('the write key', () => {
 		expect(container.querySelector('.sw-remedy__text--warn')).toBeNull();
 	});
 
-	test('"How?" asks for a Full Admin key from any admin account, and Done closes it', async () => {
-		show({ key: { configured: false }, available: false });
+	test.each(['25.10.7', '27.0.0'])('"How?" asks for a Full Admin key on %s, and Done closes it', async nas => {
+		const remedy = remedyFixture({ managed: { ...KEYED, key: { configured: false }, available: false } });
+		render(<ManagedPath remedy={{ ...remedy, version: { ...remedy.version, nas } }} onChanged={vi.fn()} />);
 		expect(screen.getByLabelText('API key (Full Admin)')).toHaveAttribute('type', 'password');
 		await userEvent.click(screen.getByRole('button', { name: 'How?' }));
 		const done = await inDialog('Done');
@@ -125,15 +130,24 @@ describe('the write key', () => {
 		expect(screen.getByRole('button', { name: 'Apply fix' })).toBeEnabled();
 	});
 
-	test('a write key left from before an admin connection key stays visible and deletable', () => {
-		const { container } = show({
-			key: { configured: true, username: 'swremedy', updated_at: 1 },
-			platform_key_writes: true,
-		});
-		expect(screen.getByRole('button', { name: 'Delete key' })).toBeEnabled();
-		expect(container.querySelector('[data-warning="root"]')).not.toBeNull();
-		expect(screen.getByText(/Not needed while the connection key is Full Admin/)).toBeInTheDocument();
-	});
+	test.each([false, true])(
+		'a leftover write key is identified and deletable with an admin connection (applied %s)',
+		applied => {
+			const { container } = show(
+				{
+					key: { configured: true, username: 'swremedy', updated_at: 1 },
+					platform_key_writes: true,
+					recorded: applied ? { init_ids: [1], cron_ids: [3], applied_at: 1 } : null,
+					can_undo: applied,
+				},
+				applied ? 'applied_by_spinwatch' : 'not_applied',
+			);
+			expect(screen.getByText('swremedy')).toBeInTheDocument();
+			expect(screen.getByRole('button', { name: 'Delete key' })).toBeEnabled();
+			expect(container.querySelector('[data-warning="root"]')).not.toBeNull();
+			expect(screen.getByText(/Not needed while the connection key is Full Admin/)).toBeInTheDocument();
+		},
+	);
 
 	test('with an admin connection key, an applied fix is removable without a write key', () => {
 		show(
@@ -255,12 +269,26 @@ describe('undo', () => {
 	});
 
 	test('an applied managed fix offers remove and delete key, with a root warning and no apply', () => {
-		const { container } = show({ recorded, can_undo: true }, 'applied_by_spinwatch');
+		const { container } = show({ recorded, can_undo: true }, 'applied_by_spinwatch', {
+			in_effect: true,
+			confirmed: true,
+		});
 		expect(screen.getByText('SpinWatch is managing this fix.')).toBeInTheDocument();
 		expect(screen.getByRole('button', { name: 'Remove fix' })).toBeInTheDocument();
 		expect(screen.getByRole('button', { name: 'Delete key' })).toBeInTheDocument();
 		expect(screen.queryByRole('button', { name: /Apply fix/ })).toBeNull();
 		expect(container.querySelector('[data-warning="root"]')).toHaveTextContent(ROOT_WARNING);
+		expect(container.querySelector('[data-section="managed-active"] [data-icon="check"]')).not.toBeNull();
+		expect(container.querySelectorAll('[data-section="warnings"] [data-icon="warning"]')).toHaveLength(2);
+	});
+
+	test.each([
+		['awaiting the hourly run', { in_effect: false, confirmed: true }],
+		['unconfirmed', { in_effect: true, confirmed: false }],
+	])('no check while %s, matching the badge', (_, extra) => {
+		const { container } = show({ recorded, can_undo: true }, 'applied_by_spinwatch', extra);
+		expect(screen.getByText('SpinWatch is managing this fix.')).toBeInTheDocument();
+		expect(container.querySelector('[data-section="managed-active"] [data-icon="check"]')).toBeNull();
 	});
 
 	test('a managed fix not fully in place offers re-apply', () => {

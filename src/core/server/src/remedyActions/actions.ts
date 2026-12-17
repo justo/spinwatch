@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { isDeepStrictEqual } from 'node:util';
 import { systemChangesEnabled, type ManagedPreview, type RemedyActionResult, type RemedyId } from '@spinwatch/shared';
 import { getConfig } from '../db';
 import { getAdminAccount } from '../db/queries/adminAccount';
@@ -52,30 +53,38 @@ function lend(platform: PlatformCredential, key: { username: string; apiKey: str
 	};
 }
 
-// Identify the destination with its read key before sending any stored write key.
+// Revisions restart at 1 when a connection is forgotten and replaced during a probe call.
+function stillCurrent(db: Database, platform: PlatformCredential): boolean {
+	return isDeepStrictEqual(getPlatformCredential(db), platform);
+}
+
+// Identify the destination before sending any stored write key.
 async function readTarget(db: Database, probe: RemedyProbe) {
 	const platform = getPlatformCredential(db);
 	if (!platform) throw new Error('Connect SpinWatch to TrueNAS first (Settings › TrueNAS).');
 	const identity = await probe.validatePlatformCredential(lend(platform, platform));
 	const hostId = identity.host_id?.trim().toLowerCase();
 	if (!identity.ok || !hostId || !/^[0-9a-f]+$/.test(hostId)) {
-		throw new Error('Could not verify this NAS using system.host_id. Check the read key and probe version.');
+		throw new Error('Could not verify this NAS using system.host_id. Check the connection key and probe version.');
 	}
-	if (getPlatformCredential(db)?.revision !== platform.revision) {
-		throw new Error('The TrueNAS connection changed during validation. Try again.');
-	}
-	const fullAdmin = identity.privilege?.full_admin === true;
+	return {
+		platform,
+		hostId,
+		version: identity.version?.trim() || null,
+		fullAdmin: identity.privilege?.full_admin === true,
+	};
+}
+
+const CONNECTION_CHANGED = 'The TrueNAS connection changed during validation. Try again.';
+
+function confirmTarget(db: Database, { platform, hostId, fullAdmin }: Awaited<ReturnType<typeof readTarget>>) {
+	if (!stillCurrent(db, platform)) return false;
 	upsertConfig(db, {
 		[REMEDY_HOST_ID_KEY]: hostId,
 		[REMEDY_HOST_ADMIN_KEY]: remedyHostAdminValue(platform.revision, fullAdmin),
 		[REMEDY_HOST_REVISION_KEY]: String(platform.revision),
 	});
-	return {
-		platform,
-		hostId,
-		version: identity.version?.trim() || null,
-		fullAdmin,
-	};
+	return true;
 }
 
 function audit(db: Database, action: string, id: RemedyId, res: RemedyActionResult) {
@@ -108,6 +117,7 @@ async function send(
 	} catch (e) {
 		return refused('unavailable', errString(e));
 	}
+	if (!confirmTarget(db, target)) return refused('unavailable', CONNECTION_CHANGED);
 	// An admin connection key writes itself; otherwise the separate write key does.
 	const stored = target.fullAdmin ? null : getRemedyWriteKey(db);
 	const key = target.fullAdmin ? { ...target.platform, hostId: target.hostId } : stored;
@@ -132,8 +142,6 @@ async function send(
 		if (current?.apiKey !== stored.apiKey || current.username !== stored.username || current.hostId !== stored.hostId) {
 			return refused('unavailable', 'The write key changed during validation. Try again.');
 		}
-	} else if (getPlatformCredential(db)?.revision !== target.platform.revision) {
-		return refused('unavailable', 'The TrueNAS connection changed during validation. Try again.');
 	}
 	const prior = getRemedyManaged(db, r.id, target.hostId);
 	const recorded = { init_ids: prior?.initIds ?? [], cron_ids: prior?.cronIds ?? [] };
@@ -212,12 +220,11 @@ export async function saveValidatedWriteKey(
 ): Promise<RemedyActionResult> {
 	try {
 		const target = await readTarget(db, probe);
+		if (!confirmTarget(db, target)) return refused('unavailable', CONNECTION_CHANGED);
 		const result = await probe.validateRemedyCredential(lend(target.platform, key));
 		if (!result.ok) return result;
 		if (!systemChangesEnabled(getConfig(db))) return refused('unavailable', 'Patches are switched off.');
-		if (getPlatformCredential(db)?.revision !== target.platform.revision) {
-			return refused('unavailable', 'The TrueNAS connection changed during validation. Try again.');
-		}
+		if (!stillCurrent(db, target.platform)) return refused('unavailable', CONNECTION_CHANGED);
 		saveRemedyWriteKey(db, { ...key, hostId: target.hostId }, now);
 		return result;
 	} catch (e) {

@@ -83,7 +83,7 @@ Whatever its access, **no token** reaches these. They need a signed-in browser:
 
 - token management (`/api/keys`, read or write)
 - database export, import and reset (`/api/maintenance/*`)
-- the TrueNAS read key (`PUT`/`DELETE /api/platform/credential`)
+- the TrueNAS connection key (`PUT`/`DELETE /api/platform/credential`)
 - the remedy write key, apply and undo (any write under `/api/remedies/`)
 
 A refused request is **403** with the reason. The rule is one function,
@@ -113,19 +113,16 @@ It should be scoped to `READONLY_ADMIN`, which is every TrueNAS role ending in
 it and tells you which role is missing if it is under-scoped, rather than failing
 later with an empty dashboard.
 
-**It only ever goes to this NAS** (#489). On every connection the probe
-resolves the TrueNAS address, keeps only the results that are this NAS's own
-addresses (from the host's network tables through `/proc/1/net`, loopback left
-out, since from the container that is the container), and dials the address it
-checked rather than resolving again. With TLS verification turned on
-(`PLATFORM_TLS_SKIP_VERIFY=false`) it dials the name, so the certificate can be
-checked, and only when every address the name gives is this NAS's. Anything else
-is refused as `not_this_nas` before a key is sent, so changing the address, by mistake or with a stolen
-SpinWatch session, cannot send a key to another machine. A name in your own DNS
-works, and keeps working when the NAS's IP changes, as long as it points here.
-The address is still a port on this NAS: another app publishing that port would
-receive the login. On 27, which offers SCRAM, the key itself never crosses the
-connection; on 25.x, which offers only PLAIN, it does.
+**Only this NAS** (#489). On every connection the probe compares the resolved
+addresses with the NAS's own addresses from `/proc/1/net`, excluding loopback.
+It dials a matching IP directly. When verifying a TLS certificate by name, it
+requires every resolved address to belong to this NAS and checks the connected
+peer again before login. A different destination returns `not_this_nas`.
+
+The address check alone cannot identify the service listening on a port. Use the
+TrueNAS web UI address. Another app publishing a port on the same NAS could
+receive the login. SCRAM keeps the key off the wire. PLAIN, used on 25.x,
+sends the key to the service.
 
 If the key is revoked, expires, or loses its roles, the app returns to setup
 step 2 with the reason shown. A *transient* failure — `middlewared` restarting

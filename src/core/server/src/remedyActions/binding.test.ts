@@ -187,6 +187,18 @@ describe('managed actions are bound to the NAS identity', () => {
 		expect((await t.apply()).code).toBe('unavailable');
 		expect(t.sent).toHaveLength(0);
 	});
+	test('forgetting and replacing an admin connection during validation cannot lend the forgotten key', async () => {
+		const t = setup();
+		t.probe.fullAdmin = true;
+		const validate = t.probe.validatePlatformCredential;
+		t.probe.validatePlatformCredential = async () => {
+			deletePlatformCredential(t.db);
+			savePlatformCredential(t.db, { host: 'mynas', username: 'reader', apiKey: 'replacement-key' });
+			return validate();
+		};
+		expect((await t.apply()).code).toBe('unavailable');
+		expect(t.sent).toHaveLength(0);
+	});
 	test('a connection change during candidate validation saves no binding', async () => {
 		const t = setup();
 		t.probe.validateRemedyCredential = async () => {

@@ -164,7 +164,10 @@
 	color: var(--fg-2);
 	cursor: pointer;
 }
-.sw-dd__range button:first-child {
+.sw-dd__range [role="radiogroup"] {
+	display: flex;
+}
+.sw-dd__range [role="radio"]:first-child {
 	border-left: 0;
 }
 .sw-dd__range button.is-on {
@@ -175,6 +178,30 @@
 .sw-dd__range button:focus-visible {
 	outline: 1px solid var(--accent);
 	outline-offset: -1px;
+}
+
+.sw-dd__date-form {
+	flex-basis: 100%;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 8px 12px;
+	font-size: 11px;
+}
+.sw-dd__date-form label {
+	display: grid;
+	gap: 4px;
+	color: var(--fg-2);
+}
+.sw-dd__date-form input {
+	min-height: 32px;
+	padding: 4px 8px;
+	border: var(--border-1);
+	border-radius: var(--r-sm);
+	background: var(--ink-1);
+	color: var(--fg-0);
+	color-scheme: dark;
+	font: inherit;
 }
 
 /* Fleet strip */
@@ -876,6 +903,18 @@
 	bottom: 0;
 	background: rgba(124, 231, 255, 0.18);
 	pointer-events: none;
+}
+.sw-dd__day-links,
+.sw-dd__day-links a {
+	position: absolute;
+	inset: 0;
+}
+.sw-dd__day-links a {
+	right: auto;
+}
+.sw-dd__day-links a:focus-visible {
+	outline: 1px solid var(--accent);
+	outline-offset: -1px;
 }
 .sw-dd__readout {
 	min-height: 16px;

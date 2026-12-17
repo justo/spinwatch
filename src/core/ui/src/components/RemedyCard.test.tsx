@@ -202,7 +202,7 @@ describe('RemedyCard', () => {
 	for (const [state, label] of [
 		['not_applied', 'Not applied'],
 		['applied_by_hand', 'Applied by hand'],
-		['applied_by_spinwatch', 'Applied by SpinWatch'],
+		['applied_by_spinwatch', 'Fix is active'],
 		['partial', 'Partly in effect'],
 		['drifted', 'Drifted'],
 	] as const) {

@@ -143,7 +143,11 @@ describe('version gating', () => {
 		expect(spindown({ managed: { ...ready, platformConfigured: false } }).managed.reason).toContain(
 			'connected to TrueNAS',
 		);
-		expect(spindown({ managed: { ...ready, key: { configured: false } } }).managed.reason).toContain('Full Admin');
+		for (const version of ['25.10.7', '27.0.0']) {
+			expect(spindown({ version, managed: { ...ready, key: { configured: false } } }).managed.reason).toContain(
+				'Full Admin',
+			);
+		}
 		expect(spindown({ managed: { ...ready, key: { configured: false }, platformAdmin: true } }).managed).toMatchObject({
 			available: true,
 			platform_key_writes: true,

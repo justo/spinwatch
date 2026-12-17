@@ -53,8 +53,7 @@ containers in one page, and database backup and restore.
 
 ## Requirements
 
-- **TrueNAS SCALE 25.04 or 25.10.** 27 is supported ahead of its release in December
-  2026. See [`docs/PLATFORM-SUPPORT.md`](docs/PLATFORM-SUPPORT.md).
+- **TrueNAS 27, 25.10 or 25.04.** See [supported releases](docs/PLATFORM-SUPPORT.md).
 - **SATA hard drives on the motherboard's own ports.** SATA drives behind an HBA in IT
   mode should work but are untested.
 - **A TrueNAS API key**: a Readonly Admin key (recommended), or any Full Admin key if

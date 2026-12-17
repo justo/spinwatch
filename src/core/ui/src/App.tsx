@@ -15,7 +15,7 @@ import Login from './pages/Login';
 import { CreateAdmin, ConnectPlatform } from './pages/Setup';
 import Dashboard from './pages/Dashboard';
 import Events from './pages/Events';
-import Drives from './pages/Drives';
+import Drives, { LegacyPowerRedirect } from './pages/Drives';
 import Timeline from './pages/Timeline';
 import Settings from './pages/Settings';
 import System from './pages/System';
@@ -43,6 +43,21 @@ import { Card } from './components/ui/Card';
 import { Button } from './components/ui/Button';
 import { useRequest } from './hooks/useRequest';
 import { RequestError } from './components/ui/RequestError';
+
+// Only these pages draw data the live stream updates; elsewhere the notice is noise.
+const LIVE_ROUTES = ['/', '/power', '/timeline', '/events'];
+
+export function LiveInterruptedBanner() {
+	const { pathname } = useLocation();
+	const interrupted = useStore(s => s.connectionError !== null);
+	const live = LIVE_ROUTES.some(r => pathname === r || (r !== '/' && pathname.startsWith(r + '/')));
+	if (!interrupted || !live) return null;
+	return (
+		<div className="sw-request-error" role="status">
+			Live updates are interrupted. Showing last loaded data.
+		</div>
+	);
+}
 
 // The banner is redundant wherever the full report is already on screen — the
 // dashboard (taken over) and System (its permanent home) — so it shows
@@ -90,7 +105,6 @@ function AuthenticatedApp({ platform, platformError }: { platform: PlatformStatu
 	const [navOpen, setNavOpen] = useState(false);
 	const isDrawer = useMediaQuery(NAV_DRAWER_QUERY);
 	const { data: compat } = useProbeCompat();
-	const liveInterrupted = useStore(s => s.connectionError !== null);
 
 	// A drawer that is open when the viewport grows back past the breakpoint
 	// leaves the scrim covering a page whose sidebar is already docked.
@@ -169,11 +183,7 @@ function AuthenticatedApp({ platform, platformError }: { platform: PlatformStatu
 						</div>
 						<div className="sw-content">
 							{incompatible && <RouteBanner />}
-							{liveInterrupted && (
-								<div className="sw-request-error" role="status">
-									Live updates are interrupted. Showing last loaded data.
-								</div>
-							)}
+							<LiveInterruptedBanner />
 							{platformError}
 							<PlatformExpiryBanner platform={platform} />
 							<RouteBoundary>
@@ -182,8 +192,9 @@ function AuthenticatedApp({ platform, platformError }: { platform: PlatformStatu
 										path="/"
 										element={incompatible && compat ? <ProbeDiagnostics compat={compat} /> : <Dashboard />}
 									/>
-									<Route path="/drives" element={<Drives />} />
-									<Route path="/drives/:id" element={<Drives />} />
+									<Route path="/power" element={<Drives />} />
+									<Route path="/power/drives/:id" element={<Drives />} />
+									<Route path="/drives/:id?" element={<LegacyPowerRedirect />} />
 									<Route path="/timeline" element={<Timeline />} />
 									<Route path="/inspection" element={<Inspection />} />
 									<Route path="/changes" element={<SystemChanges />} />
