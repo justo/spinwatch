@@ -84,6 +84,12 @@ describe('sessionFromDatum', () => {
 		return { ...ev(id, 7), ...p };
 	}
 
+	test('only a single logical run carries a session id', () => {
+		expect(sessionFromDatum(run(1))?.sessionId).toBe(1);
+		expect(sessionFromDatum(run(1, { fromWake: true }))?.sessionId).toBeUndefined();
+		expect(sessionFromDatum([run(1), run(2)])?.sessionId).toBeUndefined();
+	});
+
 	test('carries one session verbatim', () => {
 		const span = sessionFromDatum(run(1, { startedAt: 1000, endedAt: 5000, readCount: 12, writeCount: 3 }));
 		expect(span).toMatchObject({

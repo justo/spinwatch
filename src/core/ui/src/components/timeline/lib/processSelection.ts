@@ -88,9 +88,9 @@ export function identityFromDatum(datum: unknown): number | null {
 	return bar.identityId ?? null;
 }
 
-// What a click on a process bar knows about the run itself: every figure is on
-// the bar already, so the panel needs no round trip.
+// Counts are on the bar. The panel can request power history for one real session.
 export interface SessionSpan {
+	sessionId?: number;
 	/** Sessions folded into the bar: 1 for a plain one, more for a cluster. */
 	count: number;
 	startedAt: number;
@@ -132,6 +132,7 @@ export function sessionFromDatum(datum: unknown): SessionSpan | null {
 
 	const datasets = new Set(sessions.map(s => s.dataset));
 	return {
+		sessionId: sessions.length === 1 && !sessions[0].fromWake ? sessions[0].id : undefined,
 		count: sessions.length,
 		startedAt: Math.min(...sessions.map(s => s.startedAt)),
 		endedAt: sessions.some(s => s.endedAt === null) ? null : Math.max(...sessions.map(s => s.endedAt as number)),

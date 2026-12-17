@@ -35,14 +35,41 @@ import { CAUSE_EXPLANATION, CauseGuidance, useCauseGuidance } from './identity/C
 // because the panel is a side sheet on a desktop and a bottom sheet on a phone,
 // and a media query cannot be expressed in a style prop.
 
-// The run behind the bar that was clicked, and the whole of the panel's
-// numbers; everything cumulative is on the process page.
-function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: boolean }) {
+function powerSessionId(session: SessionSpan | null) {
+	return session && !session.wokeDisk && session.endedAt !== null && session.count === 1
+		? session.sessionId
+		: undefined;
+}
+
+function wakeReason(session: SessionSpan, power: IdentityDetail['session_power']) {
+	if (!session.wokeDisk) {
+		if (power?.state === 'already_awake') return 'The drives were already awake.';
+		if (power?.state === 'no_disk_reads')
+			return 'The drives stayed asleep. No disk reads or ZFS cache (ARC) misses were recorded.';
+		return 'No wake attributed to this activity.';
+	}
+	const evidence = session.wakeEvidence ?? [];
+	const read = evidence.some(e => e.via === 'read');
+	const writes = evidence.filter(e => e.via === 'write');
+	if (read && writes.length) return 'Both reads and writes caused wakes.';
+	if (read) return 'A read missed the ZFS cache (ARC).';
+	if (writes.some(e => !e.likely)) return 'ZFS flushed this process’s writes.';
+	if (writes.length) return 'The write matched the timing of a ZFS flush.';
+	return 'No further details recorded.';
+}
+
+// The run behind the bar that was clicked. Cumulative totals belong on the process page.
+function SelectedEvent({
+	session,
+	hour12,
+	power,
+}: {
+	session: SessionSpan;
+	hour12: boolean;
+	power: IdentityDetail['session_power'];
+}) {
 	const end = session.endedAt ?? Date.now();
 	const evidence = session.wakeEvidence ?? [];
-	const routes = [...new Set(evidence.map(e => e.via))];
-	// In a session these misses describe only the wake, while calls cover the entire run.
-	const showWakeMisses = session.readsCounted && session.missCount > 0 && routes.includes('read');
 	return (
 		<Section title={session.count > 1 ? `THIS BAR · ${session.count} EVENTS` : 'THIS EVENT'}>
 			<div className="sw-detail-stats" data-testid="event-stats">
@@ -67,12 +94,6 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 							<span>{CALL_LABEL.write}</span>
 						</div>
 					</>
-				)}
-				{session.missCount > 0 && !showWakeMisses && (
-					<div>
-						<b>{session.missCount.toLocaleString()}</b>
-						<span>{session.missCount === 1 ? 'read miss' : 'read misses'}</span>
-					</div>
 				)}
 				{session.commitCount > 0 && (
 					<div>
@@ -103,17 +124,28 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 				{session.dataset ?? EMPTY}
 			</Field>
 			<Field label="woke disk">
-				{session.wokeDisk ? (
-					<span data-testid="event-woke" style={{ color: 'var(--tier-wake)', fontWeight: 600 }}>
-						yes
-						{routes.length > 0 && ` · ${routes.join(', ')}`}
-						{showWakeMisses &&
-							` (${session.missCount.toLocaleString()} cache ${session.missCount === 1 ? 'miss' : 'misses'})`}
-					</span>
-				) : (
-					<span style={{ color: 'var(--fg-3)' }}>no</span>
-				)}
+				<span
+					data-testid="event-woke"
+					style={session.wokeDisk ? { color: 'var(--tier-wake)', fontWeight: 600 } : undefined}
+				>
+					{session.wokeDisk ? 'Yes' : 'No'}
+				</span>
 			</Field>
+			<Field label="reason">
+				<span
+					data-testid="event-reason"
+					title={
+						session.missCount > 0 && session.readsCounted
+							? `ARC misses at wake: ${session.missCount.toLocaleString()}`
+							: undefined
+					}
+				>
+					{wakeReason(session, power)}
+				</span>
+			</Field>
+			{session.missCount > 0 && !session.readsCounted && (
+				<Field label="ARC misses">{session.missCount.toLocaleString()}</Field>
+			)}
 			{evidence.map(
 				({ detail, via }, index) =>
 					detail && (
@@ -129,7 +161,17 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 function Body({ detail, hour12, session }: { detail: IdentityDetail; hour12: boolean; session: SessionSpan | null }) {
 	return (
 		<>
-			{session && <SelectedEvent session={session} hour12={hour12} />}
+			{session && (
+				<SelectedEvent
+					session={session}
+					hour12={hour12}
+					power={
+						detail.session_power && detail.session_power.id === powerSessionId(session)
+							? detail.session_power
+							: undefined
+					}
+				/>
+			)}
 
 			<Recognition detail={detail} hideUnrecognised />
 
@@ -265,6 +307,8 @@ export function IdentityPanel() {
 	const cause = selection?.kind === 'cause' ? selection : null;
 	const session = (selection?.kind === 'identity' ? selection.session : null) ?? null;
 
+	const sessionId = powerSessionId(session);
+
 	// Escape closes, matching every other dismissible surface in the app. Bound
 	// only while open so a closed panel costs nothing.
 	useEffect(() => {
@@ -297,7 +341,8 @@ export function IdentityPanel() {
 		let live = true;
 		setDetail(null);
 		setFailed(false);
-		api.getIdentity(id).then(
+		const request = sessionId ? api.getIdentity(id, sessionId) : api.getIdentity(id);
+		request.then(
 			d => {
 				if (live) setDetail(d);
 			},
@@ -308,7 +353,7 @@ export function IdentityPanel() {
 		return () => {
 			live = false;
 		};
-	}, [id]);
+	}, [id, sessionId]);
 
 	const title = maintenance
 		? `ZFS ${maintenanceLabel(maintenance.operation)}`

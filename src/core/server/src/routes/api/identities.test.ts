@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'bun:test';
 import type { Database } from 'bun:sqlite';
-import { openMemoryDb } from '../../db';
+import { insertState, openMemoryDb, registerDisk } from '../../db';
 import { EventStream } from '../../stream';
 import { apiRoutes } from './index';
 
@@ -31,6 +31,23 @@ function event(db: Database, id: number, startedAt: number, o: Partial<{ open: n
 }
 
 type EventRow = { id: number; startedAt: number; endedAt: number | null; readCount: number; wokeDisk: boolean };
+
+test('identity detail only explains the requested session of this identity', async () => {
+	const a = app();
+	const id = identity(a.db);
+	event(a.db, id, T);
+	registerDisk(a.db, { device: '/dev/sda', serial: 'disk-a', pool: 'tank' }, T - 120);
+	insertState(a.db, '/dev/sda', 'ACTIVE', 'spinning', T - 60, (T - 60) * 1000);
+	a.db.run('UPDATE disks SET last_seen_at=?', [T + 120]);
+	a.db.run('INSERT INTO power_poll_spans(started_at,last_at) VALUES (?,?)', [T - 120, T + 120]);
+	const path = `/identities/${id}`;
+	expect(await (await get(a, path + '?session=1')).json()).toMatchObject({
+		session_power: { id: 1, state: 'already_awake' },
+	});
+	for (const query of ['', '?session=abc', '?session=2']) {
+		expect(await (await get(a, path + query)).json()).not.toHaveProperty('session_power');
+	}
+});
 
 describe('GET /identities/:id/events', () => {
 	test('serves the detected events newest first', async () => {

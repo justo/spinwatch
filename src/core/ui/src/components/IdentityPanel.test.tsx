@@ -235,6 +235,42 @@ describe('IdentityPanel', () => {
 		expect(screen.getByTestId('event-woke')).toBeInTheDocument();
 	});
 
+	test('explains two different runs of one identity using their own power observations', async () => {
+		const get = vi
+			.spyOn(api, 'getIdentity')
+			.mockResolvedValueOnce(detail({ session_power: { id: 10, state: 'already_awake' } }))
+			.mockResolvedValueOnce(detail({ session_power: { id: 11, state: 'no_disk_reads' } }))
+			.mockResolvedValueOnce(detail());
+		show();
+		openBar(span({ sessionId: 10 }));
+		expect(await screen.findByTestId('event-woke')).toHaveTextContent(/^No$/);
+		expect(screen.getByTestId('event-reason')).toHaveTextContent('The drives were already awake.');
+		expect(get).toHaveBeenCalledWith(1, 10);
+		openBar(span({ sessionId: 11, writeCount: 0 }));
+		expect(await screen.findByText(/The drives stayed asleep/)).toBeVisible();
+		expect(screen.getByTestId('event-woke')).toHaveTextContent(/^No$/);
+		expect(screen.getByText(/No disk reads or ZFS cache/)).toBeVisible();
+		expect(get).toHaveBeenCalledWith(1, 11);
+		openBar(span({ sessionId: 12 }));
+		await waitFor(() => expect(get).toHaveBeenCalledWith(1, 12));
+		expect(await screen.findByText('No wake attributed to this activity.')).toBeVisible();
+		expect(screen.queryByText(/No disk reads or ZFS cache/)).toBeNull();
+	});
+
+	test.each([{ count: 2 }, { endedAt: null }])(
+		'never explains a whole cluster or an open run from one session %o',
+		async over => {
+			const get = vi
+				.spyOn(api, 'getIdentity')
+				.mockResolvedValue(detail({ session_power: { id: 10, state: 'no_disk_reads' } }));
+			show();
+			openBar(span({ sessionId: 10, ...over }));
+			expect(await screen.findByText('No wake attributed to this activity.')).toBeVisible();
+			expect(get).toHaveBeenCalledWith(1);
+			expect(screen.queryByText(/No disk reads or ZFS cache/)).toBeNull();
+		},
+	);
+
 	test('a verified writer bar names the flush that carried its write to the disk', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
@@ -245,7 +281,9 @@ describe('IdentityPanel', () => {
 			}),
 		);
 
-		await waitFor(() => expect(screen.getByTestId('event-woke')).toHaveTextContent('yes · write'));
+		await waitFor(() =>
+			expect(screen.getByTestId('event-reason')).toHaveTextContent('ZFS flushed this process’s writes.'),
+		);
 		expect(screen.getByText(/Verified writer in TXG 41/)).toBeVisible();
 	});
 
@@ -266,7 +304,9 @@ describe('IdentityPanel', () => {
 			}),
 		);
 
-		await waitFor(() => expect(screen.getByTestId('event-woke')).toHaveTextContent('yes · write'));
+		await waitFor(() =>
+			expect(screen.getByTestId('event-reason')).toHaveTextContent('The write matched the timing of a ZFS flush.'),
+		);
 		expect(screen.getByText(/Wrote to tank\/share before TXG 41 flushed/)).toBeVisible();
 	});
 
@@ -282,7 +322,8 @@ describe('IdentityPanel', () => {
 				],
 			}),
 		);
-		expect(await screen.findByTestId('event-woke')).toHaveTextContent('yes · write');
+		expect(await screen.findByTestId('event-woke')).toHaveTextContent(/^Yes$/);
+		expect(screen.getByTestId('event-reason')).toHaveTextContent('ZFS flushed this process’s writes.');
 		expect(screen.getByText(/Verified writer in TXG 41/)).toBeVisible();
 		expect(screen.getByText(/Wrote before TXG 42/)).toBeVisible();
 	});
@@ -314,7 +355,11 @@ describe('IdentityPanel', () => {
 		await waitFor(() => expect(stats()).toHaveTextContent('7read calls'));
 		expect(stats()).toHaveTextContent('3write calls');
 		expect(stats()).not.toHaveTextContent('read miss');
-		expect(screen.getByTestId('event-woke')).toHaveTextContent('yes · read (1 cache miss)');
+		expect(screen.getByTestId('event-woke')).toHaveTextContent(/^Yes$/);
+		expect(screen.getByTestId('event-reason')).toHaveTextContent('A read missed the ZFS cache (ARC).');
+		expect(screen.getByText('woke disk').parentElement?.nextElementSibling).toBe(
+			screen.getByText('reason').parentElement,
+		);
 		expect(screen.getByText('THIS EVENT')).toBeVisible();
 		expect(stats()).not.toHaveTextContent('events');
 	});
@@ -332,10 +377,22 @@ describe('IdentityPanel', () => {
 	test('a read-miss wake shows its misses and no logical reads or writes', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
-		openBar(span({ countUnit: null, readCount: 0, writeCount: 0, missCount: 4 }));
+		openBar(
+			span({
+				countUnit: null,
+				readsCounted: false,
+				readCount: 0,
+				writeCount: 0,
+				missCount: 4,
+				wokeDisk: true,
+				wakeEvidence: [{ via: 'read', detail: null, confidence: 'high', likely: false }],
+			}),
+		);
 
 		const stats = () => screen.getByTestId('event-stats');
-		await waitFor(() => expect(stats()).toHaveTextContent('4read misses'));
+		expect(await screen.findByText('ARC misses')).toBeVisible();
+		expect(screen.getByText('4')).toBeVisible();
+		expect(stats()).not.toHaveTextContent('misses');
 		expect(stats()).not.toHaveTextContent(/read calls|write/);
 	});
 

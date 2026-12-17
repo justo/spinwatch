@@ -611,6 +611,7 @@ export type CauseDetail = {
 };
 
 export type IdentityDetail = {
+	session_power?: { id: number; state: 'already_awake' | 'no_disk_reads' };
 	identity: Identity;
 	// Resolved from the knowledge base at request time, never stored. Null both
 	// when nothing matched and when the stored id has left the registry.

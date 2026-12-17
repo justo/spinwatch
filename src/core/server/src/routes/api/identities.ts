@@ -8,6 +8,7 @@ import {
 	listIdentities,
 	listProcessGroups,
 } from '../../db/queries/identities';
+import { sessionPower } from '../../db/queries/sessionPower';
 import { guidanceView, programById } from '../../poller/attribution/knowledge/registry';
 
 const DEFAULT_EVENTS = 500;
@@ -42,10 +43,13 @@ export function identitiesRoutes(db: Database) {
 		const detail = getIdentityDetail(db, id);
 		if (!detail) return c.json({ error: 'not found' }, 404);
 
+		const sessionId = Number(c.req.query('session'));
+		const power = Number.isSafeInteger(sessionId) && sessionId > 0 ? sessionPower(db, id, sessionId) : null;
 		const program = detail.identity.known_cause ? programById(detail.identity.known_cause) : undefined;
 
 		return c.json({
 			identity: detail.identity,
+			...(power && { session_power: { id: sessionId, state: power } }),
 			program: program ? guidanceView(program) : null,
 			// Set when the row carries a cause the registry no longer knows. The
 			// panel says so rather than silently showing an unrecognised identity,

@@ -315,7 +315,8 @@ export const api = {
 	dismissTierNotice: () => request<{ ok: boolean }>('/api/drive-database/tier-changes/dismiss', { method: 'POST' }),
 	getKbPrograms: () => request<{ fingerprint: string; programs: KbProgram[] }>('/api/knowledge/programs'),
 	listIdentities: () => request<IdentityListItem[]>('/api/identities'),
-	getIdentity: (id: number) => request<IdentityDetail>(`/api/identities/${id}`),
+	getIdentity: (id: number, sessionId?: number) =>
+		request<IdentityDetail>(`/api/identities/${id}${sessionId ? `?session=${sessionId}` : ''}`),
 	getCause: (source: CauseSource, name: string) =>
 		request<CauseDetail>(`/api/causes/${source}/${encodeURIComponent(name)}`),
 	getCauseGuidance: (source: CauseSource, name: string) =>
