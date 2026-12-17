@@ -119,8 +119,7 @@ async function send(
 	}
 	if (!confirmTarget(db, target)) return refused('unavailable', CONNECTION_CHANGED);
 	// An admin connection key writes itself; otherwise the separate write key does.
-	const stored = target.fullAdmin ? null : getRemedyWriteKey(db);
-	const key = target.fullAdmin ? { ...target.platform, hostId: target.hostId } : stored;
+	const key = target.fullAdmin ? { ...target.platform, hostId: target.hostId } : getRemedyWriteKey(db);
 	if (!key) return refused('unavailable', NEEDS_ADMIN_KEY);
 	if (!key.hostId) return refused('unavailable', 'Re-enter the write key to bind it to this NAS.');
 	if (key.hostId !== target.hostId) {
@@ -136,12 +135,6 @@ async function send(
 	}
 	if (action === 'apply' && !systemChangesEnabled(getConfig(db))) {
 		return refused('unavailable', 'Patches are switched off.');
-	}
-	if (stored) {
-		const current = getRemedyWriteKey(db);
-		if (current?.apiKey !== stored.apiKey || current.username !== stored.username || current.hostId !== stored.hostId) {
-			return refused('unavailable', 'The write key changed during validation. Try again.');
-		}
 	}
 	const prior = getRemedyManaged(db, r.id, target.hostId);
 	const recorded = { init_ids: prior?.initIds ?? [], cron_ids: prior?.cronIds ?? [] };

@@ -119,10 +119,11 @@ It dials a matching IP directly. When verifying a TLS certificate by name, it
 requires every resolved address to belong to this NAS and checks the connected
 peer again before login. A different destination returns `not_this_nas`.
 
-The address check alone cannot identify the service listening on a port. Use the
-TrueNAS web UI address. Another app publishing a port on the same NAS could
-receive the login. SCRAM keeps the key off the wire. PLAIN, used on 25.x,
-sends the key to the service.
+The address check alone cannot identify the service listening on a port.
+Use the NAS’s IP and the TrueNAS web UI port directly, bypassing any reverse
+proxy. Another app publishing a port on the same NAS could receive the login.
+SCRAM keeps the key off the wire. PLAIN, used on 25.x, sends the key to the
+service.
 
 If the key is revoked, expires, or loses its roles, the app returns to setup
 step 2 with the reason shown. A *transient* failure — `middlewared` restarting

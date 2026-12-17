@@ -26,7 +26,7 @@ const STATES: Record<string, { tone: 'ok' | 'warn' | 'alert' | 'info' | 'neutral
 	unreachable: {
 		tone: 'warn',
 		label: 'Unreachable',
-		help: 'The key is accepted but the host is not answering. middlewared restarts on every system update, and the probe reconnects on its own.',
+		help: 'SpinWatch is retrying. If the NAS address or web UI port changed, update the address above.',
 	},
 	unauthenticated: {
 		tone: 'alert',
@@ -265,15 +265,13 @@ export function PlatformCard({
 					<label className="sw-platform-field">
 						<span className="sw-set-label">TrueNAS address</span>
 						<span className="sw-set-help">
-							{askHost
-								? 'Couldn’t reach TrueNAS on this NAS. What address do you open its web UI at?'
-								: 'This NAS’s own address, as you open its web UI. Any other address is refused.'}
+							Enter this NAS’s IP and the TrueNAS web UI port, for example 192.0.2.10:8443. Bypass any reverse proxy.
 						</span>
 						<input
 							className="sw-input sw-platform-input"
 							type="text"
 							value={form.host}
-							placeholder="mynas.lan:8443"
+							placeholder="192.0.2.10:8443"
 							onChange={e => setForm(f => ({ ...f, host: e.target.value }))}
 						/>
 					</label>

@@ -47,7 +47,7 @@ beforeEach(() => {
 
 function fill(fields: { host?: string; user?: string; key?: string }) {
 	if (fields.host !== undefined) {
-		fireEvent.change(screen.getByPlaceholderText('mynas.lan:8443'), { target: { value: fields.host } });
+		fireEvent.change(screen.getByPlaceholderText('192.0.2.10:8443'), { target: { value: fields.host } });
 	}
 	if (fields.user !== undefined) {
 		fireEvent.change(screen.getByPlaceholderText('spinwatch'), { target: { value: fields.user } });
@@ -93,7 +93,7 @@ describe('saving a key', () => {
 		render(<PlatformCard />);
 		await screen.findByText('No credential');
 
-		expect(screen.queryByPlaceholderText('mynas.lan:8443')).toBeNull();
+		expect(screen.queryByPlaceholderText('192.0.2.10:8443')).toBeNull();
 		fill({ user: 'admin', key: '1-secret' });
 		fireEvent.click(screen.getByText('Save and test'));
 
@@ -118,13 +118,16 @@ describe('saving a key', () => {
 		fill({ user: 'admin', key: '1-secret' });
 		fireEvent.click(screen.getByText('Save and test'));
 
-		expect(await screen.findByText(/What address do you open its web UI at\?/)).toBeInTheDocument();
-		fill({ host: 'mynas.lan:8443' });
+		expect(await screen.findByText(/this NAS’s IP and the TrueNAS web UI port/)).toBeInTheDocument();
+		expect(screen.getByText(/Bypass any reverse proxy/)).toBeInTheDocument();
+		fill({ host: '192.0.2.10:8443' });
 		fireEvent.click(screen.getByText('Save and test'));
 		await waitFor(() =>
-			expect(savePlatformCredential).toHaveBeenLastCalledWith(expect.objectContaining({ host: 'mynas.lan:8443' })),
+			expect(savePlatformCredential).toHaveBeenLastCalledWith(expect.objectContaining({ host: '192.0.2.10:8443' })),
 		);
-		await waitFor(() => expect(screen.queryByText(/What address do you open its web UI at\?/)).toBeNull());
+		expect(await screen.findByText('Key saved and installed on the probe.')).toBeInTheDocument();
+		expect(screen.queryByText('cannot reach')).toBeNull();
+		expect(screen.getByPlaceholderText('192.0.2.10:8443')).toHaveValue('192.0.2.10:8443');
 	});
 
 	test('a refused key does not ask for an address', async () => {
@@ -134,7 +137,7 @@ describe('saving a key', () => {
 		fill({ user: 'admin', key: '1-secret' });
 		fireEvent.click(screen.getByText('Save and test'));
 		await screen.findByText('the API key was rejected');
-		expect(screen.queryByPlaceholderText('mynas.lan:8443')).toBeNull();
+		expect(screen.queryByPlaceholderText('192.0.2.10:8443')).toBeNull();
 	});
 
 	test('the key field is a password input', async () => {
@@ -196,7 +199,7 @@ describe('an already-configured credential', () => {
 		render(<PlatformCard />);
 		await screen.findByText('Connected');
 
-		expect(screen.queryByPlaceholderText('mynas.lan:8443')).toBeNull();
+		expect(screen.queryByPlaceholderText('192.0.2.10:8443')).toBeNull();
 		expect((screen.getByPlaceholderText('spinwatch') as HTMLInputElement).value).toBe('spinwatch');
 		// No route returns the key, so there is nothing to prefill and no mask
 		// pretending otherwise.
@@ -429,7 +432,7 @@ describe('a stored address other than the default', () => {
 		});
 		render(<PlatformCard />);
 		await screen.findByText('Connected');
-		expect((screen.getByPlaceholderText('mynas.lan:8443') as HTMLInputElement).value).toBe('mynas.lan:8443');
+		expect((screen.getByPlaceholderText('192.0.2.10:8443') as HTMLInputElement).value).toBe('mynas.lan:8443');
 	});
 
 	test('an unreachable connection offers the address field too', async () => {
@@ -439,6 +442,8 @@ describe('a stored address other than the default', () => {
 		});
 		render(<PlatformCard />);
 		await screen.findByText('Unreachable');
-		expect(screen.getByPlaceholderText('mynas.lan:8443')).toBeInTheDocument();
+		expect(screen.getByText(/If the NAS address or web UI port changed/)).toBeInTheDocument();
+		expect(screen.queryByText(/key is accepted/i)).toBeNull();
+		expect(screen.getByPlaceholderText('192.0.2.10:8443')).toBeInTheDocument();
 	});
 });
