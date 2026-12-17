@@ -1,64 +1,40 @@
 import { useState } from 'react';
-import {
-	type ManagedPreview,
-	type RemedyActionResult,
-	type RemedyView,
-	remedyTag,
-	remedyWriteRole,
-} from '@spinwatch/shared';
+import { type ManagedPreview, type RemedyActionResult, type RemedyView, remedyTag } from '@spinwatch/shared';
 import { api } from '../../api';
 import { Modal } from '../ui/Modal';
-import { DeleteWriteKey, PausedNote, ROOT_WARNING } from './WriteKeyControls';
+import { DeleteWriteKey, ROOT_WARNING } from './WriteKeyControls';
 import { ActionError } from '../ui/RequestError';
 import { CheckIcon, WarningIcon } from '../ui/StatusIcons';
 
 // The managed path (#430): SpinWatch makes the TrueNAS entries itself, after the
 // operator has seen them exactly and confirmed.
 
-function KeyStepsFullAdmin() {
-	return (
-		<>
-			<p>TrueNAS 27 requires Full Admin for a new write key. Use a separate account for this fix.</p>
-			<ol className="sw-remedy__how-steps">
-				<li>
-					In <strong>Credentials → Users → Add</strong>, create a user such as <code>spinwatch-cron</code>. Turn off{' '}
-					<strong>SMB Access</strong>, tick <strong>Disable Password</strong> and turn on{' '}
-					<strong>TrueNAS Access</strong> with the role <strong>Full Admin</strong>.
-				</li>
-				<li>
-					In the profile menu, open <strong>My API Keys → Add</strong>. Select that user under <strong>Username</strong>
-					. Copy the key when TrueNAS shows it and paste it here with the username.
-				</li>
-			</ol>
-		</>
-	);
-}
-
 // Under the actions, whatever the fix's state. The steps for a key are offered
 // only while one could be entered.
 function Warnings({ remedy, howTo }: { remedy: RemedyView; howTo: boolean }) {
 	const [open, setOpen] = useState(false);
 	const close = () => setOpen(false);
-	const fullAdmin = remedyWriteRole(remedy.version.nas) === 'Full Admin';
 	return (
 		<>
 			<ul className="sw-remedy__list sw-remedy__warnings" data-section="warnings">
-				<li className="sw-remedy__iconline" data-warning="root">
-					<span className="sw-remedy__icon sw-remedy__icon--warn">
-						<WarningIcon />
-					</span>
-					<span>
-						{ROOT_WARNING}
-						{howTo && (
-							<>
-								{' '}
-								<button type="button" className="sw-remedy__how" onClick={() => setOpen(true)}>
-									How?
-								</button>
-							</>
-						)}
-					</span>
-				</li>
+				{(!remedy.managed.platform_key_writes || remedy.managed.key.configured) && (
+					<li className="sw-remedy__iconline" data-warning="root">
+						<span className="sw-remedy__icon sw-remedy__icon--warn">
+							<WarningIcon />
+						</span>
+						<span>
+							{ROOT_WARNING}
+							{howTo && (
+								<>
+									{' '}
+									<button type="button" className="sw-remedy__how" onClick={() => setOpen(true)}>
+										How?
+									</button>
+								</>
+							)}
+						</span>
+					</li>
+				)}
 				{/* Always shown: status cannot reliably tell whether a tagged entry is left (#485). */}
 				<li className="sw-remedy__iconline" data-section="outlives">
 					<span className="sw-remedy__icon sw-remedy__icon--warn">
@@ -72,36 +48,19 @@ function Warnings({ remedy, howTo }: { remedy: RemedyView; howTo: boolean }) {
 			</ul>
 			<Modal
 				open={open}
-				title={fullAdmin ? 'Create a Full Admin key' : 'Create a SYSTEM_CRON_WRITE key'}
+				title="Create a Full Admin key"
 				confirmLabel="Done"
 				hideCancel
 				onConfirm={close}
 				onCancel={close}
 			>
-				{fullAdmin ? (
-					<KeyStepsFullAdmin />
-				) : (
-					<>
-						<p>A key carries its user's roles, so give it a user of its own:</p>
-						<ol className="sw-remedy__how-steps">
-							<li>
-								<strong>Credentials → Users → Add</strong>: name it, e.g. <code>spinwatch-cron</code>, and tick{' '}
-								<strong>Disable Password</strong>. Leave the access toggles off and the group as{' '}
-								<strong>New group</strong>.
-							</li>
-							<li>
-								<strong>Credentials → Privileges → Add</strong> (on 25.10,{' '}
-								<strong>Credentials → Groups → Privileges</strong>
-								): choose that group under <strong>Local Groups</strong>, add the role{' '}
-								<strong>System Cron Write</strong>, and leave <strong>Web Shell Access</strong> off.
-							</li>
-							<li>
-								Back in <strong>Credentials → Users</strong>, select that user → <strong>Add API Key</strong>. Copy the
-								key, which TrueNAS shows once, and paste it here with that username.
-							</li>
-						</ol>
-					</>
-				)}
+				<p>Use any Full Admin account, such as your own. SpinWatch uses this key only to apply or remove fixes.</p>
+				<ol className="sw-remedy__how-steps">
+					<li>
+						Profile menu → <strong>My API Keys</strong> → <strong>Add</strong>. Paste the key here with that account’s
+						username.
+					</li>
+				</ol>
 			</Modal>
 		</>
 	);
@@ -135,13 +94,13 @@ function WriteKey({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => 
 			{key.configured && (
 				<div className="sw-remedy__key-row">
 					<span className="sw-remedy__text">
-						A write key for <code>{key.username}</code> is stored.{' '}
-						{key.paused_for !== undefined && <PausedNote address={key.paused_for} />}
+						A write key for <code>{key.username}</code> is stored.
+						{remedy.managed.platform_key_writes && ' Not needed while the connection key is Full Admin.'}
 					</span>
 					<DeleteWriteKey onDeleted={onChanged} onError={setError} />
 				</div>
 			)}
-			{(!key.configured || key.paused_for !== undefined) && (
+			{!key.configured && (
 				<form
 					className="sw-remedy__key-form"
 					onSubmit={e => {
@@ -160,7 +119,7 @@ function WriteKey({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => 
 						/>
 					</label>
 					<label>
-						<span>API key ({remedyWriteRole(remedy.version.nas)})</span>
+						<span>API key (Full Admin)</span>
 						<input
 							className="sw-input sw-platform-input"
 							type="password"
@@ -277,7 +236,7 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 	};
 
 	const active = m.recorded !== null;
-	const keyUsable = m.key.configured && m.key.paused_for === undefined;
+	const keyUsable = m.platform_key_writes || m.key.configured;
 	const applyButton = (label: string) => (
 		<button
 			type="button"
@@ -326,13 +285,16 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 							<div className="sw-remedy__actions">
 								{remedy.status.state !== 'applied_by_spinwatch' && applyButton('Re-apply fix')}
 								{removeButton}
-								<DeleteWriteKey onDeleted={onChanged} onError={setError} />
+								{m.key.configured && !m.platform_key_writes && (
+									<DeleteWriteKey onDeleted={onChanged} onError={setError} />
+								)}
 							</div>
+							{m.key.configured && m.platform_key_writes && <WriteKey remedy={remedy} onChanged={onChanged} />}
 						</>
 					) : (
 						<>
 							<p className="sw-remedy__text sw-remedy__text--dim">
-								Removing it needs a write key, or delete the entries in TrueNAS yourself.
+								Removing it needs a Full Admin key, or delete the entries in TrueNAS yourself.
 							</p>
 							<WriteKey remedy={remedy} onChanged={onChanged} />
 						</>
@@ -340,7 +302,7 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 				</>
 			) : (
 				<>
-					<WriteKey remedy={remedy} onChanged={onChanged} />
+					{(!m.platform_key_writes || m.key.configured) && <WriteKey remedy={remedy} onChanged={onChanged} />}
 					<div className="sw-remedy__actions">
 						{applyButton('Apply fix')}
 						{removeButton}
@@ -348,7 +310,7 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 				</>
 			)}
 			{!m.available && m.reason && <p className="sw-remedy__text sw-remedy__text--dim">{m.reason}</p>}
-			<Warnings remedy={remedy} howTo={!active || !keyUsable} />
+			<Warnings remedy={remedy} howTo={!m.key.configured} />
 
 			<Modal
 				open={stage === 'preview' && preview !== null}

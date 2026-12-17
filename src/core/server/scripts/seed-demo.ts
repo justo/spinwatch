@@ -1100,7 +1100,7 @@ raiseAlert(db, {
 // both lands every screenshot and every `task server:dev` on the setup wizard.
 const DEMO_LOGIN = { username: 'admin', password: 'spinwatch' };
 await createAdminAccount(db, DEMO_LOGIN.username, DEMO_LOGIN.password);
-savePlatformCredential(db, { host: 'mynas.example', username: 'spinwatch', apiKey: '1-demokey' });
+savePlatformCredential(db, { host: 'host.docker.internal', username: 'spinwatch', apiKey: '1-demokey' });
 // The probe's own verdict, which the poll loop normally stamps. Relative to now,
 // never a fixed date: a hardcoded expiry eventually puts the #243 warning banner
 // on every page of every screenshot taken from this database.

@@ -9,7 +9,7 @@ import { getRemedyManaged } from './remedyManaged';
 import { getRemedyWriteKey } from './remedyWriteKey';
 
 describe('NAS identity persistence', () => {
-	test.each(['mynas', null])('address migration leaves a legacy key paused with connection %s', host => {
+	test.each(['mynas', null])('migrating keeps a legacy key and its identity with connection %s', host => {
 		const db = new Database(':memory:');
 		try {
 			runMigrations(
@@ -19,7 +19,7 @@ describe('NAS identity persistence', () => {
 			if (host) savePlatformCredential(db, { host, username: 'reader', apiKey: 'demo-read-key' });
 			db.query("INSERT INTO remedy_write_credential VALUES (1, 'writer', 'demo-key', 1, 'aaa')").run();
 			runMigrations(db);
-			expect(getRemedyWriteKey(db)).toMatchObject({ apiKey: 'demo-key', hostId: 'aaa', address: null });
+			expect(getRemedyWriteKey(db)).toMatchObject({ apiKey: 'demo-key', hostId: 'aaa' });
 		} finally {
 			db.close();
 		}

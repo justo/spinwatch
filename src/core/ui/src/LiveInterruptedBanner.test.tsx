@@ -17,7 +17,7 @@ describe('LiveInterruptedBanner', () => {
 		useStore.getState().setConnectionStale(false);
 	});
 
-	test.each(['/', '/drives', '/drives/3', '/timeline', '/events'])('shows on live page %s', path => {
+	test.each(['/', '/power', '/power/drives/3', '/timeline', '/events'])('shows on live page %s', path => {
 		useStore.getState().setConnectionStale(true);
 		show(path);
 		expect(screen.getByRole('status')).toHaveTextContent(

@@ -103,7 +103,7 @@ describe('RemedyCard', () => {
 		await userEvent.click(screen.getByRole('tab', { name: 'SpinWatch managed' }));
 		const managed = container.querySelector('[data-path="managed"]') as HTMLElement;
 		expect(within(managed).getByRole('button', { name: 'Apply fix' })).toBeDisabled();
-		expect(within(managed).getByText(/SYSTEM_CRON_WRITE role, entered above/)).toBeInTheDocument();
+		expect(within(managed).getByText(/Full Admin TrueNAS API key, entered above/)).toBeInTheDocument();
 	});
 
 	test('undo sits behind a disclosure and carries the reload command', () => {

@@ -1,11 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
 import type { DrivePower, FleetPower, PowerBin } from '@spinwatch/shared';
 import { useStore } from '../store';
-import Drives from './Drives';
+import Drives, { LegacyPowerRedirect } from './Drives';
 import { api } from '../api';
-import type { Disk } from '../api';
+import type { ActivityItemDTO, Disk, WakeEvent } from '../api';
 import { GENERIC_PROFILE } from '../test/profileFixture';
 import { IoAttribution } from '../components/drives/IoAttribution';
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -112,6 +112,9 @@ function mockApi(disks: Disk[], f?: FleetPower) {
 	const power = vi.spyOn(api, 'getDrivePower').mockImplementation(async id => drivePower(id));
 	vi.spyOn(api, 'getEvents').mockResolvedValue([]);
 	vi.spyOn(api, 'getActivity').mockResolvedValue([]);
+	vi.spyOn(api, 'getMemberships').mockResolvedValue(
+		disks.map(d => ({ id: d.id, disk_id: d.id, pool: d.pool ?? '', device: d.device, joined_at: 0, left_at: null })),
+	);
 	vi.spyOn(api, 'getDriveIo').mockResolvedValue({
 		pool: 'tank',
 		from: NOW - 86_400,
@@ -141,12 +144,29 @@ function mockApi(disks: Disk[], f?: FleetPower) {
 	return { power };
 }
 
-function renderAt(path = '/drives') {
+function Navigation() {
+	const { pathname, search } = useLocation();
+	const navigate = useNavigate();
+	return (
+		<>
+			<output data-testid="location">
+				{pathname}
+				{search}
+			</output>
+			<button onClick={() => navigate(-1)}>Back</button>
+			<button onClick={() => navigate(1)}>Forward</button>
+		</>
+	);
+}
+
+function renderAt(path = '/power') {
 	return render(
 		<MemoryRouter initialEntries={[path]}>
+			<Navigation />
 			<Routes>
-				<Route path="/drives" element={<Drives />} />
-				<Route path="/drives/:id" element={<Drives />} />
+				<Route path="/power" element={<Drives />} />
+				<Route path="/power/drives/:id" element={<Drives />} />
+				<Route path="/drives/:id?" element={<LegacyPowerRedirect />} />
 			</Routes>
 		</MemoryRouter>,
 	);
@@ -158,6 +178,7 @@ const summary = () => within(screen.getByRole('group', { name: 'All drives summa
 beforeEach(() => {
 	vi.restoreAllMocks();
 	useStore.getState().setDrives([]);
+	useStore.setState({ latestWakeEvent: null });
 });
 
 describe('the fleet strip', () => {
@@ -293,8 +314,9 @@ describe('selecting a drive', () => {
 
 	test('the URL names the drive', async () => {
 		mockApi([disk({ id: 1, label: 'a' }), disk({ id: 2, label: 'b' })]);
-		renderAt('/drives/2');
+		renderAt('/drives/2?range=month&estimate=1');
 		expect(await screen.findByRole('heading', { name: 'b' })).toBeInTheDocument();
+		expect(screen.getByTestId('location')).toHaveTextContent('/power/drives/2?range=30d&estimate=1');
 	});
 
 	test('the range switch refetches with daily bins', async () => {
@@ -316,6 +338,130 @@ describe('selecting a drive', () => {
 		expect(screen.getByRole('radio', { name: 'Month' })).toHaveAttribute('aria-checked', 'true');
 		finishMonth(fleet([1]));
 		expect(await screen.findByRole('heading', { name: 'All drives · last 30 days' })).toBeInTheDocument();
+	});
+
+	test.each(['30d', '365d'])('opens a date from the %s timeline and restores history', async preset => {
+		const { power } = mockApi([disk({ id: 7 })]);
+		const from = new Date(2025, 5, 4).getTime() / 1000;
+		const to = new Date(2025, 5, 5).getTime() / 1000;
+		power.mockResolvedValue(drivePower(7, { from, to, bins: [bin(from, to)] }));
+		const overview = `/power/drives/7?range=${preset}&estimate=1`;
+		const day = '/power/drives/7?estimate=1&from=2025-06-04&to=2025-06-05';
+		renderAt(overview);
+
+		const column = await screen.findByRole('link', { name: 'View Jun 04' });
+		expect(column).toHaveAttribute('href', day);
+		await userEvent.click(column);
+		expect(await screen.findByText(/Timeline · .*2025 · 1-min bins/)).toBeInTheDocument();
+		expect(screen.getByTestId('location')).toHaveTextContent(day);
+		expect(power).toHaveBeenLastCalledWith(
+			7,
+			{ from: String(from), to: String(to), bin: '60', estimate: '1' },
+			expect.anything(),
+		);
+		expect(api.getFleetPower).toHaveBeenLastCalledWith(
+			{ from: String(from), to: String(to), estimate: '1' },
+			expect.anything(),
+		);
+		expect(api.getEvents).toHaveBeenLastCalledWith({ disk_id: 7, from, to: to - 1, limit: 500 }, expect.anything());
+		await waitFor(() =>
+			expect(api.getActivity).toHaveBeenLastCalledWith({ pool: 'tank', from, to }, expect.anything()),
+		);
+		expect(api.getDriveIo).toHaveBeenLastCalledWith(
+			7,
+			{ from: String(from), to: String(to), bin: '3600' },
+			expect.anything(),
+		);
+
+		await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+		expect(await screen.findByRole('link', { name: 'View Jun 04' })).toBeInTheDocument();
+		expect(screen.getByTestId('location')).toHaveTextContent(overview);
+		await userEvent.click(screen.getByRole('button', { name: 'Forward' }));
+		expect(await screen.findByText(/Timeline · .*2025 · 1-min bins/)).toBeInTheDocument();
+		expect(screen.getByTestId('location')).toHaveTextContent(day);
+	});
+
+	test('a dated bookmark for an unavailable drive does not fetch another drive', async () => {
+		const { power } = mockApi([disk({ id: 2, label: 'other-drive' })]);
+		const dates = '?from=2025-06-04&to=2025-06-05';
+		renderAt('/power/drives/7' + dates);
+
+		expect(await screen.findByText(/The drive in this link is unavailable/)).toBeInTheDocument();
+		expect(power).not.toHaveBeenCalled();
+		expect(api.getDriveIo).not.toHaveBeenCalled();
+
+		await userEvent.click(screen.getByRole('button', { name: /^other-drive/ }));
+		await waitFor(() => expect(power).toHaveBeenCalledWith(2, expect.anything(), expect.anything()));
+		expect(screen.getByTestId('location')).toHaveTextContent('/power/drives/2' + dates);
+	});
+
+	test('uses only activity during each pool membership in a dated window', async () => {
+		const from = new Date(2025, 5, 4).getTime() / 1000;
+		const to = new Date(2025, 5, 5).getTime() / 1000;
+		const movedAt = from + 3600;
+		const { power } = mockApi([disk({ id: 7, pool: 'new-pool' })]);
+		power.mockResolvedValue(drivePower(7, { from, to, bins: [bin(from, to)] }));
+		vi.mocked(api.getMemberships).mockResolvedValue([
+			{ id: 1, disk_id: 7, pool: 'old-pool', device: '/dev/sda', joined_at: from - 100, left_at: movedAt },
+			{ id: 2, disk_id: 7, pool: 'new-pool', device: '/dev/sda', joined_at: movedAt, left_at: null },
+			{ id: 3, disk_id: 8, pool: 'unrelated-pool', device: '/dev/sdb', joined_at: from, left_at: null },
+		]);
+		const span = (kind: string, started_at: number, ended_at: number): ActivityItemDTO => ({
+			id: started_at,
+			type: 'maintenance',
+			pool: 'old-pool',
+			kind,
+			started_at,
+			ended_at,
+			woke_disk: 0,
+		});
+		vi.mocked(api.getActivity).mockImplementation(async params =>
+			params?.pool === 'old-pool'
+				? [span('scrub', movedAt - 100, movedAt + 100), span('after move', movedAt, movedAt + 100)]
+				: [span('trim', movedAt - 100, movedAt + 100), span('next day', to, to + 100)],
+		);
+		renderAt('/power/drives/7?from=2025-06-04&to=2025-06-05');
+
+		expect(await screen.findByText('ZFS scrub')).toBeInTheDocument();
+		expect(screen.getByText('ZFS trim')).toBeInTheDocument();
+		expect(screen.queryByText('ZFS after move')).not.toBeInTheDocument();
+		expect(screen.queryByText('ZFS next day')).not.toBeInTheDocument();
+		expect(api.getActivity).toHaveBeenCalledTimes(2);
+		expect(api.getActivity).toHaveBeenCalledWith({ pool: 'old-pool', from, to: movedAt }, expect.anything());
+		expect(api.getActivity).toHaveBeenCalledWith({ pool: 'new-pool', from: movedAt, to }, expect.anything());
+		const scrub = document.querySelector<HTMLElement>('[title^="ZFS scrub"]');
+		const trim = document.querySelector<HTMLElement>('[title^="ZFS trim"]');
+		expect(parseFloat(scrub?.style.width ?? '')).toBeCloseTo((100 / (to - from)) * 100);
+		expect(parseFloat(trim?.style.left ?? '')).toBeCloseTo((3600 / (to - from)) * 100);
+	});
+
+	test('an inclusive date picker writes an exclusive end and uses daily bins for a longer range', async () => {
+		const { power } = mockApi([disk()]);
+		renderAt('/power/drives/1?range=30d');
+		await userEvent.click(await screen.findByRole('button', { name: 'Dates' }));
+		fireEvent.change(screen.getByLabelText('From'), { target: { value: '2025-06-04' } });
+		fireEvent.change(screen.getByLabelText('Through'), { target: { value: '2025-06-10' } });
+		await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+		expect(screen.getByTestId('location')).toHaveTextContent('/power/drives/1?from=2025-06-04&to=2025-06-11');
+		await waitFor(() =>
+			expect(power).toHaveBeenLastCalledWith(
+				1,
+				expect.objectContaining({
+					from: String(new Date(2025, 5, 4).getTime() / 1000),
+					to: String(new Date(2025, 5, 11).getTime() / 1000),
+					bin: 'day',
+				}),
+				expect.anything(),
+			),
+		);
+	});
+
+	test('rejects impossible calendar dates in a deep link', async () => {
+		const { power } = mockApi([disk()]);
+		renderAt('/power/drives/1?from=2025-02-30&to=2025-03-04');
+		expect(await screen.findByRole('alert')).toHaveTextContent('Choose a valid date range');
+		expect(power).not.toHaveBeenCalled();
+		expect(api.getFleetPower).not.toHaveBeenCalled();
 	});
 
 	test('marks historical standby estimates without styling model-specific draw', async () => {
@@ -343,32 +489,46 @@ describe('selecting a drive', () => {
 		expect(timeline.querySelector('.sw-dd__trace')).not.toHaveClass('is-estimated');
 	});
 
-	test('a shared write links to the first writer and names the others', async () => {
-		mockApi([disk()]);
-		vi.mocked(api.getEvents).mockResolvedValue([
-			{
-				id: 1,
-				pool: 'tank',
-				woken_at: NOW - 100,
-				disks: [{ disk_id: 1, device: '/dev/sda', label: 'tank-1' }],
-				waker_pid: 5,
-				waker_process: 'smbd',
-				container_id: null,
-				container_name: null,
-				container_image: null,
-				compose_project: null,
-				compose_service: null,
-				attribution_source: 'txg_writer',
-				attribution_confidence: 'high',
-				identity_id: 3,
-				waker_ties: [{ process_name: 'restic', identity_id: 4, source: 'txg_writer' }],
-			},
-		]);
-		renderAt();
+	test('a corrected shared write refreshes the selected day and links to the first writer', async () => {
+		const from = new Date(2025, 5, 4).getTime() / 1000;
+		const to = new Date(2025, 5, 5).getTime() / 1000;
+		const { power } = mockApi([disk()]);
+		power.mockResolvedValue(drivePower(1, { from, to, bins: [bin(from, to)] }));
+		renderAt('/power/drives/1?from=2025-06-04&to=2025-06-05');
+		expect(await screen.findByText('No wakes in this range.')).toBeInTheDocument();
+		await waitFor(() => expect(api.getActivity).toHaveBeenCalled());
+		for (const fetch of [api.getEvents, api.getActivity, api.getDriveIo]) vi.mocked(fetch).mockClear();
+
+		const wake: WakeEvent = {
+			id: 1,
+			pool: 'tank',
+			woken_at: from + 100,
+			disks: [{ disk_id: 1, device: '/dev/sda', label: 'tank-1' }],
+			waker_pid: 5,
+			waker_process: 'smbd',
+			container_id: null,
+			container_name: null,
+			container_image: null,
+			compose_project: null,
+			compose_service: null,
+			attribution_source: 'txg_writer',
+			attribution_confidence: 'high',
+			identity_id: 3,
+			waker_ties: [{ process_name: 'restic', identity_id: 4, source: 'txg_writer' }],
+		};
+		vi.mocked(api.getEvents).mockResolvedValue([wake]);
+		act(() => useStore.getState().setLatestWakeEvent({ ...wake, attribution_updated: true }));
 		expect(await screen.findByRole('link', { name: /smbd · write \(with restic\)/ })).toHaveAttribute(
 			'href',
 			'/processes/3',
 		);
+		expect(api.getEvents).toHaveBeenCalledWith({ disk_id: 1, from, to: to - 1, limit: 500 }, expect.anything());
+		expect(api.getDriveIo).toHaveBeenCalledWith(
+			1,
+			{ from: String(from), to: String(to), bin: '3600' },
+			expect.anything(),
+		);
+		await waitFor(() => expect(api.getActivity).toHaveBeenCalledWith({ pool: 'tank', from, to }, expect.anything()));
 	});
 
 	test('the timeline shows standby share, wakes and only the power levels used', async () => {
@@ -389,7 +549,7 @@ describe('live updates (#528)', () => {
 		useStore.getState().setDrives([disk({ id: 1, current_tier: 'sleep' })]);
 		renderAt();
 		await waitFor(() => expect(fleetStrip().getByText(/standby/)).toBeInTheDocument());
-		act(() => useStore.getState().updateDrive({ id: 1, current_tier: 'spinning' }));
+		act(() => useStore.getState().updateDrive({ id: 1, current_tier: 'spinning', last_state_change: NOW }));
 		expect(await fleetStrip().findByText(/spinning/)).toBeInTheDocument();
 	});
 
@@ -462,7 +622,7 @@ describe('below the timeline', () => {
 test('pool activity follows the range and labels activity estimates and wake counts', async () => {
 	mockApi([disk()]);
 	const io = vi.mocked(api.getDriveIo);
-	renderAt('/drives?range=all');
+	renderAt('/power?range=all');
 	expect(await screen.findByRole('link', { name: 'rsync' })).toHaveAttribute('href', '/processes/3');
 	expect(screen.getByText('4 more processes:', { exact: false })).toBeInTheDocument();
 	expect(screen.getByRole('columnheader', { name: 'Est. activity' })).toBeInTheDocument();
@@ -536,7 +696,7 @@ describe('request failures on the drive detail', () => {
 
 	test('a drive with no pool shows the empty pool activity state instead of loading forever', async () => {
 		mockApi([disk({ pool: null })]);
-		renderAt('/drives/1');
+		renderAt('/power/drives/1');
 		expect(await screen.findByText('no pool activity recorded')).toBeInTheDocument();
 		expect(screen.queryByText('loading…')).toBeNull();
 	});
@@ -544,7 +704,7 @@ describe('request failures on the drive detail', () => {
 	test('a failed pool activity read is not shown as still loading', async () => {
 		mockApi([disk()]);
 		vi.mocked(api.getActivity).mockRejectedValue(new Error('offline'));
-		renderAt('/drives/1');
+		renderAt('/power/drives/1');
 		expect(await screen.findByText('Could not load pool activity.')).toBeInTheDocument();
 		expect(screen.queryByText('loading…')).toBeNull();
 	});
@@ -555,7 +715,7 @@ describe('request failures on the drive detail', () => {
 		vi.mocked(api.getDisks).mockRejectedValueOnce(new Error('offline'));
 		await useStore.getState().loadDrives();
 		expect(useStore.getState().drivesError).not.toBeNull();
-		renderAt('/drives/1');
+		renderAt('/power/drives/1');
 		await screen.findByRole('region', { name: 'Selected drive' });
 		await waitFor(() => expect(screen.queryByText(/Could not refresh live drive states/)).toBeNull());
 	});

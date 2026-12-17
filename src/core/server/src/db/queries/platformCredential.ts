@@ -121,7 +121,7 @@ export function savePlatformCredential(db: Database, input: PlatformCredentialIn
 	).run(host, username, apiKey, tlsSkipVerify ? 1 : 0, mechanism);
 
 	const info = getPlatformCredentialInfo(db);
-	db.query("DELETE FROM config WHERE key IN ('remedy_host_id', 'remedy_host_revision')").run();
+	db.query("DELETE FROM config WHERE key IN ('remedy_host_id', 'remedy_host_revision', 'remedy_host_admin')").run();
 	if (!info) throw new Error('platform credential vanished immediately after write');
 	return info;
 }
@@ -130,6 +130,6 @@ export function savePlatformCredential(db: Database, input: PlatformCredentialIn
 // clearOnProbe in routes/api/platform.ts.
 export function deletePlatformCredential(db: Database): boolean {
 	deleteRemedyWriteKey(db);
-	db.query("DELETE FROM config WHERE key IN ('remedy_host_id', 'remedy_host_revision')").run();
+	db.query("DELETE FROM config WHERE key IN ('remedy_host_id', 'remedy_host_revision', 'remedy_host_admin')").run();
 	return db.prepare('DELETE FROM platform_credential WHERE id = 1').run().changes > 0;
 }

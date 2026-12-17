@@ -11,7 +11,17 @@ const { getPlatformStatus, savePlatformCredential, deletePlatformCredential, get
 }));
 vi.mock('../api', () => ({
 	api: { getPlatformStatus, savePlatformCredential, deletePlatformCredential, getRemedyWriteKey },
+	HttpError: class HttpError extends Error {
+		status: number;
+		code?: string;
+		constructor(message: string, status: number, code?: string) {
+			super(message);
+			this.status = status;
+			this.code = code;
+		}
+	},
 }));
+import { HttpError } from '../api';
 
 const CREDENTIAL = {
 	configured: true as const,
@@ -37,7 +47,7 @@ beforeEach(() => {
 
 function fill(fields: { host?: string; user?: string; key?: string }) {
 	if (fields.host !== undefined) {
-		fireEvent.change(screen.getByPlaceholderText('host.docker.internal'), { target: { value: fields.host } });
+		fireEvent.change(screen.getByPlaceholderText('192.0.2.10:8443'), { target: { value: fields.host } });
 	}
 	if (fields.user !== undefined) {
 		fireEvent.change(screen.getByPlaceholderText('spinwatch'), { target: { value: fields.user } });
@@ -83,21 +93,51 @@ describe('saving a key', () => {
 		render(<PlatformCard />);
 		await screen.findByText('No credential');
 
-		fill({ host: 'mynas', user: 'admin', key: '1-secret' });
+		expect(screen.queryByPlaceholderText('192.0.2.10:8443')).toBeNull();
+		fill({ user: 'admin', key: '1-secret' });
 		fireEvent.click(screen.getByText('Save and test'));
 
 		await waitFor(() =>
 			expect(savePlatformCredential).toHaveBeenCalledWith({
-				host: 'mynas',
+				host: 'host.docker.internal',
 				username: 'admin',
 				api_key: '1-secret',
 				tls_skip_verify: true,
 				auth_mechanism: 'auto',
 			}),
 		);
-		// Host and user persist so a later rotation means typing only the key.
+		// The user persists so a later rotation means typing only the key.
 		expect((screen.getByPlaceholderText('1-…') as HTMLInputElement).value).toBe('');
-		expect((screen.getByPlaceholderText('host.docker.internal') as HTMLInputElement).value).toBe('mynas');
+		expect((screen.getByPlaceholderText('spinwatch') as HTMLInputElement).value).toBe('admin');
+	});
+
+	test.each(['unreachable', 'not_this_nas'])('a %s refusal asks for this NAS’s address', async code => {
+		savePlatformCredential.mockRejectedValueOnce(new HttpError('cannot reach', 400, code));
+		render(<PlatformCard />);
+		await screen.findByText('No credential');
+		fill({ user: 'admin', key: '1-secret' });
+		fireEvent.click(screen.getByText('Save and test'));
+
+		expect(await screen.findByText(/this NAS’s IP and the TrueNAS web UI port/)).toBeInTheDocument();
+		expect(screen.getByText(/Bypass any reverse proxy/)).toBeInTheDocument();
+		fill({ host: '192.0.2.10:8443' });
+		fireEvent.click(screen.getByText('Save and test'));
+		await waitFor(() =>
+			expect(savePlatformCredential).toHaveBeenLastCalledWith(expect.objectContaining({ host: '192.0.2.10:8443' })),
+		);
+		expect(await screen.findByText('Key saved and installed on the probe.')).toBeInTheDocument();
+		expect(screen.queryByText('cannot reach')).toBeNull();
+		expect(screen.getByPlaceholderText('192.0.2.10:8443')).toHaveValue('192.0.2.10:8443');
+	});
+
+	test('a refused key does not ask for an address', async () => {
+		savePlatformCredential.mockRejectedValueOnce(new HttpError('the API key was rejected', 400, 'auth_failed'));
+		render(<PlatformCard />);
+		await screen.findByText('No credential');
+		fill({ user: 'admin', key: '1-secret' });
+		fireEvent.click(screen.getByText('Save and test'));
+		await screen.findByText('the API key was rejected');
+		expect(screen.queryByPlaceholderText('192.0.2.10:8443')).toBeNull();
 	});
 
 	test('the key field is a password input', async () => {
@@ -155,13 +195,11 @@ describe('an already-configured credential', () => {
 		});
 	});
 
-	test('prefills host and user but never the key', async () => {
+	test('prefills the user but never the key, and hides the default address', async () => {
 		render(<PlatformCard />);
 		await screen.findByText('Connected');
 
-		expect((screen.getByPlaceholderText('host.docker.internal') as HTMLInputElement).value).toBe(
-			'host.docker.internal',
-		);
+		expect(screen.queryByPlaceholderText('192.0.2.10:8443')).toBeNull();
 		expect((screen.getByPlaceholderText('spinwatch') as HTMLInputElement).value).toBe('spinwatch');
 		// No route returns the key, so there is nothing to prefill and no mask
 		// pretending otherwise.
@@ -218,10 +256,10 @@ describe('privilege advisory (#243)', () => {
 			privilege: { roles: ['FULL_ADMIN'], full_admin: true },
 		});
 		render(<PlatformCard />);
-		fill({ host: 'mynas', user: 'root', key: '1-rootkey' });
+		fill({ user: 'root', key: '1-rootkey' });
 		fireEvent.click(screen.getByRole('button', { name: 'Save and test' }));
 
-		expect(await screen.findByRole('note')).toHaveTextContent(/write to your NAS/);
+		expect(await screen.findByRole('note')).toHaveTextContent(/change anything on your NAS/);
 	});
 
 	test('missing optional roles say what stops working, not that the key is bad', async () => {
@@ -293,7 +331,7 @@ describe('key expiry (#243)', () => {
 			key: { expires_at: inDays(2) },
 		});
 		render(<PlatformCard />);
-		fill({ host: 'mynas', user: 'spinwatch', key: '1-secret' });
+		fill({ user: 'spinwatch', key: '1-secret' });
 		fireEvent.click(screen.getByRole('button', { name: 'Save and test' }));
 		expect(await screen.findByText(/expires in 2 days/)).toBeInTheDocument();
 	});
@@ -332,7 +370,7 @@ describe('advisory dismissal (#243)', () => {
 
 		getPlatformStatus.mockResolvedValue(overPrivileged(2));
 		render(<PlatformCard />);
-		expect(await screen.findByRole('note')).toHaveTextContent(/write to your NAS/);
+		expect(await screen.findByRole('note')).toHaveTextContent(/change anything on your NAS/);
 	});
 
 	test('during setup there is nothing to pin a dismissal to, so it cannot be dismissed', async () => {
@@ -344,7 +382,7 @@ describe('advisory dismissal (#243)', () => {
 			privilege: { roles: ['FULL_ADMIN'], full_admin: true },
 		});
 		render(<PlatformCard />);
-		fill({ host: 'mynas', user: 'root', key: '1-rootkey' });
+		fill({ user: 'root', key: '1-rootkey' });
 		fireEvent.click(screen.getByRole('button', { name: 'Save and test' }));
 		await screen.findByRole('note');
 		expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
@@ -365,7 +403,7 @@ describe('connection state after a save (#243)', () => {
 			});
 
 		render(<PlatformCard />);
-		fill({ host: 'mynas', user: 'spinwatch', key: '1-goodkey' });
+		fill({ user: 'spinwatch', key: '1-goodkey' });
 		fireEvent.click(screen.getByRole('button', { name: 'Save and test' }));
 
 		// One read would have caught `connecting` and stopped there.
@@ -378,7 +416,7 @@ describe('connection state after a save (#243)', () => {
 			probe: { state: 'connecting', key_configured: true, capabilities: [] },
 		});
 		render(<PlatformCard />);
-		fill({ host: 'mynas', user: 'spinwatch', key: '1-goodkey' });
+		fill({ user: 'spinwatch', key: '1-goodkey' });
 		fireEvent.click(screen.getByRole('button', { name: 'Save and test' }));
 
 		await waitFor(() => expect(getPlatformStatus.mock.calls.length).toBeGreaterThan(1));
@@ -386,57 +424,26 @@ describe('connection state after a save (#243)', () => {
 	});
 });
 
-describe('changing the address with a write key stored (#489)', () => {
-	const CONNECTED: PlatformStatus = {
-		credential: CREDENTIAL,
-		probe: { state: 'connected', key_configured: true, capabilities: [] },
-	};
-	const WRITE_KEY = { configured: true as const, username: 'writer', updated_at: 1_700_000_000 };
-
-	test('a new address asks before saving, and says the write key pauses', async () => {
-		getPlatformStatus.mockResolvedValue(CONNECTED);
-		getRemedyWriteKey.mockResolvedValue(WRITE_KEY);
+describe('a stored address other than the default', () => {
+	test('shows the address field, prefilled', async () => {
+		getPlatformStatus.mockResolvedValue({
+			credential: { ...CREDENTIAL, host: 'mynas.lan:8443' },
+			probe: { state: 'connected', key_configured: true, capabilities: [] },
+		});
 		render(<PlatformCard />);
 		await screen.findByText('Connected');
-		await waitFor(() => expect(getRemedyWriteKey).toHaveBeenCalled());
-		fill({ host: 'mynas', key: 'demo-read-key' });
-		fireEvent.click(screen.getByRole('button', { name: 'Replace and test' }));
-		expect(await screen.findByRole('alertdialog')).toHaveTextContent('pauses the write key');
-		expect(savePlatformCredential).not.toHaveBeenCalled();
-		fireEvent.click(screen.getByRole('button', { name: 'Change address' }));
-		await waitFor(() => expect(savePlatformCredential).toHaveBeenCalledTimes(1));
-		expect(await screen.findByText(/The write key is paused/)).toBeInTheDocument();
+		expect((screen.getByPlaceholderText('192.0.2.10:8443') as HTMLInputElement).value).toBe('mynas.lan:8443');
 	});
 
-	test('cancelling saves nothing', async () => {
-		getPlatformStatus.mockResolvedValue(CONNECTED);
-		getRemedyWriteKey.mockResolvedValue(WRITE_KEY);
+	test('an unreachable connection offers the address field too', async () => {
+		getPlatformStatus.mockResolvedValue({
+			credential: CREDENTIAL,
+			probe: { state: 'unreachable', key_configured: true, capabilities: [] },
+		});
 		render(<PlatformCard />);
-		await screen.findByText('Connected');
-		await waitFor(() => expect(getRemedyWriteKey).toHaveBeenCalled());
-		fill({ host: 'mynas', key: 'demo-read-key' });
-		fireEvent.click(screen.getByRole('button', { name: 'Replace and test' }));
-		fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
-		expect(screen.queryByRole('alertdialog')).toBeNull();
-		expect(savePlatformCredential).not.toHaveBeenCalled();
-	});
-
-	test('the same address, or no active write key, saves without asking', async () => {
-		getPlatformStatus.mockResolvedValue(CONNECTED);
-		getRemedyWriteKey.mockResolvedValue(WRITE_KEY);
-		const { unmount } = render(<PlatformCard />);
-		await screen.findByText('Connected');
-		await waitFor(() => expect(getRemedyWriteKey).toHaveBeenCalled());
-		fill({ key: 'demo-read-key' });
-		fireEvent.click(screen.getByRole('button', { name: 'Replace and test' }));
-		await waitFor(() => expect(savePlatformCredential).toHaveBeenCalledTimes(1));
-		unmount();
-
-		getRemedyWriteKey.mockResolvedValue({ ...WRITE_KEY, paused_for: 'oldnas' });
-		render(<PlatformCard />);
-		await screen.findByText('Connected');
-		fill({ host: 'mynas', key: 'demo-read-key' });
-		fireEvent.click(screen.getByRole('button', { name: 'Replace and test' }));
-		await waitFor(() => expect(savePlatformCredential).toHaveBeenCalledTimes(2));
+		await screen.findByText('Unreachable');
+		expect(screen.getByText(/If the NAS address or web UI port changed/)).toBeInTheDocument();
+		expect(screen.queryByText(/key is accepted/i)).toBeNull();
+		expect(screen.getByPlaceholderText('192.0.2.10:8443')).toBeInTheDocument();
 	});
 });

@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RemedyWriteKeyInfo } from '@spinwatch/shared';
-import { api, type PlatformKey, type PlatformPrivilege, type PlatformState, type PlatformStatus } from '../api';
+import {
+	api,
+	HttpError,
+	type PlatformKey,
+	type PlatformPrivilege,
+	type PlatformState,
+	type PlatformStatus,
+} from '../api';
 import { keyExpiry, expiryPhrase } from '../lib/platformKey';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { Card } from './ui/Card';
 import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
-import { Toggle } from './ui/Toggle';
 import { ActionError } from './ui/RequestError';
 
 // The TrueNAS API key form (#242), used both in Settings and as step 2 of first
@@ -20,7 +26,7 @@ const STATES: Record<string, { tone: 'ok' | 'warn' | 'alert' | 'info' | 'neutral
 	unreachable: {
 		tone: 'warn',
 		label: 'Unreachable',
-		help: 'The key is accepted but the host is not answering. middlewared restarts on every system update, and the probe reconnects on its own.',
+		help: 'SpinWatch is retrying. If the NAS address or web UI port changed, update the address above.',
 	},
 	unauthenticated: {
 		tone: 'alert',
@@ -35,7 +41,11 @@ function describe(state: PlatformState) {
 	);
 }
 
-const EMPTY_FORM = { host: 'host.docker.internal', username: '', api_key: '', tls_skip_verify: true };
+// This NAS from inside the probe's container; the address field is offered only
+// when it does not answer, and the probe refuses any address that is not this NAS.
+const DEFAULT_HOST = 'host.docker.internal';
+const EMPTY_FORM = { host: DEFAULT_HOST, username: '', api_key: '', tls_skip_verify: true };
+const ASK_HOST_CODES = new Set(['unreachable', 'not_this_nas']);
 
 export function PlatformCard({
 	onCredentialChange,
@@ -51,7 +61,7 @@ export function PlatformCard({
 	const [error, setError] = useState<string | null>(null);
 	const [notice, setNotice] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
 	const [confirmClear, setConfirmClear] = useState(false);
-	const [confirmHost, setConfirmHost] = useState(false);
+	const [askHost, setAskHost] = useState(false);
 	const [writeKey, setWriteKey] = useState<RemedyWriteKeyInfo>({ configured: false });
 	const [settling, setSettling] = useState(false);
 	// Held apart from the probe's own report, which only catches up next tick.
@@ -115,16 +125,8 @@ export function PlatformCard({
 		if (status) onCredentialChange?.(status.credential !== null);
 	}, [status, onCredentialChange]);
 
-	// The server stops lending the write key at a new address (#489); say so first.
-	function requestSave() {
-		if (pausesWriteKey && !confirmHost) setConfirmHost(true);
-		else void save();
-	}
-
 	async function save() {
 		if (busy) return;
-		const paused = pausesWriteKey;
-		setConfirmHost(false);
 		setBusy(true);
 		setError(null);
 		setNotice(null);
@@ -142,10 +144,8 @@ export function PlatformCard({
 			const text = result.delivered
 				? 'Key saved and installed on the probe.'
 				: `Key saved. The probe has not taken it yet${result.probe_error ? ` (${result.probe_error})` : ''}.`;
-			setNotice({
-				tone: 'ok',
-				text: paused ? `${text} The write key is paused.` : text,
-			});
+			setNotice({ tone: 'ok', text });
+			setAskHost(false);
 			setSaved(result.privilege);
 			setSavedKey(result.key);
 			setForm(f => ({ ...f, api_key: '' }));
@@ -157,6 +157,7 @@ export function PlatformCard({
 				});
 			await settle();
 		} catch (e) {
+			if (e instanceof HttpError && e.code && ASK_HOST_CODES.has(e.code)) setAskHost(true);
 			setError(e instanceof Error ? e.message : 'Failed to save the key');
 		} finally {
 			setBusy(false);
@@ -193,10 +194,13 @@ export function PlatformCard({
 	const privilege = saved ?? status?.probe?.privilege;
 	const expiry = keyExpiry(savedKey ?? status?.probe?.key);
 	const probeState = status?.probe ? describe(status.probe.state) : null;
-	const canSave = form.host.trim() !== '' && form.username.trim() !== '' && form.api_key !== '' && !busy;
+	const canSave = form.username.trim() !== '' && form.api_key !== '' && !busy;
 	const stored = status?.credential;
-	const writeKeyActive = writeKey.configured && writeKey.paused_for === undefined;
-	const pausesWriteKey = writeKeyActive && !!stored && form.host.trim() !== stored.host;
+	const showHost =
+		askHost ||
+		form.host.trim() !== DEFAULT_HOST ||
+		(!!stored && stored.host !== DEFAULT_HOST) ||
+		status?.probe?.state === 'unreachable';
 
 	return (
 		<Card title="TrueNAS Platform">
@@ -257,16 +261,21 @@ export function PlatformCard({
 			)}
 
 			<div className="sw-platform-form">
-				<label className="sw-platform-field">
-					<span className="sw-set-label">TrueNAS host</span>
-					<input
-						className="sw-input sw-platform-input"
-						type="text"
-						value={form.host}
-						placeholder="host.docker.internal"
-						onChange={e => setForm(f => ({ ...f, host: e.target.value }))}
-					/>
-				</label>
+				{showHost && (
+					<label className="sw-platform-field">
+						<span className="sw-set-label">TrueNAS address</span>
+						<span className="sw-set-help">
+							Enter this NAS’s IP and the TrueNAS web UI port, for example 192.0.2.10:8443. Bypass any reverse proxy.
+						</span>
+						<input
+							className="sw-input sw-platform-input"
+							type="text"
+							value={form.host}
+							placeholder="192.0.2.10:8443"
+							onChange={e => setForm(f => ({ ...f, host: e.target.value }))}
+						/>
+					</label>
+				)}
 
 				<label className="sw-platform-field">
 					<span className="sw-set-label">API key user</span>
@@ -288,48 +297,14 @@ export function PlatformCard({
 						value={form.api_key}
 						placeholder="1-…"
 						onChange={e => setForm(f => ({ ...f, api_key: e.target.value }))}
-						onKeyDown={e => e.key === 'Enter' && canSave && requestSave()}
+						onKeyDown={e => e.key === 'Enter' && canSave && void save()}
 					/>
 				</label>
 
-				<div className="sw-set-row">
-					<div>
-						<div className="sw-set-label">Skip TLS verification</div>
-						<div className="sw-set-help">TrueNAS uses a self-signed certificate by default</div>
-					</div>
-					<div className="sw-set-control">
-						<Toggle
-							checked={form.tls_skip_verify}
-							onChange={v => setForm(f => ({ ...f, tls_skip_verify: v }))}
-							label="Skip TLS verification"
-						/>
-					</div>
-				</div>
-
-				{confirmHost && pausesWriteKey && (
-					<div className="sw-platform-advisory" role="alertdialog" aria-label="Changing the TrueNAS address">
-						<div className="sw-platform-advisory-text">
-							This <strong>pauses the write key</strong>. Switch back to resume it, or enter it again for the new
-							address.
-						</div>
-					</div>
-				)}
-
 				<div className="sw-platform-actions">
-					{confirmHost && pausesWriteKey ? (
-						<>
-							<Button variant="primary" onClick={save} disabled={!canSave}>
-								Change address
-							</Button>
-							<Button variant="ghost" onClick={() => setConfirmHost(false)}>
-								Cancel
-							</Button>
-						</>
-					) : (
-						<Button variant="primary" onClick={requestSave} disabled={!canSave}>
-							{busy ? 'Testing…' : status?.credential ? 'Replace and test' : 'Save and test'}
-						</Button>
-					)}
+					<Button variant="primary" onClick={save} disabled={!canSave}>
+						{busy ? 'Testing…' : status?.credential ? 'Replace and test' : 'Save and test'}
+					</Button>
 					{notice && <span className={`sw-set-status sw-set-status--${notice.tone}`}>{notice.text}</span>}
 					{error && <ActionError>{error}</ActionError>}
 				</div>
@@ -404,9 +379,8 @@ function PrivilegeAdvisory({ privilege, revision }: { privilege: PlatformPrivile
 			<div className="sw-platform-advisory-text">
 				{privilege.full_admin ? (
 					<>
-						This key can <strong>write to your NAS</strong>. SpinWatch never will, but an exported database contains the
-						key. With a read-only key, that file is worth read access instead of full admin. Replace it with a{' '}
-						<code>READONLY_ADMIN</code> key when convenient.
+						This is an <strong>admin key</strong>: it can change anything on your NAS. SpinWatch changes something only
+						when you apply a fix, but a copy of its database holds the key. A Readonly Admin key is safer.
 					</>
 				) : (
 					<>

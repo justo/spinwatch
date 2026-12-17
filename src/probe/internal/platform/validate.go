@@ -17,6 +17,7 @@ const (
 	VerdictUnreachable VerdictCode = "unreachable"  // nothing answered at that address
 	VerdictAuthFailed  VerdictCode = "auth_failed"  // revoked, expired, or wrong
 	VerdictMissingRole VerdictCode = "missing_role" // authenticated, but cannot do the job
+	VerdictNotThisNAS  VerdictCode = "not_this_nas" // the address is not one of this NAS's own
 )
 
 type Verdict struct {
@@ -96,6 +97,8 @@ func failureVerdict(cfg Config, err error) Verdict {
 		return Verdict{Code: VerdictAuthFailed, Message: "the API key was rejected. It may have been revoked or expired"}
 	case errors.Is(err, ErrNotConfigured):
 		return Verdict{Code: VerdictInvalid, Message: msg}
+	case errors.Is(err, ErrNotThisNAS):
+		return Verdict{Code: VerdictNotThisNAS, Message: msg + ". SpinWatch connects only to the NAS it runs on"}
 	default:
 		return Verdict{Code: VerdictUnreachable, Message: fmt.Sprintf("cannot reach %s: %s", cfg.URI(), msg)}
 	}

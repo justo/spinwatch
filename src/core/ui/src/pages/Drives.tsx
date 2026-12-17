@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { FleetPower, FleetPowerDrive, InspectionDisk } from '@spinwatch/shared';
 import { api } from '../api';
 import type { Disk } from '../api';
@@ -9,6 +9,8 @@ import { useNow } from '../hooks/useNow';
 import { FleetStrip } from '../components/drives/FleetStrip';
 import { DriveHead } from '../components/drives/DriveHead';
 import { DriveTimeline } from '../components/drives/DriveTimeline';
+import { getDriveActivity } from '../components/drives/activity';
+import { PowerDateForm } from '../components/drives/PowerDateForm';
 import { PowerSection } from '../components/drives/PowerSection';
 import { SystemPower } from '../components/drives/SystemPower';
 import { IoAttribution } from '../components/drives/IoAttribution';
@@ -21,13 +23,18 @@ import {
 } from '../components/drives/DrivePanels';
 import {
 	type DriveRange,
-	fleetQuery,
+	dateKey,
 	fmtEnergy,
-	isRange,
+	parsePowerWindow,
+	powerPath,
+	presetRange,
 	RANGES,
+	RANGE_PARAMS,
 	rangeLabel,
 	rangeQuery,
 	rangeShort,
+	shiftDate,
+	windowRange,
 } from '../components/drives/range';
 import '../components/drives/drives.css';
 import { RequestError } from '../components/ui/RequestError';
@@ -79,7 +86,7 @@ function Pill({
 	);
 }
 
-function FleetSummary({ disks, fleet, range }: { disks: Disk[]; fleet: FleetPower | null; range: DriveRange }) {
+function FleetSummary({ disks, fleet, rangeName }: { disks: Disk[]; fleet: FleetPower | null; rangeName: string }) {
 	// A missing drive draws nothing now and its totals are history; leave it out.
 	const absent = new Set(disks.filter(d => d.present === false).map(d => d.id));
 	const drives = (fleet?.drives ?? []).filter(d => !absent.has(d.disk_id));
@@ -118,14 +125,14 @@ function FleetSummary({ disks, fleet, range }: { disks: Disk[]; fleet: FleetPowe
 				title={partial(watts.missing)}
 			/>
 			<Pill
-				label={`Used · ${rangeShort(range)}`}
+				label={`Used · ${rangeName}`}
 				value={usedValue}
 				unit={usedUnit && usedUnit + of(used)}
 				className={est(drives.some(d => d.totals.typical?.used))}
 				title={partial(used.missing)}
 			/>
 			<Pill
-				label={`Standby saved · ${rangeShort(range)}`}
+				label={`Standby saved · ${rangeName}`}
 				value={savedValue}
 				unit={savedUnit && savedUnit + of(saved)}
 				className={`sw-num--ok${drives.some(d => d.totals.typical?.saved) ? ' sw-dd__est-num' : ''}`}
@@ -175,16 +182,49 @@ function EstimateSwitch({ on, onChange }: { on: boolean; onChange: (on: boolean)
 	);
 }
 
+export function LegacyPowerRedirect() {
+	const { id } = useParams();
+	const { hash, search } = useLocation();
+	const next = new URLSearchParams(search);
+	const range = presetRange(next.get('range'));
+	if (range === 'day') next.delete('range');
+	else next.set('range', RANGE_PARAMS[range]);
+	return <Navigate replace to={{ pathname: powerPath(id), search: next.toString(), hash }} />;
+}
+
+function dateSearch(search: URLSearchParams, from: string, to: string): URLSearchParams {
+	const next = new URLSearchParams(search);
+	next.delete('range');
+	next.set('from', from);
+	next.set('to', to);
+	return next;
+}
+
 export default function Drives() {
-	const params = useParams();
+	const { id } = useParams();
+	const location = useLocation();
 	const [search, setSearch] = useSearchParams();
 	const navigate = useNavigate();
-	const range: DriveRange = isRange(search.get('range')) ? (search.get('range') as DriveRange) : 'day';
+	const [dateFormKey, setDateFormKey] = useState<string | null>(null);
+	const dateFormOpen = dateFormKey === location.key;
+	const fromDate = search.get('from');
+	const toDate = search.get('to');
+	const fixed = useMemo(
+		() => (fromDate === null || toDate === null ? undefined : (parsePowerWindow(fromDate, toDate) ?? undefined)),
+		[fromDate, toDate],
+	);
+	const hasDates = fromDate !== null || toDate !== null;
+	const range = fixed ? windowRange(fixed) : presetRange(search.get('range'));
 	const estimate = search.get('estimate') === '1';
 	const tick = useNow(REFRESH_MS);
 	const nowSec = Math.floor(tick / 1000);
-	// Every range but Day recomputes whole histories, so it refreshes every 10 minutes, not every minute.
-	const fetchSec = range === 'day' ? nowSec : Math.floor(nowSec / 600) * 600;
+	const invalidDates = hasDates && (!fixed || fixed.from >= nowSec);
+	const rangeKey = hasDates ? JSON.stringify([fromDate, toDate, invalidDates]) : range;
+	// Long ranges recompute whole histories. Completed date ranges keep their last request.
+	const refreshSec = range === 'day' ? nowSec : Math.floor(nowSec / 600) * 600;
+	const fetchSec = fixed ? (fixed.to <= nowSec ? fixed.to : Math.max(fixed.from + 1, refreshSec)) : refreshSec;
+	const query = useMemo(() => rangeQuery(range, fetchSec, fixed), [range, fetchSec, fixed]);
+	const { from, to } = query;
 
 	const diskList = useRequest(api.getDisks);
 	const order = diskList.data;
@@ -205,54 +245,52 @@ export default function Drives() {
 	}, [order]);
 
 	const disks = useMemo(() => (order ?? []).map(d => live[d.id] ?? d), [order, live]);
-	const requested = Number(params.id);
-	const current = disks.find(d => d.id === requested) ?? disks[0] ?? null;
+	const current = (id === undefined ? disks[0] : disks.find(d => d.id === Number(id))) ?? null;
 	const currentId = current?.id ?? null;
-	const currentPool = current?.pool ?? null;
 
 	const readFleet = useCallback(
 		(signal: AbortSignal) =>
-			api.getFleetPower({ ...fleetQuery(range, fetchSec), ...(estimate ? { estimate: '1' } : {}) }, signal),
-		[range, fetchSec, estimate],
+			invalidDates
+				? Promise.resolve(null)
+				: api.getFleetPower({ from, to, ...(estimate ? { estimate: '1' } : {}) }, signal),
+		[from, to, estimate, invalidDates],
 	);
-	const fleetRequest = useRequest(readFleet, { key: [range, estimate].join(':'), revision: fetchSec });
+	const fleetRequest = useRequest(readFleet, { key: [rangeKey, estimate].join(':'), revision: fetchSec });
 	const fleet = fleetRequest.data ?? null;
 
 	const readPower = useCallback(
 		(signal: AbortSignal) =>
-			currentId === null
+			currentId === null || invalidDates
 				? Promise.resolve(null)
-				: api.getDrivePower(
-						currentId,
-						{ ...rangeQuery(range, fetchSec), ...(estimate ? { estimate: '1' } : {}) },
-						signal,
-					),
-		[currentId, range, fetchSec, estimate],
+				: api.getDrivePower(currentId, { ...query, ...(estimate ? { estimate: '1' } : {}) }, signal),
+		[currentId, query, estimate, invalidDates],
 	);
-	const powerRequest = useRequest(readPower, { key: [currentId, range, estimate].join(':'), revision: fetchSec });
+	const powerRequest = useRequest(readPower, { key: [currentId, rangeKey, estimate].join(':'), revision: fetchSec });
 	const shown = powerRequest.data?.disk_id === currentId ? powerRequest.data : null;
 	const liveDrivesStale = useStore(s => s.drivesError !== null);
 
 	const correction = useStore(s => (s.latestWakeEvent?.attribution_updated ? s.latestWakeEvent.id : null));
+	// The events API includes its upper bound. The other power windows end before it.
 	const readWakes = useCallback(
 		(signal: AbortSignal) =>
-			currentId === null || range !== 'day'
+			currentId === null || range !== 'day' || invalidDates
 				? Promise.resolve(null)
-				: api.getEvents({ disk_id: currentId, from: fetchSec - 86_400, to: fetchSec, limit: 500 }, signal),
-		[currentId, range, fetchSec],
+				: api.getEvents({ disk_id: currentId, from: Number(from), to: Number(to) - 1, limit: 500 }, signal),
+		[currentId, range, from, to, invalidDates],
 	);
-	const wakesRequest = useRequest(readWakes, { key: [currentId, range, correction].join(':'), revision: fetchSec });
+	const wakesRequest = useRequest(readWakes, { key: [currentId, rangeKey, correction].join(':'), revision: fetchSec });
 
 	const readActivity = useCallback(
 		(signal: AbortSignal) =>
-			range !== 'day'
+			currentId === null || range !== 'day' || invalidDates
 				? Promise.resolve(null)
-				: currentPool === null
-					? Promise.resolve([])
-					: api.getActivity({ pool: currentPool, from: fetchSec - 86_400, to: fetchSec }, signal),
-		[currentPool, range, fetchSec],
+				: getDriveActivity(currentId, { from: Number(from), to: Number(to) }, signal),
+		[currentId, range, from, to, invalidDates],
 	);
-	const activityRequest = useRequest(readActivity, { key: JSON.stringify([currentPool, range]), revision: fetchSec });
+	const activityRequest = useRequest(readActivity, {
+		key: JSON.stringify([currentId, rangeKey, correction]),
+		revision: fetchSec,
+	});
 
 	const readDisk = useCallback(
 		() => (currentId === null ? Promise.resolve(null) : api.getDisk(currentId)),
@@ -268,9 +306,12 @@ export default function Drives() {
 
 	const setRange = (r: DriveRange) => {
 		const next = new URLSearchParams(search);
+		next.delete('from');
+		next.delete('to');
 		if (r === 'day') next.delete('range');
-		else next.set('range', r);
-		setSearch(next, { replace: true });
+		else next.set('range', RANGE_PARAMS[r]);
+		if (next.toString() !== search.toString()) setSearch(next);
+		setDateFormKey(null);
 	};
 	const setEstimate = (on: boolean) => {
 		const next = new URLSearchParams(search);
@@ -281,20 +322,41 @@ export default function Drives() {
 	const controls = (
 		<div className={`sw-dd__controls${estimate ? ' is-estimate' : ''}`}>
 			<EstimateSwitch on={estimate} onChange={setEstimate} />
-			<div className="sw-dd__range" role="radiogroup" aria-label="Time range for this page">
-				{RANGES.map(r => (
-					<button
-						key={r.key}
-						type="button"
-						role="radio"
-						aria-checked={r.key === range}
-						className={r.key === range ? 'is-on' : undefined}
-						onClick={() => setRange(r.key)}
-					>
-						{r.label}
-					</button>
-				))}
+			<div className="sw-dd__range">
+				<div role="radiogroup" aria-label="Preset time ranges">
+					{RANGES.map(r => (
+						<button
+							key={r.key}
+							type="button"
+							role="radio"
+							aria-checked={!hasDates && r.key === range}
+							className={!hasDates && r.key === range ? 'is-on' : undefined}
+							onClick={() => setRange(r.key)}
+						>
+							{r.label}
+						</button>
+					))}
+				</div>
+				<button
+					type="button"
+					aria-expanded={dateFormOpen}
+					className={hasDates || dateFormOpen ? 'is-on' : undefined}
+					onClick={() => setDateFormKey(dateFormOpen ? null : location.key)}
+				>
+					Dates
+				</button>
 			</div>
+			{dateFormOpen && (
+				<PowerDateForm
+					window={fixed}
+					now={nowSec}
+					onApply={(from, to) => {
+						const next = dateSearch(search, from, to);
+						if (next.toString() !== search.toString()) setSearch(next);
+						setDateFormKey(null);
+					}}
+				/>
+			)}
 		</div>
 	);
 	const pinned = subbar ? createPortal(controls, subbar) : null;
@@ -319,11 +381,25 @@ export default function Drives() {
 		return (
 			<>
 				{pinned}
-				<div className="sw-sysempty">No monitored drives yet.</div>
+				<div className="sw-sysempty">
+					{id === undefined ? 'No monitored drives yet.' : 'The drive in this link is unavailable.'}
+				</div>
 			</>
 		);
 
-	const select = (id: number) => navigate({ pathname: `/drives/${id}`, search: search.toString() });
+	if (invalidDates)
+		return (
+			<div className="sw-dd">
+				{pinned ?? controls}
+				<p role="alert">Choose a valid date range that has started.</p>
+			</div>
+		);
+
+	const select = (id: number) => navigate({ pathname: powerPath(id), search: search.toString() });
+	const dayLink = (seconds: number) => {
+		const day = dateKey(seconds);
+		return `${powerPath(currentId ?? undefined)}?${dateSearch(search, day, shiftDate(day, 1))}`;
+	};
 	// undefined while loading; null when the inspection does not list the drive.
 	const inspected: InspectionDisk | null | undefined = inspection
 		? (inspection.pools.flatMap(p => p.disks).find(d => d.disk_id === currentId) ?? null)
@@ -345,7 +421,10 @@ export default function Drives() {
 			)}
 
 			<section className="sw-dd__group" aria-labelledby="sw-dd-all">
-				<PageHeading id="sw-dd-all" title={`All drives · ${fleet ? rangeLabel(range, fleet.from) : rangeShort(range)}`}>
+				<PageHeading
+					id="sw-dd-all"
+					title={`All drives · ${fixed?.label ?? (fleet ? rangeLabel(range, fleet.from) : rangeShort(range))}`}
+				>
 					Power drawn by the hard drives SpinWatch monitors, not the whole NAS
 				</PageHeading>
 				{fleetRequest.error && (
@@ -353,7 +432,7 @@ export default function Drives() {
 						Could not load fleet power history.
 					</RequestError>
 				)}
-				<FleetSummary disks={disks} fleet={fleet} range={range} />
+				<FleetSummary disks={disks} fleet={fleet} rangeName={fixed?.label ?? rangeShort(range)} />
 				{fleet && <SystemPower disks={disks} fleet={fleet} />}
 			</section>
 
@@ -362,7 +441,7 @@ export default function Drives() {
 					Select a drive for its timeline, power and settings
 				</PageHeading>
 				<FleetStrip disks={disks} power={fleetById} selected={currentId} onSelect={select} />
-				{current && (
+				{current ? (
 					<section className="sw-dd__detail" aria-label="Selected drive">
 						<DriveHead disk={current} now={shown?.now ?? null} nowSec={nowSec} />
 						{powerRequest.error && (
@@ -386,8 +465,11 @@ export default function Drives() {
 						)}
 						{shown ? (
 							<DriveTimeline
+								key={`chart:${currentId}:${rangeKey}`}
 								power={shown}
 								range={range}
+								windowLabel={fixed?.label}
+								dayLink={range === 'month' || range === 'year' ? dayLink : undefined}
 								wakes={wakesRequest.data ?? null}
 								activity={activityRequest.data ?? (activityRequest.error ? [] : null)}
 								unsupported={current.current_tier === 'unsupported'}
@@ -395,8 +477,14 @@ export default function Drives() {
 						) : (
 							!powerRequest.error && <div className="sw-dd__loading">Loading…</div>
 						)}
-						{shown && <PowerSection power={shown} range={range} />}
-						<IoAttribution key={`${current.id}:${range}`} diskId={current.id} range={range} nowSec={fetchSec} />
+						{shown && <PowerSection power={shown} range={range} windowLabel={fixed?.label} />}
+						<IoAttribution
+							key={`io:${current.id}:${rangeKey}`}
+							diskId={current.id}
+							range={range}
+							nowSec={fetchSec}
+							window={fixed}
+						/>
 						{inspectionRequest.error && (
 							<RequestError retry={inspectionRequest.retry} pending={inspectionRequest.pending} stale={!!inspection}>
 								Could not load sleep inspection.
@@ -417,6 +505,8 @@ export default function Drives() {
 							</div>
 						</div>
 					</section>
+				) : (
+					<p role="status">The drive in this link is unavailable. Select a monitored drive to view its history.</p>
 				)}
 			</section>
 		</div>

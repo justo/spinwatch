@@ -6,6 +6,7 @@ import { getPlatformCredentialInfo } from '../db/queries/platformCredential';
 import { getRemedyManaged } from '../db/queries/remedyManaged';
 import { readRemedyStatuses } from '../db/queries/remedyStatus';
 import { getRemedyWriteKeyInfo } from '../db/queries/remedyWriteKey';
+import { platformKeyIsAdmin } from '../db/queries/remedyTarget';
 import { type InspectionMember, monitoredMembers, observeMembersTimerReset } from '../inspection';
 import { driveTimer, elapsed, type TimerResetObservation } from '../inspection/timerReset';
 import { ALWAYS_ON } from '../poller/alerts/rules/standbyDisabled';
@@ -129,5 +130,10 @@ export function managedFacts(db: Database): ManagedFacts {
 			return m ? [[r.id, { init_ids: m.initIds, cron_ids: m.cronIds, applied_at: m.appliedAt }] as const] : [];
 		}),
 	);
-	return { key: getRemedyWriteKeyInfo(db), platformConfigured: getPlatformCredentialInfo(db) !== null, recorded };
+	return {
+		key: getRemedyWriteKeyInfo(db),
+		platformConfigured: getPlatformCredentialInfo(db) !== null,
+		platformAdmin: platformKeyIsAdmin(db),
+		recorded,
+	};
 }

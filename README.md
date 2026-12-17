@@ -57,8 +57,8 @@ containers in one page, and database backup and restore.
 - **TrueNAS 27, 25.10 or 25.04.** See [supported releases](docs/PLATFORM-SUPPORT.md).
 - **SATA hard drives on the motherboard's own ports.** SATA drives behind an HBA in IT
   mode should work but are untested.
-- **A TrueNAS API key**, ideally for a user with the `READONLY_ADMIN` role. The setup
-  page walks you through creating one.
+- **A TrueNAS API key**: a Readonly Admin key (recommended), or any Full Admin key if
+  you'd rather use one key for everything. The setup page walks you through it.
 - **An x86-64-v2 CPU.** The HP MicroServer N40L/N54L lacks this support.
 
 **Not supported:** TrueNAS CORE, releases older than 25.04, SAS drives
@@ -144,10 +144,13 @@ network port.
 - **The probe needs real privilege** to attach eBPF and talk to drives. It uses
   three added capabilities, the host PID namespace and `/dev`. It does not run
   `privileged`, and neither container mounts the Docker socket.
-- **TrueNAS access is read-only.** A `READONLY_ADMIN` key can't change anything.
-- **Write access is separate and optional.** Only the spin-down fix uses it, through a
-  second key you enter if you want SpinWatch to apply the fix for you. That key can run
-  commands as root on the NAS, and you can delete it at any time.
+- **TrueNAS access is read-only by default.** A Readonly Admin key can't change anything.
+- **Write access is optional.** Only the spin-down fix uses it. Connect with an admin key
+  and SpinWatch uses it for that too; keep the read-only key and you enter a Full Admin
+  key on the fix's card instead, which you can delete at any time. Either can change
+  anything on the NAS.
+- **SpinWatch talks only to the NAS it runs on.** The probe refuses any TrueNAS address
+  that isn't one of this NAS's own, so a key is never sent to another machine.
 - **Nothing leaves the NAS.** History is kept in SQLite on a local volume. There is no
   telemetry.
 

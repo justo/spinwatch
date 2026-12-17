@@ -2,6 +2,7 @@ import { describe, test, expect } from 'bun:test';
 import { openMemoryDb } from '../../db';
 import { savePlatformCredential, deletePlatformCredential } from '../../db/queries/platformCredential';
 import { PlatformCredentialSync } from './platform';
+import { platformKeyIsAdmin } from '../../db/queries/remedyTarget';
 import type { ProbeClient, ProbeInfo, ProbePlatformCredential, ProbePlatformSummary } from '../probe-client';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
@@ -243,5 +244,45 @@ describe('stamping the probe verdict for the read model', () => {
 		await sync.reconcile(info(null));
 
 		expect(storedVerdict(db)).toBeNull();
+	});
+});
+
+describe('whether the connection key writes itself', () => {
+	const admin = { privilege: { roles: ['FULL_ADMIN'], full_admin: true } };
+
+	test('learns it from the probe once the probe holds the current key', async () => {
+		const db = openMemoryDb();
+		savePlatformCredential(db, VALID);
+		const sync = makeSync(db, recordingProbe().probe);
+
+		await sync.reconcile(info(admin));
+		expect(platformKeyIsAdmin(db)).toBe(false);
+		await sync.reconcile(info(admin));
+		expect(platformKeyIsAdmin(db)).toBe(true);
+		await sync.reconcile(info({ privilege: { roles: ['READONLY_ADMIN'], full_admin: false } }));
+		expect(platformKeyIsAdmin(db)).toBe(false);
+	});
+
+	test('a new key is not admin until the probe has it', async () => {
+		const db = openMemoryDb();
+		savePlatformCredential(db, VALID);
+		const sync = makeSync(db, recordingProbe().probe);
+		await sync.reconcile(info(admin));
+		await sync.reconcile(info(admin));
+
+		savePlatformCredential(db, { ...VALID, apiKey: '2-readonly' });
+		expect(platformKeyIsAdmin(db)).toBe(false);
+		await sync.reconcile(info(admin));
+		expect(platformKeyIsAdmin(db)).toBe(false);
+	});
+
+	test('a probe not connected changes nothing', async () => {
+		const db = openMemoryDb();
+		savePlatformCredential(db, VALID);
+		const sync = makeSync(db, recordingProbe().probe);
+		await sync.reconcile(info(admin));
+		await sync.reconcile(info(admin));
+		await sync.reconcile(info({ state: 'unreachable' }));
+		expect(platformKeyIsAdmin(db)).toBe(true);
 	});
 });

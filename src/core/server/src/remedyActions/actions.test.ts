@@ -80,10 +80,10 @@ afterEach(() => log.setSinks([]));
 describe('write key', () => {
 	test('validated live before it is stored, and never served', async () => {
 		const t = setup();
-		t.probe.verdict = result({ ok: false, code: 'missing_role', message: 'the key’s user lacks SYSTEM_CRON_WRITE' });
+		t.probe.verdict = result({ ok: false, code: 'missing_role', message: 'the key’s user is not a Full Admin' });
 		const refused = await t.saveKey();
 		expect(refused.status).toBe(400);
-		expect(await refused.text()).toContain('SYSTEM_CRON_WRITE');
+		expect(await refused.text()).toContain('not a Full Admin');
 		expect(await (await t.call('GET', '/remedies/write-key')).json()).toEqual({ configured: false });
 
 		t.probe.verdict = result();

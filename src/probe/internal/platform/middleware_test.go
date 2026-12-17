@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	truenas "github.com/truenas/api-client-go"
 )
 
 // A stand-in middlewared over a real websocket, driven by the real upstream
@@ -157,6 +159,7 @@ func TestAgainstFakeMiddleware(t *testing.T) {
 	s := New(Options{
 		Config:       cfg,
 		Log:          quietLogger(),
+		Target:       anyTarget,
 		PingInterval: 10 * time.Millisecond,
 		MinBackoff:   time.Millisecond,
 		MaxBackoff:   10 * time.Millisecond,
@@ -194,6 +197,7 @@ func TestReconnectsAfterTheServerDropsTheSocket(t *testing.T) {
 	s := New(Options{
 		Config:       cfg,
 		Log:          quietLogger(),
+		Target:       anyTarget,
 		PingInterval: 10 * time.Millisecond,
 		MinBackoff:   time.Millisecond,
 		MaxBackoff:   10 * time.Millisecond,
@@ -217,6 +221,7 @@ func TestRejectedKeyAgainstFakeMiddleware(t *testing.T) {
 	s := New(Options{
 		Config:       cfg,
 		Log:          quietLogger(),
+		Target:       anyTarget,
 		PingInterval: 10 * time.Millisecond,
 		MinBackoff:   time.Millisecond,
 		MaxBackoff:   10 * time.Millisecond,
@@ -230,7 +235,7 @@ func TestRejectedKeyAgainstFakeMiddleware(t *testing.T) {
 // Pinned so the docs describing the difference fail if the client changes.
 func TestPlainAuthSendsTheKeyAndSCRAMIsPreferredWhenOffered(t *testing.T) {
 	fake, cfg := startFakeMiddleware(t)
-	s := New(Options{Config: cfg, Log: quietLogger(), PingInterval: 10 * time.Millisecond, MinBackoff: time.Millisecond, MaxBackoff: 10 * time.Millisecond})
+	s := New(Options{Config: cfg, Log: quietLogger(), Target: anyTarget, PingInterval: 10 * time.Millisecond, MinBackoff: time.Millisecond, MaxBackoff: 10 * time.Millisecond})
 	runSupervisor(t, s)
 	waitFor(t, "connected", func() bool { return s.Status().State == StateConnected })
 
@@ -256,4 +261,31 @@ func TestPlainAuthSendsTheKeyAndSCRAMIsPreferredWhenOffered(t *testing.T) {
 	if mech != MechSCRAM {
 		t.Errorf("mechanism = %q, want scram when the server offers it", mech)
 	}
+}
+
+func TestCheckedNameVerifiesActualPeerBeforeLogin(t *testing.T) {
+	fake, cfg := startFakeMiddleware(t)
+	cfg.Host = strings.Replace(cfg.Host, "127.0.0.1", "localhost", 1)
+	mine := addrs(t, "192.0.2.10")
+	s := New(Options{
+		Log: quietLogger(), Target: anyTarget,
+		Dial: func(ctx context.Context, uri string, opts *truenas.Options) (Conn, error) {
+			return dialCheckedName(ctx, uri, opts, mine)
+		},
+	})
+	if _, err := s.OpenSession(context.Background(), cfg); !errors.Is(err, ErrNotThisNAS) {
+		t.Fatalf("different peer: got %v", err)
+	}
+	fake.mu.Lock()
+	sent := len(fake.seenKeys)
+	fake.mu.Unlock()
+	if sent != 0 {
+		t.Fatal("sent a key before checking the connected address")
+	}
+	mine = addrs(t, "127.0.0.1")
+	conn, err := s.OpenSession(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("expected peer: %v", err)
+	}
+	conn.Close()
 }

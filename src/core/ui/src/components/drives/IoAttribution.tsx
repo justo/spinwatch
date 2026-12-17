@@ -5,7 +5,7 @@ import { Link } from 'react-router';
 import { api } from '../../api';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { fmtDateTime, fmtDay, fmtDur } from '../timeline/lib/format';
-import { type DriveRange, rangeLabel, rangeQuery } from './range';
+import { type DriveRange, type PowerWindow, rangeLabel, rangeQuery } from './range';
 import { RequestError } from '../ui/RequestError';
 import { useRequest } from '../../hooks/useRequest';
 
@@ -18,16 +18,26 @@ export function shade(active: number, span: number): number {
 	return share <= 0 ? 0 : share < 0.01 ? 1 : share < 0.05 ? 2 : share < 0.25 ? 3 : 4;
 }
 
-export function IoAttribution({ diskId, range, nowSec }: { diskId: number; range: DriveRange; nowSec: number }) {
+export function IoAttribution({
+	diskId,
+	range,
+	nowSec,
+	window,
+}: {
+	diskId: number;
+	range: DriveRange;
+	nowSec: number;
+	window?: PowerWindow;
+}) {
 	const { hour12 } = useTimeFormat();
 	const correction = useStore(s => (s.latestWakeEvent?.attribution_updated ? s.latestWakeEvent.id : null));
 	const read = useCallback(
 		async (signal: AbortSignal) => {
-			const result = await api.getDriveIo(diskId, { ...rangeQuery(range, nowSec), bin: BIN[range] }, signal);
+			const result = await api.getDriveIo(diskId, { ...rangeQuery(range, nowSec, window), bin: BIN[range] }, signal);
 			if (!Array.isArray(result?.processes)) throw new Error('Unexpected IO attribution response.');
 			return result;
 		},
-		[diskId, range, nowSec],
+		[diskId, range, nowSec, window],
 	);
 	const {
 		data: io,
@@ -35,19 +45,21 @@ export function IoAttribution({ diskId, range, nowSec }: { diskId: number; range
 		retry,
 		pending,
 	} = useRequest(read, {
-		key: [diskId, range, correction].join(':'),
+		key: [diskId, range, window?.from, window?.to, correction].join(':'),
 		revision: nowSec,
 	});
 
+	const weekly = io?.edges.some((edge, i) => i > 0 && edge - io.edges[i - 1]! > 3 * 86_400);
+	const cell = weekly ? 'week' : CELL[range];
 	const cellLabel = (i: number) =>
 		io ? (range === 'day' ? fmtDateTime(io.edges[i]! * 1000, hour12) : fmtDay(io.edges[i]! * 1000)) : '';
 
 	return (
 		<div className="sw-dd__section">
 			<div className="sw-dd__section-head">
-				<span className="eyebrow">Pool activity · {rangeLabel(range, io?.from ?? null)}</span>
+				<span className="eyebrow">Pool activity · {window?.label ?? rangeLabel(range, io?.from ?? null)}</span>
 				<span className="sw-fg-3">
-					Activity by {CELL[range]}, as each capture recorded it. Wake counts are for this drive.
+					Activity by {cell}, as each capture recorded it. Wake counts are for this drive.
 				</span>
 			</div>
 			{error && (

@@ -16,6 +16,7 @@ var (
 	ErrAuth          = errors.New("platform credential rejected")
 	ErrNotAllowed    = errors.New("method is not on the read-only allowlist")
 	ErrUnsupported   = errors.New("method not available on this TrueNAS release")
+	ErrNotThisNAS    = errors.New("not this NAS")
 )
 
 // The client sets Errno from this set on connection-level failures. It exports

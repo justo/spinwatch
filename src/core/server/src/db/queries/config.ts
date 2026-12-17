@@ -2,11 +2,17 @@ import type { Database } from 'bun:sqlite';
 
 // Keys only the poll loop writes, refused on PATCH /api/config: the managed
 // remedy path (#430) gates on the TrueNAS release, so a client must not set it.
-export const PROBE_OWNED_CONFIG_KEYS = new Set(['truenas_version', 'remedy_host_id', 'remedy_host_revision']);
+export const PROBE_OWNED_CONFIG_KEYS = new Set([
+	'truenas_version',
+	'remedy_host_id',
+	'remedy_host_admin',
+	'remedy_host_revision',
+]);
 
 // Hide the bound NAS identity (#489). The System status endpoint serves sensor errors.
 export const UNSERVED_CONFIG_KEYS = new Set([
 	'remedy_host_id',
+	'remedy_host_admin',
 	'remedy_host_revision',
 	'probe_sensor_failures',
 	'capture_status',

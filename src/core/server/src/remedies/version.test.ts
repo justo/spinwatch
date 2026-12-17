@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { releaseOf, remedyWriteRole } from '@spinwatch/shared';
+import { releaseOf } from '@spinwatch/shared';
 import { firstTarget, verifiedOn, versionGate } from './version';
 
 describe('releaseOf', () => {
@@ -65,13 +65,5 @@ describe('verifiedOn', () => {
 	test('only the named trains are verified', () => {
 		for (const v of ['25.10.7', '27.0.0', 'TS-27.0.1']) expect(verifiedOn(two, v)).toBe(true);
 		for (const v of ['27.1.0', '28.0.0', '25.04.2', null]) expect(verifiedOn(two, v)).toBe(false);
-	});
-});
-
-describe('remedyWriteRole', () => {
-	test('27 and later grant SYSTEM_CRON_WRITE only through Full Admin', () => {
-		for (const v of ['27.0.0', 'TS-27.0.1', '28.0.0']) expect(remedyWriteRole(v)).toBe('Full Admin');
-		for (const v of ['25.10.7', '25.04.2.6', '26.0.0-BETA.3', null, 'garbage'])
-			expect(remedyWriteRole(v)).toBe('SYSTEM_CRON_WRITE');
 	});
 });

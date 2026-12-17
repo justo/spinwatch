@@ -15,7 +15,7 @@ const WIDTHS = [
 
 const ROUTES = [
 	'/',
-	'/drives',
+	'/power',
 	'/timeline',
 	'/events',
 	'/processes',
@@ -232,7 +232,7 @@ for (const vp of WIDTHS) {
 					.evaluateAll(cells => cells.map(cell => cell.scrollWidth - cell.clientWidth));
 				expect(cellOverflow, 'Wake causes should fit within their columns').toEqual([0, 0, 0, 0]);
 			}
-			if (route === '/drives') {
+			if (route === '/power') {
 				const controls = page.locator('#sw-subbar .sw-dd__controls');
 				await expect(controls.getByRole('switch')).toBeVisible();
 				await page.evaluate(() => document.fonts.ready);
