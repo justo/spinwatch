@@ -106,6 +106,18 @@ test('processLanes gives the busiest names a lane and folds the rest', () => {
 	expect(lanes[2]!.bars).toHaveLength(3);
 });
 
+test('process lanes keep in-window point events and drop activity outside the half-open window', () => {
+	const items = [
+		{ name: 'before', from: 60, to: 100 },
+		{ name: 'at start', from: 100, to: 100 },
+		{ name: 'at end', from: 200, to: 200 },
+		{ name: 'after', from: 200, to: 300 },
+	];
+	expect(processLanes(items, { from: 100, to: 200 })).toEqual([
+		{ name: 'at start', bars: [{ from: 100, to: 100 }], seconds: 0 },
+	]);
+});
+
 describe('levels with no figure', () => {
 	const max = 10;
 	test('an unknown level with a guess is drawn at it, and the scale makes room', () => {

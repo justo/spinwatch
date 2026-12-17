@@ -235,9 +235,9 @@ export const api = {
 		});
 		return request<TimelineStatesResponse>(`/api/timeline/states?${q}`, { signal });
 	},
-	getMemberships: (params?: { from?: number; to?: number }) => {
+	getMemberships: (params?: { from?: number; to?: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
-		return request<Membership[]>(`/api/memberships${q ? '?' + q : ''}`);
+		return request<Membership[]>(`/api/memberships${q ? '?' + q : ''}`, { signal });
 	},
 	getEvents: (params?: EventsParams, signal?: AbortSignal) => request<WakeEvent[]>(eventsPath(params), { signal }),
 	// `nextCursor` is the server's `X-Next-Cursor`: null means this was the last page.

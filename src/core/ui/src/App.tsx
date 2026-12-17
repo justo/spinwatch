@@ -15,7 +15,7 @@ import Login from './pages/Login';
 import { CreateAdmin, ConnectPlatform } from './pages/Setup';
 import Dashboard from './pages/Dashboard';
 import Events from './pages/Events';
-import Drives from './pages/Drives';
+import Drives, { LegacyPowerRedirect } from './pages/Drives';
 import Timeline from './pages/Timeline';
 import Settings from './pages/Settings';
 import System from './pages/System';
@@ -45,7 +45,7 @@ import { useRequest } from './hooks/useRequest';
 import { RequestError } from './components/ui/RequestError';
 
 // Only these pages draw data the live stream updates; elsewhere the notice is noise.
-const LIVE_ROUTES = ['/', '/drives', '/timeline', '/events'];
+const LIVE_ROUTES = ['/', '/power', '/timeline', '/events'];
 
 export function LiveInterruptedBanner() {
 	const { pathname } = useLocation();
@@ -192,8 +192,9 @@ function AuthenticatedApp({ platform, platformError }: { platform: PlatformStatu
 										path="/"
 										element={incompatible && compat ? <ProbeDiagnostics compat={compat} /> : <Dashboard />}
 									/>
-									<Route path="/drives" element={<Drives />} />
-									<Route path="/drives/:id" element={<Drives />} />
+									<Route path="/power" element={<Drives />} />
+									<Route path="/power/drives/:id" element={<Drives />} />
+									<Route path="/drives/:id?" element={<LegacyPowerRedirect />} />
 									<Route path="/timeline" element={<Timeline />} />
 									<Route path="/inspection" element={<Inspection />} />
 									<Route path="/changes" element={<SystemChanges />} />

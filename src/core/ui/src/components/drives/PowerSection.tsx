@@ -55,11 +55,19 @@ function stateLabel(r: PowerStateRow): string {
 	return r.reading;
 }
 
-export function PowerSection({ power, range }: { power: DrivePower; range: DriveRange }) {
+export function PowerSection({
+	power,
+	range,
+	windowLabel,
+}: {
+	power: DrivePower;
+	range: DriveRange;
+	windowLabel?: string;
+}) {
 	const t = power.totals;
 	const segs = segments(power.states);
 	const scale = Math.max(t.no_standby_wh ?? 0, t.used_wh ?? 0, ...segs.map(s => s.wh), 1e-9);
-	const short = rangeShort(range);
+	const short = windowLabel ?? rangeShort(range);
 	const current: RawPowerState | null = pricedState(power.now.reading);
 	const totalWh = t.used_wh;
 	const tail = t.timer_tail;
@@ -71,7 +79,7 @@ export function PowerSection({ power, range }: { power: DrivePower; range: Drive
 	if (t.caveats.includes('no_profile')) {
 		return (
 			<div className="sw-dd__section">
-				<span className="eyebrow">Power · {rangeLabel(range, power.from)}</span>
+				<span className="eyebrow">Power · {windowLabel ?? rangeLabel(range, power.from)}</span>
 				<p className="sw-dd__para">{CAVEAT_TEXT.no_profile} Time in each state is still recorded above.</p>
 			</div>
 		);
@@ -80,7 +88,7 @@ export function PowerSection({ power, range }: { power: DrivePower; range: Drive
 	return (
 		<div className="sw-dd__section">
 			<div className="sw-dd__section-head">
-				<span className="eyebrow">Power · {rangeLabel(range, power.from)}</span>
+				<span className="eyebrow">Power · {windowLabel ?? rangeLabel(range, power.from)}</span>
 				<span className="sw-fg-3">
 					{estimated
 						? 'Includes typical-drive wattage where model data is missing'
