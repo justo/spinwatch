@@ -96,6 +96,7 @@ jobs:
           exit 1
 
       - uses: actions/checkout@v7
+        id: checkout
         with:
           ref: ${{ inputs.ref }}
 
@@ -152,6 +153,8 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/justo/spinwatch/${{ matrix.name }}${{ inputs.package_suffix }}
+          # A versioned release checks out the bump commit created after dispatch.
+          labels: org.opencontainers.image.revision=${{ steps.checkout.outputs.commit }}
           # `sha-<short>` is immutable, one per commit, and is the rollback
           # handle. `X.Y.Z` is immutable too, and appears only on a versioned
           # release. `latest` moves to each stable versioned release and `edge`
