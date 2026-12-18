@@ -28,7 +28,11 @@ const matchesSession = (a: string, s: string) => `
       ${a}.identity_id = ${s}.identity_id
       AND ${a}.pool = ${s}.pool
       AND ${s}.capture_kind = 'ebpf_activity'
-      AND ${a}.last_event_at >= ${s}.started_at
+      AND (${a}.last_event_at >= ${s}.started_at OR (
+        ${a}.source = 'disk_read' AND ${a}.dataset IS NULL
+        AND ${a}.first_event_at = ${a}.last_event_at
+        AND ${s}.started_at = ${a}.last_event_at + 1 AND ${s}.read_count > 0
+      ))
       AND ${a}.first_event_at <= ${s}.ended_at
       AND ((${a}.source = 'disk_read' AND ${a}.dataset IS NULL)
         OR ${a}.dataset IS ${s}.dataset OR EXISTS (
@@ -41,13 +45,19 @@ const matchesSession = (a: string, s: string) => `
         AND NOT EXISTS (SELECT 1 FROM io_session_datasets d WHERE d.session_id = ${s}.id)
       ))`;
 
-// Leave an ambiguous wake standalone so it cannot colour two runs.
+// A pool miss and the first logical read can fall on opposite sides of a
+// second boundary. Prefer overlap, then a unique next-second read session.
+// A write can itself need a block read. Only the next-second fallback
+// requires a logical read. Keep the original call counts in both cases.
+// UNVALIDATED(#649): adjacent calls from one identity could be separate
+// operations. A controlled read can check whether they belong together.
 export const sessionCarries = (a: string, s: string) => `
       ${a}.is_primary = 1
       AND ${a}.source IN ('disk_read', 'txg_candidate', 'txg_writer')
       AND ${matchesSession(a, s)}
       AND NOT EXISTS (
         SELECT 1 FROM io_sessions other WHERE other.id <> ${s}.id AND ${matchesSession(a, 'other')}
+        AND (other.started_at <= ${a}.last_event_at OR ${s}.started_at > ${a}.last_event_at)
       )`;
 
 // The maintenance twin; see MAINTENANCE_WOKE_SQL.

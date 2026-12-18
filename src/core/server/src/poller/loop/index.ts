@@ -117,7 +117,13 @@ const MISSED_POLL_SLACK_MS = 60_000;
 // so the group can attribute once (attribution is pool-scoped) and record the
 // drive as a member of that pool's wake.
 type WakeMember = { device: string; pool: string | null; diskId: number; check?: PowerCheck; missedPowerPoll?: true };
-type StandbyCheck = { at?: number; diskId: number; pool: string | undefined; missedOnce?: true };
+type StandbyCheck = {
+	at?: number;
+	diskId: number;
+	pool: string | undefined;
+	missedOnce?: true;
+	awaitingSerialAt?: number;
+};
 type PowerObservation = {
 	raw: string;
 	tier: ReturnType<typeof resolveTier>;
@@ -676,16 +682,13 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					log.warn('insertState failed', { device: drive.device, err: errString(e) });
 				}
 			}
-			return null;
-		}
-
-		const diskId = recordTransition(transition, drive, checkedAt);
-		if (diskId === null) return null;
+			if (standby?.awaitingSerialAt === undefined) return null;
+		} else if (recordTransition(transition, drive, checkedAt) === null) return null;
 
 		// A single failed read leaves no wake timestamp (#204). Only dated checks
 		// on both sides of that gap can confirm the wake, at the first awake check.
 		if (!standby || (tier !== 'spinning' && tier !== 'low_power')) return null;
-		if (standby.missedOnce && (!drive.serial || checkedAt === undefined)) return null;
+		if (standby.missedOnce && checkedAt === undefined) return null;
 		if (standby.at !== undefined && checkedAt !== undefined && checkedAt <= standby.at) return null;
 		if (
 			standby.missedOnce &&
@@ -695,11 +698,21 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		) {
 			return null;
 		}
+		// After a probe restart, the first active check starts an asynchronous
+		// identity read. Allow exactly the next dated awake check to verify the
+		// same registered disk. The wake still belongs to the first check.
+		// UNVALIDATED(#649): a slower identity refresh can still omit a member.
+		if (standby.awaitingSerialAt !== undefined) {
+			if (!drive.serial || checkedAt === undefined || checkedAt <= standby.awaitingSerialAt) return null;
+		} else if (standby.missedOnce && !drive.serial) {
+			standbyChecks.set(drive.device, { ...standby, awaitingSerialAt: checkedAt });
+			return null;
+		}
 		return {
-			device: transition.device,
+			device: drive.device,
 			pool: drive.pool ?? null,
-			diskId,
-			check: { standby: standby.at, awake: checkedAt },
+			diskId: registeredDiskId,
+			check: { standby: standby.at, awake: standby.awaitingSerialAt ?? checkedAt },
 			missedPowerPoll: standby.missedOnce,
 		};
 	};

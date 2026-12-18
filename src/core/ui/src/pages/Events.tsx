@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import type { WakeEvent, WakeAttribution, WakeTie, AttributionSource, ScheduledMatchDTO } from '../api';
-import { containerIdentityLabel, isActorSource, isTxgWriterSource } from '@spinwatch/shared';
+import { scheduledLabel, containerIdentityLabel, isActorSource, isTxgWriterSource } from '@spinwatch/shared';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { Link } from 'react-router';
 import { useStore } from '../store';
@@ -121,11 +121,15 @@ function ScheduledLine({ m }: { m: ScheduledMatchDTO | null | undefined }) {
 	return (
 		<div
 			data-testid="scheduled-line"
-			title="Started when this TrueNAS task was scheduled to run"
+			title={
+				m.running
+					? 'TrueNAS recorded this job running at the time of the activity'
+					: 'Started when this TrueNAS task was scheduled to run'
+			}
 			style={{ color: 'var(--tier-scheduled)', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}
 		>
 			<ClockIcon size={10} />
-			<span>{m.name}</span>
+			<span>{scheduledLabel(m)}</span>
 			<span style={{ color: 'var(--color-muted)' }}>· {m.schedule}</span>
 		</div>
 	);

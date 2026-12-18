@@ -15,6 +15,7 @@ import {
 	isCauseBar,
 	isMaintenanceBar,
 	isProcessBar,
+	scheduledLabel,
 	maintenanceLabel,
 	type TimelineBar,
 	type TimelineProcessEvent,
@@ -271,7 +272,7 @@ export function ProcessActivityTrack({
 						data-tier={scheduled ? 'scheduled' : maint ? 'maintenance' : bar.woke ? 'wake' : 'process'}
 						data-open={bar.open ? '' : undefined}
 						aria-label={
-							(scheduled && !cluster ? `Scheduled: ${scheduled.name} (${scheduled.schedule}) · ` : '') +
+							(scheduled && !cluster ? `Scheduled: ${scheduledLabel(scheduled)} (${scheduled.schedule}) · ` : '') +
 							(cluster ? clusterNoun(bar) : barName(first)) +
 							(bar.woke ? ' · woke disk' : '')
 						}
@@ -548,7 +549,7 @@ function ProcessTip({
 					</div>
 					{scheduled && (
 						<div data-testid="scheduled-task" style={{ color: 'var(--fg-2)' }}>
-							<span style={{ color: 'var(--fg-1)' }}>{scheduled.name}</span>
+							<span style={{ color: 'var(--fg-1)' }}>{scheduledLabel(scheduled)}</span>
 							<span style={{ color: 'var(--fg-3)' }}> · {scheduled.schedule}</span>
 						</div>
 					)}

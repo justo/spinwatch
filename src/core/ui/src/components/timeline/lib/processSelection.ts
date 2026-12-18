@@ -92,6 +92,7 @@ export function identityFromDatum(datum: unknown): number | null {
 
 // Counts are on the bar. The panel can request power history for one real session.
 export interface SessionSpan {
+	scheduled?: ScheduledMatch;
 	sessionId?: number;
 	/** Actual session bars in a cluster. Standalone wake bars use wakeEventIds. */
 	clusterSessionIds?: number[];
@@ -150,6 +151,7 @@ export function sessionFromDatum(datum: unknown): SessionSpan | null {
 		dataset: datasets.size === 1 ? sessions[0].dataset : null,
 		wakeEvidence: wakeEvidence(sessions),
 		wakeEventIds: wakeEventIds(sessions),
+		scheduled: sessions.length === 1 ? (sessions[0].scheduled ?? undefined) : undefined,
 	};
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ScheduledMatch } from '@spinwatch/shared';
+import { scheduledLabel, type ScheduledMatch } from '@spinwatch/shared';
 import { api, type CauseDetail, type CauseEvent, type CauseSource, type KbGuidance } from '../../api';
 import { fmtDatetime } from '../../hooks/useTimeFormat';
 import { ClockIcon } from '../ui/ClockIcon';
@@ -53,10 +53,14 @@ export function CauseGuidance({
 				<div
 					className="sw-detail-scheduled"
 					data-testid="cause-scheduled"
-					title="Started when this TrueNAS task was scheduled to run"
+					title={
+						scheduled.running
+							? 'TrueNAS recorded this job running at the time of the activity'
+							: 'Started when this TrueNAS task was scheduled to run'
+					}
 				>
 					<ClockIcon size={11} />
-					<span className="sw-detail-scheduled-name">{scheduled.name}</span>
+					<span className="sw-detail-scheduled-name">{scheduledLabel(scheduled)}</span>
 					<span className="sw-detail-scheduled-when">{scheduled.schedule}</span>
 				</div>
 			)}

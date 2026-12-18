@@ -310,6 +310,7 @@ function lastSleep(db: Database, diskId: number): number | null {
 }
 
 type PrimaryRow = {
+	identity_id: number | null;
 	pool: string;
 	dataset: string | null;
 	process_name: string;
@@ -324,7 +325,7 @@ function poolData(ctx: Ctx, pool: string): PoolData {
 	const from = ctx.now - WAKE_WINDOW;
 	const primaries = ctx.db
 		.prepare(`
-      SELECT we.pool AS pool, wa.dataset, wa.process_name, wa.raw_process_name,
+      SELECT we.pool AS pool, wa.identity_id, wa.dataset, wa.process_name, wa.raw_process_name,
              wa.container_name, wa.source, wa.first_event_at, ai.known_cause
         FROM wake_events we
         JOIN wake_attributions wa ON wa.wake_event_id = we.id AND wa.is_primary = 1

@@ -71,6 +71,7 @@ export type ScheduledMatchDTO = {
 	name: string;
 	schedule: string;
 	fired_at: number;
+	running?: true;
 };
 
 // Wake event with the primary attribution inlined (highest-confidence waker).

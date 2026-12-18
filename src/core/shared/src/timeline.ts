@@ -17,6 +17,12 @@ export interface ScheduledMatch {
 	name: string;
 	schedule: string; // human phrase, e.g. "Sundays 00:00"
 	firedAt: number; // epoch ms
+	/** Middleware recorded the task running at the time of the activity. */
+	running?: true;
+}
+
+export function scheduledLabel(task: Pick<ScheduledMatch, 'kind' | 'name' | 'running'>): string {
+	return task.running && task.kind === 'replication' ? `During TrueNAS Replication · ${task.name}` : task.name;
 }
 
 // A continuous IO-attribution session (#84) as a process-track bar. Pool-grained.

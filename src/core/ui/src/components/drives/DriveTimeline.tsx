@@ -1,6 +1,6 @@
 import { type ReactNode, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { isTxgWriterSource, type DrivePower, type PowerBin } from '@spinwatch/shared';
+import { scheduledLabel, isTxgWriterSource, type DrivePower, type PowerBin } from '@spinwatch/shared';
 import type { WakeEvent } from '../../api';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { fmtClock, fmtDay, fmtDur } from '../timeline/lib/format';
@@ -25,6 +25,11 @@ import { type DriveRange, fmtPct, rangeLabel } from './range';
 import { InfoPopover } from '../ui/InfoPopover';
 
 function wakeLabel(w: WakeEvent) {
+	const observed = wakeEvidenceLabel(w);
+	return w.scheduled?.running ? `${observed} · ${scheduledLabel(w.scheduled)}` : observed;
+}
+
+function wakeEvidenceLabel(w: WakeEvent) {
 	const cause = w.possible_cause;
 	if (cause && !cause.schedule_only) return cause.name;
 	const name = w.waker_process ?? (w.attribution_status === 'unavailable' ? 'Capture unavailable' : 'Unknown cause');

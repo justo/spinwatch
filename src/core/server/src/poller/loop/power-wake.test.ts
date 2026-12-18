@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { openMemoryDb } from '../../db';
+import { openMemoryDb, registerDisk } from '../../db';
 import { upsertConfig } from '../../db/queries/config';
 import { listWakeEvents } from '../../db/queries/events';
 import { setPoolMonitored } from '../../db/queries/poolMonitoring';
@@ -20,8 +20,10 @@ async function replay(
 	frames: Frame[],
 	verify: (db: ReturnType<typeof openMemoryDb>, wakeEvents: unknown[], updates: unknown[]) => void,
 	rows: IoCaptureRow[] = [],
+	knownDrives: Drive[] = [],
 ) {
 	const db = openMemoryDb();
+	for (const { device, pool, serial } of knownDrives) registerDisk(db, { device, pool, serial }, base / 1000 - 1);
 	upsertConfig(db, { attribution_window_seconds: '90', poll_interval_seconds: '30' });
 	const stream = new EventStream();
 	const wakeEvents: unknown[] = [];
@@ -240,6 +242,69 @@ const nextAwake = drive('a', 'ACTIVE', base + 60_200);
 const lateAwake = drive('a', 'ACTIVE', base + 120_201);
 const unreadable = drive('a', 'UNREADABLE');
 const awake = drive('a', 'ACTIVE', base + 90_200);
+
+const cold = (d: Drive) => ({ ...d, serial: '' });
+const coldRecovery = [[cold(asleep)], [cold(unreadable)], [cold(nextAwake)]];
+
+test('a cold identity cache delays confirmation without moving the wake or duplicating transitions', async () => {
+	await replay(
+		[...coldRecovery, [awake]],
+		(db, events) => {
+			expect(listWakeEvents(db, {})).toMatchObject([{ woken_at: base / 1000 + 60, disks: [{ disk_id: 1 }] }]);
+			expect(events).toHaveLength(1);
+			expect(db.query("SELECT checked_at FROM disk_states WHERE raw_state = 'ACTIVE'").all()).toEqual([
+				{ checked_at: nextAwake.checked_at },
+			]);
+		},
+		[],
+		[asleep],
+	);
+});
+
+test('a late serial after a restart restores the missing member to the original wake', async () => {
+	const peer = drive('b', 'STANDBY', base);
+	const up = (seconds: number) => drive('b', 'ACTIVE', base + seconds * 1000);
+	await replay(
+		[
+			[cold(asleep), cold(peer)],
+			[cold(unreadable), cold(up(30))],
+			[cold(nextAwake), up(60)],
+			[awake, up(90)],
+		],
+		(db, events, updates) => {
+			expect(listWakeEvents(db, {})).toMatchObject([
+				{ woken_at: base / 1000 + 30, disks: [{ disk_id: 1 }, { disk_id: 2 }] },
+			]);
+			expect(events).toHaveLength(1);
+			expect(updates).toMatchObject([{ joined_disk_ids: [1] }]);
+		},
+		[],
+		[asleep, peer],
+	);
+});
+
+for (const [label, after] of [
+	['changed serial', [[{ ...awake, serial: 'OTHER' }]]],
+	['changed pool', [[{ ...awake, pool: 'elsewhere' }]]],
+	['no check time', [[{ ...awake, checked_at: undefined }]]],
+	['repeated check', [[nextAwake]]],
+	['second missing serial', [[cold(awake)], [drive('a', 'ACTIVE', base + 110_000)]]],
+	['lost poll', ['info failure', [awake]]],
+	['second unreadable check', [[unreadable], [awake]]],
+	['expired check', [[lateAwake]]],
+] as [string, Frame[]][]) {
+	test('pending identity is discarded after ' + label, async () => {
+		await replay(
+			[...coldRecovery, ...after],
+			(db, events) => {
+				expect(listWakeEvents(db, {})).toHaveLength(0);
+				expect(events).toHaveLength(0);
+			},
+			[],
+			[asleep],
+		);
+	});
+}
 
 const noWake: { name: string; frames: Frame[] }[] = [
 	{ name: 'undated standby', frames: [[drive('a', 'STANDBY')], [unreadable], [awake]] },

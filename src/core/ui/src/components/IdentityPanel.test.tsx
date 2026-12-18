@@ -226,6 +226,25 @@ describe('IdentityPanel', () => {
 		await waitFor(() => expect(screen.queryByTestId('identity-comm')).not.toBeInTheDocument());
 	});
 
+	test('the selected reader keeps the recorded replication run', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		openBar(
+			span({
+				wokeDisk: true,
+				scheduled: {
+					kind: 'replication',
+					taskId: 1,
+					name: 'Nightly copy',
+					schedule: 'Daily 05:00',
+					firedAt: 0,
+					running: true,
+				},
+			}),
+		);
+		expect(await screen.findByTestId('cause-scheduled')).toHaveTextContent('During TrueNAS Replication · Nightly copy');
+	});
+
 	test('a still-running event says so instead of inventing an end', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();

@@ -139,6 +139,70 @@ describe('queryActivity', () => {
 		]);
 	});
 
+	test('a pool miss just before the first logical read draws once without adding a call', () => {
+		const db = openMemoryDb();
+		const { wakeEventId } = wake(db, 1200, readMiss);
+		flushIoSessions(db, [session({ started_at: 1196, ended_at: 1240, read_count: 8, write_count: 2 })]);
+		expect(queryActivity(db, window)).toMatchObject([
+			{
+				type: 'session',
+				started_at: 1196,
+				woke_disk: 1,
+				wake_event_ids: [wakeEventId],
+				read_count: 8,
+				write_count: 2,
+				wake_evidence: [{ source: 'disk_read', miss_count: 1 }],
+			},
+		]);
+		expect(queryActivity(db, { ...window, to: 1195 })).toMatchObject([{ type: 'wake', wake_event_ids: [wakeEventId] }]);
+	});
+
+	test('an overlapping read wins over a next-second read', () => {
+		const db = openMemoryDb();
+		wake(db, 1200, readMiss);
+		flushIoSessions(db, [session({ started_at: 1194, ended_at: 1195 }), session({ started_at: 1196, ended_at: 1200 })]);
+		expect(queryActivity(db, window)).toMatchObject([
+			{ type: 'session', woke_disk: 1 },
+			{ type: 'session', woke_disk: 0 },
+		]);
+	});
+
+	test('an overlapping write can require a block read without any logical read calls', () => {
+		const db = openMemoryDb();
+		wake(db, 1200, readMiss);
+		flushIoSessions(db, [
+			session({ started_at: 1195, ended_at: 1195, read_count: 0, write_count: 2 }),
+			session({ started_at: 1196, ended_at: 1197 }),
+		]);
+		expect(queryActivity(db, window)).toMatchObject([
+			{ type: 'session', woke_disk: 1, read_count: 0, write_count: 2, wake_evidence: [{ miss_count: 1 }] },
+			{ type: 'session', woke_disk: 0 },
+		]);
+	});
+
+	test('ambiguous, write-only, distant and unrelated runs cannot take a preceding pool miss', () => {
+		for (const runs of [
+			[
+				session({ started_at: 1196, ended_at: 1200 }),
+				session({ started_at: 1196, ended_at: 1201, dataset: 'tank/other' }),
+			],
+			[session({ started_at: 1196, ended_at: 1197, read_count: 0, write_count: 2 })],
+			[session({ started_at: 1197, ended_at: 1200 }), session({ started_at: 1191, ended_at: 1194 })],
+			[
+				session({ started_at: 1196, ended_at: 1200, pool: 'pool2' }),
+				session({ started_at: 1196, ended_at: 1200, identity: { ...IDENTITY, cgroupPath: '/other' } }),
+			],
+		]) {
+			const db = openMemoryDb();
+			wake(db, 1200, readMiss);
+			flushIoSessions(db, runs);
+			const items = queryActivity(db, { from: 1000, to: 2000 });
+			expect(items.filter(item => item.type === 'wake')).toHaveLength(1);
+			expect(items.some(item => item.type === 'session' && item.woke_disk)).toBe(false);
+			db.close();
+		}
+	});
+
 	test('counts repeated read misses even with identical detail and a write wake on the same session', () => {
 		const db = openMemoryDb();
 		wake(db, 1200, readMiss);

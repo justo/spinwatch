@@ -204,6 +204,7 @@ function Body({ detail, hour12, session }: { detail: IdentityDetail; hour12: boo
 				/>
 			)}
 
+			{session?.scheduled && <CauseGuidance scheduled={session.scheduled} guidance={null} />}
 			<Recognition detail={detail} hideUnrecognised />
 
 			<Section title="FACTS">

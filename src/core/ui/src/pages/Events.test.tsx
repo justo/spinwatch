@@ -392,6 +392,29 @@ describe('Events', () => {
 		expect(screen.getAllByTestId(/^relation-/)).toHaveLength(2);
 	});
 
+	test('a recorded replication run explains timing while preserving the observed flush', async () => {
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
+			pg([
+				event({
+					waker_process: 'ZFS metadata sync',
+					attribution_source: 'txg',
+					identity_id: null,
+					scheduled: {
+						kind: 'replication',
+						task_id: 1,
+						name: 'Nightly copy',
+						schedule: 'Daily 05:00',
+						fired_at: 0,
+						running: true,
+					},
+				}),
+			]),
+		);
+		show();
+		expect(await screen.findByTestId('scheduled-line')).toHaveTextContent('During TrueNAS Replication · Nightly copy');
+		expect(screen.getByText('ZFS metadata sync')).toBeInTheDocument();
+	});
+
 	test('a wake started by a scheduled task names the task (#236)', async () => {
 		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
 			pg([

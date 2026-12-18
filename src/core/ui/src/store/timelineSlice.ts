@@ -89,7 +89,14 @@ function saveFollow(views: Record<string, ViewState>): void {
 
 export function toScheduledMatch(m: ScheduledMatchDTO | null | undefined): ScheduledMatch | null {
 	if (!m) return null;
-	return { kind: m.kind, taskId: m.task_id, name: m.name, schedule: m.schedule, firedAt: m.fired_at * 1000 };
+	return {
+		kind: m.kind,
+		taskId: m.task_id,
+		name: m.name,
+		schedule: m.schedule,
+		firedAt: m.fired_at * 1000,
+		...(m.running && { running: m.running }),
+	};
 }
 
 // A maintenance span as a track bar (#210). Seconds → ms, and `open` is derived
