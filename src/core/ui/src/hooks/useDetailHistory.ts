@@ -49,7 +49,12 @@ export function useDetailHistory(): void {
 			navigate(-entry.depth);
 			return;
 		}
-		const swDetail: Entry = { detail, depth: (entry?.depth ?? 0) + 1 };
-		navigate(location.pathname + location.search, { state: { ...(location.state as object | null), swDetail } });
+		// A correction rewrites this step, so Back never returns to the superseded version.
+		const replace = !!detail?.correction && !!entry;
+		const swDetail: Entry = { detail, depth: replace ? entry.depth : (entry?.depth ?? 0) + 1 };
+		navigate(location.pathname + location.search, {
+			replace,
+			state: { ...(location.state as object | null), swDetail },
+		});
 	}, [location, entry, entryKey, currentKey, detail, navigate, restoreDetail]);
 }

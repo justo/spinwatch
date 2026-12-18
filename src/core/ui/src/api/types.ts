@@ -175,6 +175,7 @@ export type ActivitySession = {
 	// spun the pool up. Derived server-side by joining the session to the wake's
 	// primary attribution; absent on responses from an older web build.
 	woke_disk?: number;
+	wake_event_ids?: number[];
 	wake_evidence?: { source: string; confidence: string; detail: string | null; miss_count?: number }[];
 	// Joined from the session's attribution identity (#78). `process_name` is the
 	// enriched display name; `raw_process` is the comm as captured.
@@ -193,6 +194,7 @@ export type ActivitySession = {
 // A wake's primary cause that no session or span carries (a txg flush, a
 // journal line, file IO with continuous attribution off), from /activity.
 export type WakeActivityDTO = {
+	wake_event_ids?: number[];
 	type: 'wake';
 	id: number;
 	source: string; // an ActorSource or a CauseSource

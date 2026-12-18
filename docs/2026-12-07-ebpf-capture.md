@@ -90,7 +90,7 @@ IDs unique for the collector's lifetime.
 
 | Stream | Hook and aggregation |
 |---|---|
-| File activity | `zpl_iter_read` and `zpl_iter_write`, plus create, mkdir, unlink, rmdir, rename, setattr, link and symlink. Aggregate by process, dataset and `read` or `write`; Go maps each watched `s_dev` to a dataset ID it never reuses. Metadata writes count as `write`. `zpl_page_mkwrite` extends activity where available and verified. |
+| File activity | `zpl_iter_read` and `zpl_iter_write`, plus create, mkdir, unlink, rmdir, rename, setattr, link and symlink. Optional hooks cover `user.*` xattrs, fallocate and FICLONE/FICLONERANGE. Aggregate by process, dataset and `read` or `write`; Go maps each watched `s_dev` to a dataset ID it never reuses. Metadata writes count as `write`. `zpl_page_mkwrite` extends activity where available and verified. |
 | Read misses | `zio_read`, skipping embedded block pointers. Count by process and pool. A miss identifies a ZFS pool and goes to its vdevs. On a pool with an SSD cache or special vdev, that need not be a spinning disk. |
 | TXG syncs | `spa_sync` records the start by pool and TXG ID. |
 | TXG writers | A per-thread stash entry opened at every watched ZPL entry that has a return probe (reads included: atime) carries the dataset ID. `dmu_tx_commit` fills exact commit counts across a 64-ID window starting at the first observed TXG. The paired return deletes the entry and credits only the recorded TXGs of a successful call. Aggregate by process, dataset and TXG. Go resolves the pool, marks rows verified per pool, and disables this optional stream if a pool's IDs diverge from nearby `spa_sync` TXGs. |
@@ -162,9 +162,10 @@ Check known-size and short reads and writes plus the overhead gate for bytes.
 For each waking drive, retain its last reliable standby `checked_at` and first
 awake `checked_at`. Bracket the pool's wake with the earliest of each across
 the waking members. Refresh the standby observation even when state stays the
-same. Keep one dated standby through one unreadable check if the same disk
-in the same pool next answers awake. Use that awake time and keep the raw
-failed check. A late member can join its sibling's wake.
+same. Keep a dated standby through one unreadable check or failed
+`/info` or `/drives` request if the same disk in the same pool next answers
+awake within two poll intervals plus 60s. Use the dated awake check and
+preserve the gap. A late member can join its sibling's wake.
 
 - **Read.** The earliest eligible miss `first_ms`. Store `disk_read` in
   `wake_attributions.source` and name the captured actor. Cached ZPL reads
@@ -176,7 +177,8 @@ failed check. A late member can join its sibling's wake.
 - **Write.** The earliest `spa_sync` start with kstat `nwritten > 0` for the
   same pool and TXG ID. Name the first verified application writer, using
   logical write times for the same process instance and dataset when available.
-  A coverage gap or the presence of zvols stays in the flush evidence.
+  A gap, missing writer hook or zvol makes the writer set incomplete.
+  Keep the observed writer and explain the limit in the flush evidence.
   If no application writer is verified for a data flush, use logical writes to
   that pool's datasets between TXG birth and sync start, looking back up to 10s.
   With incomplete writer capture and no writer, also check for the same process

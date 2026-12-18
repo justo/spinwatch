@@ -1,10 +1,18 @@
-import { describe, test, expect } from 'bun:test';
-import { openMemoryDb, registerDisk, insertWake, flushIoSessions, type IoSession } from '../index';
-import { upsertIdentity, type IdentityFields } from '../identities';
+import { describe, expect, test } from 'bun:test';
+import { type IdentityFields, upsertIdentity } from '../identities';
 import {
-	getIdentityDetail,
-	getIdentityAudit,
+	finishWakeAttribution,
+	flushIoSessions,
+	type IoSession,
+	insertWake,
+	openMemoryDb,
+	registerDisk,
+	type WakeAttribution,
+} from '../index';
+import {
 	getIdentityActivity,
+	getIdentityAudit,
+	getIdentityDetail,
 	getProcessGroupDetail,
 	getProcessGroupEvents,
 	listIdentities,
@@ -123,6 +131,7 @@ describe('getIdentityActivity', () => {
 					confidence: 'high',
 					pool: 'tank',
 					identity: f,
+					is_primary: true,
 				},
 				{
 					source: 'disk_read',
@@ -158,6 +167,7 @@ describe('getIdentityActivity', () => {
 					write_count: 1,
 					first_event_at: NOW - 60,
 					last_event_at: NOW - 40,
+					is_primary: true,
 					confidence: 'high',
 					pool: 'tank',
 					identity: f,
@@ -317,6 +327,7 @@ describe('listIdentities', () => {
 					confidence: 'high',
 					pool: 'tank',
 					identity: f,
+					is_primary: true,
 				},
 			],
 		});
@@ -356,7 +367,9 @@ describe('process groups (#573)', () => {
 			});
 		const a = smb('10.0.0.5', 1000);
 		const b = smb('10.0.0.6', 1001);
-		const attr = (identity: IdentityFields) => ({
+		const attr = (identity: IdentityFields, primary: boolean) => ({
+			is_primary: primary,
+			relation: primary ? null : ('tie' as const),
 			process_name: 'smbd',
 			read_count: 1,
 			write_count: 0,
@@ -367,8 +380,13 @@ describe('process groups (#573)', () => {
 			source: 'disk_read' as const,
 			identity,
 		});
-		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 100, attributions: [attr(a), attr(b)] });
-		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 50, attributions: [attr(a)] });
+		insertWake(db, {
+			device: '/dev/sda',
+			pool: 'tank',
+			woken_at: NOW - 100,
+			attributions: [attr(a, true), attr(b, false)],
+		});
+		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 50, attributions: [attr(a, true)] });
 		const ia = upsertIdentity(db, a, NOW);
 		const ib = upsertIdentity(db, b, NOW);
 		attachSession(db, ia, { read_count: 2, write_count: 1, dataset: 'tank/a' });
@@ -377,7 +395,7 @@ describe('process groups (#573)', () => {
 		return { db, ia, ib };
 	}
 
-	test('the list has one row per name, and a wake both members caused counts once', () => {
+	test('the list has one row per name, and a wake with two readers counts once', () => {
 		const { db } = twoClients();
 		const smbd = listProcessGroups(db).find(g => g.name === 'smbd')!;
 		expect(smbd).toMatchObject({ members: 2, wakes: 2, sessions: 2, reads: 7, writes: 1, pools: ['tank'] });
@@ -405,6 +423,130 @@ describe('process groups (#573)', () => {
 		const { db, ia } = twoClients();
 		expect(getIdentityDetail(db, ia)!.groupSize).toBe(2);
 	});
+});
+
+describe('wake counts credit only the primary cause', () => {
+	const writer = (name: string, primary: boolean, at: number, command = `/usr/bin/${name}`): WakeAttribution => ({
+		source: 'txg_writer',
+		process_name: name,
+		read_count: 0,
+		write_count: 1,
+		first_event_at: at,
+		last_event_at: at,
+		confidence: 'high',
+		pool: 'tank',
+		is_primary: primary,
+		relation: primary ? null : 'tie',
+		identity: fields({ rawProcess: name, process: name, commandLine: command, knownCause: null }),
+	});
+	const flush: WakeAttribution = {
+		source: 'txg',
+		process_name: 'ZFS txg sync',
+		read_count: 0,
+		write_count: 0,
+		first_event_at: NOW - 98,
+		last_event_at: NOW - 98,
+		confidence: 'high',
+		pool: 'tank',
+		is_primary: false,
+		relation: 'flush',
+	};
+	const wake = (db: ReturnType<typeof openMemoryDb>, attributions: WakeAttribution[]) => {
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		return insertWake(db, {
+			device: '/dev/sda',
+			pool: 'tank',
+			woken_at: NOW - 90,
+			attributions,
+			attributionStatus: 'confirmed',
+		});
+	};
+	const idOf = (db: ReturnType<typeof openMemoryDb>, a: WakeAttribution) => upsertIdentity(db, a.identity!, NOW);
+
+	test('a co-writer under another name is not credited, but keeps its pool and activity', () => {
+		const db = openMemoryDb();
+		const first = writer('app1', true, NOW - 100);
+		const second = writer('app2', false, NOW - 99);
+		wake(db, [first, second, flush]);
+
+		expect(listProcessGroups(db).map(g => [g.name, g.wakes, g.pools])).toEqual([
+			['app1', 1, ['tank']],
+			['app2', 0, ['tank']],
+		]);
+		expect(listIdentities(db).map(r => [r.process, r.wakes, r.pools])).toEqual([
+			['app1', 1, ['tank']],
+			['app2', 0, ['tank']],
+		]);
+		const tied = { wakes: 0, pools: ['tank'], firstActivityAt: NOW - 99, lastActivityAt: NOW - 99 };
+		expect(getIdentityDetail(db, idOf(db, second))!.activity).toMatchObject(tied);
+		expect(getProcessGroupDetail(db, 'app2')!.activity).toMatchObject(tied);
+		expect(getIdentityDetail(db, idOf(db, first))!.activity.wakes).toBe(1);
+		expect(getProcessGroupDetail(db, 'app1')!.activity.wakes).toBe(1);
+	});
+
+	test('two identities under one name share one wake, credited to the primary member', () => {
+		const db = openMemoryDb();
+		const first = writer('app', true, NOW - 100, '/usr/bin/app --one');
+		const second = writer('app', false, NOW - 99, '/usr/bin/python3 /opt/two.py');
+		first.identity!.userId = 1000;
+		second.identity!.userId = 1001;
+		wake(db, [first, second, flush]);
+		const [a, b] = [idOf(db, first), idOf(db, second)];
+		expect(a).not.toBe(b);
+
+		expect(listProcessGroups(db)).toMatchObject([{ name: 'app', members: 2, wakes: 1 }]);
+		const detail = getProcessGroupDetail(db, 'app')!;
+		expect(detail.members.map(m => [m.id, m.wakes])).toEqual([
+			[a, 1],
+			[b, 0],
+		]);
+		expect(detail.activity).toMatchObject({ wakes: 1, firstActivityAt: NOW - 100, lastActivityAt: NOW - 99 });
+		expect(getIdentityDetail(db, a)!.activity.wakes).toBe(1);
+		expect(getIdentityDetail(db, b)!.activity.wakes).toBe(0);
+	});
+
+	for (const [label, firstName, secondName] of [
+		['different names', 'app1', 'app2'],
+		['one name', 'app', 'app'],
+	] as const) {
+		test(`a late correction moves the wake to the new primary (${label})`, () => {
+			const db = openMemoryDb();
+			const early = writer(firstName, false, NOW - 100, '/usr/bin/early');
+			const late = writer(secondName, true, NOW - 99, '/usr/bin/late');
+			early.identity!.userId = 1000;
+			late.identity!.userId = 1001;
+			const { wakeEventId, wokenAt } = wake(db, [late, flush]);
+			const [a, b] = [idOf(db, early), idOf(db, late)];
+			expect(a).not.toBe(b);
+			expect(getIdentityActivity(db, b).wakes).toBe(1);
+
+			const corrected = [
+				{ ...early, is_primary: true, relation: null },
+				{ ...late, is_primary: false, relation: 'tie' as const },
+				flush,
+			];
+			expect(finishWakeAttribution(db, wakeEventId, wokenAt, 'confirmed', corrected, 'confirmed')).toBe(true);
+
+			expect(listIdentities(db).map(r => [r.id, r.wakes])).toEqual([
+				[a, 1],
+				[b, 0],
+			]);
+			expect(getIdentityDetail(db, a)!.activity.wakes).toBe(1);
+			expect(getIdentityDetail(db, b)!.activity).toMatchObject({ wakes: 0, pools: ['tank'] });
+			const groups = listProcessGroups(db).map(g => [g.name, g.wakes]);
+			expect(groups).toEqual(
+				firstName === secondName
+					? [[firstName, 1]]
+					: [
+							[firstName, 1],
+							[secondName, 0],
+						],
+			);
+			for (const [name, wakes] of groups) {
+				expect(getProcessGroupDetail(db, String(name))!.activity.wakes).toBe(Number(wakes));
+			}
+		});
+	}
 });
 
 describe('datasets an identity touched', () => {

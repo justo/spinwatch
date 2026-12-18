@@ -529,6 +529,13 @@ describe('selecting a drive', () => {
 			expect.anything(),
 		);
 		await waitFor(() => expect(api.getActivity).toHaveBeenCalledWith({ pool: 'tank', from, to }, expect.anything()));
+
+		// A second correction of the same wake reads everything again.
+		vi.mocked(api.getEvents).mockResolvedValue([{ ...wake, waker_process: 'late-writer', waker_ties: [] }]);
+		act(() => useStore.getState().setLatestWakeEvent({ ...wake, attribution_updated: true }));
+		expect(await screen.findByRole('link', { name: /late-writer · write/ })).toBeInTheDocument();
+		await waitFor(() => expect(api.getDriveIo).toHaveBeenCalledTimes(2));
+		await waitFor(() => expect(api.getActivity).toHaveBeenCalledTimes(2));
 	});
 
 	test('the timeline shows standby share, wakes and only the power levels used', async () => {

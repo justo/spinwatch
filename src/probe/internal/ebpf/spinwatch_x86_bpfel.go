@@ -74,32 +74,38 @@ type spinwatchExecRecord struct {
 type spinwatchHook uint32
 
 const (
-	spinwatchHookHOOK_READ           spinwatchHook = 1
-	spinwatchHookHOOK_WRITE          spinwatchHook = 2
-	spinwatchHookHOOK_CREATE         spinwatchHook = 3
-	spinwatchHookHOOK_MKDIR          spinwatchHook = 4
-	spinwatchHookHOOK_UNLINK         spinwatchHook = 5
-	spinwatchHookHOOK_RMDIR          spinwatchHook = 6
-	spinwatchHookHOOK_RENAME         spinwatchHook = 7
-	spinwatchHookHOOK_SETATTR        spinwatchHook = 8
-	spinwatchHookHOOK_LINK           spinwatchHook = 9
-	spinwatchHookHOOK_SYMLINK        spinwatchHook = 10
-	spinwatchHookHOOK_MMAP_WRITE     spinwatchHook = 11
-	spinwatchHookHOOK_ZIO_READ       spinwatchHook = 12
-	spinwatchHookHOOK_SPA_SYNC       spinwatchHook = 13
-	spinwatchHookHOOK_EXEC           spinwatchHook = 14
-	spinwatchHookHOOK_READ_RETURN    spinwatchHook = 15
-	spinwatchHookHOOK_WRITE_RETURN   spinwatchHook = 16
-	spinwatchHookHOOK_TX_COMMIT      spinwatchHook = 17
-	spinwatchHookHOOK_CREATE_RETURN  spinwatchHook = 18
-	spinwatchHookHOOK_MKDIR_RETURN   spinwatchHook = 19
-	spinwatchHookHOOK_UNLINK_RETURN  spinwatchHook = 20
-	spinwatchHookHOOK_RMDIR_RETURN   spinwatchHook = 21
-	spinwatchHookHOOK_RENAME_RETURN  spinwatchHook = 22
-	spinwatchHookHOOK_SETATTR_RETURN spinwatchHook = 23
-	spinwatchHookHOOK_LINK_RETURN    spinwatchHook = 24
-	spinwatchHookHOOK_SYMLINK_RETURN spinwatchHook = 25
-	spinwatchHookHOOK_COUNT          spinwatchHook = 26
+	spinwatchHookHOOK_READ             spinwatchHook = 1
+	spinwatchHookHOOK_WRITE            spinwatchHook = 2
+	spinwatchHookHOOK_CREATE           spinwatchHook = 3
+	spinwatchHookHOOK_MKDIR            spinwatchHook = 4
+	spinwatchHookHOOK_UNLINK           spinwatchHook = 5
+	spinwatchHookHOOK_RMDIR            spinwatchHook = 6
+	spinwatchHookHOOK_RENAME           spinwatchHook = 7
+	spinwatchHookHOOK_SETATTR          spinwatchHook = 8
+	spinwatchHookHOOK_LINK             spinwatchHook = 9
+	spinwatchHookHOOK_SYMLINK          spinwatchHook = 10
+	spinwatchHookHOOK_MMAP_WRITE       spinwatchHook = 11
+	spinwatchHookHOOK_ZIO_READ         spinwatchHook = 12
+	spinwatchHookHOOK_SPA_SYNC         spinwatchHook = 13
+	spinwatchHookHOOK_EXEC             spinwatchHook = 14
+	spinwatchHookHOOK_READ_RETURN      spinwatchHook = 15
+	spinwatchHookHOOK_WRITE_RETURN     spinwatchHook = 16
+	spinwatchHookHOOK_TX_COMMIT        spinwatchHook = 17
+	spinwatchHookHOOK_CREATE_RETURN    spinwatchHook = 18
+	spinwatchHookHOOK_MKDIR_RETURN     spinwatchHook = 19
+	spinwatchHookHOOK_UNLINK_RETURN    spinwatchHook = 20
+	spinwatchHookHOOK_RMDIR_RETURN     spinwatchHook = 21
+	spinwatchHookHOOK_RENAME_RETURN    spinwatchHook = 22
+	spinwatchHookHOOK_SETATTR_RETURN   spinwatchHook = 23
+	spinwatchHookHOOK_LINK_RETURN      spinwatchHook = 24
+	spinwatchHookHOOK_SYMLINK_RETURN   spinwatchHook = 25
+	spinwatchHookHOOK_XATTR            spinwatchHook = 26
+	spinwatchHookHOOK_FALLOCATE        spinwatchHook = 27
+	spinwatchHookHOOK_CLONE            spinwatchHook = 28
+	spinwatchHookHOOK_XATTR_RETURN     spinwatchHook = 29
+	spinwatchHookHOOK_FALLOCATE_RETURN spinwatchHook = 30
+	spinwatchHookHOOK_CLONE_RETURN     spinwatchHook = 31
+	spinwatchHookHOOK_COUNT            spinwatchHook = 32
 )
 
 type spinwatchOp uint32
@@ -240,46 +246,52 @@ type spinwatchZplCall struct {
 //
 // Used for safe lookups in a Collection or CollectionSpec.
 const (
-	spinwatchMapActivity            = "activity"
-	spinwatchMapBytes               = "bytes"
-	spinwatchMapDevSample           = "dev_sample"
-	spinwatchMapDiskReads           = "disk_reads"
-	spinwatchMapDrops               = "drops"
-	spinwatchMapExecs               = "execs"
-	spinwatchMapHookCalls           = "hook_calls"
-	spinwatchMapTxgSyncs            = "txg_syncs"
-	spinwatchMapTxgWriters          = "txg_writers"
-	spinwatchMapWatchedDatasets     = "watched_datasets"
-	spinwatchMapWatchedPools        = "watched_pools"
-	spinwatchMapWriterControl       = "writer_control"
-	spinwatchMapZplCalls            = "zpl_calls"
-	spinwatchProgDmuTxCommit        = "dmu_tx_commit"
-	spinwatchProgSchedProcessExec   = "sched_process_exec"
-	spinwatchProgSpaSync            = "spa_sync"
-	spinwatchProgZioRead            = "zio_read"
-	spinwatchProgZplCreate          = "zpl_create"
-	spinwatchProgZplCreateReturn    = "zpl_create_return"
-	spinwatchProgZplIterRead        = "zpl_iter_read"
-	spinwatchProgZplIterReadReturn  = "zpl_iter_read_return"
-	spinwatchProgZplIterWrite       = "zpl_iter_write"
-	spinwatchProgZplIterWriteReturn = "zpl_iter_write_return"
-	spinwatchProgZplLink            = "zpl_link"
-	spinwatchProgZplLinkReturn      = "zpl_link_return"
-	spinwatchProgZplMkdir           = "zpl_mkdir"
-	spinwatchProgZplMkdirReturn     = "zpl_mkdir_return"
-	spinwatchProgZplPageMkwrite     = "zpl_page_mkwrite"
-	spinwatchProgZplRename          = "zpl_rename"
-	spinwatchProgZplRenameReturn    = "zpl_rename_return"
-	spinwatchProgZplRmdir           = "zpl_rmdir"
-	spinwatchProgZplRmdirReturn     = "zpl_rmdir_return"
-	spinwatchProgZplSetattr         = "zpl_setattr"
-	spinwatchProgZplSetattrReturn   = "zpl_setattr_return"
-	spinwatchProgZplSymlink         = "zpl_symlink"
-	spinwatchProgZplSymlinkReturn   = "zpl_symlink_return"
-	spinwatchProgZplUnlink          = "zpl_unlink"
-	spinwatchProgZplUnlinkReturn    = "zpl_unlink_return"
-	spinwatchVarCountBytes          = "count_bytes"
-	spinwatchVarRecordTypes         = "record_types"
+	spinwatchMapActivity                 = "activity"
+	spinwatchMapBytes                    = "bytes"
+	spinwatchMapDevSample                = "dev_sample"
+	spinwatchMapDiskReads                = "disk_reads"
+	spinwatchMapDrops                    = "drops"
+	spinwatchMapExecs                    = "execs"
+	spinwatchMapHookCalls                = "hook_calls"
+	spinwatchMapTxgSyncs                 = "txg_syncs"
+	spinwatchMapTxgWriters               = "txg_writers"
+	spinwatchMapWatchedDatasets          = "watched_datasets"
+	spinwatchMapWatchedPools             = "watched_pools"
+	spinwatchMapWriterControl            = "writer_control"
+	spinwatchMapZplCalls                 = "zpl_calls"
+	spinwatchProgDmuTxCommit             = "dmu_tx_commit"
+	spinwatchProgSchedProcessExec        = "sched_process_exec"
+	spinwatchProgSpaSync                 = "spa_sync"
+	spinwatchProgZioRead                 = "zio_read"
+	spinwatchProgZplCreate               = "zpl_create"
+	spinwatchProgZplCreateReturn         = "zpl_create_return"
+	spinwatchProgZplFallocate            = "zpl_fallocate"
+	spinwatchProgZplFallocateReturn      = "zpl_fallocate_return"
+	spinwatchProgZplIterRead             = "zpl_iter_read"
+	spinwatchProgZplIterReadReturn       = "zpl_iter_read_return"
+	spinwatchProgZplIterWrite            = "zpl_iter_write"
+	spinwatchProgZplIterWriteReturn      = "zpl_iter_write_return"
+	spinwatchProgZplLink                 = "zpl_link"
+	spinwatchProgZplLinkReturn           = "zpl_link_return"
+	spinwatchProgZplMkdir                = "zpl_mkdir"
+	spinwatchProgZplMkdirReturn          = "zpl_mkdir_return"
+	spinwatchProgZplPageMkwrite          = "zpl_page_mkwrite"
+	spinwatchProgZplRemapFileRange       = "zpl_remap_file_range"
+	spinwatchProgZplRemapFileRangeReturn = "zpl_remap_file_range_return"
+	spinwatchProgZplRename               = "zpl_rename"
+	spinwatchProgZplRenameReturn         = "zpl_rename_return"
+	spinwatchProgZplRmdir                = "zpl_rmdir"
+	spinwatchProgZplRmdirReturn          = "zpl_rmdir_return"
+	spinwatchProgZplSetattr              = "zpl_setattr"
+	spinwatchProgZplSetattrReturn        = "zpl_setattr_return"
+	spinwatchProgZplSymlink              = "zpl_symlink"
+	spinwatchProgZplSymlinkReturn        = "zpl_symlink_return"
+	spinwatchProgZplUnlink               = "zpl_unlink"
+	spinwatchProgZplUnlinkReturn         = "zpl_unlink_return"
+	spinwatchProgZplXattrUserSet         = "zpl_xattr_user_set"
+	spinwatchProgZplXattrUserSetReturn   = "zpl_xattr_user_set_return"
+	spinwatchVarCountBytes               = "count_bytes"
+	spinwatchVarRecordTypes              = "record_types"
 )
 
 // loadSpinwatch returns the embedded CollectionSpec for spinwatch.
@@ -324,31 +336,37 @@ type spinwatchSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type spinwatchProgramSpecs struct {
-	DmuTxCommit        *ebpf.ProgramSpec `ebpf:"dmu_tx_commit"`
-	SchedProcessExec   *ebpf.ProgramSpec `ebpf:"sched_process_exec"`
-	SpaSync            *ebpf.ProgramSpec `ebpf:"spa_sync"`
-	ZioRead            *ebpf.ProgramSpec `ebpf:"zio_read"`
-	ZplCreate          *ebpf.ProgramSpec `ebpf:"zpl_create"`
-	ZplCreateReturn    *ebpf.ProgramSpec `ebpf:"zpl_create_return"`
-	ZplIterRead        *ebpf.ProgramSpec `ebpf:"zpl_iter_read"`
-	ZplIterReadReturn  *ebpf.ProgramSpec `ebpf:"zpl_iter_read_return"`
-	ZplIterWrite       *ebpf.ProgramSpec `ebpf:"zpl_iter_write"`
-	ZplIterWriteReturn *ebpf.ProgramSpec `ebpf:"zpl_iter_write_return"`
-	ZplLink            *ebpf.ProgramSpec `ebpf:"zpl_link"`
-	ZplLinkReturn      *ebpf.ProgramSpec `ebpf:"zpl_link_return"`
-	ZplMkdir           *ebpf.ProgramSpec `ebpf:"zpl_mkdir"`
-	ZplMkdirReturn     *ebpf.ProgramSpec `ebpf:"zpl_mkdir_return"`
-	ZplPageMkwrite     *ebpf.ProgramSpec `ebpf:"zpl_page_mkwrite"`
-	ZplRename          *ebpf.ProgramSpec `ebpf:"zpl_rename"`
-	ZplRenameReturn    *ebpf.ProgramSpec `ebpf:"zpl_rename_return"`
-	ZplRmdir           *ebpf.ProgramSpec `ebpf:"zpl_rmdir"`
-	ZplRmdirReturn     *ebpf.ProgramSpec `ebpf:"zpl_rmdir_return"`
-	ZplSetattr         *ebpf.ProgramSpec `ebpf:"zpl_setattr"`
-	ZplSetattrReturn   *ebpf.ProgramSpec `ebpf:"zpl_setattr_return"`
-	ZplSymlink         *ebpf.ProgramSpec `ebpf:"zpl_symlink"`
-	ZplSymlinkReturn   *ebpf.ProgramSpec `ebpf:"zpl_symlink_return"`
-	ZplUnlink          *ebpf.ProgramSpec `ebpf:"zpl_unlink"`
-	ZplUnlinkReturn    *ebpf.ProgramSpec `ebpf:"zpl_unlink_return"`
+	DmuTxCommit             *ebpf.ProgramSpec `ebpf:"dmu_tx_commit"`
+	SchedProcessExec        *ebpf.ProgramSpec `ebpf:"sched_process_exec"`
+	SpaSync                 *ebpf.ProgramSpec `ebpf:"spa_sync"`
+	ZioRead                 *ebpf.ProgramSpec `ebpf:"zio_read"`
+	ZplCreate               *ebpf.ProgramSpec `ebpf:"zpl_create"`
+	ZplCreateReturn         *ebpf.ProgramSpec `ebpf:"zpl_create_return"`
+	ZplFallocate            *ebpf.ProgramSpec `ebpf:"zpl_fallocate"`
+	ZplFallocateReturn      *ebpf.ProgramSpec `ebpf:"zpl_fallocate_return"`
+	ZplIterRead             *ebpf.ProgramSpec `ebpf:"zpl_iter_read"`
+	ZplIterReadReturn       *ebpf.ProgramSpec `ebpf:"zpl_iter_read_return"`
+	ZplIterWrite            *ebpf.ProgramSpec `ebpf:"zpl_iter_write"`
+	ZplIterWriteReturn      *ebpf.ProgramSpec `ebpf:"zpl_iter_write_return"`
+	ZplLink                 *ebpf.ProgramSpec `ebpf:"zpl_link"`
+	ZplLinkReturn           *ebpf.ProgramSpec `ebpf:"zpl_link_return"`
+	ZplMkdir                *ebpf.ProgramSpec `ebpf:"zpl_mkdir"`
+	ZplMkdirReturn          *ebpf.ProgramSpec `ebpf:"zpl_mkdir_return"`
+	ZplPageMkwrite          *ebpf.ProgramSpec `ebpf:"zpl_page_mkwrite"`
+	ZplRemapFileRange       *ebpf.ProgramSpec `ebpf:"zpl_remap_file_range"`
+	ZplRemapFileRangeReturn *ebpf.ProgramSpec `ebpf:"zpl_remap_file_range_return"`
+	ZplRename               *ebpf.ProgramSpec `ebpf:"zpl_rename"`
+	ZplRenameReturn         *ebpf.ProgramSpec `ebpf:"zpl_rename_return"`
+	ZplRmdir                *ebpf.ProgramSpec `ebpf:"zpl_rmdir"`
+	ZplRmdirReturn          *ebpf.ProgramSpec `ebpf:"zpl_rmdir_return"`
+	ZplSetattr              *ebpf.ProgramSpec `ebpf:"zpl_setattr"`
+	ZplSetattrReturn        *ebpf.ProgramSpec `ebpf:"zpl_setattr_return"`
+	ZplSymlink              *ebpf.ProgramSpec `ebpf:"zpl_symlink"`
+	ZplSymlinkReturn        *ebpf.ProgramSpec `ebpf:"zpl_symlink_return"`
+	ZplUnlink               *ebpf.ProgramSpec `ebpf:"zpl_unlink"`
+	ZplUnlinkReturn         *ebpf.ProgramSpec `ebpf:"zpl_unlink_return"`
+	ZplXattrUserSet         *ebpf.ProgramSpec `ebpf:"zpl_xattr_user_set"`
+	ZplXattrUserSetReturn   *ebpf.ProgramSpec `ebpf:"zpl_xattr_user_set_return"`
 }
 
 // spinwatchMapSpecs contains maps before they are loaded into the kernel.
@@ -443,31 +461,37 @@ type spinwatchVariables struct {
 //
 // It can be passed to loadSpinwatchObjects or ebpf.CollectionSpec.LoadAndAssign.
 type spinwatchPrograms struct {
-	DmuTxCommit        *ebpf.Program `ebpf:"dmu_tx_commit"`
-	SchedProcessExec   *ebpf.Program `ebpf:"sched_process_exec"`
-	SpaSync            *ebpf.Program `ebpf:"spa_sync"`
-	ZioRead            *ebpf.Program `ebpf:"zio_read"`
-	ZplCreate          *ebpf.Program `ebpf:"zpl_create"`
-	ZplCreateReturn    *ebpf.Program `ebpf:"zpl_create_return"`
-	ZplIterRead        *ebpf.Program `ebpf:"zpl_iter_read"`
-	ZplIterReadReturn  *ebpf.Program `ebpf:"zpl_iter_read_return"`
-	ZplIterWrite       *ebpf.Program `ebpf:"zpl_iter_write"`
-	ZplIterWriteReturn *ebpf.Program `ebpf:"zpl_iter_write_return"`
-	ZplLink            *ebpf.Program `ebpf:"zpl_link"`
-	ZplLinkReturn      *ebpf.Program `ebpf:"zpl_link_return"`
-	ZplMkdir           *ebpf.Program `ebpf:"zpl_mkdir"`
-	ZplMkdirReturn     *ebpf.Program `ebpf:"zpl_mkdir_return"`
-	ZplPageMkwrite     *ebpf.Program `ebpf:"zpl_page_mkwrite"`
-	ZplRename          *ebpf.Program `ebpf:"zpl_rename"`
-	ZplRenameReturn    *ebpf.Program `ebpf:"zpl_rename_return"`
-	ZplRmdir           *ebpf.Program `ebpf:"zpl_rmdir"`
-	ZplRmdirReturn     *ebpf.Program `ebpf:"zpl_rmdir_return"`
-	ZplSetattr         *ebpf.Program `ebpf:"zpl_setattr"`
-	ZplSetattrReturn   *ebpf.Program `ebpf:"zpl_setattr_return"`
-	ZplSymlink         *ebpf.Program `ebpf:"zpl_symlink"`
-	ZplSymlinkReturn   *ebpf.Program `ebpf:"zpl_symlink_return"`
-	ZplUnlink          *ebpf.Program `ebpf:"zpl_unlink"`
-	ZplUnlinkReturn    *ebpf.Program `ebpf:"zpl_unlink_return"`
+	DmuTxCommit             *ebpf.Program `ebpf:"dmu_tx_commit"`
+	SchedProcessExec        *ebpf.Program `ebpf:"sched_process_exec"`
+	SpaSync                 *ebpf.Program `ebpf:"spa_sync"`
+	ZioRead                 *ebpf.Program `ebpf:"zio_read"`
+	ZplCreate               *ebpf.Program `ebpf:"zpl_create"`
+	ZplCreateReturn         *ebpf.Program `ebpf:"zpl_create_return"`
+	ZplFallocate            *ebpf.Program `ebpf:"zpl_fallocate"`
+	ZplFallocateReturn      *ebpf.Program `ebpf:"zpl_fallocate_return"`
+	ZplIterRead             *ebpf.Program `ebpf:"zpl_iter_read"`
+	ZplIterReadReturn       *ebpf.Program `ebpf:"zpl_iter_read_return"`
+	ZplIterWrite            *ebpf.Program `ebpf:"zpl_iter_write"`
+	ZplIterWriteReturn      *ebpf.Program `ebpf:"zpl_iter_write_return"`
+	ZplLink                 *ebpf.Program `ebpf:"zpl_link"`
+	ZplLinkReturn           *ebpf.Program `ebpf:"zpl_link_return"`
+	ZplMkdir                *ebpf.Program `ebpf:"zpl_mkdir"`
+	ZplMkdirReturn          *ebpf.Program `ebpf:"zpl_mkdir_return"`
+	ZplPageMkwrite          *ebpf.Program `ebpf:"zpl_page_mkwrite"`
+	ZplRemapFileRange       *ebpf.Program `ebpf:"zpl_remap_file_range"`
+	ZplRemapFileRangeReturn *ebpf.Program `ebpf:"zpl_remap_file_range_return"`
+	ZplRename               *ebpf.Program `ebpf:"zpl_rename"`
+	ZplRenameReturn         *ebpf.Program `ebpf:"zpl_rename_return"`
+	ZplRmdir                *ebpf.Program `ebpf:"zpl_rmdir"`
+	ZplRmdirReturn          *ebpf.Program `ebpf:"zpl_rmdir_return"`
+	ZplSetattr              *ebpf.Program `ebpf:"zpl_setattr"`
+	ZplSetattrReturn        *ebpf.Program `ebpf:"zpl_setattr_return"`
+	ZplSymlink              *ebpf.Program `ebpf:"zpl_symlink"`
+	ZplSymlinkReturn        *ebpf.Program `ebpf:"zpl_symlink_return"`
+	ZplUnlink               *ebpf.Program `ebpf:"zpl_unlink"`
+	ZplUnlinkReturn         *ebpf.Program `ebpf:"zpl_unlink_return"`
+	ZplXattrUserSet         *ebpf.Program `ebpf:"zpl_xattr_user_set"`
+	ZplXattrUserSetReturn   *ebpf.Program `ebpf:"zpl_xattr_user_set_return"`
 }
 
 func (p *spinwatchPrograms) Close() error {
@@ -478,6 +502,8 @@ func (p *spinwatchPrograms) Close() error {
 		p.ZioRead,
 		p.ZplCreate,
 		p.ZplCreateReturn,
+		p.ZplFallocate,
+		p.ZplFallocateReturn,
 		p.ZplIterRead,
 		p.ZplIterReadReturn,
 		p.ZplIterWrite,
@@ -487,6 +513,8 @@ func (p *spinwatchPrograms) Close() error {
 		p.ZplMkdir,
 		p.ZplMkdirReturn,
 		p.ZplPageMkwrite,
+		p.ZplRemapFileRange,
+		p.ZplRemapFileRangeReturn,
 		p.ZplRename,
 		p.ZplRenameReturn,
 		p.ZplRmdir,
@@ -497,6 +525,8 @@ func (p *spinwatchPrograms) Close() error {
 		p.ZplSymlinkReturn,
 		p.ZplUnlink,
 		p.ZplUnlinkReturn,
+		p.ZplXattrUserSet,
+		p.ZplXattrUserSetReturn,
 	)
 }
 

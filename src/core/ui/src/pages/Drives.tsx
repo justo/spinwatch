@@ -39,6 +39,7 @@ import {
 import '../components/drives/drives.css';
 import { RequestError } from '../components/ui/RequestError';
 import { useRequest } from '../hooks/useRequest';
+import { useWakeCorrections } from '../hooks/useWakeCorrections';
 
 const REFRESH_MS = 60_000;
 const INSPECTION_MS = 5 * 60_000;
@@ -269,7 +270,13 @@ export default function Drives() {
 	const shown = powerRequest.data?.disk_id === currentId ? powerRequest.data : null;
 	const liveDrivesStale = useStore(s => s.drivesError !== null);
 
-	const correction = useStore(s => (s.latestWakeEvent?.attribution_updated ? s.latestWakeEvent.id : null));
+	const corrections = useWakeCorrections(
+		wake =>
+			wake.woken_at >= Number(from) &&
+			wake.woken_at < Number(to) &&
+			(wake.pool === current?.pool || wake.disks.some(d => d.disk_id === currentId)),
+	);
+	const dayRevision = `${fetchSec}:${corrections.revision}`;
 	// The events API includes its upper bound. The other power windows end before it.
 	const readWakes = useCallback(
 		(signal: AbortSignal) =>
@@ -278,7 +285,7 @@ export default function Drives() {
 				: api.getEvents({ disk_id: currentId, from: Number(from), to: Number(to) - 1, limit: 500 }, signal),
 		[currentId, range, from, to, invalidDates],
 	);
-	const wakesRequest = useRequest(readWakes, { key: [currentId, rangeKey, correction].join(':'), revision: fetchSec });
+	const wakesRequest = useRequest(readWakes, { key: [currentId, rangeKey].join(':'), revision: dayRevision });
 
 	const readActivity = useCallback(
 		(signal: AbortSignal) =>
@@ -288,8 +295,8 @@ export default function Drives() {
 		[currentId, range, from, to, invalidDates],
 	);
 	const activityRequest = useRequest(readActivity, {
-		key: JSON.stringify([currentId, rangeKey, correction]),
-		revision: fetchSec,
+		key: JSON.stringify([currentId, rangeKey]),
+		revision: dayRevision,
 	});
 
 	const readDisk = useCallback(

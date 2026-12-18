@@ -140,12 +140,25 @@ Every op except a read counts as `write`, metadata changes included.
 | rename | `zpl_rename2` (ZFS 2.3.0), else `zpl_rename` | old dir `inode→i_sb` | one program, attached to the first symbol that exists |
 | setattr | `zpl_setattr` | `dentry→d_sb` | chmod, chown, truncate, utimes |
 | mmap write | `zpl_page_mkwrite` (seen only on the TrueNAS 27 build) | `vm_fault→vma→vm_file→f_inode→i_sb` | first write to an mmap'd page. Optional: missing makes the verdict `partial` |
+| xattr | `zpl_xattr_user_set` | `inode→i_sb` (4th argument) | setting or removing a `user.*` xattr, such as Samba's `user.DOSATTRIB`. Optional |
+| fallocate | `zpl_fallocate` | `file→f_inode→i_sb` | preallocate, punch hole, zero range. Optional |
+| clone | `zpl_remap_file_range` | destination `file→f_inode→i_sb` | `FICLONE` and `FICLONERANGE` block clones. Optional |
 | disk read | `zio_read` | `spa→spa_name`, `blkptr→blk_prop` | reads that missed ARC and go to the pool's vdevs. On a pool with an SSD cache or special vdev, that need not be a spinning disk. Embedded block pointers are skipped |
 | txg sync | `spa_sync` | `spa→spa_name`, txg argument | a pool starting to sync a txg |
 | exec | raw tracepoint `sched_process_exec` | current task, its `mm→arg_start/arg_end` | every exec on the host (not filtered), seen in the new program |
 | read/write return | kretprobes on `zpl_iter_read/write` | return value | both units |
-| metadata returns | kretprobes on the metadata symbols above | return value | `txg_writers` unit |
+| metadata returns | kretprobes on the metadata, xattr, fallocate and clone symbols above | return value | `txg_writers` unit. A return whose optional entry is missing is skipped and reads `missing` |
 | tx commit | `dmu_tx_commit` | `dmu_tx→tx_txg` (raw offset) | `txg_writers` unit |
+
+xattr, fallocate and clone write without `write_iter` or an inode
+operation. Each symbol is the callback in a kernel ops table, so it cannot be
+inlined. None of these runs inside another hooked ZPL call, so its stash entry
+is never nested. Like the other metadata hooks, activity counts every call,
+including failures. A writer row needs the call to succeed: 0, or a
+non-negative byte count for clone. Still unseen: `copy_file_range` block
+clones (`zpl_copy_file_range` does not go through `zpl_remap_file_range`),
+`trusted.*` and `security.*` xattrs, POSIX ACLs (`zpl_set_acl`) and TrueNAS's
+NFSv4 ACL xattr. None of them has been reproduced, so none is hooked.
 
 `zpl_page_mkwrite` is not in upstream OpenZFS 2.3.0, 2.3.9 or 2.4.4. The
 symbol survey found it on the TrueNAS 27 rig. Where it is missing, mmap
@@ -364,7 +377,7 @@ as loss on a stream that is not running, which no snapshot reports.
    down only its own hook or unit.
 2. **Attach.** Each hook tries its symbols in order, and a return probe uses
    its entry's symbol. A required hook that cannot attach fails `Open`. A
-   missing optional hook (`zpl_page_mkwrite`) makes the verdict `partial`,
+   missing optional hook (`zpl_page_mkwrite`, xattr, fallocate or clone) makes the verdict `partial`,
    and `Report.Missing` names it.
 3. **Exec self-test.** The exec program is run once in the probe's own
    context with `BPF_PROG_TEST_RUN`, which touches no pool. Go drains the row
@@ -521,7 +534,11 @@ capabilities, any failure to load or attach fails the test.
   the test process on the dataset. The test also checks the dev check, that
   every txg the test's writes went into is seen syncing, that a child's
   failed `rmdir` of a non-empty directory is never credited as a writer, and
-  exact completed bytes.
+  exact completed bytes. Setting and removing a `user.*` xattr, `fallocate`
+  on an existing empty file and `FICLONE` onto one each run alone in a drain
+  too and must also produce a writer row for the test process. A failed
+  `XATTR_CREATE` must produce activity and no writer row. A hook that did not
+  attach is logged and skipped, and so is a clone on a pool that cannot clone.
 - `TestWatch` keeps the capture running for `SPINWATCH_EBPF_WATCH_SECONDS` on
   the same dataset and logs every row, one line each, while another workload
   runs. `SPINWATCH_EBPF_UNITS` picks the optional units: `bytes,txg_writers`

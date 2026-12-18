@@ -227,6 +227,22 @@ describe('Events', () => {
 		expect(screen.queryByText('ZFS txg sync')).not.toBeInTheDocument();
 	});
 
+	test('applies corrections to two older wakes that arrive together', async () => {
+		vi.spyOn(api, 'getEventsPage')
+			.mockResolvedValueOnce(pg([event({ id: 1, waker_process: 'old' }), event({ id: 2 })]))
+			.mockResolvedValue(pg([event({ id: 3 })]));
+		show();
+		await screen.findByText('old');
+		act(() => {
+			for (const id of [1, 2]) {
+				useStore.getState().setLatestWakeEvent(event({ id, waker_process: `writer-${id}`, attribution_updated: true }));
+			}
+		});
+		expect(await screen.findByText('writer-1')).toBeInTheDocument();
+		expect(screen.getByText('writer-2')).toBeInTheDocument();
+		expect(screen.queryByText('old')).not.toBeInTheDocument();
+	});
+
 	test('refreshes expanded attribution rows when a late cause lands', async () => {
 		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
 			pg([event({ waker_process: null, attribution_source: null, attribution_status: 'unavailable' })]),
@@ -243,6 +259,22 @@ describe('Events', () => {
 		);
 		expect(await screen.findByText('late-reader')).toBeInTheDocument();
 		expect(screen.queryByText('ZFS scrub')).not.toBeInTheDocument();
+	});
+
+	test('an older answer for a corrected wake does not replace the newer one', async () => {
+		vi.spyOn(api, 'getEventsPage').mockResolvedValue(
+			pg([event({ waker_process: null, attribution_source: null, attribution_status: 'unavailable' })]),
+		);
+		const answers: ((rows: ReturnType<typeof attribution>[]) => void)[] = [];
+		vi.spyOn(api, 'getEventAttributions').mockImplementation(() => new Promise(resolve => answers.push(resolve)));
+		show();
+
+		await userEvent.click(await screen.findByText('Attribution unavailable'));
+		for (let n = 0; n < 2; n++) act(() => useStore.getState().setLatestWakeEvent(event({ attribution_updated: true })));
+		await act(async () => answers[2]!([attribution({ id: 12, process_name: 'late-reader' })]));
+		await act(async () => answers[1]!([attribution({ id: 11, process_name: 'stale-reader' })]));
+		expect(screen.getByText('late-reader')).toBeInTheDocument();
+		expect(screen.queryByText('stale-reader')).not.toBeInTheDocument();
 	});
 
 	test('each cause names what its count counts', async () => {

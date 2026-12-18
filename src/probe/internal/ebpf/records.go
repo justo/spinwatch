@@ -39,6 +39,12 @@ const (
 	HookSetattrReturn
 	HookLinkReturn
 	HookSymlinkReturn
+	HookXattr
+	HookFallocate
+	HookClone
+	HookXattrReturn
+	HookFallocateReturn
+	HookCloneReturn
 	hookCount
 )
 
@@ -51,6 +57,8 @@ var hookNames = [...]string{
 	HookCreateReturn: "create_return", HookMkdirReturn: "mkdir_return", HookUnlinkReturn: "unlink_return",
 	HookRmdirReturn: "rmdir_return", HookRenameReturn: "rename_return", HookSetattrReturn: "setattr_return",
 	HookLinkReturn: "link_return", HookSymlinkReturn: "symlink_return",
+	HookXattr: "xattr", HookFallocate: "fallocate", HookClone: "clone",
+	HookXattrReturn: "xattr_return", HookFallocateReturn: "fallocate_return", HookCloneReturn: "clone_return",
 }
 
 func (h Hook) String() string {

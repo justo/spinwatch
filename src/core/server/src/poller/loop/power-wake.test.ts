@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { openMemoryDb } from '../../db';
 import { upsertConfig } from '../../db/queries/config';
 import { listWakeEvents } from '../../db/queries/events';
+import { setPoolMonitored } from '../../db/queries/poolMonitoring';
 import { EventStream } from '../../stream';
 import type { Drive, IoCaptureRow, ProbeClient } from '../probe-client';
 import { startPoller } from './index';
@@ -13,7 +14,7 @@ function drive(name: string, state: string, ms?: number): Drive {
 	return { device: `/dev/sd${name}`, pool: 'tank', model: 'WD', serial: `FICTITIOUS-${name}`, state, checked_at: ms };
 }
 
-type Frame = Drive[] | 'info failure' | 'drive failure' | 'diagnostic mode';
+type Frame = Drive[] | 'info failure' | 'drive failure' | 'diagnostic mode' | { monitored: boolean; drives: Drive[] };
 
 async function replay(
 	frames: Frame[],
@@ -21,7 +22,7 @@ async function replay(
 	rows: IoCaptureRow[] = [],
 ) {
 	const db = openMemoryDb();
-	upsertConfig(db, { attribution_window_seconds: '90' });
+	upsertConfig(db, { attribution_window_seconds: '90', poll_interval_seconds: '30' });
 	const stream = new EventStream();
 	const wakeEvents: unknown[] = [];
 	const updates: unknown[] = [];
@@ -37,6 +38,9 @@ async function replay(
 		info: async () => {
 			frame = frames[Math.min(ticks++, frames.length - 1)]!;
 			if (frame === 'info failure') throw new Error('probe unavailable');
+			if (typeof frame === 'object' && 'monitored' in frame) {
+				setPoolMonitored(db, 'tank', frame.monitored, Math.floor(Date.now() / 1_000));
+			}
 			return {
 				platform: { state: 'disabled' },
 				compat: frame === 'diagnostic mode' ? { ok: false } : undefined,
@@ -44,6 +48,7 @@ async function replay(
 			};
 		},
 		drives: async () => {
+			if (typeof frame === 'object' && 'monitored' in frame) return frame.drives;
 			if (!Array.isArray(frame)) throw new Error('power poll unavailable');
 			return frame;
 		},
@@ -63,7 +68,7 @@ async function replay(
 			gaps: [],
 		}),
 	} as unknown as ProbeClient;
-	const poller = startPoller({ db, probe, stream, intervalOverrideSeconds: 0.02, log: silent });
+	const poller = startPoller({ db, probe, stream, tickSecondsForTest: 0.02, log: silent });
 	try {
 		await poller.started;
 		const deadline = performance.now() + 2_000;
@@ -181,7 +186,58 @@ test('a recovered member whose standby was later than an older pool wake gets it
 	);
 });
 
+for (const failure of ['info failure', 'drive failure'] as const) {
+	test(`a lone drive wakes at its first dated awake check after one ${failure}`, async () => {
+		const readerAt = base + 33_000;
+		const awakeAt = base + 60_200;
+		await replay(
+			[[drive('a', 'STANDBY', base + 200)], failure, [drive('a', 'ACTIVE', awakeAt)]],
+			(db, events) => {
+				const wakes = listWakeEvents(db, {});
+				expect(wakes).toHaveLength(1);
+				expect(wakes[0]).toMatchObject({
+					woken_at: Math.floor(awakeAt / 1_000),
+					waker_process: 'fictional-reader',
+					disks: [{ device: '/dev/sda' }],
+				});
+				expect(events).toHaveLength(1);
+			},
+			[
+				{
+					kind: 'disk_read',
+					pool: 'tank',
+					first_ms: readerAt,
+					last_ms: readerAt,
+					proc: { pid: 101, start: '1001', comm: 'fictional-reader' },
+				},
+			],
+		);
+	});
+}
+
+test('a member recovering from a failed request joins the wake its peer started', async () => {
+	const firstAwake = base + 31_100;
+	await replay(
+		[
+			[drive('a', 'STANDBY', base + 250), drive('b', 'STANDBY', base + 250)],
+			[drive('a', 'ACTIVE', firstAwake), drive('b', 'STANDBY', base + 30_250)],
+			'drive failure',
+			[drive('a', 'ACTIVE', base + 90_300), drive('b', 'ACTIVE', base + 90_300)],
+		],
+		(db, events, updates) => {
+			expect(listWakeEvents(db, {})).toMatchObject([
+				{ woken_at: Math.floor(firstAwake / 1_000), disks: [{ device: '/dev/sda' }, { device: '/dev/sdb' }] },
+			]);
+			expect(events).toHaveLength(1);
+			expect(updates).toMatchObject([{ joined_disk_ids: [2] }]);
+		},
+	);
+});
+
 const asleep = drive('a', 'STANDBY', base + 200);
+const nextAwake = drive('a', 'ACTIVE', base + 60_200);
+// Two 30s intervals plus the 60s allowance for the missed tick end at base + 120_200.
+const lateAwake = drive('a', 'ACTIVE', base + 120_201);
 const unreadable = drive('a', 'UNREADABLE');
 const awake = drive('a', 'ACTIVE', base + 90_200);
 
@@ -199,7 +255,42 @@ const noWake: { name: string; frames: Frame[] }[] = [
 	{ name: 'unverified identity on recovery', frames: [[asleep], [unreadable], [{ ...awake, serial: '' }]] },
 	{ name: 'a probe info failure', frames: [[asleep], [unreadable], 'info failure', [awake]] },
 	{ name: 'a probe drive failure', frames: [[asleep], [unreadable], 'drive failure', [awake]] },
-	{ name: 'a missed drive snapshot', frames: [[asleep], 'drive failure', [awake]] },
+	{ name: 'an unreadable poll past the poll cadence', frames: [[asleep], [unreadable], [lateAwake]] },
+	{ name: 'a failed request past the poll cadence', frames: [[asleep], 'drive failure', [lateAwake]] },
+	{ name: 'two failed requests', frames: [[asleep], 'info failure', 'drive failure', [nextAwake]] },
+	{ name: 'a failed request then an unreadable poll', frames: [[asleep], 'info failure', [unreadable], [nextAwake]] },
+	{
+		name: 'a failed request then diagnostic mode',
+		frames: [[asleep], 'drive failure', 'diagnostic mode', [nextAwake]],
+	},
+	{ name: 'a failed request then a missing disk', frames: [[asleep], 'info failure', [], [nextAwake]] },
+	{
+		name: 'a failed request then a changed pool',
+		frames: [[asleep], 'info failure', [{ ...nextAwake, pool: 'pool2' }]],
+	},
+	{
+		name: 'a failed request then a replacement',
+		frames: [[asleep], 'drive failure', [{ ...nextAwake, serial: 'FICTITIOUS-NEW' }]],
+	},
+	{ name: 'a failed request then an undated recovery', frames: [[asleep], 'info failure', [drive('a', 'ACTIVE')]] },
+	{ name: 'a failed request after an undated standby', frames: [[drive('a', 'STANDBY')], 'info failure', [nextAwake]] },
+	{
+		name: 'a failed request then a disabled pool',
+		frames: [
+			[asleep],
+			'info failure',
+			{ monitored: false, drives: [nextAwake] },
+			{ monitored: true, drives: [{ ...nextAwake, checked_at: base + 90_200 }] },
+		],
+	},
+	{
+		name: 'a failed request then a replacement in the same pool',
+		frames: [
+			[asleep, drive('b', 'ACTIVE', base)],
+			'drive failure',
+			[nextAwake, { ...drive('b', 'ACTIVE', base + 60_200), serial: 'FICTITIOUS-NEW' }],
+		],
+	},
 	{ name: 'diagnostic mode', frames: [[asleep], [unreadable], 'diagnostic mode', [awake]] },
 	{ name: 'recovery into standby', frames: [[asleep], [unreadable], [{ ...asleep, checked_at: base + 60_200 }]] },
 	{

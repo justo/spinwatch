@@ -361,7 +361,7 @@ for (const mode of ['drain', 'kstat', 'idle'] as const) {
 
 for (const mode of ['writers', 'slow-writers', 'legacy-writers'] as const) {
 	test(`a ${mode} probe revisits the same confirmed flush and adds a writer that returned late`, async () => {
-		const fixture = replay({ state: 'active', txg_writers: true }, true, mode);
+		const fixture = replay({ state: 'active', txg_writers: true, missing_hooks: ['mmap_write'] }, true, mode);
 		const summary = () => attributions(fixture.db).map(a => [a.source, a.process_name, a.is_primary]);
 		try {
 			await fixture.poller.started;
@@ -381,6 +381,8 @@ for (const mode of ['writers', 'slow-writers', 'legacy-writers'] as const) {
 			const attrs = attributions(fixture.db);
 			expect(attrs.filter(a => a.is_primary)).toHaveLength(1);
 			expect(attrs.find(a => a.source === 'txg')).toMatchObject({ relation: 'flush', is_primary: 0 });
+			// A missing mmap activity hook cannot hide a TXG membership that it never supplies.
+			if (mode === 'writers') expect(fixture.wake()).toMatchObject({ attribution_confidence: 'high' });
 			const writers = attrs.filter(a => a.source === 'txg_writer');
 			expect(writers.map(a => a.process_name).sort()).toEqual(['early-writer', 'late-writer']);
 			expect(writers.map(a => [a.is_primary, a.relation]).sort()).toEqual([
@@ -419,6 +421,25 @@ for (const mode of ['writers', 'slow-writers', 'legacy-writers'] as const) {
 		}
 	});
 }
+
+test('a missing write hook qualifies the writer set even after the observed writers settle', async () => {
+	const fixture = replay({ state: 'active', verdict: 'partial', missing_hooks: ['fallocate'] }, true, 'writers');
+	try {
+		await fixture.poller.started;
+		await wait(() => fixture.events.some(e => e.type === 'wake-attribution'));
+		expect(fixture.wake()).toMatchObject({
+			waker_process: 'early-writer',
+			attribution_source: 'txg_writer',
+			attribution_confidence: 'medium',
+		});
+		expect(attributions(fixture.db).find(a => a.relation === 'flush')).toMatchObject({
+			detail: expect.stringContaining('writer capture incomplete (a write hook is missing)'),
+		});
+	} finally {
+		await fixture.poller.stop();
+		fixture.db.close();
+	}
+});
 
 test('a flush on a pool with zvols keeps the first writer primary after its writers settle (#677)', async () => {
 	const fixture = replay({ state: 'active', txg_writers: true }, true, 'writers', undefined, {

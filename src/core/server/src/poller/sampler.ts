@@ -38,6 +38,8 @@ const DEFAULTS = {
 // off feature costs next to nothing; toggling on takes effect within this.
 const DISABLED_POLL_MS = 30_000;
 
+type PendingCoverage = { pools: Set<string>; from: number; to: number; gaps: IoCaptureGap[]; generation?: string };
+
 export function continuousEnabledAt(db: Database): number | undefined {
 	return db
 		.query<{ updated_at: number }, []>(
@@ -86,6 +88,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 	let epoch = 0;
 	const pending = new Set<IoSession>();
 	const pendingRetentionLosses: CaptureRetentionLoss[] = [];
+	let pendingCoverage: PendingCoverage | undefined;
 	const kstatFailure = failureLatch(log, {
 		failing: 'continuous TXG lookup failed; will retry',
 		recovered: 'continuous TXG lookup answering again',
@@ -97,18 +100,17 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		}
 		return result;
 	};
-	const flushPending = (
-		final = false,
-		coverage?: { pools: Set<string>; from: number; to: number; gaps: IoCaptureGap[]; generation?: string },
-	) => {
+	const hasPending = () => pending.size > 0 || pendingRetentionLosses.length > 0 || pendingCoverage !== undefined;
+	const flushPending = (final = false) => {
 		try {
 			flushIoSessions(db, [...pending], () => {
-				if (!coverage && pendingRetentionLosses.length === 0) return;
-				const { pools = [], from = 0, to = 0, gaps = [], generation } = coverage ?? {};
+				if (!pendingCoverage && pendingRetentionLosses.length === 0) return;
+				const { pools = [], from = 0, to = 0, gaps = [], generation } = pendingCoverage ?? {};
 				recordCaptureDrain(db, pools, from, to, gaps, { retentionLosses: pendingRetentionLosses, generation });
 			});
 			pending.clear();
 			pendingRetentionLosses.length = 0;
+			pendingCoverage = undefined;
 		} catch (e) {
 			log.warn(final ? 'io_sessions final flush failed' : 'io_sessions flush failed', { err: errString(e) });
 		}
@@ -134,7 +136,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 	// session is left dangling open in memory.
 	const finalizeLive = () => {
 		for (const row of table?.finalizeAll() ?? []) pending.add(row);
-		if (pending.size > 0 || pendingRetentionLosses.length > 0) flushPending(true);
+		if (hasPending()) flushPending(true);
 		table = null;
 		cursor = 0;
 		lastThroughMs = 0;
@@ -168,18 +170,21 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 
 		if (!cfg.enabled) {
 			if (table) log.info('continuous attribution disabled; finalizing sessions', { open: table.openCount() });
-			if (table || pending.size > 0 || pendingRetentionLosses.length > 0) finalizeLive();
+			if (table || hasPending()) finalizeLive();
 			schedule(DISABLED_POLL_MS);
 			return;
 		}
 		if (!opts.capturing()) {
-			if (table || pending.size > 0 || pendingRetentionLosses.length > 0) finalizeLive();
+			if (table || hasPending()) finalizeLive();
 			schedule(cfg.sampleIntervalSeconds * 1_000);
 			return;
 		}
 		const enabledAt = continuousEnabledAt(db);
 		if (table && recordingSince !== enabledAt) finalizeLive();
 		const runChanged = () => epoch !== started || continuousEnabledAt(db) !== enabledAt;
+		// A rolled-back write is retried whole before the cursor moves, so at most one drain's coverage waits.
+		if (hasPending()) flushPending();
+		if (hasPending()) return schedule(cfg.sampleIntervalSeconds * 1_000);
 
 		// First enabled tick (cold start or just toggled on): prime the cursor to
 		// the current buffer head and discard the backlog, so we attribute activity
@@ -289,8 +294,9 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 				previousThroughMs > 0
 					? Math.max(Math.floor(previousThroughMs / 1_000), Math.ceil(capture.from_ms / 1_000))
 					: to;
-			flushPending(false, { pools, from, to, gaps: capture.gaps, generation: capture.generation });
-		} else if (pending.size > 0 || pendingRetentionLosses.length > 0) flushPending();
+			pendingCoverage = { pools, from, to, gaps: capture.gaps, generation: capture.generation };
+		}
+		if (hasPending()) flushPending();
 
 		schedule(cfg.sampleIntervalSeconds * 1_000);
 	};
@@ -310,6 +316,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 			epoch++;
 			pending.clear();
 			pendingRetentionLosses.length = 0;
+			pendingCoverage = undefined;
 			table = null;
 			cursor = 0;
 			lastThroughMs = 0;

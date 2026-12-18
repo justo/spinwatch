@@ -21,6 +21,7 @@ export interface ScheduledMatch {
 
 // A continuous IO-attribution session (#84) as a process-track bar. Pool-grained.
 export interface TimelineProcessEvent {
+	wakeEventIds?: number[];
 	id: number;
 	pool: string;
 	process: string;
@@ -119,6 +120,7 @@ export const hidesActor = (wake: { status?: string | null; source: string | null
 // A wake cause with no process behind it (a txg flush, a journal line, ZFS work
 // a probe saw no span for), drawn from the wake's primary attribution.
 export interface TimelineCauseEvent extends TimelineBarBase {
+	wakeEventIds?: number[];
 	kind: 'cause';
 	source: CauseSource;
 	name: string; // as recorded, e.g. "ZFS txg sync"; with `source`, the cause page's key

@@ -59,6 +59,12 @@ enum hook {
 	HOOK_SETATTR_RETURN,
 	HOOK_LINK_RETURN,
 	HOOK_SYMLINK_RETURN,
+	HOOK_XATTR,
+	HOOK_FALLOCATE,
+	HOOK_CLONE,
+	HOOK_XATTR_RETURN,
+	HOOK_FALLOCATE_RETURN,
+	HOOK_CLONE_RETURN,
 	HOOK_COUNT,
 };
 
@@ -543,6 +549,34 @@ int BPF_KPROBE(zpl_symlink, void *idmap, struct inode *dir)
 }
 
 /*
+ * Writes that reach neither write_iter nor an inode operation. Each is the
+ * callback a kernel ops table points at, so it is never inlined and its
+ * arguments are the kernel's prototype. Optional, so a missing one makes the
+ * verdict partial instead of failing Open.
+ */
+
+/* user.* xattr_handler->set (6.3+): (handler, idmap, dentry, inode, name, value, size, flags). Set and remove. */
+SEC("kprobe/zpl_xattr_user_set")
+int BPF_KPROBE(zpl_xattr_user_set, void *handler, void *idmap, struct dentry *dentry, struct inode *inode)
+{
+	return on_zpl_call(HOOK_XATTR, BPF_CORE_READ(inode, i_sb));
+}
+
+/* file_operations->fallocate(file, mode, offset, len): preallocate, punch hole, zero range. */
+SEC("kprobe/zpl_fallocate")
+int BPF_KPROBE(zpl_fallocate, struct file *file)
+{
+	return on_zpl_call(HOOK_FALLOCATE, BPF_CORE_READ(file, f_inode, i_sb));
+}
+
+/* file_operations->remap_file_range(src, src_off, dst, dst_off, len, flags): FICLONE, FICLONERANGE. */
+SEC("kprobe/zpl_remap_file_range")
+int BPF_KPROBE(zpl_remap_file_range, struct file *src, __s64 src_off, struct file *dst)
+{
+	return on_zpl_call(HOOK_CLONE, BPF_CORE_READ(dst, f_inode, i_sb));
+}
+
+/*
  * zpl_page_mkwrite(vmf): the first write to a page of an mmap'd ZFS file.
  * Not in upstream OpenZFS 2.3.0, 2.3.9 or 2.4.4: the symbol was observed on
  * the TrueNAS 27 build only. Where it is missing, mmap writes run through
@@ -838,3 +872,12 @@ METADATA_RETURN(zpl_rename, HOOK_RENAME, HOOK_RENAME_RETURN)
 METADATA_RETURN(zpl_setattr, HOOK_SETATTR, HOOK_SETATTR_RETURN)
 METADATA_RETURN(zpl_link, HOOK_LINK, HOOK_LINK_RETURN)
 METADATA_RETURN(zpl_symlink, HOOK_SYMLINK, HOOK_SYMLINK_RETURN)
+METADATA_RETURN(zpl_xattr_user_set, HOOK_XATTR, HOOK_XATTR_RETURN)
+METADATA_RETURN(zpl_fallocate, HOOK_FALLOCATE, HOOK_FALLOCATE_RETURN)
+
+/* remap_file_range returns the bytes remapped (loff_t), or -errno. */
+SEC("kretprobe/zpl_remap_file_range")
+int BPF_KRETPROBE(zpl_remap_file_range_return, long ret)
+{
+	return close_call(HOOK_CLONE, HOOK_CLONE_RETURN, ret >= 0, 0);
+}

@@ -111,7 +111,7 @@ const namedGroup = (name: string): Scope => ({
 
 // Two queries rather than one joined aggregate on purpose: joining io_sessions to
 // wake_attributions through the identity multiplies the rows, and every count comes back wrong.
-// Wakes are distinct wake events, so two members attributed to one wake count it once.
+// Only the primary cause is credited with a wake; co-writers still count toward pools and activity bounds.
 function activityOf(db: Database, scope: Scope): IdentityActivity {
 	const s = db
 		.prepare(
@@ -126,7 +126,7 @@ function activityOf(db: Database, scope: Scope): IdentityActivity {
 
 	const w = db
 		.prepare(
-			`SELECT COUNT(DISTINCT wake_event_id) AS wakes,
+			`SELECT COUNT(DISTINCT CASE WHEN is_primary = 1 THEN wake_event_id END) AS wakes,
               MIN(first_event_at) AS first_at,
               MAX(last_event_at)  AS last_at
          FROM wake_attributions WHERE ${scope.where}`,
@@ -292,7 +292,7 @@ export function listIdentities(db: Database, name?: string): IdentityListRow[] {
                            SUM(CASE WHEN capture_kind <> 'ebpf_io' THEN write_count END) AS writes
                       FROM io_sessions WHERE ${historyFilter} GROUP BY identity_id) s
                 ON s.identity_id = i.id
-         LEFT JOIN (SELECT identity_id, COUNT(DISTINCT wake_event_id) AS wakes
+         LEFT JOIN (SELECT identity_id, COUNT(DISTINCT CASE WHEN is_primary = 1 THEN wake_event_id END) AS wakes
                       FROM wake_attributions WHERE ${historyFilter} GROUP BY identity_id) w
                 ON w.identity_id = i.id
         ${identityFilter}
@@ -342,7 +342,7 @@ export function listProcessGroups(db: Database): ProcessGroupRow[] {
 			db
 				.prepare(
 					`SELECT ${I_NAME_SQL} AS name,
-                  COUNT(DISTINCT wa.wake_event_id) AS wakes
+                  COUNT(DISTINCT CASE WHEN wa.is_primary = 1 THEN wa.wake_event_id END) AS wakes
              FROM wake_attributions wa
              JOIN attribution_identities i ON i.id = wa.identity_id
             GROUP BY name`,

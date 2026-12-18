@@ -25,6 +25,8 @@ type hookSpec struct {
 	symbols  []string
 	required bool
 	entry    Hook // a return probe attaches to the symbol this entry hook attached to
+	// skipWithoutEntry: the entry is an optional core hook; its absence skips this return, not the part.
+	skipWithoutEntry bool
 }
 
 func kprobeOn(h Hook, program string, symbols ...string) hookSpec {
@@ -40,6 +42,8 @@ func returnOf(h, entry Hook, program string) hookSpec {
 
 func optional(s hookSpec) hookSpec { s.required = false; return s }
 
+func ifEntryAttached(s hookSpec) hookSpec { s.skipWithoutEntry = true; return s }
+
 // coreHooks is the always-on hook set (README, "Hooks"). Where both rename symbols exist,
 // zpl_rename calls zpl_rename2, so hooking the inner one sees every rename exactly once.
 var coreHooks = []hookSpec{
@@ -54,6 +58,9 @@ var coreHooks = []hookSpec{
 	kprobeOn(HookLink, "zpl_link"),
 	kprobeOn(HookSymlink, "zpl_symlink"),
 	optional(kprobeOn(HookMmapWrite, "zpl_page_mkwrite")),
+	optional(kprobeOn(HookXattr, "zpl_xattr_user_set")),
+	optional(kprobeOn(HookFallocate, "zpl_fallocate")),
+	optional(kprobeOn(HookClone, "zpl_remap_file_range")),
 	kprobeOn(HookZioRead, "zio_read"),
 	kprobeOn(HookSpaSync, "spa_sync"),
 	{hook: HookExec, program: "sched_process_exec", kind: rawTracepoint, symbols: []string{"sched_process_exec"}, required: true},
@@ -61,7 +68,7 @@ var coreHooks = []hookSpec{
 
 // zplHooks are the entry hooks on ZPL functions, the ones that write dev_sample. A new ZPL hook goes here too.
 var zplHooks = []Hook{HookRead, HookWrite, HookCreate, HookMkdir, HookUnlink, HookRmdir, HookRename,
-	HookSetattr, HookLink, HookSymlink, HookMmapWrite}
+	HookSetattr, HookLink, HookSymlink, HookMmapWrite, HookXattr, HookFallocate, HookClone}
 
 // part is a set of optional hooks loaded and attached together; a unit is on when all its parts are.
 type part string
@@ -86,6 +93,9 @@ var partHooks = map[part][]hookSpec{
 		returnOf(HookSetattrReturn, HookSetattr, "zpl_setattr_return"),
 		returnOf(HookLinkReturn, HookLink, "zpl_link_return"),
 		returnOf(HookSymlinkReturn, HookSymlink, "zpl_symlink_return"),
+		ifEntryAttached(returnOf(HookXattrReturn, HookXattr, "zpl_xattr_user_set_return")),
+		ifEntryAttached(returnOf(HookFallocateReturn, HookFallocate, "zpl_fallocate_return")),
+		ifEntryAttached(returnOf(HookCloneReturn, HookClone, "zpl_remap_file_range_return")),
 	},
 }
 
@@ -174,6 +184,8 @@ func attachHooks(specs []hookSpec, attached map[Hook]string, attach attachFunc) 
 			symbols = nil
 			if sym := attached[spec.entry]; sym != "" {
 				symbols = []string{sym}
+			} else if spec.skipWithoutEntry {
+				continue
 			}
 			result.Err = fmt.Errorf("entry hook %s is not attached", spec.entry)
 		}
@@ -310,6 +322,9 @@ func (r Report) HookStates() map[Hook]HookState {
 	for _, p := range partsFor(on) {
 		for _, spec := range partHooks[p] {
 			states[spec.hook] = HookAttached
+			if spec.skipWithoutEntry && states[spec.entry] != HookAttached {
+				states[spec.hook] = HookMissing
+			}
 		}
 	}
 	return states

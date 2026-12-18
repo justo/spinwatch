@@ -134,6 +134,7 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 		wokeDisk: s.woke_disk === 1,
 		wakeEvidence: (s.wake_evidence ?? []).flatMap(actorEvidence),
 		wakeReadMissCount: s.wake_evidence?.reduce((sum, e) => sum + (e.miss_count ?? 0), 0),
+		wakeEventIds: s.wake_event_ids,
 		scheduled: toScheduledMatch(s.scheduled),
 	};
 }
@@ -165,6 +166,7 @@ export function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | Ti
 		open: false,
 		wokeDisk: true,
 		scheduled: toScheduledMatch(w.scheduled),
+		wakeEventIds: w.wake_event_ids,
 	};
 	if ((CAUSE_SOURCES as readonly string[]).includes(w.source)) {
 		return {
@@ -198,7 +200,7 @@ export function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | Ti
 	};
 }
 
-function toTimelineBar(item: ActivityItemDTO): TimelineBar {
+export function toTimelineBar(item: ActivityItemDTO): TimelineBar {
 	switch (item.type) {
 		case 'maintenance':
 			return toTimelineMaintenanceEvent(item);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Disk } from '../../../api';
 import { useNow } from '../../../hooks/useNow';
+import { CORRECTION_SLACK_MS, useWakeCorrections } from '../../../hooks/useWakeCorrections';
 import { useStore, selectView } from '../../../store';
 import type { TimelineDriveRef } from '../../../store/timelineSlice';
 import { presetWindow } from '../lib/timeWindow';
@@ -63,10 +64,15 @@ export function useTimelineData(drives: Disk[], group: string, activePreset = '2
 
 	const refs = useDriveRefs(drives);
 
+	const { revision } = useWakeCorrections(wake => {
+		const at = wake.woken_at * 1000;
+		return at >= start - CORRECTION_SLACK_MS && at <= end + CORRECTION_SLACK_MS && refs.some(r => r.pool === wake.pool);
+	});
+
 	useEffect(() => {
 		const timer = setTimeout(() => load(refs, { start, end }, { start: visStart, end: visEnd }), LOAD_DEBOUNCE_MS);
 		return () => clearTimeout(timer);
-	}, [refs, start, end, visStart, visEnd, tick, load, attempt]);
+	}, [refs, start, end, visStart, visEnd, tick, load, attempt, revision]);
 
 	// Keyed off `dataAsOf`, not a timer, so each step lands with the bars it belongs to.
 	useEffect(() => {

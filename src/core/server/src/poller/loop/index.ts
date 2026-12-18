@@ -110,6 +110,8 @@ const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1_000;
 const WRITER_LOOKBACK_MS = 300_000;
 // The probe counts a call still open after 10 minutes as lost, so writers settle or gap by then.
 const WRITER_SETTLE_MS = 15 * 60_000;
+// Allowance beyond two poll intervals for the missed tick's request timeouts.
+const MISSED_POLL_SLACK_MS = 60_000;
 
 // A wake transition collected during a tick, before grouping. `pool` is carried
 // so the group can attribute once (attribution is pool-scoped) and record the
@@ -123,7 +125,13 @@ type PowerObservation = {
 	pool: string | undefined;
 	awakeSince?: number;
 };
-type CaptureWakeContext = { peerAwake: boolean; mixedVdevs: boolean; zvols: boolean; zeroReadWindow?: PowerBracket };
+type CaptureWakeContext = {
+	peerAwake: boolean;
+	mixedVdevs: boolean;
+	zvols: boolean;
+	missingWriterHook: boolean;
+	zeroReadWindow?: PowerBracket;
+};
 type PendingCaptureWake = CaptureWakeContext & {
 	id: number;
 	pool: string;
@@ -140,6 +148,8 @@ export type PollerOptions = {
 	captureFeed?: CaptureFeedStats;
 	// POLL_INTERVAL_SECONDS env override; 0/undef = use DB config.
 	intervalOverrideSeconds?: number;
+	// Tests only: tick this often while observations keep the configured cadence.
+	tickSecondsForTest?: number;
 	log?: Logger;
 };
 
@@ -248,6 +258,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		opts.intervalOverrideSeconds && opts.intervalOverrideSeconds > 0
 			? opts.intervalOverrideSeconds
 			: readConfig(db).pollIntervalSeconds;
+	const tickSeconds = () => opts.tickSecondsForTest ?? pollIntervalSec();
 
 	// A tick that throws must never escape this callback: an unhandled rejection
 	// takes the whole process down, and on restart every drive's first
@@ -262,7 +273,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				log.error('poll tick failed', { err: errString(e) });
 			}
 			schedulePoll();
-		}, pollIntervalSec() * 1_000);
+		}, tickSeconds() * 1_000);
 	};
 
 	// The alert engine matches the poll interval but is independent of the poll
@@ -591,6 +602,14 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		standbyChecks.clear();
 		for (const device of reliablePower.keys()) endPowerObservation(device);
 	};
+	// One failed /info or /drives request is one missed observation, like an UNREADABLE check.
+	const missPowerPoll = () => {
+		for (const [device, standby] of standbyChecks) {
+			if (standby.at === undefined || standby.missedOnce) standbyChecks.delete(device);
+			else standbyChecks.set(device, { ...standby, missedOnce: true });
+		}
+		for (const device of reliablePower.keys()) endPowerObservation(device);
+	};
 
 	const observeDrive = (drive: Drive, now: Date): WakeMember | null => {
 		const poolKey = poolKeyOf(drive.pool, drive.device);
@@ -668,6 +687,14 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		if (!standby || (tier !== 'spinning' && tier !== 'low_power')) return null;
 		if (standby.missedOnce && (!drive.serial || checkedAt === undefined)) return null;
 		if (standby.at !== undefined && checkedAt !== undefined && checkedAt <= standby.at) return null;
+		if (
+			standby.missedOnce &&
+			standby.at !== undefined &&
+			checkedAt !== undefined &&
+			checkedAt - standby.at > 2 * pollIntervalSec() * 1_000 + MISSED_POLL_SLACK_MS
+		) {
+			return null;
+		}
 		return {
 			device: transition.device,
 			pool: drive.pool ?? null,
@@ -728,7 +755,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		} catch (e) {
 			if (!ac.signal.aborted) {
 				infoFetch.fail(e);
-				endPowerObservations();
+				missPowerPoll();
 			}
 			return;
 		}
@@ -775,7 +802,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		} catch (e) {
 			if (!ac.signal.aborted) {
 				drivesFetch.fail(e);
-				endPowerObservations();
+				missPowerPoll();
 			}
 			return;
 		}
@@ -844,7 +871,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			);
 			// The stored snapshot, so a tick whose /pools failed keeps the last answer.
 			const zvolPools = poolsWithZvols(db);
-			await handleWakes(wakeMembers, drives, now, cfg, { mixedPools, zvolPools }, wakesCurrent);
+			// mmap_write observes page faults only. It never supplies TXG membership.
+			const missing = info.capture?.missing_hooks;
+			const missingWriterHook = Array.isArray(missing) && missing.some(hook => hook !== 'mmap_write');
+			await handleWakes(wakeMembers, drives, now, cfg, { mixedPools, zvolPools, missingWriterHook }, wakesCurrent);
 		}
 
 		await recordPlatterIo(drives);
@@ -893,7 +923,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		drives: Drive[],
 		now: Date,
 		cfg: Config,
-		{ mixedPools, zvolPools }: { mixedPools: Set<string>; zvolPools: Set<string> },
+		{
+			mixedPools,
+			zvolPools,
+			missingWriterHook,
+		}: { mixedPools: Set<string>; zvolPools: Set<string>; missingWriterHook: boolean },
 		current: () => boolean,
 	) => {
 		// Started first and never awaited here: the sample may only enrich a wake.
@@ -959,6 +993,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				peerAwake: unknownPeer || bracket === null || peerAwakeAt <= bracket.to,
 				mixedVdevs: pool !== null && mixedPools.has(pool),
 				zvols: pool !== null && zvolPools.has(pool),
+				missingWriterHook,
 				zeroReadWindow: measuredZero && { from: Math.max(measuredZero.from, peerAwakeAt + 1), to: measuredZero.to },
 			};
 			const [capture, context] = await Promise.all([
@@ -1067,7 +1102,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const attributeCaptureWake = async (
 		pool: string | null,
 		bracket: PowerBracket | null,
-		{ mixedVdevs, zvols, zeroReadWindow, peerAwake }: CaptureWakeContext,
+		{ mixedVdevs, zvols, missingWriterHook, zeroReadWindow, peerAwake }: CaptureWakeContext,
 		lastAttempt: boolean,
 		writersFinal = false,
 	): Promise<CaptureAttribution> => {
@@ -1115,6 +1150,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			untracked: legacyWriterQuery,
 			final: writersFinal,
 			zvols,
+			missingWriterHook,
 			zeroReadWindow,
 			peerAwake,
 		});

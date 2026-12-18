@@ -39,6 +39,7 @@ export interface CauseSpan {
 	possibleCause?: TimelineCauseEvent['possibleCause'];
 	/** Only when every bar in it started on the same scheduled task (#236). */
 	scheduled?: ScheduledMatch;
+	wakeEventIds?: number[];
 }
 
 export function causeFromDatum(datum: unknown): CauseSpan | null {
@@ -62,6 +63,7 @@ export function causeFromDatum(datum: unknown): CauseSpan | null {
 		contextOnly: causes.every(c => c.possibleCause && c.source !== 'txg') || undefined,
 		possibleCause: single ? first.possibleCause : null,
 		scheduled,
+		wakeEventIds: wakeEventIds(causes),
 	};
 }
 
@@ -91,6 +93,8 @@ export function identityFromDatum(datum: unknown): number | null {
 // Counts are on the bar. The panel can request power history for one real session.
 export interface SessionSpan {
 	sessionId?: number;
+	/** Actual session bars in a cluster. Standalone wake bars use wakeEventIds. */
+	clusterSessionIds?: number[];
 	/** Sessions folded into the bar: 1 for a plain one, more for a cluster. */
 	count: number;
 	startedAt: number;
@@ -112,6 +116,8 @@ export interface SessionSpan {
 	pool: string;
 	/** Null when a cluster spans datasets — there is no one answer to give. */
 	dataset: string | null;
+	/** The wakes this bar carries: how a live correction finds it again. */
+	wakeEventIds?: number[];
 	/** Evidence from both standalone wakes and sessions in the selected bar. */
 	wakeEvidence?: { via: string; detail: string | null; confidence: string; likely: boolean }[];
 }
@@ -133,6 +139,7 @@ export function sessionFromDatum(datum: unknown): SessionSpan | null {
 	const datasets = new Set(sessions.map(s => s.dataset));
 	return {
 		sessionId: sessions.length === 1 && !sessions[0].fromWake ? sessions[0].id : undefined,
+		clusterSessionIds: sessions.length > 1 ? sessions.filter(s => !s.fromWake).map(s => s.id) : undefined,
 		count: sessions.length,
 		startedAt: Math.min(...sessions.map(s => s.startedAt)),
 		endedAt: sessions.some(s => s.endedAt === null) ? null : Math.max(...sessions.map(s => s.endedAt as number)),
@@ -142,7 +149,13 @@ export function sessionFromDatum(datum: unknown): SessionSpan | null {
 		pool: sessions[0].pool,
 		dataset: datasets.size === 1 ? sessions[0].dataset : null,
 		wakeEvidence: wakeEvidence(sessions),
+		wakeEventIds: wakeEventIds(sessions),
 	};
+}
+
+function wakeEventIds(bars: { wakeEventIds?: number[] }[]): number[] | undefined {
+	const ids = [...new Set(bars.flatMap(b => b.wakeEventIds ?? []))];
+	return ids.length > 0 ? ids : undefined;
 }
 
 function spanCounts(sessions: TimelineProcessEvent[]) {

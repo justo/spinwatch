@@ -4,6 +4,7 @@ package ebpf
 
 import (
 	"bytes"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -77,8 +78,16 @@ func TestOpenAttachesAndCountsExecs(t *testing.T) {
 			t.Errorf("unit %s is off: %s", u.Unit, u.Reason)
 		}
 	}
-	if len(report.ReturnProbes) != 10 {
-		t.Errorf("attached %d of 10 return hooks: %+v", len(report.ReturnProbes), report.ReturnProbes)
+	want := 0
+	for _, specs := range partHooks {
+		for _, spec := range specs {
+			if spec.kind == kretprobe && symbolOf(report, spec.entry) != "" {
+				want++
+			}
+		}
+	}
+	if len(report.ReturnProbes) != want {
+		t.Errorf("attached %d of %d return hooks: %+v", len(report.ReturnProbes), want, report.ReturnProbes)
 	}
 	c.Drain()
 
@@ -242,6 +251,17 @@ func TestZFS(t *testing.T) {
 			t.Errorf("%s: %d calls, %d write events by us on %s", op.hook, s.HookCalls[op.hook], ours, ds.Name)
 		}
 	}
+	// TxgCheck holds all writers until the pool's first sync. Wait before
+	// asserting on one drain at a time, including the failed-call control.
+	for until := time.Now().Add(30 * time.Second); len(synced) == 0; {
+		if time.Now().After(until) {
+			t.Fatal("no initial TXG sync for the watched pool")
+		}
+		unix.Sync()
+		time.Sleep(250 * time.Millisecond)
+		drain()
+	}
+	outOfBandWrites(t, c, drain, work, f, me, ds)
 	mmapWrite(t, f)
 	fixtureContents := []byte("x")
 	failedRmdir := rmdirPopulated(t, work, fixtureContents)
@@ -312,7 +332,7 @@ func rmdirPopulated(t *testing.T, work string, contents []byte) uint32 {
 }
 
 // noCreditAfterAWatchedCall: after a watched mkdir, the same thread's commits on an unwatched
-// dataset outside any hooked call (fallocate punch-hole) must not be credited.
+// dataset (fallocate punch-hole) must not be credited to the watched one.
 func noCreditAfterAWatchedCall(t *testing.T, c *Capture, work, unwatched string) {
 	t.Helper()
 	runtime.LockOSThread()
@@ -491,6 +511,81 @@ func mmapWrite(t *testing.T, path string) {
 	m[0] = 'y'
 	must(t, unix.Msync(m, unix.MS_SYNC))
 	must(t, unix.Munmap(m))
+}
+
+// outOfBandWrites checks the writes that reach no write_iter or inode op, each alone in a drain on
+// an existing file: activity and, on success only, a writer row. An unattached hook is skipped.
+func outOfBandWrites(t *testing.T, c *Capture, drain func() Snapshot, work, src string, me uint32, ds Dataset) {
+	t.Helper()
+	falloc, clone := filepath.Join(work, "falloc"), filepath.Join(work, "clone")
+	for _, p := range []string{falloc, clone} {
+		must(t, os.WriteFile(p, nil, 0o600))
+	}
+	unix.Sync()
+	drain()
+	onFile := func(path string, do func(fd int) error) func() error {
+		return func() error {
+			fh, err := os.OpenFile(path, os.O_RDWR, 0)
+			if err != nil {
+				return err
+			}
+			defer fh.Close()
+			return do(int(fh.Fd()))
+		}
+	}
+	for _, op := range []struct {
+		hook   Hook
+		name   string
+		do     func() error
+		failed bool
+	}{
+		{HookXattr, "set", func() error { return unix.Setxattr(src, "user.spinwatch", []byte("1"), 0) }, false},
+		{HookXattr, "create existing (EEXIST)", func() error {
+			return unix.Setxattr(src, "user.spinwatch", []byte("2"), unix.XATTR_CREATE)
+		}, true},
+		{HookXattr, "remove", func() error { return unix.Removexattr(src, "user.spinwatch") }, false},
+		{HookFallocate, "extend an empty file", onFile(falloc, func(fd int) error { return unix.Fallocate(fd, 0, 0, 1<<20) }), false},
+		{HookClone, "FICLONE onto an existing empty file", onFile(clone, func(fd int) error {
+			sfh, err := os.Open(src)
+			if err != nil {
+				return err
+			}
+			defer sfh.Close()
+			return unix.IoctlFileClone(fd, int(sfh.Fd()))
+		}), false},
+	} {
+		if symbolOf(c.Report(), op.hook) == "" {
+			t.Logf("%s %s: hook not attached on this kernel", op.hook, op.name)
+			continue
+		}
+		err := op.do()
+		if op.hook == HookClone && (errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.EXDEV)) {
+			t.Logf("%s %s: block cloning unavailable here: %v", op.hook, op.name, err)
+			continue
+		}
+		if (err != nil) != op.failed {
+			t.Fatalf("%s %s: err %v, want failure %v", op.hook, op.name, err, op.failed)
+		}
+		s := drain()
+		var events, commits uint64
+		for _, a := range s.Activity {
+			if a.TGID == me && a.Dataset == ds && a.Op == OpWrite {
+				events += a.Events
+			}
+		}
+		for _, w := range s.TxgWriters {
+			if w.TGID == me && w.Dataset == ds {
+				if !w.Verified {
+					t.Errorf("%s %s: unverified writer for TXG %d", op.hook, op.name, w.Txg)
+				}
+				commits += w.Commits
+			}
+		}
+		t.Logf("%s %s: %d write events and %d commits", op.hook, op.name, events, commits)
+		if s.HookCalls[op.hook] == 0 || events != 1 || (commits == 0) != op.failed {
+			t.Errorf("%s %s: %d calls, %d write events and %d writer commits by us on %s", op.hook, op.name, s.HookCalls[op.hook], events, commits, ds.Name)
+		}
+	}
 }
 
 func symbolOf(r Report, h Hook) string {

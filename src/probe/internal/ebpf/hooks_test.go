@@ -28,6 +28,7 @@ func kernelWith(closed *int, symbols ...string) attachFunc {
 var everyCoreSymbol = []string{
 	"zpl_iter_read", "zpl_iter_write", "zpl_create", "zpl_mkdir", "zpl_unlink", "zpl_rmdir",
 	"zpl_setattr", "zpl_link", "zpl_symlink", "zio_read", "spa_sync", "sched_process_exec",
+	"zpl_xattr_user_set", "zpl_fallocate", "zpl_remap_file_range",
 }
 
 func symbolFor(results []HookResult, h Hook) string {
@@ -74,6 +75,62 @@ func TestRenameSymbolPerRelease(t *testing.T) {
 		if r.Verdict != wantVerdict || (wantVerdict == VerdictPartial && !strings.Contains(r.Reason, "mmap_write")) {
 			t.Errorf("%s: verdict %s %q", tc.release, r.Verdict, r.Reason)
 		}
+	}
+}
+
+func TestMissingOutOfBandWriteHooksArePartialAndKeepWriters(t *testing.T) {
+	var closed int
+	outOfBand := []string{"zpl_xattr_user_set", "zpl_fallocate", "zpl_remap_file_range"}
+	has := slices.DeleteFunc(slices.Clone(everyCoreSymbol), func(s string) bool { return slices.Contains(outOfBand, s) })
+	kernel := kernelWith(&closed, append(has, "zpl_rename", "zpl_page_mkwrite", "dmu_tx_commit")...)
+	_, results, err := attachHooks(coreHooks, nil, kernel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := verdict(nil, results, nil, nil)
+	if want := []Hook{HookXattr, HookFallocate, HookClone}; r.Verdict != VerdictPartial || !slices.Equal(r.Missing, want) {
+		t.Errorf("verdict %s, missing %v, want partial %v", r.Verdict, r.Missing, want)
+	}
+	var tried []string
+	attach := func(spec hookSpec, symbol string) (io.Closer, error) {
+		tried = append(tried, symbol)
+		return kernel(spec, symbol)
+	}
+	if _, err := attachPart(partTxg, symbols(results), attach); err != nil {
+		t.Fatalf("writers went down with an optional entry hook: %v", err)
+	}
+	for _, s := range outOfBand {
+		if slices.Contains(tried, s) {
+			t.Errorf("tried a return probe on %s, whose entry is not attached", s)
+		}
+	}
+	r.Hooks, r.WriterState = results, WriterOn
+	states := r.HookStates()
+	for _, h := range []Hook{HookXattrReturn, HookFallocateReturn, HookCloneReturn} {
+		if states[h] != HookMissing {
+			t.Errorf("%s is %s with its entry missing, want missing", h, states[h])
+		}
+	}
+	if states[HookSymlinkReturn] != HookAttached {
+		t.Errorf("symlink_return %s", states[HookSymlinkReturn])
+	}
+}
+
+func TestAnAttachedOutOfBandEntryNeedsItsReturn(t *testing.T) {
+	var closed int
+	attached := symbols([]HookResult{{Hook: HookXattr, Symbol: "zpl_xattr_user_set"}})
+	for h, sym := range map[Hook]string{HookCreate: "zpl_create", HookMkdir: "zpl_mkdir", HookUnlink: "zpl_unlink",
+		HookRmdir: "zpl_rmdir", HookRename: "zpl_rename", HookSetattr: "zpl_setattr", HookLink: "zpl_link", HookSymlink: "zpl_symlink"} {
+		attached[h] = sym
+	}
+	kernel := func(spec hookSpec, symbol string) (io.Closer, error) {
+		if spec.hook == HookXattrReturn {
+			return nil, os.ErrNotExist
+		}
+		return closer{&closed}, nil
+	}
+	if _, err := attachPart(partTxg, attached, kernel); err == nil || !strings.Contains(err.Error(), "zpl_xattr_user_set") {
+		t.Errorf("an attached xattr entry without its return left writers on: %v", err)
 	}
 }
 

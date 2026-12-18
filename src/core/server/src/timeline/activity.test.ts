@@ -23,7 +23,7 @@ const IDENTITY = {
 
 function wake(db: DB, at: number, attr: Partial<WakeAttribution>) {
 	registerDisk(db, { device: '/dev/sda', serial: 'W1', pool: 'tank' });
-	insertWake(db, {
+	return insertWake(db, {
 		device: '/dev/sda',
 		pool: 'tank',
 		woken_at: at,
@@ -121,13 +121,17 @@ describe('queryActivity', () => {
 
 	test('one three-second run carries its read wake, both call counts and separate misses', () => {
 		const db = openMemoryDb();
-		wake(db, 1200, readMiss);
-		expect(queryActivity(db, window)).toMatchObject([{ type: 'wake', source: 'disk_read', read_count: 1 }]);
+		const { wakeEventId } = wake(db, 1200, readMiss);
+		db.run('UPDATE wake_attributions SET id = 1234');
+		expect(queryActivity(db, window)).toMatchObject([
+			{ type: 'wake', id: 1234, wake_event_ids: [wakeEventId], source: 'disk_read', read_count: 1 },
+		]);
 		flushIoSessions(db, [session({ started_at: 1195, ended_at: 1198, read_count: 7, write_count: 3 })]);
 		expect(queryActivity(db, window)).toMatchObject([
 			{
 				type: 'session',
 				woke_disk: 1,
+				wake_event_ids: [wakeEventId],
 				read_count: 7,
 				write_count: 3,
 				wake_evidence: [{ source: 'disk_read', detail: readMiss.detail, miss_count: 1 }],
@@ -145,6 +149,7 @@ describe('queryActivity', () => {
 			{
 				type: 'session',
 				woke_disk: 1,
+				wake_event_ids: [1, 2, 3],
 				read_count: 8,
 				write_count: 4,
 				wake_evidence: [

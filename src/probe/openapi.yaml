@@ -1551,7 +1551,7 @@ components:
               state:
                 type: string
                 enum: [attached, missing, "off"]
-                description: missing is an optional core hook that did not attach; off is a hook of an optional unit that is off.
+                description: missing is an optional core hook that did not attach, or the return probe of one; off is a hook of an optional unit that is off.
         summaries:
           type: array
           items: { $ref: "#/components/schemas/DrainSummary" }

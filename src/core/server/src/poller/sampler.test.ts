@@ -267,3 +267,130 @@ describe('sampler capture gate', () => {
 		12_000,
 	);
 });
+
+describe('sampler flush retry', () => {
+	const gap = { stream: 'activity', pool: 'tank', from_ms: 115_001, to_ms: 115_999 };
+	const row = (at: number) => ({
+		op: 'read' as const,
+		kind: 'activity' as const,
+		first_ms: at,
+		last_ms: at,
+		count: 1,
+		pool: 'tank',
+		dataset: 'tank/test',
+		proc: { comm: 'reader', pid: 2, start: '1' },
+	});
+	const setup = (onFailure: (failures: number, sampler: ReturnType<typeof startSampler>) => void) => {
+		const db = openMemoryDb();
+		db.run("UPDATE config SET value = '1' WHERE key = 'continuous_sample_interval_seconds'");
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' }, 90);
+		let failures = 0;
+		let sampler: ReturnType<typeof startSampler> | undefined;
+		const log = new CoreLogger('warn', [
+			{
+				write: line => {
+					if (JSON.parse(line).msg === 'io_sessions flush failed' && sampler) onFailure(++failures, sampler);
+				},
+			},
+		]);
+		const failNext = () =>
+			db.run("CREATE TEMP TRIGGER fail BEFORE UPDATE ON io_sessions BEGIN SELECT RAISE(ABORT, 'forced'); END");
+		return {
+			db,
+			log,
+			failNext,
+			attach: (s: ReturnType<typeof startSampler>) => (sampler = s),
+			failures: () => failures,
+		};
+	};
+	const drainFor = (since: number, generation = 'one'): IoCaptureResult => ({
+		rows: since === 10 ? [row(105_200)] : since === 20 ? [row(112_000)] : [],
+		gaps: since >= 20 ? [gap] : [],
+		next_seq: since + 10,
+		dropped: 0,
+		from_ms: 90_000,
+		through_ms: (since + 100) * 1_000,
+		generation,
+	});
+	const waitFor = async (done: () => boolean) => {
+		const deadline = performance.now() + 6_500;
+		while (!done() && performance.now() < deadline) await Bun.sleep(10);
+	};
+
+	const run = async (fail: boolean) => {
+		const t = setup(failures => {
+			if (failures === 2) t.db.run('DROP TRIGGER fail');
+		});
+		const seen: number[] = [];
+		const probe = {
+			ioDrain: async (since: number) => {
+				seen.push(since);
+				if (fail && since === 20) t.failNext();
+				return drainFor(since);
+			},
+		} as unknown as ProbeClient;
+		const sampler = t.attach(
+			startSampler({ db: t.db, probe, signal: new AbortController().signal, capturing: () => true, log: t.log }),
+		);
+		try {
+			await waitFor(() => seen.length >= 4);
+			sampler.stop();
+			const window = { from: 90, to: 140 };
+			return {
+				seen,
+				failures: t.failures(),
+				sessions: t.db.query('SELECT COUNT(*) AS n, SUM(read_count) AS reads FROM io_sessions').get(),
+				coverage: captureCoverage(t.db, 'tank', window, 'one'),
+				loss: captureLoss(t.db, 'tank', window),
+			};
+		} finally {
+			t.db.close();
+		}
+	};
+
+	test('a rolled-back write is retried whole before the cursor moves', async () => {
+		const [control, retried] = await Promise.all([run(false), run(true)]);
+		expect(retried.failures).toBe(2);
+		expect({ ...retried, failures: 0 }).toEqual(control);
+		expect(control.seen).toEqual([0, 10, 20, 30]);
+		expect(control.sessions).toEqual({ n: 1, reads: 2 });
+		expect(control.coverage.activity).toEqual([
+			{ from: 100, to: 115 },
+			{ from: 116, to: 130 },
+		]);
+		expect(control.coverage.reads).toEqual([{ from: 100, to: 130 }]);
+		expect(control.loss.activity).toEqual([{ from: 115, to: 116 }]);
+	}, 8_000);
+
+	test('replacing the database drops a write still waiting to be retried', async () => {
+		let replaced = false;
+		const t = setup((_failures, sampler) => {
+			t.db.run('DROP TRIGGER fail');
+			sampler.reset();
+			replaced = true;
+		});
+		const seen: number[] = [];
+		const probe = {
+			ioDrain: async (since: number) => {
+				seen.push(since);
+				if (!replaced && since === 20) t.failNext();
+				return replaced ? { ...drainFor(since, 'two'), rows: [], gaps: [] } : drainFor(since);
+			},
+		} as unknown as ProbeClient;
+		const sampler = t.attach(
+			startSampler({ db: t.db, probe, signal: new AbortController().signal, capturing: () => true, log: t.log }),
+		);
+		try {
+			await waitFor(() => seen.length >= 5);
+			sampler.stop();
+			expect(seen).toEqual([0, 10, 20, 0, 10]);
+			const window = { from: 90, to: 140 };
+			expect(captureCoverage(t.db, 'tank', window, 'one').activity).toEqual([{ from: 100, to: 110 }]);
+			expect(captureCoverage(t.db, 'tank', window, 'two').activity).toEqual([{ from: 100, to: 110 }]);
+			expect(captureLoss(t.db, 'tank', window).activity).toEqual([]);
+			expect(t.db.query('SELECT SUM(read_count) AS reads FROM io_sessions').get()).toEqual({ reads: 1 });
+		} finally {
+			t.db.close();
+		}
+	}, 8_000);
+});

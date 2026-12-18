@@ -1,5 +1,4 @@
 import { WakeEvidence } from '../WakeEvidence';
-import { useStore } from '../../store';
 import { useCallback } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../api';
@@ -8,6 +7,7 @@ import { fmtDateTime, fmtDay, fmtDur } from '../timeline/lib/format';
 import { type DriveRange, type PowerWindow, rangeLabel, rangeQuery } from './range';
 import { RequestError } from '../ui/RequestError';
 import { useRequest } from '../../hooks/useRequest';
+import { useWakeCorrections } from '../../hooks/useWakeCorrections';
 
 const BIN: Record<DriveRange, string> = { day: '3600', month: 'day', year: 'week', all: 'week' };
 const CELL: Record<DriveRange, string> = { day: 'hour', month: 'day', year: 'week', all: 'week' };
@@ -30,7 +30,15 @@ export function IoAttribution({
 	window?: PowerWindow;
 }) {
 	const { hour12 } = useTimeFormat();
-	const correction = useStore(s => (s.latestWakeEvent?.attribution_updated ? s.latestWakeEvent.id : null));
+	// The wake counts are this drive's, inside the range asked for.
+	const { revision } = useWakeCorrections(wake => {
+		const { from, to } = rangeQuery(range, nowSec, window);
+		return (
+			wake.disks.some(d => d.disk_id === diskId) &&
+			wake.woken_at < Number(to) &&
+			(from === 'all' || wake.woken_at >= Number(from))
+		);
+	});
 	const read = useCallback(
 		async (signal: AbortSignal) => {
 			const result = await api.getDriveIo(diskId, { ...rangeQuery(range, nowSec, window), bin: BIN[range] }, signal);
@@ -45,8 +53,8 @@ export function IoAttribution({
 		retry,
 		pending,
 	} = useRequest(read, {
-		key: [diskId, range, window?.from, window?.to, correction].join(':'),
-		revision: nowSec,
+		key: [diskId, range, window?.from, window?.to].join(':'),
+		revision: `${nowSec}:${revision}`,
 	});
 
 	const weekly = io?.edges.some((edge, i) => i > 0 && edge - io.edges[i - 1]! > 3 * 86_400);

@@ -291,7 +291,6 @@ function PoolFilter({
 
 export default function Events() {
 	const { hour12 } = useTimeFormat();
-	const latestWake = useStore(s => s.latestWakeEvent);
 	const drives = useStore(s => s.drives);
 	const [events, setEvents] = useState<WakeEvent[]>([]);
 	const [loading, setLoading] = useState(true);
@@ -410,31 +409,38 @@ export default function Events() {
 		setKnownPools(prev => (prev.length === poolChoices.length ? prev : poolChoices));
 	}, [poolChoices]);
 
+	// Successive corrections re-read one wake's rows; only the newest answer may land.
+	const attrAsked = useRef(new Map<number, number>());
 	const loadAttributions = useCallback(async (id: number) => {
+		const asked = (attrAsked.current.get(id) ?? 0) + 1;
+		attrAsked.current.set(id, asked);
 		setAttrErrors(prev => ({ ...prev, [id]: false }));
 		try {
 			const rows = await api.getEventAttributions(id);
+			if (attrAsked.current.get(id) !== asked) return;
 			setAttrCache(prev => ({ ...prev, [id]: rows }));
 		} catch {
-			setAttrErrors(prev => ({ ...prev, [id]: true }));
+			if (attrAsked.current.get(id) === asked) setAttrErrors(prev => ({ ...prev, [id]: true }));
 		}
 	}, []);
 
-	// The SSE payload lacks the process link and scheduled line, so the row is
-	// shown at once and then replaced by the full one (#528).
-	// A wake that arrived before this page mounted is in the initial fetch already.
-	const wakeAtMount = useRef(latestWake);
-	useEffect(() => {
-		if (latestWake === null || latestWake === wakeAtMount.current) return;
-		if (poolRef.current && latestWake.pool !== poolRef.current) return;
-		if (latestWake.attribution_updated) void loadAttributions(latestWake.id);
-		setEvents(prev => {
-			if (!prev.some(w => w.id === latestWake.id)) return [latestWake, ...prev].sort(newestFirst);
-			if (!latestWake.attribution_updated) return prev;
-			return prev.map(w => (w.id === latestWake.id ? latestWake : w));
-		});
-		load();
-	}, [latestWake, load, loadAttributions]);
+	// Subscribe directly so two corrections in a single render both reach older pages.
+	// Refresh the first page for the process link and schedule omitted from a new wake.
+	useEffect(
+		() =>
+			useStore.subscribe((state, prev) => {
+				const wake = state.latestWakeEvent;
+				if (!wake || wake === prev.latestWakeEvent || (poolRef.current && wake.pool !== poolRef.current)) return;
+				if (wake.attribution_updated && attrAsked.current.has(wake.id)) void loadAttributions(wake.id);
+				setEvents(rows => {
+					if (!rows.some(w => w.id === wake.id)) return [wake, ...rows].sort(newestFirst);
+					if (!wake.attribution_updated) return rows;
+					return rows.map(w => (w.id === wake.id ? wake : w));
+				});
+				void load();
+			}),
+		[load, loadAttributions],
+	);
 
 	function toggle(id: number) {
 		setExpanded(prev => {

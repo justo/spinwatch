@@ -19,7 +19,38 @@ import {
 	Section,
 } from './identity/sections';
 import { causePath, processPath } from './identity/route';
+import { toTimelineBar } from '../store/timelineSlice';
+import { CORRECTION_SLACK_MS, useWakeCorrections } from '../hooks/useWakeCorrections';
+import { correctedSelection, correctionTouches, selectionSpan, wakeIds } from './timeline/lib/correctSelection';
 import { CAUSE_EXPLANATION, CauseGuidance, useCauseGuidance } from './identity/CauseSections';
+
+// Re-reads the selected event when a live correction touches it. The returned revision advances with it.
+function useSelectionCorrections(): number {
+	const { revision, wakes } = useWakeCorrections(wake => correctionTouches(useStore.getState().selectedDetail, wake));
+	useEffect(() => {
+		// Checked again: the reader may have opened something else during the debounce.
+		const selection = useStore.getState().selectedDetail;
+		const span = selectionSpan(selection);
+		if (!selection || !span || !wakes.some(w => correctionTouches(selection, w))) return;
+		const ctrl = new AbortController();
+		const from = Math.floor((span.from - CORRECTION_SLACK_MS) / 1000);
+		const to = Math.ceil((span.to + CORRECTION_SLACK_MS) / 1000);
+		api.getActivity({ pool: span.pool, from, to }, ctrl.signal).then(
+			items => {
+				if (ctrl.signal.aborted) return;
+				useStore.getState().correctDetail(selection, correctedSelection(selection, items.map(toTimelineBar)));
+			},
+			() => {
+				// An exact correction invalidates the old evidence even if its replacement could not load.
+				if (!ctrl.signal.aborted && wakes.some(w => wakeIds(selection).includes(w.id))) {
+					useStore.getState().correctDetail(selection, { ...selection, superseded: true });
+				}
+			},
+		);
+		return () => ctrl.abort();
+	}, [wakes]);
+	return revision;
+}
 
 // Identity detail panel (#171) — the surface for everything SpinWatch captures
 // about one process and everything the knowledge base knows about it.
@@ -301,11 +332,15 @@ export function IdentityPanel() {
 	// row or pill that opened it rather than dropping it at the top of the page.
 	const returnFocusTo = useRef<HTMLElement | null>(null);
 
+	const revision = useSelectionCorrections();
+
 	const open = selection !== null;
-	const id = selection?.kind === 'identity' ? selection.id : null;
-	const maintenance = selection?.kind === 'maintenance' ? selection : null;
-	const cause = selection?.kind === 'cause' ? selection : null;
-	const session = (selection?.kind === 'identity' ? selection.session : null) ?? null;
+	const superseded = !!selection?.superseded;
+	const shown = superseded ? null : selection;
+	const id = shown?.kind === 'identity' ? shown.id : null;
+	const maintenance = shown?.kind === 'maintenance' ? shown : null;
+	const cause = shown?.kind === 'cause' ? shown : null;
+	const session = (shown?.kind === 'identity' ? shown.session : null) ?? null;
 
 	const sessionId = powerSessionId(session);
 
@@ -339,7 +374,8 @@ export function IdentityPanel() {
 	useEffect(() => {
 		if (id === null) return;
 		let live = true;
-		setDetail(null);
+		// The same process re-read keeps its content, so a correction does not move the reader.
+		setDetail(prev => (prev?.identity.id === id ? prev : null));
 		setFailed(false);
 		const request = sessionId ? api.getIdentity(id, sessionId) : api.getIdentity(id);
 		request.then(
@@ -353,31 +389,37 @@ export function IdentityPanel() {
 		return () => {
 			live = false;
 		};
-	}, [id, sessionId]);
+	}, [id, sessionId, revision]);
 
-	const title = maintenance
-		? `ZFS ${maintenanceLabel(maintenance.operation)}`
-		: cause
-			? cause.name
-			: detail?.identity.process || detail?.identity.raw_process || 'Process';
+	const title = superseded
+		? 'Cause updated'
+		: maintenance
+			? `ZFS ${maintenanceLabel(maintenance.operation)}`
+			: cause
+				? cause.name
+				: detail?.identity.process || detail?.identity.raw_process || 'Process';
 	// The captured comm is only worth a subtitle when the knowledge base renamed
 	// the identity — "smbd (smbd)" helps nobody.
 	// Null while the identity is loading, since the page is keyed on it.
-	const detailPath = maintenance
-		? causePath('zfs', zfsCauseName(maintenance.operation))
-		: cause
-			? causePath(cause.source, cause.name)
-			: detail
-				? processPath(detail.identity.id)
-				: null;
+	const detailPath = superseded
+		? null
+		: maintenance
+			? causePath('zfs', zfsCauseName(maintenance.operation))
+			: cause
+				? causePath(cause.source, cause.name)
+				: detail
+					? processPath(detail.identity.id)
+					: null;
 
-	const comm = maintenance
-		? maintenance.pool
-		: cause
-			? cause.pool
-			: detail && detail.identity.raw_process && detail.identity.raw_process !== detail.identity.process
-				? detail.identity.raw_process
-				: null;
+	const comm = superseded
+		? null
+		: maintenance
+			? maintenance.pool
+			: cause
+				? cause.pool
+				: detail && detail.identity.raw_process && detail.identity.raw_process !== detail.identity.process
+					? detail.identity.raw_process
+					: null;
 
 	return (
 		<>
@@ -425,14 +467,16 @@ export function IdentityPanel() {
 				</header>
 
 				<div className="sw-drawer-body">
-					{!open ? null : maintenance ? (
+					{!open ? null : superseded ? (
+						<p className="sw-detail-prose" data-testid="detail-superseded">
+							This wake has changed. Select it again on the timeline to see the latest details.
+						</p>
+					) : maintenance ? (
 						<MaintenanceBody sel={maintenance} hour12={hour12} />
 					) : cause ? (
 						<CauseBody sel={cause} hour12={hour12} />
-					) : failed ? (
-						<p className="sw-detail-prose sw-detail-empty">Could not load this process.</p>
 					) : detail === null ? (
-						<p className="sw-detail-prose sw-detail-empty">Loading…</p>
+						<p className="sw-detail-prose sw-detail-empty">{failed ? 'Could not load this process.' : 'Loading…'}</p>
 					) : (
 						<Body detail={detail} hour12={hour12} session={session} />
 					)}

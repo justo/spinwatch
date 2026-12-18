@@ -78,9 +78,10 @@ const WAKE_DETAIL_SQL = `
 // Session read_count and write_count always measure logical calls.
 const SESSION_WAKE_EVIDENCE_SQL = `
   (SELECT json_group_array(json_object('source', source, 'confidence', confidence,
-                                      'detail', explanation, 'miss_count', misses))
+                                      'detail', explanation, 'miss_count', misses, 'ids', json(wake_ids)))
      FROM (
        SELECT a.source, a.confidence, ${WAKE_DETAIL_SQL} AS explanation,
+              json_group_array(a.wake_event_id ORDER BY a.id) AS wake_ids,
               SUM(CASE WHEN a.source = 'disk_read' THEN a.read_count ELSE 0 END) AS misses
          FROM wake_attributions a WHERE ${sessionCarries('a', 's')}
         GROUP BY a.source, a.confidence, explanation
@@ -113,14 +114,23 @@ export function queryIoSessions(
 	q += ' ORDER BY s.started_at ASC';
 	const rows = db.prepare(q).all(...params) as (Omit<IoSessionRow, 'wake_evidence'> & { wake_evidence: string })[];
 	return rows.map(row => {
-		const evidence = JSON.parse(row.wake_evidence) as NonNullable<IoSessionRow['wake_evidence']>;
-		return { ...row, woke_disk: evidence.length > 0 ? 1 : 0, wake_evidence: evidence };
+		if (row.wake_evidence === '[]') return { ...row, woke_disk: 0, wake_evidence: [] };
+		// Attribution IDs change on retry. Keep the wake IDs even when identical explanations collapse.
+		type Evidence = NonNullable<IoSessionRow['wake_evidence']>[number];
+		const groups = JSON.parse(row.wake_evidence) as (Evidence & { ids: number[] })[];
+		const wake_event_ids: number[] = [];
+		const wake_evidence = groups.map(({ ids, ...evidence }) => {
+			wake_event_ids.push(...ids);
+			return evidence;
+		});
+		return { ...row, woke_disk: 1, wake_event_ids, wake_evidence };
 	});
 }
 
 // A primary wake attribution that no session or span already carries as its
 // `woke_disk`, so the timeline draws it as a bar of its own.
 export type WakeOnlyRow = {
+	wake_event_ids: number[];
 	possible_cause?: PossibleCause;
 	id: number;
 	source: string;
@@ -170,7 +180,7 @@ export function queryWakeOnlyAttributions(
 		params.$pool = opts.pool;
 	}
 	q += ' ORDER BY a.first_event_at ASC';
-	const rows = db.prepare(q).all(params) as (WakeOnlyRow & { wake_event_id: number })[];
+	const rows = db.prepare(q).all(params) as (Omit<WakeOnlyRow, 'wake_event_ids'> & { wake_event_id: number })[];
 	const unresolved = db
 		.prepare(`SELECT id FROM wake_events WHERE attribution_status='unresolved'
 		AND woken_at BETWEEN $from AND $to ${opts.pool ? 'AND pool=$pool' : ''}`)
@@ -183,7 +193,7 @@ export function queryWakeOnlyAttributions(
 	]);
 	const result: WakeOnlyRow[] = rows.map(({ wake_event_id, ...row }) => {
 		const match = context.get(wake_event_id);
-		return match ? { ...row, possible_cause: match.cause } : row;
+		return { ...row, wake_event_ids: [wake_event_id], ...(match && { possible_cause: match.cause }) };
 	});
 	// With no primary there is no existing bar to carry the association.
 	// Place it at the wake, not across the whole maintenance interval.
@@ -193,6 +203,7 @@ export function queryWakeOnlyAttributions(
 		const { observation: a, cause } = match;
 		result.push({
 			id: a.id,
+			wake_event_ids: [id],
 			source: a.source,
 			process_name: a.process_name,
 			raw_process_name: a.raw_process_name,

@@ -37,10 +37,16 @@ export type CauseSelection = CauseSpan;
 // identical for every body, so the discriminator lives here and only the body
 // switches. A third kind means one variant here and one component, not another
 // panel.
-export type DetailSelection =
+export type DetailSelection = (
 	| ({ kind: 'identity' } & IdentitySelection)
 	| ({ kind: 'maintenance' } & MaintenanceSelection)
-	| ({ kind: 'cause' } & CauseSelection);
+	| ({ kind: 'cause' } & CauseSelection)
+) & {
+	/** Set when a live correction rewrote the selection, so history replaces it instead of adding a step. */
+	correction?: number;
+	/** The correction left no single event to show in its place. */
+	superseded?: true;
+};
 
 // What `useDetailHistory` puts in a history entry, so: serialisable.
 export type DetailState = { detail: DetailSelection | null };
@@ -51,6 +57,8 @@ export type IdentitySlice = {
 	openMaintenance: (sel: MaintenanceSelection) => void;
 	openCause: (sel: CauseSelection) => void;
 	closeIdentity: () => void;
+	/** Swap a selection for its corrected self. Ignored once the reader has opened something else. */
+	correctDetail: (from: DetailSelection, next: DetailSelection) => void;
 	/** Adopt a state wholesale — what a Back or Forward restores. */
 	restoreDetail: (state: DetailState) => void;
 };
@@ -61,5 +69,11 @@ export const createIdentitySlice: StateCreator<IdentitySlice, [], [], IdentitySl
 	openMaintenance: sel => set({ selectedDetail: { kind: 'maintenance', ...sel } }),
 	openCause: sel => set({ selectedDetail: { kind: 'cause', ...sel } }),
 	closeIdentity: () => set({ selectedDetail: null }),
+	correctDetail: (from, next) =>
+		set(s => {
+			const same = JSON.stringify({ ...next, correction: from.correction }) === JSON.stringify(from);
+			if (s.selectedDetail !== from || same) return s;
+			return { selectedDetail: { ...next, correction: (from.correction ?? 0) + 1 } };
+		}),
 	restoreDetail: ({ detail }) => set({ selectedDetail: detail }),
 });

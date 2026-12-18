@@ -30,7 +30,10 @@ func TestGoEnumsMirrorTheC(t *testing.T) {
 		HookMkdirReturn: spinwatchHookHOOK_MKDIR_RETURN, HookUnlinkReturn: spinwatchHookHOOK_UNLINK_RETURN,
 		HookRmdirReturn: spinwatchHookHOOK_RMDIR_RETURN, HookRenameReturn: spinwatchHookHOOK_RENAME_RETURN,
 		HookSetattrReturn: spinwatchHookHOOK_SETATTR_RETURN, HookLinkReturn: spinwatchHookHOOK_LINK_RETURN,
-		HookSymlinkReturn: spinwatchHookHOOK_SYMLINK_RETURN, hookCount: spinwatchHookHOOK_COUNT,
+		HookSymlinkReturn: spinwatchHookHOOK_SYMLINK_RETURN,
+		HookXattr:         spinwatchHookHOOK_XATTR, HookFallocate: spinwatchHookHOOK_FALLOCATE, HookClone: spinwatchHookHOOK_CLONE,
+		HookXattrReturn: spinwatchHookHOOK_XATTR_RETURN, HookFallocateReturn: spinwatchHookHOOK_FALLOCATE_RETURN,
+		HookCloneReturn: spinwatchHookHOOK_CLONE_RETURN, hookCount: spinwatchHookHOOK_COUNT,
 	}
 	for g, c := range hooks {
 		if uint32(g) != uint32(c) {

@@ -27,7 +27,14 @@ export type CaptureAttribution = {
 // `untracked`: writers may be on but the probe reports no settled watermark, so wait one revisit.
 // `final`: stop waiting for unsettled writers and report the set as incomplete.
 // `zvols`: the pool holds zvols, whose writes no hook sees (#677), so no writer set is complete.
-export type WriterEvidence = { from: number; untracked: boolean; final: boolean; zvols: boolean };
+// A missing entry hook can hide a writer even if the feed reports no dropped events.
+export type WriterEvidence = {
+	from: number;
+	untracked: boolean;
+	final: boolean;
+	zvols: boolean;
+	missingWriterHook: boolean;
+};
 // `peerAwake`: another drive in the pool was awake by the end of the bracket, so it could have served a read.
 export type ReadEvidence = { zeroReadWindow: PowerBracket; peerAwake: boolean };
 
@@ -463,6 +470,7 @@ export function buildCaptureAttribution(
 			: !untracked || lastAttempt;
 		if (!settled && !final) awaitingWriters = true;
 		const writersIncomplete =
+			evidence.missingWriterHook ||
 			zvols ||
 			!settled ||
 			insufficientHistory ||
@@ -471,7 +479,11 @@ export function buildCaptureAttribution(
 			overlaps(loss, birth ?? bracket.from, bracket.to) ||
 			observedWriters.some(w => overlaps(loss, w.first_ms, Math.max(w.last_ms, row.last_ms)));
 		if (writersIncomplete) {
-			const why = zvols ? ' (zvol writes are not visible)' : '';
+			const why = zvols
+				? ' (zvol writes are not visible)'
+				: evidence.missingWriterHook
+					? ' (a write hook is missing)'
+					: '';
 			flush.detail += ` · writer capture incomplete${why}`;
 		}
 		// Gaps can hide additional contributors. They do not erase a known writer.
