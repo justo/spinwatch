@@ -159,7 +159,11 @@ func TestCloseRetriesRemovalsForABoundedTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c, f := tracingOn(t, "a/ret")
 		f.busy["a/ret"] = true
-		time.AfterFunc(120*time.Millisecond, func() { delete(f.busy, "a/ret") })
+		freed := time.Now().Add(120 * time.Millisecond)
+		c.removeEvent = func(event string) error {
+			f.busy[event] = time.Now().Before(freed)
+			return f.remove(event)
+		}
 		if err := c.Close(); err != nil || f.registered["a/ret"] {
 			t.Errorf("close: %v; registered %v", err, f.left())
 		}

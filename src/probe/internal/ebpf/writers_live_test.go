@@ -41,6 +41,14 @@ func TestRuntimeWriterHooksOnZFS(t *testing.T) {
 			must(t, err)
 		}
 	}
+	// Writer rows wait for the pool's first sync after writers start.
+	firstSync := func() {
+		t.Helper()
+		pool, _, _ := strings.Cut(name, "/")
+		if out, err := exec.Command("zpool", "sync", pool).CombinedOutput(); err != nil {
+			t.Fatalf("zpool sync: %v: %s", err, out)
+		}
+	}
 	check := func(snap Snapshot, wantWriter bool) {
 		t.Helper()
 		me := uint32(os.Getpid())
@@ -76,6 +84,7 @@ func TestRuntimeWriterHooksOnZFS(t *testing.T) {
 		t.Fatalf("writer hooks not attached: state=%s reason=%s return hooks=%d, want %d",
 			r.WriterState, r.WriterReason, len(r.ReturnProbes), returnHooks(r, partReturns, partTxg))
 	}
+	firstSync()
 	work()
 	check(c.Drain(), true)
 
@@ -89,6 +98,7 @@ func TestRuntimeWriterHooksOnZFS(t *testing.T) {
 	must(t, unix.Syncfs(int(file.Fd())))
 	check(c.Drain(), false)
 	c.SetTxgWriters(true)
+	firstSync()
 	work()
 	check(c.Drain(), true)
 }
