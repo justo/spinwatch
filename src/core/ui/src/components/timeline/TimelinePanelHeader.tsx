@@ -35,7 +35,8 @@ export interface TimelinePanelHeaderProps {
 	size: string | null;
 	currentState: TimelinePowerState;
 	asleepPct: number | null;
-	wakes: number;
+	/** Null when the window's wakes are not known. */
+	wakes: number | null;
 	/** ZFS vdev state (#209). Null/absent/ONLINE renders nothing. */
 	vdevState?: string | null;
 	vdevNote?: string | null;
@@ -100,7 +101,8 @@ export function TimelinePanelHeader({
 						asleep <b style={{ color: 'var(--fg-1)', fontWeight: 600 }}>{asleepPct === null ? '—' : `${asleepPct}%`}</b>
 					</span>
 					<span style={{ fontSize: 10, color: 'var(--fg-3)' }} title="Spin-ups from sleep in the visible window">
-						wakes <b style={{ color: wakes > 10 ? 'var(--warn)' : 'var(--fg-1)', fontWeight: 600 }}>{wakes}</b>
+						wakes{' '}
+						<b style={{ color: (wakes ?? 0) > 10 ? 'var(--warn)' : 'var(--fg-1)', fontWeight: 600 }}>{wakes ?? '—'}</b>
 					</span>
 					{showVdev && (
 						<VdevPill

@@ -214,35 +214,30 @@ export function seriesFromTiles(run: TileRun): StateSeries {
 	return clipCoverage(capped, coverage);
 }
 
+// Wakes are not counted here: only the poller knows which it recorded (lib/wakes.ts).
 export interface WindowStats {
 	asleepPct: number | null; // % of evidenced time asleep; null with no evidence, or an unsupported drive in the window
-	wakes: number; // awake runs starting in the window straight after an asleep one: the poller's wake rule (#204, #290)
 }
 
 export function windowStats(series: StateSeries, window: TimeWindow, now: number): WindowStats {
 	const { start, end } = window;
 	const { t, s, n } = series;
 	const first = Math.max(0, indexAt(series, start));
-	// Not past an unevidenced run: the poller records no wake across a gap, so counting one disagrees with every other surface.
-	let prev = first > 0 ? s[first - 1]! : -1;
 	let asleepMs = 0;
 	let evidencedMs = 0;
 	let unsupported = false;
-	let wakes = 0;
 	for (let i = first; i < n && t[i]! < end; i++) {
 		const c = s[i]!;
 		const a = Math.max(t[i]!, start);
 		const b = Math.min(runEnd(series, i, now), end);
-		if (b > a && AWAKE[c] && prev >= 0 && ASLEEP[prev] && t[i]! >= start) wakes++;
-		prev = c;
 		if (b <= a) continue;
 		if (c === UNSUPPORTED) unsupported = true;
 		if (UNEVIDENCED[c]) continue;
 		evidencedMs += b - a;
 		if (ASLEEP[c]) asleepMs += b - a;
 	}
-	if (unsupported || evidencedMs === 0) return { asleepPct: null, wakes };
-	return { asleepPct: Math.round((asleepMs / evidencedMs) * 100), wakes };
+	if (unsupported || evidencedMs === 0) return { asleepPct: null };
+	return { asleepPct: Math.round((asleepMs / evidencedMs) * 100) };
 }
 
 // Weighted by evidenced time across drives. Null when the window holds none.

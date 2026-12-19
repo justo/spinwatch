@@ -15,10 +15,24 @@ export const MAX_PENDING_WRITES = 10_000;
 export function streamRoutes(stream: EventStream, auth?: AuthConfig, pingMs = PING_MS) {
 	const app = new Hono();
 
-	app.get('/stream', c => sseResponse(c, send => stream.subscribe(send), auth, pingMs));
+	app.get('/stream', c =>
+		sseResponse(
+			c,
+			send => {
+				const unsub = stream.subscribe(send);
+				// Bun holds the headers until the first byte, so a quiet stream would not open until the periodic ping.
+				send('ping', pingData());
+				return unsub;
+			},
+			auth,
+			pingMs,
+		),
+	);
 
 	return app;
 }
+
+const pingData = () => ({ ts: Math.floor(Date.now() / 1000) });
 
 type Subscribe = (send: (event: string, data: unknown) => void) => () => void;
 
@@ -88,7 +102,7 @@ export function sseResponse(c: Context, subscribe: Subscribe, auth?: AuthConfig,
 	const ping = setInterval(async () => {
 		if (head < queue.length && Date.now() - lastProgress > pingMs * STALL_PINGS) return drop();
 		if (auth && !(await stillAuthorised(c, auth))) return close();
-		send('ping', { ts: Math.floor(Date.now() / 1000) });
+		send('ping', pingData());
 	}, pingMs);
 	if (signal.aborted) close();
 	else signal.addEventListener('abort', close, { once: true });

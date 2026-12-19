@@ -41,7 +41,7 @@ export function useTimelineData(drives: Disk[], group: string, activePreset = '2
 	const error = useStore(s => s.timelineError);
 	const stale = useStore(s => s.timelineStale);
 	const pending = useStore(s => s.timelinePending);
-	const annotationsStale = useStore(s => s.platterRefreshFailed || s.markerRefreshFailed);
+	const annotationsStale = useStore(s => s.platterRefreshFailed || s.markerRefreshFailed || s.wakeRefreshFailed);
 	const load = useStore(s => s.loadTimelineWindow);
 	const advanceFollow = useStore(s => s.advanceFollow);
 	const dataAsOf = useStore(s => s.dataAsOf);

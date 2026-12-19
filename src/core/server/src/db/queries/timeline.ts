@@ -1,6 +1,6 @@
 import { UNNAMED_READ } from '../../poller/attribution/transport';
 import type { Database } from 'bun:sqlite';
-import type { PossibleCause } from '@spinwatch/shared';
+import type { PossibleCause, TimelineWake } from '@spinwatch/shared';
 import { wakeContext } from './wakeContext';
 import type { IoSessionRow, SessionRow } from '../index';
 
@@ -16,6 +16,20 @@ export function getSessions(db: Database, from: number, to: number): SessionRow[
     ORDER BY started_at ASC
   `)
 		.all(to, from) as SessionRow[];
+}
+
+// Recorded wakes in [from, to], oldest first, without their attributions.
+export function queryWakes(db: Database, from: number, to: number): TimelineWake[] {
+	const rows = db
+		.prepare(`
+    SELECT we.id, we.woken_at, NULLIF(we.pool, '') AS pool,
+           (SELECT json_group_array(wed.disk_id) FROM wake_event_disks wed WHERE wed.wake_event_id = we.id) AS disk_ids
+      FROM wake_events we
+     WHERE we.woken_at >= ? AND we.woken_at <= ?
+     ORDER BY we.woken_at, we.id
+  `)
+		.all(from, to) as (Omit<TimelineWake, 'disk_ids'> & { disk_ids: string })[];
+	return rows.map(r => ({ ...r, disk_ids: JSON.parse(r.disk_ids) as number[] }));
 }
 
 // Match the captured identity, since different services can share a name.

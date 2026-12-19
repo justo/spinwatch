@@ -11,6 +11,7 @@ import type {
 	TimelineProcessEvent,
 	TimelineBar,
 	TimelineMaintenanceEvent,
+	TimelineWake,
 } from '@spinwatch/shared';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -24,6 +25,7 @@ import { IdentityPanel } from '../components/IdentityPanel';
 import { AuthProvider } from '../hooks/useAuth';
 import { DriveTimelinePanel } from '../components/timeline/DriveTimelinePanel';
 import { seriesFromSegments } from '../components/timeline/lib/stateSeries';
+import type { HeldWakes } from '../components/timeline/lib/wakes';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
 import { HOUR } from '../components/timeline/lib/timeWindow';
@@ -115,6 +117,7 @@ function DriveTimelinePanelPreview() {
 	// Seed the fixture + group view before first paint so the panel renders bands.
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
+			wakes: PREVIEW_WAKES,
 			stateSeries: { ...s.stateSeries, [DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS) },
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
 			views: {
@@ -126,6 +129,7 @@ function DriveTimelinePanelPreview() {
 	return (
 		<div style={{ width: 880 }}>
 			<DriveTimelinePanel
+				diskId={1}
 				serial={DTP_SERIAL}
 				dev="/dev/sda"
 				pool="tank"
@@ -196,6 +200,7 @@ const DTP_COMPARE_WINDOW = { start: DTP_NOW - 24 * HOUR, end: DTP_NOW };
 function DriveTimelineGroupPreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
+			wakes: PREVIEW_WAKES,
 			stateSeries: {
 				...s.stateSeries,
 				[DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS),
@@ -218,6 +223,7 @@ function DriveTimelineGroupPreview() {
 		<div style={{ width: 880, display: 'flex', flexDirection: 'column', gap: 10 }}>
 			<TimelineGroupProvider>
 				<DriveTimelinePanel
+					diskId={1}
 					serial={DTP_SERIAL}
 					dev="/dev/sda"
 					pool="tank"
@@ -228,6 +234,7 @@ function DriveTimelineGroupPreview() {
 					activePreset="24h"
 				/>
 				<DriveTimelinePanel
+					diskId={2}
 					serial={DTP_SERIAL_B}
 					dev="/dev/sdb"
 					pool="pool2"
@@ -258,6 +265,7 @@ const stressDrives = Array.from({ length: STRESS_N }, (_, i) => ({
 function DriveTimelineStressPreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
+			wakes: PREVIEW_WAKES,
 			stateSeries: {
 				...s.stateSeries,
 				...Object.fromEntries(stressDrives.map(d => [d.serial, seriesFromSegments(d.segments)])),
@@ -275,6 +283,7 @@ function DriveTimelineStressPreview() {
 				{stressDrives.map(d => (
 					<DriveTimelinePanel
 						key={d.serial}
+						diskId={d.pool === 'tank' ? 1 : 2}
 						serial={d.serial}
 						dev={d.dev}
 						pool={d.pool}
@@ -382,9 +391,26 @@ const DTP_DENSE_SEGMENTS: TimelineSegment[] = (() => {
 	return out;
 })();
 
+// One recorded wake per spin-up from sleep, as the poller would have stored them.
+const wakesOf = (diskId: number, pool: string, segments: TimelineSegment[]): TimelineWake[] =>
+	segments.flatMap((s, i) =>
+		(s.state === 'active' || s.state === 'idle') && segments[i - 1]?.state === 'sleep'
+			? [{ id: diskId * 1000 + i, woken_at: Math.floor(s.startedAt / 1000), pool, disk_ids: [diskId] }]
+			: [],
+	);
+const PREVIEW_WAKES: HeldWakes = {
+	range: { start: 0, end: Infinity },
+	events: [
+		...wakesOf(1, 'tank', DTP_SEGMENTS),
+		...wakesOf(2, 'tank', DTP_SEGMENTS_B),
+		...wakesOf(3, DENSE_POOL, DTP_DENSE_SEGMENTS),
+	],
+};
+
 function DriveTimelineDensePreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
+			wakes: PREVIEW_WAKES,
 			stateSeries: { ...s.stateSeries, [DENSE_SERIAL]: seriesFromSegments(DTP_DENSE_SEGMENTS) },
 			activityByPool: { ...s.activityByPool, [DENSE_POOL]: DTP_DENSE_ACTIVITY },
 			views: {
@@ -396,6 +422,7 @@ function DriveTimelineDensePreview() {
 	return (
 		<div style={{ width: 880 }}>
 			<DriveTimelinePanel
+				diskId={3}
 				serial={DENSE_SERIAL}
 				dev="/dev/sdc"
 				pool={DENSE_POOL}
@@ -468,6 +495,7 @@ const POOL_DRIVES: Disk[] = [
 function PoolTimelinePanelPreview({ open }: { open: boolean }) {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
+			wakes: PREVIEW_WAKES,
 			stateSeries: {
 				...s.stateSeries,
 				[DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS),
@@ -531,6 +559,7 @@ const VDEV_CASES = [
 function VdevStatePreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
+			wakes: PREVIEW_WAKES,
 			stateSeries: {
 				...s.stateSeries,
 				[DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS),
@@ -549,6 +578,7 @@ function VdevStatePreview() {
 				{VDEV_CASES.map(c => (
 					<DriveTimelinePanel
 						key={c.dev}
+						diskId={c.serial === DTP_SERIAL ? 1 : 2}
 						serial={c.serial}
 						dev={c.dev}
 						pool="tank"
@@ -583,6 +613,7 @@ const VDEV_POOL_DRIVES: Disk[] = POOL_DRIVES.map((d, i) =>
 function VdevPoolPreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
+			wakes: PREVIEW_WAKES,
 			stateSeries: {
 				...s.stateSeries,
 				[DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS),
@@ -645,6 +676,7 @@ const MAINT_BARS: TimelineBar[] = [maint(1, 20, 14, 'resilver', true), maint(2, 
 function MaintenanceTrackPreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
+			wakes: PREVIEW_WAKES,
 			stateSeries: { ...s.stateSeries, [DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS) },
 			activityByPool: { ...s.activityByPool, tank: MAINT_BARS },
 			views: {
@@ -656,6 +688,7 @@ function MaintenanceTrackPreview() {
 	return (
 		<div style={{ width: 880 }}>
 			<DriveTimelinePanel
+				diskId={1}
 				serial={DTP_SERIAL}
 				dev="/dev/sda"
 				pool="tank"

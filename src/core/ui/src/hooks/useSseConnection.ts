@@ -127,15 +127,24 @@ export function useSseConnection(): void {
 					.getState()
 					.updateDrive({ id, wake_count_24h: drive.wake_count_24h + 1, wake_count_7d: drive.wake_count_7d + 1 });
 		};
+		const holdWake = (e: WakeEvent) =>
+			useStore.getState().applyLiveWake({
+				id: e.id,
+				woken_at: e.woken_at,
+				pool: e.pool,
+				disk_ids: e.disks.map(d => d.disk_id),
+			});
 		const onWake = (e: MessageEvent) => {
 			const event = JSON.parse(e.data) as WakeEvent;
 			for (const d of event.disks) countWake(d.disk_id);
+			holdWake(event);
 			useStore.getState().setLatestWakeEvent(event);
 		};
 
 		const onWakeAttribution = (e: MessageEvent) => {
 			const { joined_disk_ids, ...event } = JSON.parse(e.data) as WakeEvent & { joined_disk_ids?: number[] };
 			for (const id of joined_disk_ids ?? []) countWake(id);
+			holdWake(event);
 			useStore.getState().setLatestWakeEvent({ ...event, attribution_updated: true });
 		};
 

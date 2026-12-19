@@ -52,32 +52,6 @@ describe('unreadable leaves the asleep% denominator', () => {
 		);
 		expect(stats.asleepPct).toBe(100);
 	});
-
-	it('reports no wake for sleep → unreadable', () => {
-		const stats = windowStats(
-			[
-				{ startedAt: 0, endedAt: 2 * H, state: 'sleep' },
-				{ startedAt: 2 * H, endedAt: 4 * H, state: UNREADABLE_STATE },
-			],
-			WINDOW,
-			4 * H,
-		);
-		expect(stats.wakes).toBe(0);
-	});
-
-	// The poller records no wake event here (#204), and every other surface counts wake events (#290).
-	it('does not count a wake through an unreadable stretch', () => {
-		const stats = windowStats(
-			[
-				{ startedAt: 0, endedAt: H, state: 'sleep' },
-				{ startedAt: H, endedAt: 2 * H, state: UNREADABLE_STATE },
-				{ startedAt: 2 * H, endedAt: 4 * H, state: 'active' },
-			],
-			WINDOW,
-			4 * H,
-		);
-		expect(stats.wakes).toBe(0);
-	});
 });
 
 describe('unreadable has its own colour', () => {

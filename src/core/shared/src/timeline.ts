@@ -200,6 +200,14 @@ export interface StatesTile {
 	disks: Record<string, StatesTileDisk>;
 }
 
+// One recorded wake: the drives of a pool that spun up together.
+export interface TimelineWake {
+	id: number;
+	woken_at: number;
+	pool: string | null;
+	disk_ids: number[];
+}
+
 export interface TimelineStatesResponse {
 	epoch: string;
 	now: number;

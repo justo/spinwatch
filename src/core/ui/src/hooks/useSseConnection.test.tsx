@@ -77,7 +77,10 @@ describe('useSseConnection (#528)', () => {
 				wake_count_7d: count,
 				profile: GENERIC_PROFILE,
 			});
-			useStore.setState({ drives: { 1: disk(1, 1), 2: disk(2, 0) } });
+			useStore.setState({
+				drives: { 1: disk(1, 1), 2: disk(2, 0) },
+				wakes: { range: { start: 0, end: Infinity }, events: [] },
+			});
 			renderHook(() => useSseConnection());
 			const es = FakeEventSource.made[0]!;
 			const event = { id: 1, disks: [{ disk_id: 1 }, { disk_id: 2 }] };
@@ -85,9 +88,26 @@ describe('useSseConnection (#528)', () => {
 			es.send('wake-attribution', event);
 			expect(useStore.getState().drives[1]?.wake_count_24h).toBe(1);
 			expect(useStore.getState().drives[2]?.wake_count_24h).toBe(1);
+			expect(useStore.getState().wakes!.events).toMatchObject([{ id: 1, disk_ids: [1, 2] }]);
 		} finally {
-			useStore.setState({ drives, latestWakeEvent });
+			useStore.setState({ drives, latestWakeEvent, wakes: null });
 		}
+	});
+
+	test('the opening ping reloads nothing, on a first stream or after the open of a reconnect', () => {
+		const { loadDrives, loadAlerts, latestWakeEvent } = useStore.getState();
+		renderHook(() => useSseConnection());
+		const es = FakeEventSource.made[0]!;
+		es.fire('open', FakeEventSource.OPEN);
+		es.send('ping', { ts: 1 });
+		expect(loadDrives).not.toHaveBeenCalled();
+		es.fire('error', FakeEventSource.CONNECTING);
+		es.fire('open', FakeEventSource.OPEN);
+		expect(loadDrives).toHaveBeenCalledTimes(1);
+		es.send('ping', { ts: 2 });
+		expect(loadDrives).toHaveBeenCalledTimes(1);
+		expect(loadAlerts).toHaveBeenCalledTimes(1);
+		expect(useStore.getState().latestWakeEvent).toBe(latestWakeEvent);
 	});
 
 	test('reads connecting, not connected, while the browser retries', () => {

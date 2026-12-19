@@ -8,12 +8,14 @@ import { seriesToSegments, stateAt } from '../components/timeline/lib/stateSerie
 const getActivity = vi.fn();
 const getStateTiles = vi.fn();
 const getPlatterIo = vi.fn();
+const getTimelineWakes = vi.fn();
 
 vi.mock('../api', () => ({
 	api: {
 		getActivity: (...a: unknown[]) => getActivity(...a),
 		getStateTiles: (...a: unknown[]) => getStateTiles(...a),
 		getPlatterIo: (...a: unknown[]) => getPlatterIo(...a),
+		getTimelineWakes: (...a: unknown[]) => getTimelineWakes(...a),
 	},
 }));
 
@@ -61,6 +63,7 @@ beforeEach(() => {
 	getActivity.mockResolvedValue([]);
 	getStateTiles.mockImplementation(async q => tilesFor(q));
 	getPlatterIo.mockResolvedValue({ bucket_seconds: 60, step_seconds: 60, recorded_to: null, disks: [] });
+	getTimelineWakes.mockResolvedValue([]);
 });
 
 describe('loadTimelineWindow', () => {
@@ -460,6 +463,70 @@ describe('loadTimelineWindow', () => {
 		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
 		expect(store.getState().stateSeries['SER-A']).toBeDefined();
 		expect(store.getState().platterIoByDrive).toEqual({});
+	});
+});
+
+describe('recorded wakes', () => {
+	const wake = (id: number, woken_at: number, disk_ids = [1]) => ({ id, woken_at, pool: 'tank', disk_ids });
+
+	test('loads a view near now with its margin and no end, so a live wake counts', async () => {
+		tickClockTo(100_000);
+		getTimelineWakes.mockResolvedValue([wake(1, 60)]);
+		const store = makeStore();
+		await store.getState().loadTimelineWindow(DRIVES, { start: 60_000, end: 100_000 });
+		expect(getTimelineWakes).toHaveBeenCalledWith({ from: 40 }, expect.anything());
+		expect(store.getState().wakes).toEqual({ range: { start: 40_000, end: Infinity }, events: [wake(1, 60)] });
+
+		store.getState().applyLiveWake(wake(2, 110));
+		expect(store.getState().wakes!.events).toHaveLength(2);
+	});
+
+	test('a past view holds only the range it asked for', async () => {
+		tickClockTo(10_000_000);
+		const store = makeStore();
+		await store.getState().loadTimelineWindow(DRIVES, { start: 200_000, end: 300_000 });
+		expect(getTimelineWakes).toHaveBeenCalledWith({ from: 150, to: 350 }, expect.anything());
+		expect(store.getState().wakes!.range).toEqual({ start: 150_000, end: 350_000 });
+	});
+
+	test('a failed load is not an empty one, and keeps the wakes already held', async () => {
+		const store = makeStore();
+		getTimelineWakes.mockRejectedValueOnce(new Error('500'));
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		expect(store.getState()).toMatchObject({ wakes: null, wakeRefreshFailed: true, timelineError: false });
+
+		getTimelineWakes.mockResolvedValueOnce([wake(1, 60)]);
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		expect(store.getState().wakeRefreshFailed).toBe(false);
+
+		getTimelineWakes.mockRejectedValueOnce(new Error('500'));
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		expect(store.getState().wakes!.events).toEqual([wake(1, 60)]);
+		expect(store.getState().wakeRefreshFailed).toBe(true);
+	});
+
+	test('a wake streamed while a load is in flight survives its answer, counted once', async () => {
+		let answer!: (v: unknown) => void;
+		getTimelineWakes.mockReturnValue(new Promise(r => (answer = r)));
+		const store = makeStore();
+		const done = store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		store.getState().applyLiveWake(wake(1, 60));
+		store.getState().applyLiveWake(wake(2, 70, [1, 2]));
+		answer([wake(1, 60)]);
+		await done;
+		expect(store.getState().wakes!.events).toEqual([wake(1, 60), wake(2, 70, [1, 2])]);
+	});
+
+	test('a superseded load cannot replace the newer one', async () => {
+		let answer!: (v: unknown) => void;
+		getTimelineWakes.mockReturnValueOnce(new Promise(r => (answer = r)));
+		const store = makeStore();
+		const first = store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		getTimelineWakes.mockResolvedValueOnce([wake(2, 70)]);
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		answer([wake(1, 60)]);
+		await first;
+		expect(store.getState().wakes!.events).toEqual([wake(2, 70)]);
 	});
 });
 

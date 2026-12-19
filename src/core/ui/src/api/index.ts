@@ -22,6 +22,7 @@ import type {
 	SystemChanges,
 	WakeSmbClients,
 	TimelineStatesResponse,
+	TimelineWake,
 } from '@spinwatch/shared';
 export * from './types';
 
@@ -263,6 +264,11 @@ export const api = {
 			span: String(params.span),
 		}).toString();
 		return request<PlatterIoResponse>(`/api/platter-io?${q}`, { signal });
+	},
+	// Without `to`, through the server's now.
+	getTimelineWakes: (params: { from: number; to?: number }, signal?: AbortSignal) => {
+		const q = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
+		return request<TimelineWake[]>(`/api/timeline/wakes?${q}`, { signal });
 	},
 	getPools: (signal?: AbortSignal) => request<PoolStatus[]>('/api/pools', { signal }),
 	getPoolMonitoring: () => request<PoolMonitoring[]>('/api/pools/monitoring'),

@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
-import { queryMemberships } from '../../db/queries/timeline';
+import { queryMemberships, queryWakes } from '../../db/queries/timeline';
 import { queryMaintenanceSpans } from '../../poller/maintenance';
 import { withRange, type RangeVars } from '../middleware/range';
 import { annotateMaintenance } from '../../schedules/annotate';
@@ -46,6 +46,7 @@ export function timelineRoutes(db: Database, pollIntervalSeconds?: () => number)
 	app.use('/activity', withRange);
 	app.use('/zfs/maintenance', withRange);
 	app.use('/platter-io', withRange);
+	app.use('/timeline/wakes', withRange);
 
 	// Attributes each disk's state segments to the pool it was actually in at
 	// that time (#61).
@@ -75,6 +76,12 @@ export function timelineRoutes(db: Database, pollIntervalSeconds?: () => number)
 	app.get('/platter-io', c => {
 		const span = parseInt(c.req.query('span') ?? '', 10);
 		return c.json(queryPlatterIo(db, { ...c.get('range'), span: Number.isFinite(span) ? span : undefined }));
+	});
+
+	// The wakes the panels count: the same events the Power page counts.
+	app.get('/timeline/wakes', c => {
+		const { from, to } = c.get('range');
+		return c.json(queryWakes(db, from, to));
 	});
 
 	// Drive power history as fixed tiles (#462), collapsed to drawn states, each tile
