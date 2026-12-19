@@ -10,13 +10,20 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/link"
 	"golang.org/x/sys/unix"
 )
 
-const returnMaxActive = 256
+const (
+	returnMaxActive = 256
+	// removalBudget bounds one retry pass, which runs under the capture lock.
+	removalBudget = 250 * time.Millisecond
+	// closeRemovalWait outlasts a host command's fork-to-exec window and stays well inside Docker's stop timeout.
+	closeRemovalWait = time.Second
+)
 
 type returnLink struct {
 	io.Closer
@@ -25,26 +32,20 @@ type returnLink struct {
 
 func (c *Capture) attachReturn(hook Hook, symbol string, prog *ebpf.Program) (io.Closer, error) {
 	status := ReturnProbeStatus{Hook: hook, Symbol: symbol, MaxActive: returnMaxActive}
-	l, traceErr := link.Kretprobe(symbol, prog, &link.KprobeOptions{RetprobeMaxActive: returnMaxActive})
-	if traceErr == nil {
-		status.Mechanism = "tracefs"
-		return returnLink{l, status}, nil
-	}
-
+	// link.Kretprobe can set maxactive too, but it forgets the event's name when removal fails.
 	if c.tracefs == nil && c.tracefsErr == nil {
 		c.tracefs, c.tracefsErr = openDetachedTraceFS()
 	}
-	privateErr := c.tracefsErr
-	if privateErr == nil {
-		var private io.Closer
-		private, privateErr = attachTraceReturn(c.tracefs, symbol, prog)
-		if privateErr == nil {
+	tuneErr := c.tracefsErr
+	if tuneErr == nil {
+		var tuned io.Closer
+		tuned, tuneErr = c.attachTraceReturn(symbol, prog)
+		if tuneErr == nil {
 			status.Mechanism = "tracefs-detached"
-			return returnLink{private, status}, nil
+			return returnLink{tuned, status}, nil
 		}
 	}
 
-	tuneErr := errors.Join(traceErr, privateErr)
 	l, err := link.Kretprobe(symbol, prog, nil)
 	if err != nil {
 		return nil, errors.Join(tuneErr, err)
@@ -76,16 +77,16 @@ func openDetachedTraceFS() (*os.File, error) {
 	return os.NewFile(uintptr(fd), "detached tracefs"), nil
 }
 
-func attachTraceReturn(tracefs *os.File, symbol string, prog *ebpf.Program) (io.Closer, error) {
+func (c *Capture) attachTraceReturn(symbol string, prog *ebpf.Program) (io.Closer, error) {
 	event := "spinwatch_" + rand.Text() + "/ret"
-	if err := writeTraceProbe(tracefs, fmt.Sprintf("r%d:%s %s", returnMaxActive, event, symbol)); err != nil {
+	if err := writeTraceProbe(c.tracefs, fmt.Sprintf("r%d:%s %s", returnMaxActive, event, symbol)); err != nil {
 		return nil, fmt.Errorf("create return probe %s: %w", symbol, err)
 	}
-	remove := func() error { return writeTraceProbe(tracefs, "-:"+event) }
 	fail := func(err error) (io.Closer, error) {
-		return nil, errors.Join(fmt.Errorf("attach return probe %s: %w", symbol, err), remove())
+		c.removeReturnEvent(event)
+		return nil, fmt.Errorf("attach return probe %s: %w", symbol, err)
 	}
-	id, err := traceEventID(tracefs, event)
+	id, err := traceEventID(c.tracefs, event)
 	if err != nil {
 		return fail(err)
 	}
@@ -104,17 +105,59 @@ func attachTraceReturn(tracefs *os.File, symbol string, prog *ebpf.Program) (io.
 	if err != nil {
 		return fail(errors.Join(err, unix.Close(fd)))
 	}
-	return traceReturn{link: l, perfFD: fd, remove: remove}, nil
+	return traceReturn{link: l, perfFD: fd, remove: func() { c.removeReturnEvent(event) }}, nil
 }
 
 type traceReturn struct {
-	link   *link.RawLink
+	link   io.Closer
 	perfFD int
-	remove func() error
+	remove func()
 }
 
 func (r traceReturn) Close() error {
-	return errors.Join(r.link.Close(), unix.Close(r.perfFD), r.remove())
+	err := errors.Join(r.link.Close(), unix.Close(r.perfFD))
+	r.remove()
+	return err
+}
+
+// removeReturnEvent removes one event this capture created, or keeps its name for a retry. The
+// kernel answers EBUSY while any process holds the perf FD, and a host command being started
+// holds a copy from fork to exec.
+func (c *Capture) removeReturnEvent(event string) {
+	err := c.removeEvent(event)
+	if err == nil || errors.Is(err, unix.ENOENT) {
+		return
+	}
+	c.log.Debug("ebpf return probe not removed", "event", event, "err", err)
+	c.staleEvents, c.staleErr = append(c.staleEvents, event), err
+}
+
+func (c *Capture) retryRemovals() {
+	start := time.Now()
+	for n := len(c.staleEvents); n > 0 && time.Since(start) < removalBudget; n-- {
+		event := c.staleEvents[0]
+		c.staleEvents = c.staleEvents[1:]
+		c.removeReturnEvent(event)
+	}
+}
+
+// finishRemovals is Close's last attempt; nothing retries after it.
+func (c *Capture) finishRemovals() error {
+	for start := time.Now(); len(c.staleEvents) > 0 && time.Since(start) < closeRemovalWait; {
+		time.Sleep(50 * time.Millisecond)
+		c.retryRemovals()
+	}
+	if len(c.staleEvents) == 0 {
+		return nil
+	}
+	return fmt.Errorf("kernel return probes left registered until reboot (%s): %w", strings.Join(c.staleEvents, ", "), c.staleErr)
+}
+
+func (c *Capture) cleanupReason() string {
+	if len(c.staleEvents) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("Tracing has stopped. Still removing unused kernel probe definitions (%d left): %v", len(c.staleEvents), c.staleErr)
 }
 
 func writeTraceProbe(tracefs *os.File, command string) error {

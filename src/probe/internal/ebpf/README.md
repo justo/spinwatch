@@ -338,13 +338,21 @@ fault inside another ZPL call, such as a `read()` into an mmap'd buffer.
 ### Return probe capacity
 
 The kernel sets aside `maxactive` slots for calls in flight at each return
-hook. The loader asks for 256 slots through tracefs. If the standard tracefs
-paths are unavailable or read-only, it opens a writable detached tracefs
-mount by file descriptor. This needs `CAP_SYS_ADMIN` and leaves the
+hook. The loader asks for 256 slots through a writable detached tracefs
+mount, opened by file descriptor. This needs `CAP_SYS_ADMIN` and leaves the
 container's mount tree alone. The dynamic events are kernel-wide, so each
 event gets a unique name and is removed when its hook closes.
 
-If neither tracefs path works, the loader uses the ordinary kretprobe with
+The kernel refuses that removal with `EBUSY` while any process holds the
+event's perf FD. A host command being started holds a copy from fork to exec,
+even after the probe closes its own. The hook is already detached by then, so
+the writer state is `off`. The loader keeps the exact name of each event it
+could not remove and tries again on every drain, for at most 250 ms per drain.
+`WriterReason` says so until the last one is gone. `Close` retries for one
+second and returns an error naming any event left. Nothing else removes
+events, because names that look alike may belong to another probe.
+
+If tracefs cannot be used, the loader uses the ordinary kretprobe with
 the kernel default of `max(10, 2 × possible CPUs)`. `Report.ReturnProbes`
 gives the mechanism and capacity of each return hook attached at startup.
 Linux 6.12 also uses a fixed return pool for `kprobe.multi`. Linux 6.18

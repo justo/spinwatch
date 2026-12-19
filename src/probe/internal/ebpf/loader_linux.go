@@ -52,10 +52,14 @@ type Capture struct {
 	txgCheck         TxgCheck
 	tracefs          *os.File
 	tracefsErr       error
+	removeEvent      func(event string) error
+	staleEvents      []string // return probe events this capture created and could not remove yet
+	staleErr         error
 	spec             *ebpf.CollectionSpec
 	attached         map[Hook]string
 	writerMaps       []*ebpf.Map
 	writerGeneration uint32
+	setWriterGate    func(generation uint32) error
 	writerStarted    uint64
 	writerSettled    uint64
 	writerLossFrom   uint64
@@ -67,6 +71,8 @@ type Capture struct {
 // closes whatever it attached and returns an *OpenError whose Report says why.
 func Open(cfg Config) (*Capture, error) {
 	c := &Capture{log: cfg.Log, programs: map[string]*ebpf.Program{}, partLinks: map[part][]io.Closer{}}
+	c.setWriterGate = func(generation uint32) error { return c.maps.WriterControl.Put(uint32(0), generation) }
+	c.removeEvent = func(event string) error { return writeTraceProbe(c.tracefs, "-:"+event) }
 	if c.log == nil {
 		c.log = slog.New(slog.DiscardHandler)
 	}
@@ -308,10 +314,12 @@ func (c *Capture) Report() Report {
 }
 
 // Drain swaps every stream's buffer and returns what the old ones held. Call it about once a
-// second from one goroutine. It also runs TxgCheck and stops txg_writers if it fails.
+// second from one goroutine. It also runs TxgCheck, stops txg_writers if it fails and retries
+// unfinished return probe removals.
 func (c *Capture) Drain() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer c.retryCleanup()
 	at := readAnchor(c.mono, c.now)
 	running := c.txgWriters != nil && c.writersRunning()
 	settled, settledErr := uint64(0), error(nil)
@@ -398,6 +406,7 @@ func (c *Capture) Close() error {
 	for _, links := range c.partLinks {
 		errs = append(errs, closeAll(links))
 	}
+	errs = append(errs, c.finishRemovals())
 	if c.tracefs != nil {
 		errs = append(errs, c.tracefs.Close())
 		c.tracefs = nil

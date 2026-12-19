@@ -570,3 +570,49 @@ func TestFeedPublishesWriterWatermarkOnlyWhileWritersRun(t *testing.T) {
 		t.Fatalf("published watermarks = %v, want %v", published, want)
 	}
 }
+
+func TestAFailedOffIsRetriedButAFailedOnIsNot(t *testing.T) {
+	base := time.UnixMilli(10_000)
+	clock := base
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := New(Config{Topology: func() (map[string]Rotation, bool) {
+		return map[string]Rotation{"tank": Rotational}, true
+	}})
+	c.ExcludePools(nil)
+	c.now = func() time.Time { return clock }
+	c.readMounts = func() ([]mounttable.Mount, error) { return nil, nil }
+	c.SetEnhancedTracing(true)
+
+	results := []ebpf.WriterState{ebpf.WriterFailed, ebpf.WriterFailed, ebpf.WriterFailed, ebpf.WriterOff}
+	fake := &fakeKernel{writerState: ebpf.WriterOff}
+	var toggles []bool
+	fake.setWriters = func(on bool) {
+		fake.writerState = results[min(len(toggles), len(results)-1)]
+		toggles = append(toggles, on)
+	}
+	ticks := make(chan time.Time, 8)
+	for i := range cap(ticks) {
+		ticks <- base.Add(time.Duration(i) * time.Second)
+	}
+	drains := 0
+	fake.drain = func() ebpf.Snapshot {
+		switch drains++; drains {
+		case 3:
+			if len(toggles) != 1 {
+				t.Errorf("failed On was repeated: %v", toggles)
+			}
+			c.SetEnhancedTracing(false)
+		case 8:
+			cancel()
+		}
+		clock = clock.Add(time.Second)
+		return testSnapshot(clock)
+	}
+	c.open = func(ebpf.Config) (kernelCapture, error) { return fake, nil }
+	c.run(ctx, ticks)
+
+	if want := []bool{true, false, false, false}; !slices.Equal(toggles, want) {
+		t.Errorf("toggles = %v, want %v", toggles, want)
+	}
+}

@@ -1734,7 +1734,11 @@ components:
           type: integer
           format: int64
           description: When the effective state last changed or the active feed epoch began, in Unix milliseconds.
-        reason: { type: string }
+        reason:
+          type: string
+          description: >-
+            Why tracing is not on, or, once it has been turned off, that the
+            probe is still removing its kernel probe definitions.
 
     Drive:
       type: object

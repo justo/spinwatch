@@ -185,7 +185,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 	}()
 
 	uncertain := false
-	requested := false
+	requested, stopFailed := false, false
 	var writersActive bool
 	for ctx.Err() == nil {
 		sampledAt := c.now()
@@ -247,13 +247,15 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 			lastTopology = sampledAt
 		}
 
-		if target := c.wantWriters.Load(); target != requested {
+		// Only Off is repeated: a failed On may be TxgCheck refusing this kernel.
+		if target := c.wantWriters.Load(); target != requested || stopFailed {
 			kernel.SetTxgWriters(target)
 			requested = target
 		}
 		drainStart := c.now()
 		snapshot := kernel.Drain()
 		report := kernel.Report()
+		stopFailed = !requested && report.WriterState == ebpf.WriterFailed
 		summary := summarize(snapshot, report.WriterState, c.now().Sub(drainStart))
 		if err := mandatoryFailure(snapshot); err != nil {
 			summary.Feed = c.feed.backlog(c.served.Load())

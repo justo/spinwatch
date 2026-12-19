@@ -24,7 +24,7 @@ func (c *Capture) SetTxgWriters(enabled bool) {
 		if err := c.stopWriters(); err != nil {
 			c.writerStatus(WriterFailed, err.Error())
 		} else {
-			c.writerStatus(WriterOff, "")
+			c.writerStatus(WriterOff, c.cleanupReason())
 		}
 		return
 	}
@@ -41,6 +41,16 @@ func (c *Capture) SetTxgWriters(enabled bool) {
 		return
 	}
 	c.writerStatus(WriterOn, "")
+}
+
+func (c *Capture) retryCleanup() {
+	if c.closed || len(c.staleEvents) == 0 {
+		return
+	}
+	c.retryRemovals()
+	if c.report.WriterState == WriterOff {
+		c.writerStatus(WriterOff, c.cleanupReason())
+	}
 }
 
 func (c *Capture) startWriters() error {
@@ -74,7 +84,7 @@ func (c *Capture) startWriters() error {
 	}
 	c.beginWriterGeneration()
 	// UNVALIDATED(#649): Verify live gate and link changes under load. A late return could otherwise leak across generations.
-	if err := c.maps.WriterControl.Put(uint32(0), c.writerGeneration); err != nil {
+	if err := c.setWriterGate(c.writerGeneration); err != nil {
 		return errors.Join(err, closeParts(links), c.releaseWriterStream())
 	}
 	maps.Copy(c.partLinks, links)
@@ -107,7 +117,7 @@ func closeParts(parts map[part][]io.Closer) error {
 }
 
 func (c *Capture) stopWriters() error {
-	errs := []error{c.maps.WriterControl.Put(uint32(0), uint32(0))}
+	errs := []error{c.setWriterGate(0)}
 	var running []Unit
 	for _, u := range c.report.Units {
 		if u.On {
