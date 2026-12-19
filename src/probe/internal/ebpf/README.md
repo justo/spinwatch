@@ -143,22 +143,32 @@ Every op except a read counts as `write`, metadata changes included.
 | xattr | `zpl_xattr_user_set` | `inode→i_sb` (4th argument) | setting or removing a `user.*` xattr, such as Samba's `user.DOSATTRIB`. Optional |
 | fallocate | `zpl_fallocate` | `file→f_inode→i_sb` | preallocate, punch hole, zero range. Optional |
 | clone | `zpl_remap_file_range` | destination `file→f_inode→i_sb` | `FICLONE` and `FICLONERANGE` block clones. Optional |
+| copy range | `zpl_copy_file_range` | destination `file→f_inode→i_sb` (3rd argument) | `copy_file_range`, whether it clones or falls back to copying. Optional |
+| POSIX ACL | `zpl_set_acl` | `dentry→d_sb` (2nd argument) | setting or removing an access or default ACL. Optional |
+| NFSv4 ACL | `zpl_xattr_nfs41acl_set` (TrueNAS's ZFS) | `inode→i_sb` (4th argument) | setting or removing `system.nfs4_acl_xdr`. Optional |
+| trusted xattr | `zpl_xattr_trusted_set` | `inode→i_sb` (4th argument) | setting or removing a `trusted.*` xattr. Optional |
 | disk read | `zio_read` | `spa→spa_name`, `blkptr→blk_prop` | reads that missed ARC and go to the pool's vdevs. On a pool with an SSD cache or special vdev, that need not be a spinning disk. Embedded block pointers are skipped |
 | txg sync | `spa_sync` | `spa→spa_name`, txg argument | a pool starting to sync a txg |
 | exec | raw tracepoint `sched_process_exec` | current task, its `mm→arg_start/arg_end` | every exec on the host (not filtered), seen in the new program |
 | read/write return | kretprobes on `zpl_iter_read/write` | return value | both units |
-| metadata returns | kretprobes on the metadata, xattr, fallocate and clone symbols above | return value | `txg_writers` unit. A return whose optional entry is missing is skipped and reads `missing` |
+| metadata returns | kretprobes on the metadata, xattr, ACL, fallocate, clone and copy range symbols above | return value | `txg_writers` unit. A return whose optional entry is missing is skipped and reads `missing` |
 | tx commit | `dmu_tx_commit` | `dmu_tx→tx_txg` (raw offset) | `txg_writers` unit |
 
-xattr, fallocate and clone write without `write_iter` or an inode
-operation. Each symbol is the callback in a kernel ops table, so it cannot be
-inlined. None of these runs inside another hooked ZPL call, so its stash entry
-is never nested. Like the other metadata hooks, activity counts every call,
-including failures. A writer row needs the call to succeed: 0, or a
-non-negative byte count for clone. Still unseen: `copy_file_range` block
-clones (`zpl_copy_file_range` does not go through `zpl_remap_file_range`),
-`trusted.*` and `security.*` xattrs, POSIX ACLs (`zpl_set_acl`) and TrueNAS's
-NFSv4 ACL xattr. None of them has been reproduced, so none is hooked.
+The optional hooks from xattr down cover writes that reach neither
+`write_iter` nor the other inode operations above. Each symbol is the callback
+in a kernel ops table, so it cannot be inlined. None of them runs inside
+another hooked ZPL call. Like the other metadata hooks, activity counts every
+call, including failures. A writer row needs the call to succeed: 0, a
+non-negative byte count for clone, or a positive one for copy range.
+
+`zpl_copy_file_range` is the one call that can contain hooked calls. It clones
+without `zpl_remap_file_range`. When it cannot clone, it copies through
+`zpl_iter_read` and `zpl_iter_write` in the same thread. Those count and credit
+themselves, so a fallback copy shows one `write` event more than its real
+writes. [Stash](#stash) covers the writer side.
+
+Still unseen: `security.*` xattrs, `mknod`, `O_TMPFILE` and the file flag
+ioctls. None of them has been reproduced as a missed writer, so none is hooked.
 
 `zpl_page_mkwrite` is not in upstream OpenZFS 2.3.0, 2.3.9 or 2.4.4. The
 symbol survey found it on the TrueNAS 27 rig. Where it is missing, mmap
@@ -323,7 +333,8 @@ return probe.**
 3. **Return** of the same hook deletes the entry. A successful call credits
    its bytes and only the TXGs whose counts are positive. If the stash is
    incomplete, the return also counts one `call_txgs_full` drop. Metadata
-   succeeds at return value 0. A read or write succeeds at a positive count.
+   succeeds at return value 0. A read, write or copy range succeeds at a
+   positive count.
 
 So a commit counts only when it happened inside a watched call that went on
 to succeed. A transaction committed by a failed call, such as `rmdir` of a
@@ -331,6 +342,11 @@ non-empty directory, is never credited. Neither is a commit made after the
 call returned, such as `fallocate` on another pool from the same thread. A
 thread id reused by a new thread inherits nothing, because the old entry was
 deleted at its return.
+
+A `copy_file_range` that falls back to copying is the one exception to the
+lifetime rule. The first read or write inside it replaces its entry, which has
+no commits yet, so nothing is lost and no drop is counted. The outer return
+then finds no entry and credits nothing.
 
 `zpl_page_mkwrite` has no return probe and never touches the stash. It can
 fault inside another ZPL call, such as a `read()` into an mmap'd buffer.
@@ -385,8 +401,8 @@ as loss on a stream that is not running, which no snapshot reports.
    down only its own hook or unit.
 2. **Attach.** Each hook tries its symbols in order, and a return probe uses
    its entry's symbol. A required hook that cannot attach fails `Open`. A
-   missing optional hook (`zpl_page_mkwrite`, xattr, fallocate or clone) makes the verdict `partial`,
-   and `Report.Missing` names it.
+   missing optional hook (marked in [Hooks](#hooks)) makes the verdict
+   `partial`, and `Report.Missing` names it.
 3. **Exec self-test.** The exec program is run once in the probe's own
    context with `BPF_PROG_TEST_RUN`, which touches no pool. Go drains the row
    and compares comm, start time (field 22 of `/proc/self/stat` at USER_HZ
@@ -542,11 +558,18 @@ capabilities, any failure to load or attach fails the test.
   the test process on the dataset. The test also checks the dev check, that
   every txg the test's writes went into is seen syncing, that a child's
   failed `rmdir` of a non-empty directory is never credited as a writer, and
-  exact completed bytes. Setting and removing a `user.*` xattr, `fallocate`
-  on an existing empty file and `FICLONE` onto one each run alone in a drain
-  too and must also produce a writer row for the test process. A failed
-  `XATTR_CREATE` must produce activity and no writer row. A hook that did not
-  attach is logged and skipped, and so is a clone on a pool that cannot clone.
+  exact completed bytes. Setting and removing a `user.*` xattr, a `trusted.*`
+  xattr and a POSIX ACL, setting an NFSv4 ACL, `fallocate` on an existing empty
+  file, and `FICLONE` and `copy_file_range` onto one each run alone in a drain
+  too. Each must produce one write event and a writer row for the test process.
+  A failed `XATTR_CREATE` and a malformed NFSv4 ACL must produce activity and no
+  writer row. A hook that did not attach is logged and skipped, and so are a
+  clone on a pool that cannot clone and an ACL type the dataset does not use.
+  Run it on an `acltype=posix` and an `acltype=nfsv4` dataset to cover both.
+- `TestRuntimeWriterHooksOnZFS` turns writers on and off on the same dataset
+  and checks that activity continues.
+- `TestCopyFallbackKeepsItsWriterOnZFS` makes `copy_file_range` fall back to
+  copying with writers on. It expects verified writer rows and no unpaired call.
 - `TestWatch` keeps the capture running for `SPINWATCH_EBPF_WATCH_SECONDS` on
   the same dataset and logs every row, one line each, while another workload
   runs. `SPINWATCH_EBPF_UNITS` picks the optional units: `bytes,txg_writers`
@@ -558,5 +581,5 @@ care about:
 
 ```bash
 go test -c -o ebpf.test ./internal/ebpf/
-sudo SPINWATCH_EBPF_REQUIRE=1 SPINWATCH_EBPF_DIR=/mnt/tank/scratch SPINWATCH_EBPF_DATASET=tank/scratch ./ebpf.test -test.v -test.run 'TestOpen|TestZFS'
+sudo SPINWATCH_EBPF_REQUIRE=1 SPINWATCH_EBPF_DIR=/mnt/tank/scratch SPINWATCH_EBPF_DATASET=tank/scratch ./ebpf.test -test.v -test.run 'TestOpen|OnZFS|TestZFS'
 ```

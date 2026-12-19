@@ -65,6 +65,14 @@ enum hook {
 	HOOK_XATTR_RETURN,
 	HOOK_FALLOCATE_RETURN,
 	HOOK_CLONE_RETURN,
+	HOOK_COPY_RANGE,
+	HOOK_POSIX_ACL,
+	HOOK_NFS4_ACL,
+	HOOK_TRUSTED_XATTR,
+	HOOK_COPY_RANGE_RETURN,
+	HOOK_POSIX_ACL_RETURN,
+	HOOK_NFS4_ACL_RETURN,
+	HOOK_TRUSTED_XATTR_RETURN,
 	HOOK_COUNT,
 };
 
@@ -397,7 +405,10 @@ static __always_inline enum drop unpaired(__u32 hook)
 /*
  * Opens this thread's stash entry for a watched call (dataset_id != 0), or
  * removes it for an unwatched one. Every paired return deletes its entry, so
- * an entry still present here belongs to a call whose return was missed.
+ * an entry still present here belongs to a call whose return was missed. The
+ * one nested case is copy_file_range: when it cannot clone it falls back to
+ * zpl_iter_read and zpl_iter_write in this thread, which take the slot over
+ * and credit themselves. It has committed nothing by then, so nothing is lost.
  */
 static __always_inline void open_call(enum hook hook, __u32 dataset_id)
 {
@@ -409,7 +420,9 @@ static __always_inline void open_call(enum hook hook, __u32 dataset_id)
 	__u32 tid = current_tid();
 	struct zpl_call *stale = bpf_map_lookup_elem(&zpl_calls, &tid);
 	if (stale) {
-		if (count_bytes || stale->writer_generation == generation)
+		bool handed_over = stale->hook == HOOK_COPY_RANGE && !stale->txg_span;
+
+		if (!handed_over && (count_bytes || stale->writer_generation == generation))
 			bump(&drops, unpaired(stale->hook));
 		if (!dataset_id)
 			bpf_map_delete_elem(&zpl_calls, &tid);
@@ -574,6 +587,38 @@ SEC("kprobe/zpl_remap_file_range")
 int BPF_KPROBE(zpl_remap_file_range, struct file *src, __s64 src_off, struct file *dst)
 {
 	return on_zpl_call(HOOK_CLONE, BPF_CORE_READ(dst, f_inode, i_sb));
+}
+
+/*
+ * file_operations->copy_file_range(src, src_off, dst, dst_off, len, flags).
+ * Clones without zpl_remap_file_range, or falls back to a splice through
+ * zpl_iter_read and zpl_iter_write (see open_call).
+ */
+SEC("kprobe/zpl_copy_file_range")
+int BPF_KPROBE(zpl_copy_file_range, struct file *src, __s64 src_off, struct file *dst)
+{
+	return on_zpl_call(HOOK_COPY_RANGE, BPF_CORE_READ(dst, f_inode, i_sb));
+}
+
+/* inode_operations->set_acl (6.3+): (idmap, dentry, acl, type). Set and remove, access and default. */
+SEC("kprobe/zpl_set_acl")
+int BPF_KPROBE(zpl_set_acl, void *idmap, struct dentry *dentry)
+{
+	return on_zpl_call(HOOK_POSIX_ACL, BPF_CORE_READ(dentry, d_sb));
+}
+
+/* TrueNAS's system.nfs4_acl_xdr xattr_handler->set, arguments as zpl_xattr_user_set. */
+SEC("kprobe/zpl_xattr_nfs41acl_set")
+int BPF_KPROBE(zpl_xattr_nfs41acl_set, void *handler, void *idmap, struct dentry *dentry, struct inode *inode)
+{
+	return on_zpl_call(HOOK_NFS4_ACL, BPF_CORE_READ(inode, i_sb));
+}
+
+/* trusted.* xattr_handler->set, arguments as zpl_xattr_user_set. */
+SEC("kprobe/zpl_xattr_trusted_set")
+int BPF_KPROBE(zpl_xattr_trusted_set, void *handler, void *idmap, struct dentry *dentry, struct inode *inode)
+{
+	return on_zpl_call(HOOK_TRUSTED_XATTR, BPF_CORE_READ(inode, i_sb));
 }
 
 /*
@@ -874,10 +919,20 @@ METADATA_RETURN(zpl_link, HOOK_LINK, HOOK_LINK_RETURN)
 METADATA_RETURN(zpl_symlink, HOOK_SYMLINK, HOOK_SYMLINK_RETURN)
 METADATA_RETURN(zpl_xattr_user_set, HOOK_XATTR, HOOK_XATTR_RETURN)
 METADATA_RETURN(zpl_fallocate, HOOK_FALLOCATE, HOOK_FALLOCATE_RETURN)
+METADATA_RETURN(zpl_set_acl, HOOK_POSIX_ACL, HOOK_POSIX_ACL_RETURN)
+METADATA_RETURN(zpl_xattr_nfs41acl_set, HOOK_NFS4_ACL, HOOK_NFS4_ACL_RETURN)
+METADATA_RETURN(zpl_xattr_trusted_set, HOOK_TRUSTED_XATTR, HOOK_TRUSTED_XATTR_RETURN)
 
 /* remap_file_range returns the bytes remapped (loff_t), or -errno. */
 SEC("kretprobe/zpl_remap_file_range")
 int BPF_KRETPROBE(zpl_remap_file_range_return, long ret)
 {
 	return close_call(HOOK_CLONE, HOOK_CLONE_RETURN, ret >= 0, 0);
+}
+
+/* copy_file_range returns the bytes copied, 0 at EOF, or -errno. After a fallback the entry is already gone. */
+SEC("kretprobe/zpl_copy_file_range")
+int BPF_KRETPROBE(zpl_copy_file_range_return, long ret)
+{
+	return close_call(HOOK_COPY_RANGE, HOOK_COPY_RANGE_RETURN, ret > 0, 0);
 }

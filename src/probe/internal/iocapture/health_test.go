@@ -131,12 +131,12 @@ func TestHealthListsHookStates(t *testing.T) {
 		{Hook: ebpf.HookMmapWrite},
 	}, WriterState: ebpf.WriterOff}, ebpf.CheckPending, "", time.Now())
 	hooks := c.Health(0).Hooks
-	if len(hooks) != 31 || hooks[0] != (HookHealth{Hook: "read", State: ebpf.HookAttached}) ||
+	if len(hooks) != 39 || hooks[0] != (HookHealth{Hook: "read", State: ebpf.HookAttached}) ||
 		hooks[10] != (HookHealth{Hook: "mmap_write", State: ebpf.HookMissing}) || hooks[16].State != ebpf.HookOff {
 		t.Errorf("hooks = %+v", hooks)
 	}
 	c.publish(ebpf.Report{Verdict: ebpf.VerdictOK, Hooks: []ebpf.HookResult{{Hook: ebpf.HookRead, Symbol: "zpl_iter_read"}}}, ebpf.CheckPending, "stopped", time.Time{})
-	if hooks := c.Health(0).Hooks; len(hooks) != 31 || hooks[0].State != ebpf.HookOff {
+	if hooks := c.Health(0).Hooks; len(hooks) != 39 || hooks[0].State != ebpf.HookOff {
 		t.Errorf("hooks after capture stopped = %+v", hooks)
 	}
 	if empty := New(Config{PreflightFailed: true}).Health(0); empty.Hooks == nil || empty.Summaries == nil || empty.State != StateUnavailable {

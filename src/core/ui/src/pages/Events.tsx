@@ -34,7 +34,7 @@ const SOURCE_BADGE: Record<AttributionSource, { label: string; title: string }> 
 	},
 	txg_writer: {
 		label: 'WRITER',
-		title: 'ZFS traced this process to the flush that woke the disk',
+		title: 'This process wrote to the ZFS flush that woke the disk. Others may have too.',
 	},
 	txg_candidate: {
 		label: 'WRITER',

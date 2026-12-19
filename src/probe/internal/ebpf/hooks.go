@@ -61,6 +61,10 @@ var coreHooks = []hookSpec{
 	optional(kprobeOn(HookXattr, "zpl_xattr_user_set")),
 	optional(kprobeOn(HookFallocate, "zpl_fallocate")),
 	optional(kprobeOn(HookClone, "zpl_remap_file_range")),
+	optional(kprobeOn(HookCopyRange, "zpl_copy_file_range")),
+	optional(kprobeOn(HookPosixACL, "zpl_set_acl")),
+	optional(kprobeOn(HookNFS4ACL, "zpl_xattr_nfs41acl_set")),
+	optional(kprobeOn(HookTrustedXattr, "zpl_xattr_trusted_set")),
 	kprobeOn(HookZioRead, "zio_read"),
 	kprobeOn(HookSpaSync, "spa_sync"),
 	{hook: HookExec, program: "sched_process_exec", kind: rawTracepoint, symbols: []string{"sched_process_exec"}, required: true},
@@ -68,7 +72,8 @@ var coreHooks = []hookSpec{
 
 // zplHooks are the entry hooks on ZPL functions, the ones that write dev_sample. A new ZPL hook goes here too.
 var zplHooks = []Hook{HookRead, HookWrite, HookCreate, HookMkdir, HookUnlink, HookRmdir, HookRename,
-	HookSetattr, HookLink, HookSymlink, HookMmapWrite, HookXattr, HookFallocate, HookClone}
+	HookSetattr, HookLink, HookSymlink, HookMmapWrite, HookXattr, HookFallocate, HookClone,
+	HookCopyRange, HookPosixACL, HookNFS4ACL, HookTrustedXattr}
 
 // part is a set of optional hooks loaded and attached together; a unit is on when all its parts are.
 type part string
@@ -96,6 +101,10 @@ var partHooks = map[part][]hookSpec{
 		ifEntryAttached(returnOf(HookXattrReturn, HookXattr, "zpl_xattr_user_set_return")),
 		ifEntryAttached(returnOf(HookFallocateReturn, HookFallocate, "zpl_fallocate_return")),
 		ifEntryAttached(returnOf(HookCloneReturn, HookClone, "zpl_remap_file_range_return")),
+		ifEntryAttached(returnOf(HookCopyRangeReturn, HookCopyRange, "zpl_copy_file_range_return")),
+		ifEntryAttached(returnOf(HookPosixACLReturn, HookPosixACL, "zpl_set_acl_return")),
+		ifEntryAttached(returnOf(HookNFS4ACLReturn, HookNFS4ACL, "zpl_xattr_nfs41acl_set_return")),
+		ifEntryAttached(returnOf(HookTrustedXattrReturn, HookTrustedXattr, "zpl_xattr_trusted_set_return")),
 	},
 }
 

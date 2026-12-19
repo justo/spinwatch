@@ -29,6 +29,7 @@ var everyCoreSymbol = []string{
 	"zpl_iter_read", "zpl_iter_write", "zpl_create", "zpl_mkdir", "zpl_unlink", "zpl_rmdir",
 	"zpl_setattr", "zpl_link", "zpl_symlink", "zio_read", "spa_sync", "sched_process_exec",
 	"zpl_xattr_user_set", "zpl_fallocate", "zpl_remap_file_range",
+	"zpl_copy_file_range", "zpl_set_acl", "zpl_xattr_nfs41acl_set", "zpl_xattr_trusted_set",
 }
 
 func symbolFor(results []HookResult, h Hook) string {
@@ -80,7 +81,8 @@ func TestRenameSymbolPerRelease(t *testing.T) {
 
 func TestMissingOutOfBandWriteHooksArePartialAndKeepWriters(t *testing.T) {
 	var closed int
-	outOfBand := []string{"zpl_xattr_user_set", "zpl_fallocate", "zpl_remap_file_range"}
+	outOfBand := []string{"zpl_xattr_user_set", "zpl_fallocate", "zpl_remap_file_range",
+		"zpl_copy_file_range", "zpl_set_acl", "zpl_xattr_nfs41acl_set", "zpl_xattr_trusted_set"}
 	has := slices.DeleteFunc(slices.Clone(everyCoreSymbol), func(s string) bool { return slices.Contains(outOfBand, s) })
 	kernel := kernelWith(&closed, append(has, "zpl_rename", "zpl_page_mkwrite", "dmu_tx_commit")...)
 	_, results, err := attachHooks(coreHooks, nil, kernel)
@@ -88,7 +90,8 @@ func TestMissingOutOfBandWriteHooksArePartialAndKeepWriters(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := verdict(nil, results, nil, nil)
-	if want := []Hook{HookXattr, HookFallocate, HookClone}; r.Verdict != VerdictPartial || !slices.Equal(r.Missing, want) {
+	want := []Hook{HookXattr, HookFallocate, HookClone, HookCopyRange, HookPosixACL, HookNFS4ACL, HookTrustedXattr}
+	if r.Verdict != VerdictPartial || !slices.Equal(r.Missing, want) {
 		t.Errorf("verdict %s, missing %v, want partial %v", r.Verdict, r.Missing, want)
 	}
 	var tried []string
@@ -106,7 +109,8 @@ func TestMissingOutOfBandWriteHooksArePartialAndKeepWriters(t *testing.T) {
 	}
 	r.Hooks, r.WriterState = results, WriterOn
 	states := r.HookStates()
-	for _, h := range []Hook{HookXattrReturn, HookFallocateReturn, HookCloneReturn} {
+	for _, h := range []Hook{HookXattrReturn, HookFallocateReturn, HookCloneReturn,
+		HookCopyRangeReturn, HookPosixACLReturn, HookNFS4ACLReturn, HookTrustedXattrReturn} {
 		if states[h] != HookMissing {
 			t.Errorf("%s is %s with its entry missing, want missing", h, states[h])
 		}

@@ -45,6 +45,14 @@ const (
 	HookXattrReturn
 	HookFallocateReturn
 	HookCloneReturn
+	HookCopyRange
+	HookPosixACL
+	HookNFS4ACL
+	HookTrustedXattr
+	HookCopyRangeReturn
+	HookPosixACLReturn
+	HookNFS4ACLReturn
+	HookTrustedXattrReturn
 	hookCount
 )
 
@@ -59,6 +67,9 @@ var hookNames = [...]string{
 	HookLinkReturn: "link_return", HookSymlinkReturn: "symlink_return",
 	HookXattr: "xattr", HookFallocate: "fallocate", HookClone: "clone",
 	HookXattrReturn: "xattr_return", HookFallocateReturn: "fallocate_return", HookCloneReturn: "clone_return",
+	HookCopyRange: "copy_range", HookPosixACL: "posix_acl", HookNFS4ACL: "nfs4_acl", HookTrustedXattr: "trusted_xattr",
+	HookCopyRangeReturn: "copy_range_return", HookPosixACLReturn: "posix_acl_return",
+	HookNFS4ACLReturn: "nfs4_acl_return", HookTrustedXattrReturn: "trusted_xattr_return",
 }
 
 func (h Hook) String() string {

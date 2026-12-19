@@ -4,11 +4,14 @@ package ebpf
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -78,15 +81,7 @@ func TestOpenAttachesAndCountsExecs(t *testing.T) {
 			t.Errorf("unit %s is off: %s", u.Unit, u.Reason)
 		}
 	}
-	want := 0
-	for _, specs := range partHooks {
-		for _, spec := range specs {
-			if spec.kind == kretprobe && symbolOf(report, spec.entry) != "" {
-				want++
-			}
-		}
-	}
-	if len(report.ReturnProbes) != want {
+	if want := returnHooks(report, partReturns, partTxg); len(report.ReturnProbes) != want {
 		t.Errorf("attached %d of %d return hooks: %+v", len(report.ReturnProbes), want, report.ReturnProbes)
 	}
 	c.Drain()
@@ -517,8 +512,8 @@ func mmapWrite(t *testing.T, path string) {
 // an existing file: activity and, on success only, a writer row. An unattached hook is skipped.
 func outOfBandWrites(t *testing.T, c *Capture, drain func() Snapshot, work, src string, me uint32, ds Dataset) {
 	t.Helper()
-	falloc, clone := filepath.Join(work, "falloc"), filepath.Join(work, "clone")
-	for _, p := range []string{falloc, clone} {
+	falloc, clone, copied := filepath.Join(work, "falloc"), filepath.Join(work, "clone"), filepath.Join(work, "copied")
+	for _, p := range []string{falloc, clone, copied} {
 		must(t, os.WriteFile(p, nil, 0o600))
 	}
 	unix.Sync()
@@ -533,6 +528,9 @@ func outOfBandWrites(t *testing.T, c *Capture, drain func() Snapshot, work, src 
 			return do(int(fh.Fd()))
 		}
 	}
+	// Only some pools clone, and a dataset has one ACL type or neither.
+	mayRefuse := []Hook{HookClone, HookPosixACL, HookNFS4ACL}
+	const posixACL, nfs4ACL = "system.posix_acl_access", "system.nfs4_acl_xdr"
 	for _, op := range []struct {
 		hook   Hook
 		name   string
@@ -553,20 +551,58 @@ func outOfBandWrites(t *testing.T, c *Capture, drain func() Snapshot, work, src 
 			defer sfh.Close()
 			return unix.IoctlFileClone(fd, int(sfh.Fd()))
 		}), false},
+		{HookCopyRange, "clone onto an existing empty file", onFile(copied, func(fd int) error {
+			sfh, err := os.Open(src)
+			if err != nil {
+				return err
+			}
+			defer sfh.Close()
+			st, err := sfh.Stat()
+			if err != nil {
+				return err
+			}
+			n, err := unix.CopyFileRange(int(sfh.Fd()), nil, fd, nil, int(st.Size()), 0)
+			if err == nil && int64(n) != st.Size() {
+				err = fmt.Errorf("copied %d of %d bytes", n, st.Size())
+			}
+			return err
+		}), false},
+		{HookPosixACL, "set", func() error { return unix.Setxattr(src, posixACL, namedUserACL(), 0) }, false},
+		{HookPosixACL, "remove", func() error { return unix.Removexattr(src, posixACL) }, false},
+		{HookNFS4ACL, "set the ACL it has", func() error {
+			acl := make([]byte, 64<<10)
+			n, err := unix.Getxattr(src, nfs4ACL, acl)
+			if err != nil {
+				return err
+			}
+			return unix.Setxattr(src, nfs4ACL, acl[:n], 0)
+		}, false},
+		{HookNFS4ACL, "set a malformed ACL", func() error { return unix.Setxattr(src, nfs4ACL, []byte("1"), 0) }, true},
+		{HookTrustedXattr, "set", func() error { return unix.Setxattr(src, "trusted.spinwatch", []byte("1"), 0) }, false},
+		{HookTrustedXattr, "create existing (EEXIST)", func() error {
+			return unix.Setxattr(src, "trusted.spinwatch", []byte("2"), unix.XATTR_CREATE)
+		}, true},
+		{HookTrustedXattr, "remove", func() error { return unix.Removexattr(src, "trusted.spinwatch") }, false},
 	} {
 		if symbolOf(c.Report(), op.hook) == "" {
 			t.Logf("%s %s: hook not attached on this kernel", op.hook, op.name)
 			continue
 		}
 		err := op.do()
-		if op.hook == HookClone && (errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.EXDEV)) {
-			t.Logf("%s %s: block cloning unavailable here: %v", op.hook, op.name, err)
+		if !op.failed && slices.Contains(mayRefuse, op.hook) && (errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.EXDEV)) {
+			t.Logf("%s %s: unavailable on this dataset: %v", op.hook, op.name, err)
 			continue
 		}
 		if (err != nil) != op.failed {
 			t.Fatalf("%s %s: err %v, want failure %v", op.hook, op.name, err, op.failed)
 		}
 		s := drain()
+		if op.hook == HookCopyRange && slices.ContainsFunc(s.Transfers, func(x Transfer) bool {
+			return x.TGID == me && x.Dataset == ds && x.Op == OpWrite
+		}) {
+			t.Logf("%s %s: block cloning unavailable here, so it copied", op.hook, op.name)
+			continue
+		}
 		var events, commits uint64
 		for _, a := range s.Activity {
 			if a.TGID == me && a.Dataset == ds && a.Op == OpWrite {
@@ -586,6 +622,33 @@ func outOfBandWrites(t *testing.T, c *Capture, drain func() Snapshot, work, src 
 			t.Errorf("%s %s: %d calls, %d write events and %d writer commits by us on %s", op.hook, op.name, s.HookCalls[op.hook], events, commits, ds.Name)
 		}
 	}
+}
+
+// namedUserACL is a system.posix_acl_access value that a file mode cannot express.
+func namedUserACL() []byte {
+	const none = 0xffffffff
+	acl := binary.LittleEndian.AppendUint32(nil, 2) // POSIX_ACL_XATTR_VERSION
+	for _, e := range []struct {
+		tag, perm uint16
+		id        uint32
+	}{{0x01, 6, none}, {0x02, 4, 1000}, {0x04, 4, none}, {0x10, 4, none}, {0x20, 0, none}} {
+		acl = binary.LittleEndian.AppendUint16(acl, e.tag)
+		acl = binary.LittleEndian.AppendUint16(acl, e.perm)
+		acl = binary.LittleEndian.AppendUint32(acl, e.id)
+	}
+	return acl
+}
+
+// returnHooks is how many return probes the parts attach given the entries that attached.
+func returnHooks(r Report, parts ...part) (n int) {
+	for _, p := range parts {
+		for _, spec := range partHooks[p] {
+			if spec.kind == kretprobe && symbolOf(r, spec.entry) != "" {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 func symbolOf(r Report, h Hook) string {

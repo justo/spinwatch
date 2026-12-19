@@ -422,8 +422,9 @@ for (const mode of ['writers', 'slow-writers', 'legacy-writers'] as const) {
 	});
 }
 
-test('a missing write hook qualifies the writer set even after the observed writers settle', async () => {
-	const fixture = replay({ state: 'active', verdict: 'partial', missing_hooks: ['fallocate'] }, true, 'writers');
+const WRITE_HOOKS = ['fallocate', 'copy_range', 'posix_acl', 'nfs4_acl', 'trusted_xattr'];
+test.each(WRITE_HOOKS)('a missing %s hook qualifies the writer set after the observed writers settle', async hook => {
+	const fixture = replay({ state: 'active', verdict: 'partial', missing_hooks: [hook] }, true, 'writers');
 	try {
 		await fixture.poller.started;
 		await wait(() => fixture.events.some(e => e.type === 'wake-attribution'));

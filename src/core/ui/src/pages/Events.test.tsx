@@ -512,7 +512,10 @@ describe('Events', () => {
 		show();
 
 		await waitFor(() => expect(screen.getByRole('link', { name: 'smbd' })).toHaveAttribute('href', '/processes/51'));
-		expect(screen.getByText('WRITER')).toBeInTheDocument();
+		expect(screen.getByText('WRITER')).toHaveAttribute(
+			'title',
+			'This process wrote to the ZFS flush that woke the disk. Others may have too.',
+		);
 		await userEvent.click(screen.getByText('tank-1'));
 
 		await waitFor(() => expect(screen.getByTestId('smb-session')).toHaveTextContent('192.0.2.50 · alice · laptop1'));

@@ -3,9 +3,12 @@
 package ebpf
 
 import (
+	"bytes"
+	"crypto/rand"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -69,8 +72,9 @@ func TestRuntimeWriterHooksOnZFS(t *testing.T) {
 	work()
 	check(c.Drain(), false)
 	c.SetTxgWriters(true)
-	if r := c.Report(); r.WriterState != WriterOn || len(r.ReturnProbes) != 10 {
-		t.Fatalf("writer hooks not attached: state=%s reason=%s return hooks=%d", r.WriterState, r.WriterReason, len(r.ReturnProbes))
+	if r := c.Report(); r.WriterState != WriterOn || len(r.ReturnProbes) != returnHooks(r, partReturns, partTxg) {
+		t.Fatalf("writer hooks not attached: state=%s reason=%s return hooks=%d, want %d",
+			r.WriterState, r.WriterReason, len(r.ReturnProbes), returnHooks(r, partReturns, partTxg))
 	}
 	work()
 	check(c.Drain(), true)
@@ -156,4 +160,88 @@ func returnEvents(t *testing.T) int {
 	events, err := io.ReadAll(f)
 	must(t, err)
 	return strings.Count(string(events), ":spinwatch_")
+}
+
+// A copy_file_range that cannot clone reads and writes inside its own call. The nested write must be
+// the verified writer, and replacing the outer call's stash entry must not count as a lost return.
+func TestCopyFallbackKeepsItsWriterOnZFS(t *testing.T) {
+	dir, name := os.Getenv("SPINWATCH_EBPF_DIR"), os.Getenv("SPINWATCH_EBPF_DATASET")
+	if dir == "" || name == "" {
+		t.Skip("set SPINWATCH_EBPF_DIR and SPINWATCH_EBPF_DATASET to run on a ZFS dataset")
+	}
+	c := openOrSkip(t, Config{})
+	if symbolOf(c.Report(), HookCopyRange) == "" {
+		t.Skip("copy_range hook not attached on this kernel")
+	}
+	ds := watch(t, c, dir, name)
+	c.SetTxgWriters(true)
+	if r := c.Report(); r.WriterState != WriterOn {
+		t.Fatalf("writers %s: %s", r.WriterState, r.WriterReason)
+	}
+
+	const copies, length, offset = 20, 64 << 10, 1 // a clone must start on a block boundary
+	content := make([]byte, offset+length)
+	_, err := rand.Read(content)
+	must(t, err)
+	work, err := os.MkdirTemp(dir, "spinwatch-copy-")
+	must(t, err)
+	t.Cleanup(func() { os.RemoveAll(work) })
+	must(t, os.WriteFile(filepath.Join(work, "src"), content, 0o600))
+	src, err := os.Open(filepath.Join(work, "src"))
+	must(t, err)
+	defer src.Close()
+	dst, err := os.Create(filepath.Join(work, "dst"))
+	must(t, err)
+	defer dst.Close()
+	c.Drain()
+
+	for i := range copies {
+		from, to := int64(offset), int64(i*length)
+		n, err := unix.CopyFileRange(int(src.Fd()), &from, int(dst.Fd()), &to, length, 0)
+		must(t, err)
+		if n != length {
+			t.Fatalf("copy %d: %d of %d bytes", i, n, length)
+		}
+	}
+
+	me := uint32(os.Getpid())
+	var calls, writes, commits uint64
+	// Writer rows wait for the pool's first sync.
+	for until := time.Now().Add(30 * time.Second); commits == 0 && time.Now().Before(until); {
+		unix.Sync()
+		snap := c.Drain()
+		calls += snap.HookCalls[HookCopyRange]
+		for _, row := range snap.Activity {
+			if row.TGID == me && row.Dataset == ds && row.Op == OpWrite {
+				writes += row.Events
+			}
+		}
+		for _, row := range snap.TxgWriters {
+			if row.TGID != me || row.Dataset != ds {
+				continue
+			}
+			if !row.Verified {
+				t.Errorf("unverified writer for TXG %d", row.Txg)
+			}
+			commits += row.Commits
+		}
+		if n := snap.Drops[DropMetaCallUnpaired] + snap.Drops[DropRWCallUnpaired]; n != 0 || snap.Dropped[StreamTxgWriters] != 0 {
+			t.Errorf("%d unpaired calls, %d writer events dropped", n, snap.Dropped[StreamTxgWriters])
+		}
+		if commits == 0 {
+			time.Sleep(250 * time.Millisecond)
+		}
+	}
+	t.Logf("%d copy_file_range calls, %d write events and %d commits by us", calls, writes, commits)
+	if calls < copies || writes < 2*copies {
+		t.Errorf("%d copy_file_range calls and %d write events: the copies did not fall back", calls, writes)
+	}
+	if commits == 0 {
+		t.Error("no verified writer for the fallback copies")
+	}
+	got, err := os.ReadFile(dst.Name())
+	must(t, err)
+	if !bytes.Equal(got, bytes.Repeat(content[offset:], copies)) {
+		t.Error("the copies differ from their source")
+	}
 }
