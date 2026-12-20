@@ -251,7 +251,7 @@ export function ProcessActivityTrack({
 				// its wakers orange, so the wake covers the session rather than the run.
 				const wakeFill = hot ? hot.wake : bar.woke && bar.wakeMarks.length === 0;
 				const pending = wakePending(bar);
-				const session = sessionState(bar);
+				const incomplete = unresolved(bar);
 				const tier = pending
 					? 'pending'
 					: tintScheduled
@@ -275,7 +275,7 @@ export function ProcessActivityTrack({
 						data-scheduled={scheduled ? '' : undefined}
 						data-selected={selected ? '' : undefined}
 						data-highlight={hot ? 'lit' : dim ? 'dim' : undefined}
-						data-session={session}
+						data-unresolved={incomplete ? '' : undefined}
 						data-tier={
 							pending ? 'pending' : scheduled ? 'scheduled' : maint ? 'maintenance' : bar.woke ? 'wake' : 'process'
 						}
@@ -283,8 +283,8 @@ export function ProcessActivityTrack({
 						aria-label={
 							(scheduled && !cluster ? `Scheduled: ${scheduledLabel(scheduled)} (${scheduled.schedule}) · ` : '') +
 							(cluster ? clusterNoun(bar) : barName(first)) +
-							(bar.woke ? ' · woke disk' : pending ? ' · resolving…' : '') +
-							(session ? ` · session ${session}` : '')
+							(bar.woke ? ' · woke disk' : '') +
+							(incomplete ? ' · resolving…' : '')
 						}
 						onPointerEnter={onEnter(bar)}
 						onPointerMove={onMove}
@@ -388,14 +388,9 @@ function pillFill(tier: 'pending' | 'scheduled' | 'maintenance' | 'wake' | 'proc
 	}
 }
 
-function sessionState(bar: ProcessBar) {
-	let closed = false;
-	for (const item of bar.items) {
-		if (!isProcessBar(item) || item.fromWake) continue;
-		if (item.open) return 'open';
-		closed = true;
-	}
-	return closed ? 'closed' : undefined;
+// Still recording, or its wake check has not settled: either way the bar can change.
+function unresolved(bar: ProcessBar) {
+	return wakePending(bar) || bar.items.some(item => isProcessBar(item) && !item.fromWake && item.open);
 }
 
 function wakePending(bar: ProcessBar) {
@@ -458,7 +453,6 @@ function ProcessTip({
 	const singleProc: TimelineProcessEvent | null = single && isProcessBar(single) ? single : null;
 	const scheduled = single?.scheduled ?? null;
 	const pending = wakePending(bar);
-	const session = sessionState(bar);
 
 	return (
 		<div
@@ -497,7 +491,7 @@ function ProcessTip({
 					WOKE DISK
 				</div>
 			)}
-			{pending && <div className="dtp-pending-label">RESOLVING…</div>}
+			{unresolved(bar) && <div className="dtp-pending-label">RESOLVING…</div>}
 			{summary ? (
 				<>
 					<div style={{ color: 'var(--accent)', fontWeight: 600 }}>{clusterNoun(bar)}</div>
@@ -615,7 +609,6 @@ function ProcessTip({
 				    are not captured yet. */}
 				{bar.endedAt === null && <span style={{ color: 'var(--fg-3)' }}>· live</span>}
 			</div>
-			{session === 'open' && <span style={{ color: 'var(--fg-2)' }}>Session open</span>}
 			{tip.tapAgain && <div style={{ color: 'var(--accent)' }}>Tap again for details</div>}
 		</div>
 	);

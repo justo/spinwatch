@@ -143,7 +143,7 @@ describe('ProcessActivityTrack', () => {
 		expect(bars.map(b => b.dataset.open !== undefined)).toEqual([false, true]);
 	});
 
-	it('settles a pending dot independently of session closure and keeps a confirmed wake orange', () => {
+	it('reads as resolving until the session and its wake check are both done, and keeps a confirmed wake orange', () => {
 		const track = (props: Partial<TimelineProcessEvent>) => (
 			<ProcessActivityTrack
 				data={[ev(1, 20, 20, props)]}
@@ -160,20 +160,20 @@ describe('ProcessActivityTrack', () => {
 		expect(bar.dataset.tier).toBe('pending');
 		expect(bar).toHaveAttribute('aria-label', expect.stringContaining('resolving…'));
 		expect(bar.style.backgroundColor).toBe('var(--tier-pending)');
-		expect(bar.dataset.session).toBe('open');
+		expect(bar.dataset.unresolved).toBe('');
 		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('RESOLVING…');
 		rerender(track({ open: true }));
 		expect(bar.dataset.tier).toBe('process');
-		expect(bar.dataset.session).toBe('open');
-		expect(screen.getByTestId('process-tooltip')).not.toHaveTextContent('RESOLVING…');
+		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('RESOLVING…');
 		rerender(track({ open: true, wokeDisk: true, wakePending: 'power' }));
 		expect(bar.dataset.tier).toBe('wake');
-		expect(bar.dataset.session).toBe('open');
+		expect(bar.dataset.unresolved).toBe('');
 		rerender(track({ open: false, wokeDisk: true }));
 		expect(bar.dataset.tier).toBe('wake');
-		expect(bar.dataset.session).toBe('closed');
+		expect(bar.dataset.unresolved).toBeUndefined();
+		expect(bar).not.toHaveAttribute('aria-label', expect.stringContaining('resolving'));
 		expect(bar.style.width).toBe('10px');
-		expect(screen.getByTestId('process-tooltip')).not.toHaveTextContent(/session/i);
+		expect(screen.getByTestId('process-tooltip')).not.toHaveTextContent(/session|resolving/i);
 	});
 
 	it('draws an open session through its last I/O and extends it only on new data', () => {

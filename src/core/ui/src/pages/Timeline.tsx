@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 import { api } from '../api';
 import { useShallow } from 'zustand/shallow';
 import { useStore, selectDrives, selectPoolStatus } from '../store';
-import { ProcessLegend } from '../components/timeline/ProcessLegend';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
 import { useTimelineData } from '../components/timeline/hooks/useTimelineData';
@@ -112,7 +111,6 @@ export default function Timeline() {
 							/>
 						))}
 					</div>
-					<ProcessLegend />
 				</TimelineGroupProvider>
 			)}
 		</div>

@@ -5,7 +5,6 @@ import { useStore, selectDrives, selectPoolStatus, selectAlertCounts } from '../
 import { useShallow } from 'zustand/shallow';
 import { useDaemonStatus } from '../hooks/useDaemonStatus';
 import { useNow } from '../hooks/useNow';
-import { ProcessLegend } from '../components/timeline/ProcessLegend';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
 import { useTimelineData } from '../components/timeline/hooks/useTimelineData';
@@ -182,7 +181,6 @@ export default function Dashboard() {
 								/>
 							))}
 						</div>
-						<ProcessLegend />
 					</TimelineGroupProvider>
 				</TrackConfigProvider>
 			)}

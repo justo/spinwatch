@@ -287,8 +287,8 @@ describe('IdentityPanel', () => {
 				.mockResolvedValue(detail({ session_power: { id: 10, state: 'no_disk_reads' } }));
 			show();
 			openBar(span({ sessionId: 10, ...over }));
-			expect(await screen.findByText('No wake attributed to this activity.')).toBeVisible();
-			expect(get).toHaveBeenCalledWith(1);
+			expect(await screen.findByTestId('event-woke')).toHaveTextContent('open' in over ? 'Resolving…' : 'No');
+			await waitFor(() => expect(get).toHaveBeenCalledWith(1));
 			expect(screen.queryByText(/No disk reads or ZFS cache/)).toBeNull();
 		},
 	);

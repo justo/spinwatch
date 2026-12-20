@@ -91,8 +91,6 @@ function powerSessionId(session: SessionSpan | null) {
 
 function wakeReason(session: SessionSpan, power: IdentityDetail['session_power']) {
 	if (!session.wokeDisk) {
-		if (session.wakePending === 'power') return 'Waiting for the next power check.';
-		if (session.wakePending === 'evidence') return 'Waiting for wake evidence.';
 		if (power?.state === 'already_awake') return 'The drives were already awake.';
 		if (power?.state === 'no_disk_reads')
 			return 'The drives stayed asleep. No disk reads or ZFS cache (ARC) misses were recorded.';
@@ -119,6 +117,7 @@ function SelectedEvent({
 	power: IdentityDetail['session_power'];
 }) {
 	const evidence = session.wakeEvidence ?? [];
+	const unresolved = !session.wokeDisk && (session.open || !!session.wakePending);
 	return (
 		<Section title={session.count > 1 ? `THIS BAR · ${session.count} EVENTS` : 'THIS EVENT'}>
 			<div className="sw-detail-stats" data-testid="event-stats">
@@ -173,21 +172,23 @@ function SelectedEvent({
 					data-testid="event-woke"
 					style={session.wokeDisk ? { color: 'var(--tier-wake)', fontWeight: 600 } : undefined}
 				>
-					{session.wokeDisk ? 'Yes' : session.wakePending ? 'Resolving…' : 'No'}
+					{session.wokeDisk ? 'Yes' : unresolved ? 'Resolving…' : 'No'}
 				</span>
 			</Field>
-			<Field label="reason">
-				<span
-					data-testid="event-reason"
-					title={
-						session.missCount > 0 && session.readsCounted
-							? `ARC misses at wake: ${session.missCount.toLocaleString()}`
-							: undefined
-					}
-				>
-					{wakeReason(session, power)}
-				</span>
-			</Field>
+			{!unresolved && (
+				<Field label="reason">
+					<span
+						data-testid="event-reason"
+						title={
+							session.missCount > 0 && session.readsCounted
+								? `ARC misses at wake: ${session.missCount.toLocaleString()}`
+								: undefined
+						}
+					>
+						{wakeReason(session, power)}
+					</span>
+				</Field>
+			)}
 			{session.missCount > 0 && !session.readsCounted && (
 				<Field label="ARC misses">{session.missCount.toLocaleString()}</Field>
 			)}
