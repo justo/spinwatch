@@ -615,7 +615,7 @@ function ProcessTip({
 				    are not captured yet. */}
 				{bar.endedAt === null && <span style={{ color: 'var(--fg-3)' }}>· live</span>}
 			</div>
-			{session && <span style={{ color: 'var(--fg-2)' }}>Session {session}</span>}
+			{session === 'open' && <span style={{ color: 'var(--fg-2)' }}>Session open</span>}
 			{tip.tapAgain && <div style={{ color: 'var(--accent)' }}>Tap again for details</div>}
 		</div>
 	);

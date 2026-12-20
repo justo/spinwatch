@@ -173,7 +173,7 @@ describe('ProcessActivityTrack', () => {
 		expect(bar.dataset.tier).toBe('wake');
 		expect(bar.dataset.session).toBe('closed');
 		expect(bar.style.width).toBe('10px');
-		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('Session closed');
+		expect(screen.getByTestId('process-tooltip')).not.toHaveTextContent(/session/i);
 	});
 
 	it('draws an open session through its last I/O and extends it only on new data', () => {
