@@ -8,7 +8,7 @@ import { poolsWithZvols } from '../db/queries/pools';
 import { EventStream } from '../stream';
 import { runAlertRules } from './alerts/engine';
 import { poolHealthRule } from './alerts/rules/poolHealth';
-import { startPoller } from './loop';
+import { startPoller, type PollerHandle } from './loop';
 import { ProbeHttpError } from './probe-client';
 import type { PoolHealth, ProbeClient, ZfsActivity } from './probe-client';
 import type { Logger } from '../log';
@@ -710,6 +710,69 @@ describe('poller retention prune', () => {
 			recorded_at: number;
 		}[];
 		expect(rows).toHaveLength(2);
+	});
+
+	function seedExpiredSessions(db: ReturnType<typeof openMemoryDb>) {
+		db.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)
+			INSERT INTO io_sessions (process_name, pool, started_at, ended_at, open, capture_kind)
+			SELECT 'worker', 'tank', i, i, 0, 'ebpf_io' FROM n`);
+		db.exec("INSERT INTO capture_spans (pool, stream, started_at, last_at) VALUES ('tank', 'reads', 1, 2)");
+	}
+	const count = (db: ReturnType<typeof openMemoryDb>, table: string) =>
+		db.query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM ${table}`).get()!.n;
+	const turns = async (n: number) => {
+		for (let i = 0; i < n; i++) await new Promise<void>(resolve => setImmediate(resolve));
+	};
+
+	test('clears a session backlog, then its coverage', async () => {
+		const db = openMemoryDb();
+		seedExpiredSessions(db);
+		const handle = startPoller({ db, stream: new EventStream(), probe: fakeProbe(), log: silent });
+		await handle.started;
+		expect(count(db, 'io_sessions')).toBeGreaterThan(0);
+		expect(count(db, 'capture_spans')).toBe(1);
+		const deadline = performance.now() + 2_000;
+		while (count(db, 'capture_spans') > 0 && performance.now() < deadline) await turns(1);
+		expect(count(db, 'capture_spans')).toBe(0);
+		expect(count(db, 'io_sessions')).toBe(0);
+		await handle.stop();
+	});
+
+	const interruptions: [string, (db: ReturnType<typeof openMemoryDb>, handle: PollerHandle) => unknown][] = [
+		['stop', (_db, handle) => handle.stop()],
+		['a replaced database', (_db, handle) => handle.renewSession()],
+		[
+			'unlimited retention',
+			db => db.prepare("UPDATE config SET value = '0' WHERE key = 'continuous_retention_days'").run(),
+		],
+	];
+	test.each(interruptions)('%s ends a session prune in progress', async (_name, interrupt) => {
+		const db = openMemoryDb();
+		seedExpiredSessions(db);
+		const handle = startPoller({ db, stream: new EventStream(), probe: fakeProbe(), log: silent });
+		await handle.started;
+		await interrupt(db, handle);
+		const left = count(db, 'io_sessions');
+		expect(left).toBeGreaterThan(0);
+		await turns(30);
+		expect(count(db, 'io_sessions')).toBe(left);
+		expect(count(db, 'capture_spans')).toBe(1);
+		await handle.stop();
+	});
+
+	test('logs a failed session prune and retains capture coverage', async () => {
+		const db = openMemoryDb();
+		seedExpiredSessions(db);
+		db.exec(`CREATE TRIGGER fail_prune BEFORE DELETE ON io_sessions WHEN OLD.id = 1100
+			BEGIN SELECT RAISE(ABORT, 'test prune failure'); END`);
+		const warnings: string[] = [];
+		const log = { ...silent, warn: (message: string) => void warnings.push(message) };
+		const handle = startPoller({ db, stream: new EventStream(), probe: fakeProbe(), log });
+		await handle.started;
+		await turns(30);
+		expect(warnings).toContain('io_sessions prune failed');
+		expect(count(db, 'capture_spans')).toBe(1);
+		await handle.stop();
 	});
 });
 

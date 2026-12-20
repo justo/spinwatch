@@ -48,6 +48,12 @@ export function continuousEnabledAt(db: Database): number | undefined {
 		.get()?.updated_at;
 }
 
+// Rechecked between prune batches. Avoid loading the full config, including probe snapshots.
+export function readSessionRetentionDays(db: Database): number {
+	const row = db.query<{ value: string }, []>("SELECT value FROM config WHERE key = 'continuous_retention_days'").get();
+	return sessionRetentionDays(row?.value);
+}
+
 export function readContinuousConfig(db: Database): ContinuousConfig {
 	const raw = getConfig(db);
 	return {
@@ -57,7 +63,7 @@ export function readContinuousConfig(db: Database): ContinuousConfig {
 			86_400,
 		),
 		sessionGapSeconds: parseIntOr(raw.session_gap_seconds, DEFAULTS.sessionGapSeconds),
-		retentionDays: parseNonNegIntOr(raw.continuous_retention_days, DEFAULTS.retentionDays),
+		retentionDays: sessionRetentionDays(raw.continuous_retention_days),
 	};
 }
 
@@ -329,7 +335,8 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 }
 
 // 0 is a real setting here ("keep forever"), unlike the interval keys.
-function parseNonNegIntOr(v: string | undefined, fallback: number): number {
+function sessionRetentionDays(v: string | undefined): number {
+	const fallback = DEFAULTS.retentionDays;
 	if (!v) return fallback;
 	const n = parseInt(v, 10);
 	return Number.isFinite(n) && n >= 0 ? n : fallback;

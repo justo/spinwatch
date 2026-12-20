@@ -54,7 +54,7 @@ test('activity unions occupied endpoint seconds across datasets and process life
 	});
 });
 
-test('continuous dataset details survive flush retries and expire with their session', () => {
+test('continuous dataset details survive flush retries and expire with their session', async () => {
 	const db = openMemoryDb();
 	try {
 		const table = new SessionTable(2 * 86_400);
@@ -77,7 +77,7 @@ test('continuous dataset details survive flush retries and expire with their ses
 		flushIoSessions(db, table.ingest(second, 102));
 		expect(getIdentityDetail(db, identityId)?.datasets).toEqual(['tank/one', 'tank/two']);
 		expect(db.query('SELECT dataset FROM io_sessions').get()).toEqual({ dataset: null });
-		expect(pruneIoSessions(db, 1, 86_400 + 102)).toBe(0);
+		expect(await pruneIoSessions(db, 1, 86_400 + 102)).toBe(0);
 
 		const resumedAt = 86_400 + 200;
 		const next = buildCaptureGroups(
@@ -93,7 +93,7 @@ test('continuous dataset details survive flush retries and expire with their ses
 			{ read_count: 2, write_count: 1, active_seconds: 2 },
 		]);
 		flushIoSessions(db, table.finalizeAll());
-		expect(pruneIoSessions(db, 1, resumedAt + 86_400 + 1)).toBe(1);
+		expect(await pruneIoSessions(db, 1, resumedAt + 86_400 + 1)).toBe(1);
 		expect(getIdentityDetail(db, identityId)?.datasets).toEqual([]);
 		expect(db.query('SELECT dataset FROM io_session_datasets').all()).toEqual([]);
 	} finally {

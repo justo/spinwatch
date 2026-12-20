@@ -619,20 +619,36 @@ export function reconcileOpenIoSessions(db: Database): number {
 	return Number(db.prepare('UPDATE io_sessions SET open = 0 WHERE open = 1').run().changes);
 }
 
-// pruneIoSessions drops closed sessions older than the continuous retention cutoff.
+// Bound the rows per commit so a large backlog leaves time for polling and API requests.
+const IO_SESSION_PRUNE_BATCH = 500;
+
+// Delete expired, closed sessions one batch per turn. If the caller cancels
+// between commits, the next sweep can continue from the oldest remaining row.
 // A live session can have an idle gap longer than retention and still be extended.
-export function pruneIoSessions(
+export async function pruneIoSessions(
 	db: Database,
 	retentionDays: number,
 	now: number = Math.floor(Date.now() / 1000),
-): number {
+	current: () => boolean = () => true,
+): Promise<number> {
 	// Alert evidence has its own rolling window even with unlimited session retention.
 	db.prepare('DELETE FROM io_activity_seconds WHERE hour_start <= ? - 3600').run(now - BUSY_WINDOW_SECONDS);
 	if (!Number.isFinite(retentionDays) || retentionDays <= 0) return 0;
 	const cutoff = now - retentionDays * 86_400;
-	// Count the sessions themselves, excluding their cascading dataset rows.
-	db.prepare('DELETE FROM io_sessions WHERE ended_at < ? AND open = 0').run(cutoff);
-	return db.query<{ n: number }, []>('SELECT changes() AS n').get()!.n;
+	let total = 0;
+	while (true) {
+		db.query(
+			`DELETE FROM io_sessions WHERE id IN (
+				SELECT id FROM io_sessions WHERE ended_at < ? AND open = 0 ORDER BY ended_at LIMIT ?
+			)`,
+		).run(cutoff, IO_SESSION_PRUNE_BATCH);
+		// Count the sessions themselves, excluding their cascading dataset rows.
+		const { n } = db.query<{ n: number }, []>('SELECT changes() AS n').get()!;
+		total += n;
+		if (n < IO_SESSION_PRUNE_BATCH) return total;
+		await new Promise<void>(resolve => setImmediate(resolve));
+		if (!current()) return total;
+	}
 }
 
 // ── Alerts (issue #116) ──────────────────────────────────────────────────────

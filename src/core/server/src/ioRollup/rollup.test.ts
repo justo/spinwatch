@@ -80,10 +80,10 @@ describe('the rollup', () => {
 		expect(rollup(db)).toHaveLength(2);
 	});
 
-	test('outlives io_sessions retention', () => {
+	test('outlives io_sessions retention', async () => {
 		const db = openMemoryDb();
 		flushIoSessions(db, [session({ active_seconds: 30, open: false })]);
-		pruneIoSessions(db, 7, T0 + 30 * 86_400);
+		await pruneIoSessions(db, 7, T0 + 30 * 86_400);
 		expect(db.prepare('SELECT COUNT(*) AS n FROM io_sessions').get()).toEqual({ n: 0 });
 		expect(rollup(db)).toHaveLength(1);
 	});

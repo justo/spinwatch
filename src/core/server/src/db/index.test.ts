@@ -593,7 +593,7 @@ describe('io_sessions helpers (#84)', () => {
 		});
 	});
 
-	test('pruneIoSessions drops only closed sessions ended before the cutoff', () => {
+	test('pruneIoSessions drops only closed sessions ended before the cutoff', async () => {
 		const db = openMemoryDb();
 		const now = 1_000_000;
 		flushIoSessions(db, [
@@ -601,18 +601,69 @@ describe('io_sessions helpers (#84)', () => {
 			session({ started_at: now - 1 * 86400, ended_at: now - 1 * 86400, open: false }),
 			session({ started_at: now - 10 * 86400, ended_at: now - 10 * 86400, open: true }),
 		]);
-		const deleted = pruneIoSessions(db, 7, now);
+		const deleted = await pruneIoSessions(db, 7, now);
 		expect(deleted).toBe(1);
 		expect((db.prepare('SELECT COUNT(*) AS n FROM io_sessions').get() as { n: number }).n).toBe(2);
 	});
 
-	test('unlimited session retention still expires old busy evidence', () => {
+	function seedExpired(db: ReturnType<typeof openMemoryDb>, count: number) {
+		db.prepare(
+			`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+			 INSERT INTO io_sessions (process_name, pool, started_at, ended_at, open, capture_kind)
+			 SELECT 'worker', 'tank', i, i, 0, 'ebpf_io' FROM n`,
+		).run(count);
+	}
+	const countRows = (db: ReturnType<typeof openMemoryDb>, table: string) =>
+		db.query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM ${table}`).get()!.n;
+
+	test('a pruning backlog lets other work run between batches', async () => {
+		const db = openMemoryDb();
+		seedExpired(db, 2_600);
+		db.exec("INSERT INTO io_session_datasets SELECT id, 'tank/a', 1 FROM io_sessions");
+		db.exec("INSERT INTO io_session_datasets SELECT id, 'tank/b', 1 FROM io_sessions");
+		// Queue a read before pruning starts so it runs on the first yield.
+		const request = new Promise<number>(resolve => setImmediate(() => resolve(countRows(db, 'io_sessions'))));
+		const pruned = pruneIoSessions(db, 1, 1_000_000);
+		const seen = await request;
+		expect(seen).toBeGreaterThan(0);
+		expect(seen).toBeLessThan(2_600);
+		expect(await pruned).toBe(2_600);
+		expect(countRows(db, 'io_sessions')).toBe(0);
+		expect(countRows(db, 'io_session_datasets')).toBe(0);
+	});
+
+	test('pruning ends between batches once its owner is gone', async () => {
+		const db = openMemoryDb();
+		seedExpired(db, 1_200);
+		let live = true;
+		const pruned = pruneIoSessions(db, 1, 1_000_000, () => live);
+		live = false;
+		const left = countRows(db, 'io_sessions');
+		expect(left).toBeGreaterThan(0);
+		expect(await pruned).toBe(1_200 - left);
+		expect(countRows(db, 'io_sessions')).toBe(left);
+	});
+
+	test('a failed batch rejects and keeps the batches already committed', async () => {
+		const db = openMemoryDb();
+		seedExpired(db, 1_200);
+		db.exec(`CREATE TRIGGER fail_prune BEFORE DELETE ON io_sessions WHEN OLD.id = 1100
+			BEGIN SELECT RAISE(ABORT, 'test prune failure'); END`);
+		await expect(pruneIoSessions(db, 1, 1_000_000)).rejects.toThrow('test prune failure');
+		const left = countRows(db, 'io_sessions');
+		expect(left).toBeGreaterThan(100);
+		expect(left).toBeLessThan(1_200);
+		db.exec('DROP TRIGGER fail_prune');
+		expect(await pruneIoSessions(db, 1, 1_000_000)).toBe(left);
+	});
+
+	test('unlimited session retention still expires old busy evidence', async () => {
 		const db = openMemoryDb();
 		flushIoSessions(db, [session({ started_at: 1, ended_at: 1 })]);
 		db.prepare(
 			"INSERT INTO io_activity_seconds (pool, hour_start, workload, is_container, seconds) VALUES ('tank', 0, 'worker', 0, zeroblob(450))",
 		).run();
-		expect(pruneIoSessions(db, 0, 100_000)).toBe(0);
+		expect(await pruneIoSessions(db, 0, 100_000)).toBe(0);
 		expect((db.prepare('SELECT COUNT(*) AS n FROM io_activity_seconds').get() as { n: number }).n).toBe(0);
 		expect((db.prepare('SELECT COUNT(*) AS n FROM io_sessions').get() as { n: number }).n).toBe(1);
 	});

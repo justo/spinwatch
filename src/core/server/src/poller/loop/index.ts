@@ -24,7 +24,7 @@ import {
 	type PowerBracket,
 	type PowerCheck,
 } from '../attribution/ebpf';
-import { startSampler, readContinuousConfig, type SamplerHandle } from '../sampler';
+import { startSampler, readSessionRetentionDays, type SamplerHandle } from '../sampler';
 import { applyVdevState, openPoolMembers, vdevReadingsByDisk } from '../vdevState';
 import { recordMaintenance, closeDanglingMaintenance } from '../maintenance';
 import { runAlertRules } from '../alerts/engine';
@@ -206,7 +206,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 	let pollTimer: ReturnType<typeof setTimeout> | null = null;
 	let pingTimer: ReturnType<typeof setTimeout> | null = null;
-	let pruneTimer: ReturnType<typeof setInterval> | null = null;
+	let pruneTimer: ReturnType<typeof setTimeout> | null = null;
 	let alertsTimer: ReturnType<typeof setTimeout> | null = null;
 
 	// Retried every tick, so a repeat goes to debug rather than warning per tick.
@@ -335,46 +335,53 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 	// Retention runs once on start, to catch a backlog after downtime, then
 	// daily. Best-effort: a failure is logged and retried on the next pass.
-	const schedulePrune = () => {
-		const prune = () => {
+	const prune = async () => {
+		try {
 			const { retentionDays } = readConfig(db);
-			try {
-				const { states, wakes, vdevStates } = pruneRetention(db, retentionDays);
-				if (states > 0 || wakes > 0 || vdevStates > 0) {
-					log.info('pruned expired records', {
-						retention_days: retentionDays,
-						disk_states: states,
-						wake_events: wakes,
-						vdev_state_history: vdevStates,
-					});
-				}
-			} catch (e) {
-				log.warn('retention prune failed', { err: errString(e) });
+			const { states, wakes, vdevStates } = pruneRetention(db, retentionDays);
+			if (states > 0 || wakes > 0 || vdevStates > 0) {
+				log.info('pruned expired records', {
+					retention_days: retentionDays,
+					disk_states: states,
+					wake_events: wakes,
+					vdev_state_history: vdevStates,
+				});
 			}
-			// io_sessions carry their own, shorter retention — dense diagnostic data.
-			try {
-				const { retentionDays: sessionDays } = readContinuousConfig(db);
-				const sessions = pruneIoSessions(db, sessionDays);
-				if (sessionDays > 0) pruneCaptureSpans(db, unixSeconds(new Date()) - sessionDays * 86_400);
-				if (sessions > 0) {
-					log.info('pruned expired io_sessions', { retention_days: sessionDays, io_sessions: sessions });
-				}
-			} catch (e) {
-				log.warn('io_sessions prune failed', { err: errString(e) });
+		} catch (e) {
+			log.warn('retention prune failed', { err: errString(e) });
+		}
+		try {
+			const { platterIoRetentionDays } = readConfig(db);
+			const buckets = prunePlatterIo(db, platterIoRetentionDays);
+			prunePowerPolls(db, unixSeconds(new Date()) - clampPlatterRetentionDays(platterIoRetentionDays) * 86_400);
+			if (buckets > 0) {
+				log.info('pruned expired platter_io', { retention_days: platterIoRetentionDays, platter_io: buckets });
 			}
-			try {
-				const { platterIoRetentionDays } = readConfig(db);
-				const buckets = prunePlatterIo(db, platterIoRetentionDays);
-				prunePowerPolls(db, unixSeconds(new Date()) - clampPlatterRetentionDays(platterIoRetentionDays) * 86_400);
-				if (buckets > 0) {
-					log.info('pruned expired platter_io', { retention_days: platterIoRetentionDays, platter_io: buckets });
-				}
-			} catch (e) {
-				log.warn('platter_io prune failed', { err: errString(e) });
+		} catch (e) {
+			log.warn('platter_io prune failed', { err: errString(e) });
+		}
+		// Session cleanup yields between batches. Only prune coverage if the same
+		// database and retention policy still apply when it finishes.
+		try {
+			const sessionDays = readSessionRetentionDays(db);
+			const now = unixSeconds(new Date());
+			const inDb = sameDb(dbGeneration);
+			const current = () => !stopped && inDb() && readSessionRetentionDays(db) === sessionDays;
+			const sessions = await pruneIoSessions(db, sessionDays, now, current);
+			if (sessions > 0) {
+				log.info('pruned expired io_sessions', { retention_days: sessionDays, io_sessions: sessions });
 			}
-		};
-		prune();
-		pruneTimer = setInterval(prune, PRUNE_INTERVAL_MS);
+			if (sessionDays > 0 && current()) pruneCaptureSpans(db, now - sessionDays * 86_400);
+		} catch (e) {
+			log.warn('io_sessions prune failed', { err: errString(e) });
+		}
+	};
+
+	// Armed only after a pass ends, so passes never overlap.
+	const schedulePrune = async () => {
+		await prune();
+		if (stopped) return;
+		pruneTimer = setTimeout(schedulePrune, PRUNE_INTERVAL_MS);
 	};
 
 	// Placement facts (#130) — which monitored pools host the Docker data-root,
@@ -1280,7 +1287,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 			schedulePoll();
 			schedulePing();
-			schedulePrune();
+			void schedulePrune();
 		} catch (e) {
 			startedReject(e);
 		}
@@ -1312,7 +1319,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 		if (pollTimer) clearTimeout(pollTimer);
 		if (pingTimer) clearTimeout(pingTimer);
-		if (pruneTimer) clearInterval(pruneTimer);
+		if (pruneTimer) clearTimeout(pruneTimer);
 		if (alertsTimer) clearTimeout(alertsTimer);
 		pollTimer = pingTimer = pruneTimer = alertsTimer = null;
 		// Stamp a precise ended_at so coverage ends exactly here rather than at the
