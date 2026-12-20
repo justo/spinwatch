@@ -178,6 +178,7 @@ export default function Dashboard() {
 									activePreset={settings.window}
 									defaultOpen={settings.expandPools}
 									trackMenu={false}
+									showVersionMarkers={settings.showVersionMarkers}
 								/>
 							))}
 						</div>

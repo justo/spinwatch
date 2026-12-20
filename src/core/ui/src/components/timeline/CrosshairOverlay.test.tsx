@@ -1,10 +1,11 @@
-import type { TimelineSegment } from '@spinwatch/shared';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TimelineSegment } from '@spinwatch/shared';
+import { TimeFormatProvider } from '../../hooks/useTimeFormat';
 import { useStore } from '../../store';
+import { HOUR } from './lib/timeWindow';
 import { CrosshairOverlay } from './CrosshairOverlay';
 import { seriesFromSegments } from './lib/stateSeries';
-import { HOUR } from './lib/timeWindow';
 
 const win = { start: 0, end: 24 * HOUR };
 const NO_SEGMENTS: TimelineSegment[] = [];
@@ -20,6 +21,7 @@ function setHover(group: string, hoverTime: number | null) {
 
 describe('CrosshairOverlay', () => {
 	beforeEach(() => useStore.setState({ views: {} }));
+	afterEach(() => localStorage.removeItem('timeFormat'));
 
 	it('renders the crosshair at the hover instant within the window', () => {
 		setHover('g', 12 * HOUR);
@@ -30,31 +32,6 @@ describe('CrosshairOverlay', () => {
 		expect(line).toBeInTheDocument();
 		// Midway through the window lands midway across the track.
 		expect(parseFloat(line.style.left) / 240).toBeCloseTo(0.5, 1);
-	});
-
-	it('keeps a readout wider than the room on either side inside the track', () => {
-		const spy = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(200);
-		setHover('g', 12 * HOUR);
-		const { getByTestId } = render(
-			<CrosshairOverlay group="g" window={win} width={300} series={seriesFromSegments(NO_SEGMENTS)} now={win.end} />,
-		);
-		// Line at 150, flipped left: 150 - 4 - 200 = -54 would clip, so it shifts 54px right.
-		expect((getByTestId('crosshair').firstChild as HTMLElement).style.transform).toBe('translateX(54px)');
-		spy.mockRestore();
-	});
-
-	it('wraps a readout wider than the whole track to the track’s width', () => {
-		const spy = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(400);
-		setHover('g', 12 * HOUR);
-		const { getByTestId } = render(
-			<CrosshairOverlay group="g" window={win} width={300} series={seriesFromSegments(NO_SEGMENTS)} now={win.end} />,
-		);
-		const readout = getByTestId('crosshair').firstChild as HTMLElement;
-		expect(readout.style.width).toBe('300px');
-		expect(readout.style.flexWrap).toBe('wrap');
-		// Flipped at 150: its left edge would be 150 - 4 - 300; pulled to the track's.
-		expect(readout.style.transform).toBe('translateX(154px)');
-		spy.mockRestore();
 	});
 
 	it('renders nothing when there is no hover time', () => {
@@ -107,5 +84,23 @@ describe('CrosshairOverlay', () => {
 			<CrosshairOverlay group="g" window={win} width={240} series={seriesFromSegments(segments)} now={win.end} />,
 		);
 		expect(getByTestId('crosshair')).toHaveTextContent('NO DATA');
+	});
+
+	it.each(['12h', '24h'])('shows seconds at one pixel per second with a %s clock', format => {
+		localStorage.setItem('timeFormat', format);
+		const date = new Date(2026, 0, 15, 13, 4, 20, 999);
+		const hoverTime = date.getTime();
+		const width = 600;
+		const end = hoverTime + 60_000;
+		const start = end - width * 1000;
+		const props = { group: 'g', width, series: seriesFromSegments(NO_SEGMENTS), now: end };
+		const clock: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', hour12: format === '12h' };
+		setHover('g', hoverTime);
+		const { getByText, rerender } = render(<CrosshairOverlay {...props} window={{ start: start - 1, end }} />, {
+			wrapper: TimeFormatProvider,
+		});
+		expect(getByText(date.toLocaleTimeString([], clock))).toBeVisible();
+		rerender(<CrosshairOverlay {...props} window={{ start, end }} />);
+		expect(getByText(date.toLocaleTimeString([], { ...clock, second: '2-digit' }))).toBeVisible();
 	});
 });

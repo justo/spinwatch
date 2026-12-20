@@ -151,7 +151,9 @@ export function compareAroundMarker(
 	const { pools, focus } = subjectsFor(db, marker);
 	const drives = [...new Map([...[...pools.values()].flat(), ...focus].map(d => [d.diskId, d])).values()];
 
-	const others = listMarkers(db, 0, FOREVER).filter(o => o.id !== marker.id);
+	const others = listMarkers(db, 0, FOREVER).filter(
+		o => o.id !== marker.id && (o.kind !== 'app_version_changed' || marker.kind === 'app_version_changed'),
+	);
 	const { prev, next } = neighbours(marker.at, marker.scope, others);
 	// A drive that joined after the marker has no "before" and should not shrink everyone's window.
 	const memberAt = db.prepare(

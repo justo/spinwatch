@@ -4708,9 +4708,9 @@ a:focus-visible {
 }
 .sw-cmk-flag {
 	position: absolute;
-	top: 0;
-	left: 2px;
-	max-width: 160px;
+	left: var(--sw-cmk-flag-gap);
+	box-sizing: border-box;
+	max-width: min(var(--sw-cmk-flag-width), var(--sw-cmk-flag-space));
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -4720,6 +4720,10 @@ a:focus-visible {
 	color: var(--fg-0);
 	font: 500 9px / 14px var(--font-mono);
 	text-decoration: none;
+}
+.sw-cmk-flag--left {
+	left: auto;
+	right: var(--sw-cmk-flag-gap);
 }
 /* Later lines stack above earlier ones; the hovered or focused one goes above all. */
 .sw-cmk-line {
@@ -4731,12 +4735,12 @@ a:focus-visible {
 }
 .sw-cmk-flag:focus-visible {
 	background: var(--info-2);
-	max-width: none;
+	max-width: var(--sw-cmk-flag-space);
 }
 @media (hover: hover) {
 	.sw-cmk-flag:hover {
 		background: var(--info-2);
-		max-width: none;
+		max-width: var(--sw-cmk-flag-space);
 	}
 }
 

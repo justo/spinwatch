@@ -727,6 +727,18 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 41,
+		name: 'app version tracking',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS app_version_state (
+          id      INTEGER PRIMARY KEY CHECK (id = 1),
+          version TEXT NOT NULL
+        );
+      `);
+		},
+	},
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations
@@ -748,11 +760,12 @@ export function runMigrations(db: Database, defs: Migration[] = migrations): voi
       applied_at INTEGER NOT NULL DEFAULT (unixepoch())
     )
   `);
-	const applied = new Set((db.prepare('SELECT id FROM schema_migrations').all() as { id: number }[]).map(r => r.id));
-	const pending = defs.filter(m => !applied.has(m.id)).sort((a, b) => a.id - b.id);
-	if (pending.length === 0) return;
-	const record = db.prepare('INSERT INTO schema_migrations (id, name) VALUES (?, ?)');
 	db.transaction(() => {
+		// Builds of develop before the eBPF merge recorded version tracking as 30, which would skip the eBPF 30.
+		db.exec("UPDATE schema_migrations SET id = 41 WHERE id = 30 AND name = 'app version tracking'");
+		const applied = new Set((db.prepare('SELECT id FROM schema_migrations').all() as { id: number }[]).map(r => r.id));
+		const pending = defs.filter(m => !applied.has(m.id)).sort((a, b) => a.id - b.id);
+		const record = db.prepare('INSERT INTO schema_migrations (id, name) VALUES (?, ?)');
 		for (const m of pending) {
 			m.up(db);
 			record.run(m.id, m.name);

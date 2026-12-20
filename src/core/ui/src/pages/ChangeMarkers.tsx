@@ -16,13 +16,49 @@ import { useRequest } from '../hooks/useRequest';
 // Change markers (#428): what changed, when, and the before/after around each one.
 const readMarkers = () => api.getChangeMarkers();
 
+function MarkerList({
+	markers,
+	selectedId,
+	driveName,
+	onDelete,
+}: {
+	markers: ChangeMarker[];
+	selectedId: number | null;
+	driveName: (diskId: number) => string | undefined;
+	onDelete?: (marker: ChangeMarker) => void;
+}) {
+	const { hour12 } = useTimeFormat();
+	return (
+		<ul className="sw-cmk-list">
+			{markers.map(m => (
+				<li key={m.id} className={`sw-cmk-item${m.id === selectedId ? ' is-selected' : ''}`}>
+					<Link to={`/markers/${m.id}`} className="sw-cmk-link" aria-current={m.id === selectedId || undefined}>
+						<span className="sw-cmk-label">{m.label}</span>
+						<span className="sw-cmk-sub">
+							{fmtDatetime(m.at, hour12)} · {scopeLabel(m.scope, driveName)}
+							{kindLabel(m) && ` · ${kindLabel(m)}`}
+						</span>
+					</Link>
+					<span className="sw-cmk-source">{sourceLabel(m)}</span>
+					<span className="sw-cmk-delete">
+						{m.source === 'operator' && onDelete && (
+							<CloseButton aria-label={`Delete marker ${m.label}`} onClick={() => onDelete(m)} />
+						)}
+					</span>
+				</li>
+			))}
+		</ul>
+	);
+}
+
 export default function ChangeMarkers() {
 	const { id } = useParams();
 	const navigate = useNavigate();
-	const { hour12 } = useTimeFormat();
 	const drives = useStore(useShallow(selectDrives));
 	const { data, error, retry, pending } = useRequest(readMarkers);
 	const markers = data && [...data].reverse();
+	const changeMarkers = markers?.filter(m => m.kind !== 'app_version_changed');
+	const versionMarkers = markers?.filter(m => m.kind === 'app_version_changed');
 	const selectedId = id ? Number(id) : null;
 	const [deleteError, setDeleteError] = useState(false);
 
@@ -67,10 +103,12 @@ export default function ChangeMarkers() {
 				</div>
 			</section>
 
-			<section className="sw-card">
+			<section className="sw-card" aria-labelledby="change-markers-heading">
 				<header className="sw-card__head">
-					<span className="eyebrow">Markers</span>
-					{markers && <span className="sw-card__meta">{markers.length}</span>}
+					<span className="eyebrow" id="change-markers-heading">
+						Markers
+					</span>
+					{changeMarkers && <span className="sw-card__meta">{changeMarkers.length}</span>}
 				</header>
 				<div className="sw-card__body sw-card__body--flush">
 					{deleteError && <ActionError>Could not delete the change marker.</ActionError>}
@@ -80,34 +118,33 @@ export default function ChangeMarkers() {
 						</RequestError>
 					)}
 					{!markers && !error && <div className="sw-sysempty">Loading…</div>}
-					{markers?.length === 0 && (
+					{changeMarkers?.length === 0 && (
 						<div className="sw-sysempty">
 							No changes yet. SpinWatch records HDD Standby changes on its own; mark anything else above.
 						</div>
 					)}
-					{markers && markers.length > 0 && (
-						<ul className="sw-cmk-list">
-							{markers.map(m => (
-								<li key={m.id} className={`sw-cmk-item${m.id === selectedId ? ' is-selected' : ''}`}>
-									<Link to={`/markers/${m.id}`} className="sw-cmk-link" aria-current={m.id === selectedId || undefined}>
-										<span className="sw-cmk-label">{m.label}</span>
-										<span className="sw-cmk-sub">
-											{fmtDatetime(m.at, hour12)} · {scopeLabel(m.scope, driveName)}
-											{kindLabel(m) && ` · ${kindLabel(m)}`}
-										</span>
-									</Link>
-									<span className="sw-cmk-source">{sourceLabel(m)}</span>
-									<span className="sw-cmk-delete">
-										{m.source === 'operator' && (
-											<CloseButton aria-label={`Delete marker ${m.label}`} onClick={() => setDeleting(m)} />
-										)}
-									</span>
-								</li>
-							))}
-						</ul>
+					{changeMarkers && changeMarkers.length > 0 && (
+						<MarkerList markers={changeMarkers} selectedId={selectedId} driveName={driveName} onDelete={setDeleting} />
 					)}
 				</div>
 			</section>
+			{versionMarkers && (
+				<section className="sw-card" aria-labelledby="version-markers-heading">
+					<header className="sw-card__head">
+						<span className="eyebrow" id="version-markers-heading">
+							App version changes
+						</span>
+						<span className="sw-card__meta">{versionMarkers.length}</span>
+					</header>
+					<div className="sw-card__body sw-card__body--flush">
+						{versionMarkers.length > 0 ? (
+							<MarkerList markers={versionMarkers} selectedId={selectedId} driveName={driveName} />
+						) : (
+							<div className="sw-sysempty">No version changes recorded yet.</div>
+						)}
+					</div>
+				</section>
+			)}
 			{selectedId !== null && (
 				<section className="sw-card sw-card--accent">
 					<header className="sw-card__head">

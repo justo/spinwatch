@@ -60,7 +60,7 @@ export function MaxZoomBadge({ span }: { span: number }) {
 	return (
 		<span
 			data-testid="max-zoom"
-			title="Fully zoomed in. Data is recorded in 1-minute intervals, so each block is one interval and nothing finer exists."
+			title="Fully zoomed in"
 			style={{
 				border: '1px solid var(--ink-3)',
 				borderRadius: 2,
@@ -70,7 +70,7 @@ export function MaxZoomBadge({ span }: { span: number }) {
 				color: 'var(--fg-2)',
 			}}
 		>
-			MAX ZOOM · 1 MIN RESOLUTION
+			MAX ZOOM
 		</span>
 	);
 }

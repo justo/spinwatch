@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChangeComparison, ChangeMarker } from '@spinwatch/shared';
 import { openMemoryDb, registerDisk } from '../../db';
-import { recordMarker } from '../../db/queries/changeMarkers';
+import { recordAppVersion, recordMarker } from '../../db/queries/changeMarkers';
 import { EventStream } from '../../stream';
 import { apiRoutes } from './index';
 
@@ -22,6 +22,32 @@ const post = (a: ReturnType<typeof app>, body: unknown) =>
 	});
 
 describe('change markers API', () => {
+	test('records version transitions once, including rollbacks and repeated upgrades', async () => {
+		const a = app();
+		const t = now() - 10;
+		recordAppVersion(a.db, '1.0.0', t);
+		recordAppVersion(a.db, undefined, t + 1);
+		recordAppVersion(a.db, '0.0.0-dev', t + 2);
+		expect(await (await a.api.request('http://x/change-markers')).json()).toEqual([]);
+
+		recordAppVersion(a.db, '1.1.0', t + 3);
+		recordAppVersion(a.db, '1.1.0', t + 4);
+		recordAppVersion(a.db, '1.0.0', t + 5);
+		recordAppVersion(a.db, '1.1.0', t + 6);
+
+		const markers = (await (await a.api.request('http://x/change-markers')).json()) as ChangeMarker[];
+		expect(markers.map(m => [m.at, m.label])).toEqual([
+			[t + 3, 'SpinWatch 1.0.0 → 1.1.0'],
+			[t + 5, 'SpinWatch 1.1.0 → 1.0.0'],
+			[t + 6, 'SpinWatch 1.0.0 → 1.1.0'],
+		]);
+		expect(markers[0]).toMatchObject({
+			kind: 'app_version_changed',
+			source: 'detected',
+			scope: { type: 'system' },
+		});
+	});
+
 	test('an operator marks a change on a pool, a drive or the whole system', async () => {
 		const a = app();
 		const at = now() - DAY;
@@ -98,6 +124,8 @@ describe('change markers API', () => {
 			scope: { type: 'pool', pool: 'tank' },
 			label: 'x',
 		})!;
+		recordAppVersion(a.db, '1.0.0', t - 30 * DAY);
+		recordAppVersion(a.db, '1.1.0', t - 9 * DAY);
 
 		const res = await a.api.request(`http://x/change-markers/${id}/comparison?days=3`);
 		const body = (await res.json()) as ChangeComparison;

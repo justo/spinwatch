@@ -1,11 +1,10 @@
 import { POWER_STATE_BY_KEY, UNKNOWN_STATE } from '@spinwatch/shared';
-import { useLayoutEffect, useRef } from 'react';
-import { useTimeFormat } from '../../hooks/useTimeFormat';
-import { selectView, useStore } from '../../store';
-import { fmtClock, fmtDay, fmtDur } from './lib/format';
-import { type StateSeries, segmentAt } from './lib/stateSeries';
+import { useStore, selectView } from '../../store';
 import { makeScale, type TimeWindow } from './lib/timeWindow';
-import { NODATA_HATCH, paletteFor } from './tracks/powerStatePalette';
+import { fmtClock, fmtClockSeconds, fmtDay, fmtDur } from './lib/format';
+import { segmentAt, type StateSeries } from './lib/stateSeries';
+import { paletteFor, NODATA_HATCH } from './tracks/powerStatePalette';
+import { useTimeFormat } from '../../hooks/useTimeFormat';
 
 export interface CrosshairOverlayProps {
 	group: string;
@@ -27,29 +26,8 @@ export interface CrosshairOverlayProps {
 export function CrosshairOverlay({ group, window, width, series, now = Date.now() }: CrosshairOverlayProps) {
 	const hoverTime = useStore(s => selectView(group)(s)?.hoverTime ?? null);
 	const { hour12 } = useTimeFormat();
-	const readout = useRef<HTMLDivElement>(null);
-	const inWindow = hoverTime !== null && hoverTime >= window.start && hoverTime <= window.end;
-	const x = inWindow ? makeScale(window, width).xOf(hoverTime) : 0;
-	// Near the right edge, anchor the readout to the left of the line so it can't clip.
-	const flip = x > width - 210;
-	// On a narrow track it can be wider than the room on either side: pull it back in,
-	// and wrap it if it is wider than the whole track.
-	useLayoutEffect(() => {
-		const el = readout.current;
-		if (!el) return;
-		el.style.width = '';
-		el.style.flexWrap = '';
-		let w = el.offsetWidth;
-		if (w > width) {
-			el.style.width = `${width}px`;
-			el.style.flexWrap = 'wrap';
-			w = width;
-		}
-		const left = flip ? x - 4 - w : x + 4;
-		const shift = Math.max(0, Math.min(left, width - w)) - left;
-		el.style.transform = shift ? `translateX(${shift}px)` : '';
-	});
-	if (!inWindow) return null;
+	if (hoverTime === null || hoverTime < window.start || hoverTime > window.end) return null;
+	const x = makeScale(window, width).xOf(hoverTime);
 
 	const segment = segmentAt(series, hoverTime, now);
 	const state = segment?.state ?? UNKNOWN_STATE;
@@ -58,8 +36,15 @@ export function CrosshairOverlay({ group, window, width, series, now = Date.now(
 
 	// Append the date only when the hovered instant is on a different day than now.
 	const sameDay = new Date(hoverTime).toDateString() === new Date(now).toDateString();
-	const timeLabel = sameDay ? fmtClock(hoverTime, hour12) : `${fmtClock(hoverTime, hour12)}, ${fmtDay(hoverTime)}`;
+	// Seconds once each is at least a pixel wide, so the label moves with the cursor.
+	const showSeconds = window.end - window.start <= width * 1000;
+	const clock = (showSeconds ? fmtClockSeconds : fmtClock)(hoverTime, hour12);
+	const timeLabel = sameDay ? clock : `${clock}, ${fmtDay(hoverTime)}`;
 	const durLabel = segment ? fmtDur((segment.endedAt ?? now) - segment.startedAt) : null;
+	const inset = 2;
+	// Near the right edge the readout sits left of the line; on a narrow track, from halfway.
+	const flip = x > Math.max(width / 2, width - 270);
+	const labelOffset = flip ? 'calc(-100% - 3px)' : '4px';
 
 	return (
 		<div
@@ -76,22 +61,25 @@ export function CrosshairOverlay({ group, window, width, series, now = Date.now(
 			}}
 		>
 			<div
-				ref={readout}
 				style={{
 					position: 'absolute',
-					boxSizing: 'border-box',
 					bottom: 2,
-					left: flip ? undefined : 4,
-					right: flip ? 4 : undefined,
+					left: 0,
+					width: 'max-content',
+					maxWidth: Math.max(0, width - 2 * inset),
+					boxSizing: 'border-box',
+					// Translate percentages refer to the label's own width.
+					transform: `translateX(clamp(${inset - x}px, ${labelOffset}, calc(${width - x - inset}px - 100%)))`,
 					display: 'flex',
+					flexWrap: 'wrap',
 					alignItems: 'center',
-					gap: 6,
+					gap: '2px 6px',
 					background: 'var(--ink-1)',
 					border: 'var(--border-1)',
 					borderRadius: 'var(--r-sm, 3px)',
 					padding: '2px 6px',
 					boxShadow: '0 0 0 1px var(--ink-3)',
-					whiteSpace: 'nowrap',
+					overflowWrap: 'anywhere',
 				}}
 			>
 				<span

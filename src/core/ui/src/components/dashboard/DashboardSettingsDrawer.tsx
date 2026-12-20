@@ -234,6 +234,13 @@ export function DashboardSettingsDrawer({ pools }: { pools: { key: string; label
 								onChange={v => setTracks({ showPlatterIo: v })}
 							/>
 						</Row>
+						<Row label="App version markers" help="Show SpinWatch version changes on the timelines">
+							<Toggle
+								checked={settings.showVersionMarkers}
+								label="App version markers"
+								onChange={v => setDashboard({ showVersionMarkers: v })}
+							/>
+						</Row>
 						<Row label="Now marker">
 							<Segmented
 								label="Now marker"

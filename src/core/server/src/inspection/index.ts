@@ -246,7 +246,7 @@ export function buildSleepInspection(
 		timerReset,
 	};
 
-	const markers = listMarkers(db, now - CHANGES_WINDOW, now);
+	const markers = listMarkers(db, now - CHANGES_WINDOW, now).filter(m => m.kind !== 'app_version_changed');
 	const changesFor = (diskId: number, pool: string): InspectionChange[] =>
 		markers
 			.filter(m => affectsDrive(m.scope, diskId, pool || null))

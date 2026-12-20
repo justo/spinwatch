@@ -90,6 +90,7 @@ describe('the consolidated baseline', () => {
 			'admin_account',
 			'alerts',
 			'api_keys',
+			'app_version_state',
 			'attribution_audit',
 			'attribution_identities',
 			'auth_state',
@@ -669,5 +670,72 @@ describe('migration 40: index logical sessions apart from physical runs', () => 
 				.all(),
 		).toEqual([{ id: 2 }]);
 		expect(db.query('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' });
+	});
+});
+
+describe('migration 41: app version tracking', () => {
+	const VERSION = { id: 1, version: '0.0.4+abc1234' };
+	const addVersion = (db: Database) =>
+		db.prepare('INSERT INTO app_version_state (id, version) VALUES (?, ?)').run(VERSION.id, VERSION.version);
+	const recorded = (db: Database) => db.query('SELECT id, name FROM schema_migrations ORDER BY id').all();
+	const all = migrations.map(({ id, name }) => ({ id, name })).sort((a, b) => a.id - b.id);
+
+	// develop shipped version tracking as 30 before the eBPF branch, with its own 30, merged.
+	function developDb(): Database {
+		const db = new Database(':memory:');
+		runMigrations(
+			db,
+			migrations.filter(m => m.id < 30),
+		);
+		db.exec(`
+			ALTER TABLE wake_events DROP COLUMN attribution_status;
+			ALTER TABLE io_sessions DROP COLUMN capture_kind;
+		`);
+		const tracking = migrations.find(m => m.name === 'app version tracking')!;
+		tracking.up(db);
+		db.prepare('INSERT INTO schema_migrations (id, name) VALUES (30, ?)').run(tracking.name);
+		addVersion(db);
+		return db;
+	}
+
+	test('a develop database that recorded it as 30 gets every eBPF migration and keeps its version', () => {
+		const db = developDb();
+		runMigrations(db);
+		expect(recorded(db)).toEqual(all);
+		expect(hasColumn(db, 'wake_events', 'attribution_status')).toBe(true);
+		expect(hasColumn(db, 'io_sessions', 'capture_kind')).toBe(true);
+		expect(objects(db, 'index')).toEqual(objects(openMemoryDb(), 'index'));
+		expect(objects(db, 'table')).toEqual(objects(openMemoryDb(), 'table'));
+		expect(db.query('SELECT * FROM app_version_state').all()).toEqual([VERSION]);
+	});
+
+	test('an eBPF database at 40 keeps its own 30 and gains only this table', () => {
+		const db = new Database(':memory:');
+		runMigrations(
+			db,
+			migrations.filter(m => m.id < 41),
+		);
+		const before = recorded(db);
+		runMigrations(db);
+		expect(recorded(db)).toEqual(all);
+		expect(recorded(db).slice(0, -1)).toEqual(before);
+		addVersion(db);
+		runMigrations(db);
+		expect(db.query('SELECT * FROM app_version_state').all()).toEqual([VERSION]);
+	});
+
+	test('a failed upgrade leaves the develop numbering alone', () => {
+		const db = developDb();
+		const before = recorded(db);
+		const broken = {
+			id: 99,
+			name: 'broken',
+			up: () => {
+				throw new Error('broken');
+			},
+		};
+		expect(() => runMigrations(db, [...migrations, broken])).toThrow('broken');
+		expect(recorded(db)).toEqual(before);
+		expect(hasColumn(db, 'wake_events', 'attribution_status')).toBe(false);
 	});
 });

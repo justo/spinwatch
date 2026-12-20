@@ -20,9 +20,9 @@ import { prepareDatabaseFile } from './files';
 import { forgetIdentityIds } from './identities';
 import { reconcileOpenIoSessions } from './index';
 
-// Preserve live credentials: a backup must not plant a known token or revive a
-// revoked one (#490), and the restoring operator must stay signed in.
+// Preserve live credentials and the version baseline across restores.
 const IMPORT_PRESERVED = new Set([
+	'app_version_state',
 	'auth_state',
 	'admin_account',
 	'api_keys',
@@ -33,14 +33,11 @@ const IMPORT_PRESERVED = new Set([
 	'schema_migrations',
 ]);
 
-// An export leaves out every table an import refuses to read: keys, the signing
-// secret and the admin's hash could only leak from a file nothing restores them from.
+// Downloadable backups omit state that belongs to this installation.
 export const EXPORT_OMITTED = [...IMPORT_PRESERVED].filter(t => t !== 'schema_migrations');
 
-// A reset is "start over", so both credentials go with it and the app returns
-// to first-run setup (#243). `auth_state` still survives: it is the signing
-// secret core mints itself, not something an operator supplied.
-const RESET_PRESERVED = new Set(['auth_state', 'schema_migrations']);
+// Reset clears credentials and history, keeping the signing secret and version baseline.
+const RESET_PRESERVED = new Set(['app_version_state', 'auth_state', 'schema_migrations']);
 
 const SQLITE_MAGIC = 'SQLite format 3\0';
 

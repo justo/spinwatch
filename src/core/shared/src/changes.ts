@@ -3,6 +3,7 @@
 // (#427's remedy status) adds a kind here and calls `recordMarker`, nothing else.
 
 export const CHANGE_MARKER_KINDS = {
+	app_version_changed: 'SpinWatch version changed',
 	hdd_standby_changed: 'HDD Standby changed',
 	operator: 'Marked by the operator',
 	remedy_entered: 'Remedy came into effect',
