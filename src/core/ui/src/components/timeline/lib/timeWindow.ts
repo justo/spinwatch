@@ -153,9 +153,6 @@ function localDayNumber(d: Date): number {
 	return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY);
 }
 
-// Finest recorded interval (platter I/O buckets). The ruler may mark finer time; the grid never does.
-export const RESOLUTION_MS = MIN;
-
 export function axisTarget(width: number): number {
 	return Math.max(4, Math.round(width / 110));
 }

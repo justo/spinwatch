@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render } from '@testing-library/react';
 import type { TimelineSegment } from '@spinwatch/shared';
+import { TimeFormatProvider } from '../../hooks/useTimeFormat';
 import { useStore } from '../../store';
 import { HOUR } from './lib/timeWindow';
 import { CrosshairOverlay } from './CrosshairOverlay';
@@ -20,6 +21,7 @@ function setHover(group: string, hoverTime: number | null) {
 
 describe('CrosshairOverlay', () => {
 	beforeEach(() => useStore.setState({ views: {} }));
+	afterEach(() => localStorage.removeItem('timeFormat'));
 
 	it('renders the crosshair at the hover instant within the window', () => {
 		setHover('g', 12 * HOUR);
@@ -84,12 +86,21 @@ describe('CrosshairOverlay', () => {
 		expect(getByTestId('crosshair')).toHaveTextContent('NO DATA');
 	});
 
-	it('shows seconds only once the zoom resolves them', () => {
-		setHover('g', 20_000);
-		const props = { group: 'g', width: 600, series: seriesFromSegments(NO_SEGMENTS), now: win.end };
-		const { getByTestId, rerender } = render(<CrosshairOverlay {...props} window={win} />);
-		expect(getByTestId('crosshair')).not.toHaveTextContent(/:\d\d:20/);
-		rerender(<CrosshairOverlay {...props} window={{ start: 0, end: 5 * 60_000 }} />);
-		expect(getByTestId('crosshair')).toHaveTextContent(/:\d\d:20/);
+	it.each(['12h', '24h'])('shows seconds at one pixel per second with a %s clock', format => {
+		localStorage.setItem('timeFormat', format);
+		const date = new Date(2026, 0, 15, 13, 4, 20, 999);
+		const hoverTime = date.getTime();
+		const width = 600;
+		const end = hoverTime + 60_000;
+		const start = end - width * 1000;
+		const props = { group: 'g', width, series: seriesFromSegments(NO_SEGMENTS), now: end };
+		const clock: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', hour12: format === '12h' };
+		setHover('g', hoverTime);
+		const { getByText, rerender } = render(<CrosshairOverlay {...props} window={{ start: start - 1, end }} />, {
+			wrapper: TimeFormatProvider,
+		});
+		expect(getByText(date.toLocaleTimeString([], clock))).toBeVisible();
+		rerender(<CrosshairOverlay {...props} window={{ start, end }} />);
+		expect(getByText(date.toLocaleTimeString([], { ...clock, second: '2-digit' }))).toBeVisible();
 	});
 });

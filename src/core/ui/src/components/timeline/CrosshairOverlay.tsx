@@ -41,8 +41,10 @@ export function CrosshairOverlay({ group, window, width, series, now = Date.now(
 	const clock = (showSeconds ? fmtClockSeconds : fmtClock)(hoverTime, hour12);
 	const timeLabel = sameDay ? clock : `${clock}, ${fmtDay(hoverTime)}`;
 	const durLabel = segment ? fmtDur((segment.endedAt ?? now) - segment.startedAt) : null;
-	// Near the right edge, anchor the readout to the left of the line so it can't clip.
-	const flip = x > width - 230;
+	const inset = 2;
+	// Near the right edge the readout sits left of the line; on a narrow track, from halfway.
+	const flip = x > Math.max(width / 2, width - 270);
+	const labelOffset = flip ? 'calc(-100% - 3px)' : '4px';
 
 	return (
 		<div
@@ -62,17 +64,22 @@ export function CrosshairOverlay({ group, window, width, series, now = Date.now(
 				style={{
 					position: 'absolute',
 					bottom: 2,
-					left: flip ? undefined : 4,
-					right: flip ? 4 : undefined,
+					left: 0,
+					width: 'max-content',
+					maxWidth: Math.max(0, width - 2 * inset),
+					boxSizing: 'border-box',
+					// Translate percentages refer to the label's own width.
+					transform: `translateX(clamp(${inset - x}px, ${labelOffset}, calc(${width - x - inset}px - 100%)))`,
 					display: 'flex',
+					flexWrap: 'wrap',
 					alignItems: 'center',
-					gap: 6,
+					gap: '2px 6px',
 					background: 'var(--ink-1)',
 					border: 'var(--border-1)',
 					borderRadius: 'var(--r-sm, 3px)',
 					padding: '2px 6px',
 					boxShadow: '0 0 0 1px var(--ink-3)',
-					whiteSpace: 'nowrap',
+					overflowWrap: 'anywhere',
 				}}
 			>
 				<span
