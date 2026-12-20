@@ -83,4 +83,13 @@ describe('CrosshairOverlay', () => {
 		);
 		expect(getByTestId('crosshair')).toHaveTextContent('NO DATA');
 	});
+
+	it('shows seconds only once the zoom resolves them', () => {
+		setHover('g', 20_000);
+		const props = { group: 'g', width: 600, series: seriesFromSegments(NO_SEGMENTS), now: win.end };
+		const { getByTestId, rerender } = render(<CrosshairOverlay {...props} window={win} />);
+		expect(getByTestId('crosshair')).not.toHaveTextContent(/:\d\d:20/);
+		rerender(<CrosshairOverlay {...props} window={{ start: 0, end: 5 * 60_000 }} />);
+		expect(getByTestId('crosshair')).toHaveTextContent(/:\d\d:20/);
+	});
 });

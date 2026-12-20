@@ -13,6 +13,9 @@ export const fmtDay = (t: number): string => {
 export const fmtClock = (t: number, hour12: boolean): string =>
 	new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12 });
 
+export const fmtClockSeconds = (t: number, hour12: boolean): string =>
+	new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12 });
+
 export const fmtDateTime = (t: number, hour12: boolean): string => `${fmtDay(t)} · ${fmtClock(t, hour12)}`;
 
 // Compact, human duration: 12s · 42m · 3h · 7h 20m · 2d · 2d 5h.

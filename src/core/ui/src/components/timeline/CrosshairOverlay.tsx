@@ -1,7 +1,7 @@
 import { POWER_STATE_BY_KEY, UNKNOWN_STATE } from '@spinwatch/shared';
 import { useStore, selectView } from '../../store';
 import { makeScale, type TimeWindow } from './lib/timeWindow';
-import { fmtClock, fmtDay, fmtDur } from './lib/format';
+import { fmtClock, fmtClockSeconds, fmtDay, fmtDur } from './lib/format';
 import { segmentAt, type StateSeries } from './lib/stateSeries';
 import { paletteFor, NODATA_HATCH } from './tracks/powerStatePalette';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
@@ -36,10 +36,13 @@ export function CrosshairOverlay({ group, window, width, series, now = Date.now(
 
 	// Append the date only when the hovered instant is on a different day than now.
 	const sameDay = new Date(hoverTime).toDateString() === new Date(now).toDateString();
-	const timeLabel = sameDay ? fmtClock(hoverTime, hour12) : `${fmtClock(hoverTime, hour12)}, ${fmtDay(hoverTime)}`;
+	// Seconds once each is at least a pixel wide, so the label moves with the cursor.
+	const showSeconds = window.end - window.start <= width * 1000;
+	const clock = (showSeconds ? fmtClockSeconds : fmtClock)(hoverTime, hour12);
+	const timeLabel = sameDay ? clock : `${clock}, ${fmtDay(hoverTime)}`;
 	const durLabel = segment ? fmtDur((segment.endedAt ?? now) - segment.startedAt) : null;
 	// Near the right edge, anchor the readout to the left of the line so it can't clip.
-	const flip = x > width - 210;
+	const flip = x > width - 230;
 
 	return (
 		<div
