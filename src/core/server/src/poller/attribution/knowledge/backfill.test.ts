@@ -119,16 +119,16 @@ describe('rematchIdentities', () => {
 		expect(entry!.new_cause).toBeNull();
 	});
 
-	test('blast radius counts the rows a change relabels', () => {
+	test('blast radius counts the logical sessions a change relabels, not their physical runs', () => {
 		const db = openMemoryDb();
 		const id = seedUnjudged(db, fields());
-		for (let i = 0; i < 3; i++) {
+		for (const kind of ['ebpf_activity', 'ebpf_activity', 'ebpf_activity', 'ebpf_io']) {
 			db.prepare(
 				`INSERT INTO io_sessions
            (process_name, pool, dataset, started_at, ended_at, read_count, write_count,
             sample_count, active_seconds, open, identity_id, capture_kind)
-         VALUES ('asyncio_loop', 'tank', 'tank/x', 100, 200, 1, 0, 1, 100, 0, ?, 'ebpf_activity')`,
-			).run(id);
+         VALUES ('asyncio_loop', 'tank', NULL, 100, 200, 1, 0, 1, 100, 0, ?, ?)`,
+			).run(id, kind);
 		}
 
 		rematchIdentities(db, { trigger: 'manual', now: 2000 });

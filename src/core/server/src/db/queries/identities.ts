@@ -183,18 +183,18 @@ export function getIdentityDetail(db: Database, id: number): IdentityDetail | nu
 	};
 }
 
-// Every session kind counts here, the read-miss rows the activity totals leave out included.
+// Physical runs never carry a dataset, and no index finds them by identity.
 function datasetsOf(db: Database, id: number): string[] {
 	return (
 		db
 			.prepare(
 				`SELECT dataset FROM (
            SELECT dataset, MAX(ended_at) AS at FROM io_sessions
-            WHERE identity_id = ?1 AND dataset <> '' GROUP BY dataset
+            WHERE identity_id = ?1 AND capture_kind <> 'ebpf_io' AND dataset <> '' GROUP BY dataset
            UNION ALL
            SELECT d.dataset, MAX(d.last_at) AS at FROM io_sessions s
             JOIN io_session_datasets d ON d.session_id = s.id
-            WHERE s.identity_id = ?1 GROUP BY d.dataset
+            WHERE s.identity_id = ?1 AND s.capture_kind <> 'ebpf_io' GROUP BY d.dataset
            UNION ALL
            SELECT dataset, MAX(last_event_at) AS at FROM wake_attributions
             WHERE identity_id = ?1 AND dataset <> '' GROUP BY dataset
@@ -226,7 +226,7 @@ function eventsOf(db: Database, scope: Scope, limit: number): IdentityEvent[] {
               s.active_seconds, s.read_count, s.write_count, ${WOKE_DISK_SQL}
          FROM io_sessions s
         WHERE s.${scope.where} AND s.capture_kind <> 'ebpf_io'
-        ORDER BY s.started_at DESC
+        ORDER BY s.started_at DESC, s.identity_id, s.id
         LIMIT ?2`,
 		)
 		.all(scope.arg, limit) as Record<string, number | string | null>[];
@@ -287,10 +287,9 @@ export function listIdentities(db: Database, name?: string): IdentityListRow[] {
               COALESCE(w.wakes, 0) AS wakes, COALESCE(s.sessions, 0) AS sessions,
               COALESCE(s.reads, 0) AS reads, COALESCE(s.writes, 0) AS writes
          FROM attribution_identities i
-         LEFT JOIN (SELECT identity_id, SUM(capture_kind <> 'ebpf_io') AS sessions,
-                           SUM(CASE WHEN capture_kind <> 'ebpf_io' THEN read_count END) AS reads,
-                           SUM(CASE WHEN capture_kind <> 'ebpf_io' THEN write_count END) AS writes
-                      FROM io_sessions WHERE ${historyFilter} GROUP BY identity_id) s
+         LEFT JOIN (SELECT identity_id, COUNT(*) AS sessions,
+                           SUM(read_count) AS reads, SUM(write_count) AS writes
+                      FROM io_sessions WHERE ${historyFilter} AND capture_kind <> 'ebpf_io' GROUP BY identity_id) s
                 ON s.identity_id = i.id
          LEFT JOIN (SELECT identity_id, COUNT(DISTINCT CASE WHEN is_primary = 1 THEN wake_event_id END) AS wakes
                       FROM wake_attributions WHERE ${historyFilter} GROUP BY identity_id) w

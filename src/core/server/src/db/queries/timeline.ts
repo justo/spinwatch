@@ -38,10 +38,11 @@ export function queryWakes(db: Database, from: number, to: number): TimelineWake
 // Older sessions can lack all dataset evidence. Only match a logical write
 // entirely inside one such session with enough recorded calls to account for
 // it. Verified commit counts cannot be compared to logical call counts.
+// `<> 'ebpf_io'` is the partial index predicate, which SQLite matches by text.
 const matchesSession = (a: string, s: string) => `
       ${a}.identity_id = ${s}.identity_id
       AND ${a}.pool = ${s}.pool
-      AND ${s}.capture_kind = 'ebpf_activity'
+      AND ${s}.capture_kind <> 'ebpf_io'
       AND (${a}.last_event_at >= ${s}.started_at OR (
         ${a}.source = 'disk_read' AND ${a}.dataset IS NULL
         AND ${a}.first_event_at = ${a}.last_event_at
@@ -183,7 +184,9 @@ export function queryWakeOnlyAttributions(
 	db: Database,
 	opts: { pool?: string | null; from: number; to: number },
 ): WakeOnlyRow[] {
-	let q = `SELECT a.wake_event_id, a.id, a.source, a.process_name, a.raw_process_name, a.identity_id,
+	const inWindow = (a: string) =>
+		`${a}.first_event_at <= $to AND ${a}.last_event_at >= $from${opts.pool ? ` AND ${a}.pool = $pool` : ''}`;
+	const q = `SELECT a.wake_event_id, a.id, a.source, a.process_name, a.raw_process_name, a.identity_id,
                     a.container_id, a.container_name, a.pool, a.dataset,
                     a.first_event_at, a.last_event_at, a.read_count, a.write_count,
                     a.confidence, ${WAKE_DETAIL_SQL} AS detail,
@@ -191,19 +194,16 @@ export function queryWakeOnlyAttributions(
              FROM wake_attributions a
              LEFT JOIN attribution_identities i ON i.id = a.identity_id
             WHERE a.is_primary = 1
-              AND a.first_event_at <= $to AND a.last_event_at >= $from
+              AND ${inWindow('a')}
               AND a.id NOT IN (
                 SELECT c.id FROM io_sessions s JOIN wake_attributions c ON ${sessionCarries('c', 's')}
-                 WHERE s.started_at < $to AND s.ended_at > $from)
+                 WHERE s.started_at < $to AND s.ended_at > $from AND ${inWindow('c')})
               AND NOT EXISTS (
                 SELECT 1 FROM maintenance_spans m
-                 WHERE m.started_at < $to AND COALESCE(m.ended_at, $to) > $from AND ${spanCarries('a', 'm')})`;
+                 WHERE m.started_at < $to AND COALESCE(m.ended_at, $to) > $from AND ${spanCarries('a', 'm')})
+            ORDER BY a.first_event_at ASC`;
 	const params: Record<string, number | string> = { $from: opts.from, $to: opts.to };
-	if (opts.pool) {
-		q += ' AND a.pool = $pool';
-		params.$pool = opts.pool;
-	}
-	q += ' ORDER BY a.first_event_at ASC';
+	if (opts.pool) params.$pool = opts.pool;
 	const rows = db.prepare(q).all(params) as (Omit<WakeOnlyRow, 'wake_event_ids'> & { wake_event_id: number })[];
 	const unresolved = db
 		.prepare(`SELECT id FROM wake_events WHERE attribution_status='unresolved'

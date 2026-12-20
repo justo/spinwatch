@@ -13,6 +13,7 @@ import {
 	getIdentityActivity,
 	getIdentityAudit,
 	getIdentityDetail,
+	getIdentityEvents,
 	getProcessGroupDetail,
 	getProcessGroupEvents,
 	listIdentities,
@@ -419,6 +420,18 @@ describe('process groups (#573)', () => {
 		expect(ev.map(e => e.identityId)).toEqual([ib, ia]);
 	});
 
+	test('events that start together keep their recorded order, whatever their pool', () => {
+		const db = openMemoryDb();
+		const id = upsertIdentity(db, fields(), NOW);
+		for (const pool of ['tank', 'pool2', 'tank']) attachSession(db, id, { pool });
+		for (const read of [() => getIdentityEvents(db, id, 2), () => getProcessGroupEvents(db, 'middlewared', 2)]) {
+			expect(read().map(e => [e.id, e.pool])).toEqual([
+				[1, 'tank'],
+				[2, 'pool2'],
+			]);
+		}
+	});
+
 	test('an identity reports how many share its name', () => {
 		const { db, ia } = twoClients();
 		expect(getIdentityDetail(db, ia)!.groupSize).toBe(2);
@@ -549,6 +562,68 @@ describe('wake counts credit only the primary cause', () => {
 	}
 });
 
+// Every physical run has a read or write count, so leaving one in would show in these totals.
+describe('physical runs stay out of every total', () => {
+	function mixed() {
+		const db = openMemoryDb();
+		const name = { process: 'reader-app', knownCause: null };
+		const both = upsertIdentity(db, fields({ ...name, rawProcess: 'reader-a' }), NOW);
+		const silent = upsertIdentity(db, fields({ ...name, rawProcess: 'reader-b' }), NOW);
+		const physicalOnly = upsertIdentity(db, fields({ ...name, rawProcess: 'reader-c' }), NOW);
+		const physical = { capture_kind: 'ebpf_io' as const, pool: 'pool2', dataset: null };
+		attachSession(db, both, {
+			read_count: 2,
+			write_count: 3,
+			dataset: 'tank/a',
+			pendingDatasets: new Map([['tank/a', NOW - 500]]),
+		});
+		attachSession(db, both, { ...physical, read_count: 40, write_count: 0, started_at: NOW - 9000, ended_at: NOW });
+		attachSession(db, silent, { read_count: 0, write_count: 0 });
+		attachSession(db, physicalOnly, { ...physical, read_count: 0, write_count: 7 });
+		attachSession(db, physicalOnly, { ...physical, read_count: 5, write_count: 0 });
+		return { db, both, silent, physicalOnly };
+	}
+
+	const none = { wakes: 0, sessions: 0, reads: 0, writes: 0, pools: [] };
+
+	test('in the list, where an identity with only physical runs reads zero, not null', () => {
+		const { db, both, silent, physicalOnly } = mixed();
+		const row = new Map(listIdentities(db).map(r => [r.id, r]));
+		expect(row.get(both)).toMatchObject({ wakes: 0, sessions: 1, reads: 2, writes: 3, pools: ['tank'] });
+		expect(row.get(silent)).toMatchObject({ wakes: 0, sessions: 1, reads: 0, writes: 0, pools: ['tank'] });
+		expect(row.get(physicalOnly)).toMatchObject(none);
+		expect(listProcessGroups(db)).toMatchObject([
+			{ name: 'reader-app', members: 3, wakes: 0, sessions: 2, reads: 2, writes: 3, pools: ['tank'] },
+		]);
+	});
+
+	test('in a group and its members', () => {
+		const { db, physicalOnly } = mixed();
+		const group = getProcessGroupDetail(db, 'reader-app')!;
+		expect(group.members).toHaveLength(3);
+		expect(group.members.find(m => m.id === physicalOnly)).toMatchObject(none);
+		expect(group.activity).toEqual({
+			sessions: 2,
+			wakes: 0,
+			reads: 2,
+			writes: 3,
+			pools: ['tank'],
+			firstActivityAt: NOW - 600,
+			lastActivityAt: NOW - 500,
+		});
+		expect(getProcessGroupEvents(db, 'reader-app', 10)).toHaveLength(2);
+	});
+
+	test('on an identity’s own page, datasets included', () => {
+		const { db, both, physicalOnly } = mixed();
+		expect(getIdentityDetail(db, both)).toMatchObject({ datasets: ['tank/a'], activity: { sessions: 1, reads: 2 } });
+		expect(getIdentityDetail(db, physicalOnly)).toMatchObject({
+			datasets: [],
+			activity: { ...none, firstActivityAt: null, lastActivityAt: null },
+		});
+	});
+});
+
 describe('datasets an identity touched', () => {
 	const wakeIn = (identity: IdentityFields, dataset: string | null, at: number) => ({
 		process_name: 'rsync',
@@ -582,7 +657,7 @@ describe('datasets an identity touched', () => {
 		const id = upsertIdentity(db, rsync, NOW);
 		attachSession(db, id, { dataset: 'tank/a', started_at: NOW - 3000, ended_at: NOW - 2900 });
 		attachSession(db, id, { dataset: 'tank/b', started_at: NOW - 700, ended_at: NOW - 600 });
-		attachSession(db, id, { dataset: 'tank/a', started_at: NOW - 60, ended_at: NOW - 50, capture_kind: 'ebpf_io' });
+		attachSession(db, id, { dataset: 'tank/a', started_at: NOW - 60, ended_at: NOW - 50 });
 		attachSession(db, id, { dataset: '', started_at: NOW - 40, ended_at: NOW - 30 });
 		expect(getIdentityDetail(db, id)!.datasets).toEqual(['tank/a', 'tank/c', 'tank/b']);
 	});

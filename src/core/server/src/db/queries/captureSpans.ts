@@ -173,8 +173,9 @@ function intersect(a: Interval[], b: Interval[]): Interval[] {
 }
 
 // Awake from the first whole second after an awake reading, so the I/O that woke the pool stays wake evidence.
+// Materialized, or SQLite flattens it and reads every drive's whole history.
 const AWAKE = `
-  WITH starting_states AS (
+  WITH starting_states AS MATERIALIZED (
     SELECT s.* FROM disks d
       JOIN disk_states s ON s.disk_id = d.id AND s.recorded_at >= ?1 AND s.recorded_at < ?2
     UNION ALL
@@ -205,6 +206,7 @@ export function awakeSpans(db: Database, pool: string, window: Interval): Interv
 export type PoolIoIdentity = { name: string; isContainer: boolean; seconds: number };
 
 // Named read misses and verified writer flushes inside the pool's awake spans and that stream's coverage.
+// Seek to the first run that could overlap the window within this pool.
 export function observedPoolIo(db: Database, pool: string, window: Interval): PoolIoIdentity[] {
 	const awake = awakeSpans(db, pool, window);
 	const coverage = captureCoverage(db, pool, window);
@@ -220,6 +222,7 @@ export function observedPoolIo(db: Database, pool: string, window: Interval): Po
 			       started_at AS "from", ended_at + 1 AS "to"
 			FROM io_sessions s LEFT JOIN attribution_identities i ON i.id=s.identity_id
 			WHERE pool = ?1 AND capture_kind = 'ebpf_io' AND ended_at >= ?2 AND started_at < ?3
+			ORDER BY started_at, s.id
 		`)
 		.all(pool, window.from, window.to);
 	const byActor = new Map<string, { name: string; isContainer: boolean; spans: Interval[] }>();

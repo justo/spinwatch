@@ -363,6 +363,75 @@ describe('queryActivity', () => {
 		expect(queryActivity(db, window).map(i => i.type)).toEqual(['session', 'wake']);
 	});
 
+	test('draws causes and sessions touching either edge of the window, for one pool or all', () => {
+		const db = openMemoryDb();
+		for (const pool of ['tank', 'pool2']) registerDisk(db, { device: `/dev/${pool}`, serial: pool, pool });
+		const cause = (name: string, pool: string, first: number, last: number) =>
+			insertWake(db, {
+				device: `/dev/${pool}`,
+				pool,
+				woken_at: last + 1,
+				attributions: [
+					{
+						process_name: name,
+						identity: { ...IDENTITY, rawProcess: name },
+						pool,
+						dataset: 'tank/shared',
+						source: 'txg_writer',
+						read_count: 0,
+						write_count: 1,
+						first_event_at: first,
+						last_event_at: last,
+						confidence: 'high',
+						is_primary: true,
+					} as WakeAttribution,
+				],
+			});
+		const run = (process_name: string, pool: string, started_at: number, ended_at: number) =>
+			flushIoSessions(db, [session({ process_name, pool, started_at, ended_at })]);
+
+		cause('left-carried', 'tank', 1000, 1000);
+		run('left-carried', 'tank', 900, 1100);
+		cause('left-alone', 'tank', 995, 1000);
+		cause('left-outside', 'tank', 990, 999);
+		cause('whole-window', 'tank', 900, 2100);
+		run('whole-window', 'tank', 1400, 1500);
+		cause('right-carried', 'tank', 2000, 2000);
+		run('right-carried', 'tank', 1900, 2100);
+		cause('right-alone', 'tank', 2000, 2010);
+		cause('right-outside', 'tank', 2001, 2001);
+		cause('other-carried', 'pool2', 1500, 1500);
+		run('other-carried', 'pool2', 1400, 1600);
+		// The same service ran on tank, which says nothing about a wake of pool2.
+		cause('other-alone', 'pool2', 1600, 1600);
+		run('other-alone', 'tank', 1550, 1700);
+
+		const drawn = (pool?: string) =>
+			queryActivity(db, { from: 1000, to: 2000, pool }).map(i => [
+				i.type === 'session' && i.woke_disk ? 'carried' : i.type,
+				i.type === 'maintenance' ? i.kind : i.process_name,
+			]);
+		const tank = {
+			before: [
+				['carried', 'left-carried'],
+				['wake', 'left-alone'],
+				['carried', 'whole-window'],
+			],
+			after: [
+				['session', 'other-alone'],
+				['carried', 'right-carried'],
+				['wake', 'right-alone'],
+			],
+		};
+		expect(drawn('tank')).toEqual([...tank.before, ...tank.after]);
+		expect(drawn('pool2')).toEqual([
+			['carried', 'other-carried'],
+			['wake', 'other-alone'],
+		]);
+		expect(drawn()).toHaveLength(8);
+		expect(drawn().sort()).toEqual([...drawn('tank'), ...drawn('pool2')].sort());
+	});
+
 	// The invariant itself: every primary cause in the window is drawn exactly once,
 	// as the session or span it coloured or as a wake of its own.
 	test('draws every primary cause in the window exactly once', () => {

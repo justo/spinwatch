@@ -157,9 +157,10 @@ describe('the consolidated baseline', () => {
 			'idx_identities_cause',
 			'idx_identities_kb',
 			'idx_io_sessions_ended',
-			'idx_io_sessions_identity',
+			'idx_io_sessions_logical_identity',
+			'idx_io_sessions_logical_pool',
 			'idx_io_sessions_open',
-			'idx_io_sessions_pool_started',
+			'idx_io_sessions_physical_pool_end',
 			'idx_kb_program_content_updated',
 			'idx_maintenance_open',
 			'idx_maintenance_window',
@@ -618,5 +619,55 @@ describe('migration 35: purge fanotify-era history', () => {
 		const db = openMemoryDb();
 		expect(hasColumn(db, 'attribution_identities', 'sample_path')).toBe(false);
 		expect(hasColumn(db, 'io_rollup_hourly', 'legacy_seconds')).toBe(false);
+	});
+});
+
+describe('migration 40: index logical sessions apart from physical runs', () => {
+	const sessionIndexes = (db: Database) => objects(db, 'index').filter(n => n.startsWith('idx_io_sessions_'));
+	const expected = [
+		'idx_io_sessions_ended',
+		'idx_io_sessions_logical_identity',
+		'idx_io_sessions_logical_pool',
+		'idx_io_sessions_open',
+		'idx_io_sessions_physical_pool_end',
+	];
+
+	test('a fresh install has the logical indexes and no full identity index', () => {
+		expect(sessionIndexes(openMemoryDb())).toEqual(expected);
+	});
+
+	test('an existing database keeps every row and indexes physical runs separately', () => {
+		const db = new Database(':memory:');
+		runMigrations(
+			db,
+			migrations.filter(m => m.id < 40),
+		);
+		expect(sessionIndexes(db)).toContain('idx_io_sessions_identity');
+		expect(sessionIndexes(db)).toContain('idx_io_sessions_pool_started');
+		db.exec(`
+			INSERT INTO attribution_identities (id, identity_hash, raw_process, first_seen, last_seen)
+				VALUES (1, 'a', 'reader-app', 1, 1);
+			INSERT INTO io_sessions (id, identity_id, process_name, pool, started_at, ended_at, read_count, capture_kind) VALUES
+				(1, 1, 'reader-app', 'tank', 100, 110, 4, 'ebpf_activity'),
+				(2, 1, 'reader-app', 'tank', 101, 102, 2, 'ebpf_io'),
+				(3, NULL, 'reader-app', 'pool2', 103, 104, 1, 'ebpf_activity');
+		`);
+		const rows = db.query('SELECT * FROM io_sessions ORDER BY id').all();
+
+		runMigrations(db);
+
+		expect(sessionIndexes(db)).toEqual(expected);
+		expect(db.query('SELECT * FROM io_sessions ORDER BY id').all()).toEqual(rows);
+		const indexed = (name: string) =>
+			db.query(`SELECT id FROM io_sessions INDEXED BY ${name} WHERE capture_kind <> 'ebpf_io' ORDER BY id`).all();
+		for (const name of ['idx_io_sessions_logical_identity', 'idx_io_sessions_logical_pool']) {
+			expect(indexed(name)).toEqual([{ id: 1 }, { id: 3 }]);
+		}
+		expect(
+			db
+				.query("SELECT id FROM io_sessions INDEXED BY idx_io_sessions_physical_pool_end WHERE capture_kind = 'ebpf_io'")
+				.all(),
+		).toEqual([{ id: 2 }]);
+		expect(db.query('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' });
 	});
 });

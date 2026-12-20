@@ -156,7 +156,7 @@ function blastRadius(db: Database, identityId: number): number {
 	const row = db
 		.prepare(
 			`SELECT
-         (SELECT COUNT(*) FROM io_sessions       WHERE identity_id = ?1) +
+         (SELECT COUNT(*) FROM io_sessions       WHERE identity_id = ?1 AND capture_kind <> 'ebpf_io') +
          (SELECT COUNT(*) FROM wake_attributions WHERE identity_id = ?1) AS n`,
 		)
 		.get(identityId) as { n: number };

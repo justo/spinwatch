@@ -710,6 +710,23 @@ export const migrations: Migration[] = [
 		},
 	},
 	{ id: 39, name: 'separate internal I/O workers from wake issuers', up: repairWorkerWakes },
+	{
+		id: 40,
+		name: 'index logical sessions apart from physical runs',
+		up(db) {
+			// Physical runs outnumber logical sessions over 100 to 1, and no read finds them by identity.
+			db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_io_sessions_logical_identity
+          ON io_sessions(identity_id, pool, started_at) WHERE capture_kind <> 'ebpf_io';
+        CREATE INDEX IF NOT EXISTS idx_io_sessions_logical_pool
+          ON io_sessions(pool, started_at) WHERE capture_kind <> 'ebpf_io';
+        DROP INDEX IF EXISTS idx_io_sessions_identity;
+        DROP INDEX IF EXISTS idx_io_sessions_pool_started;
+        CREATE INDEX IF NOT EXISTS idx_io_sessions_physical_pool_end
+          ON io_sessions(pool, ended_at) WHERE capture_kind = 'ebpf_io';
+      `);
+		},
+	},
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations
