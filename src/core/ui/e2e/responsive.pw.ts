@@ -1,6 +1,6 @@
 import { test, expect, stubAuth } from './fixtures';
 import type { Page } from '@playwright/test';
-import type { FleetPower } from '@spinwatch/shared';
+import type { ChangeMarker, FleetPower } from '@spinwatch/shared';
 import { REMEDIES_ON } from './remedies';
 import { improvementComparison } from '../src/components/changes/fixtures';
 
@@ -300,6 +300,56 @@ test('a dashboard card can be dragged down across several rows', async ({ page }
 
 	await expect(rows.nth(4)).toHaveAttribute('data-testid', 'stat-card-live-power');
 	await expect(list.locator('.is-dragging')).toHaveCount(0);
+});
+
+test('a recent version marker stays clickable alongside a change at the same time', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 900 });
+	await stubData(page);
+	const at = Math.floor(Date.now() / 1000) - 10;
+	const marker: ChangeMarker = {
+		id: 1,
+		at,
+		created_at: at,
+		scope: { type: 'system' },
+		detail: null,
+		kind: 'app_version_changed',
+		source: 'detected',
+		label: 'SpinWatch 1.0.0 → 1.1.0',
+	};
+	await page.route(/\/api\/change-markers\?/, r =>
+		r.fulfill({
+			json: [marker, { ...marker, id: 2, kind: 'operator', source: 'operator', label: 'Changed a pool setting' }],
+		}),
+	);
+	await page.route(/\/api\/timeline\/states\?/, r => {
+		const q = new URL(r.request().url()).searchParams;
+		const tile = Number(q.get('tile'));
+		const to = Number(q.get('to'));
+		const disks = Object.fromEntries(
+			q
+				.get('disks')!
+				.split(',')
+				.map(id => [id, { start: null, t: [], s: [], truncated: false }]),
+		);
+		const tiles = [];
+		for (let from = Number(q.get('from')); from < to; from += tile) tiles.push({ from, coverage: [], disks });
+		return r.fulfill({ json: { epoch: 'demo', now: at, settled_to: to, tile, states: [], tiles } });
+	});
+	await page.route(/\/api\/preferences\/dashboard$/, r => r.fulfill({ json: { value: null } }));
+	await page.goto('/');
+	const timeline = page.getByRole('group', { name: /^mypool pool activity timeline/ });
+	const change = timeline.getByRole('link', { name: 'Before and after: Changed a pool setting' });
+	const version = timeline.getByRole('link', { name: 'Before and after: SpinWatch 1.0.0 → 1.1.0' });
+	await expect(change).toBeVisible();
+	await expect(version).toHaveCount(0);
+	await page.getByRole('button', { name: 'Dashboard settings' }).click();
+	await page.getByRole('switch', { name: 'App version markers' }).click();
+	await page.keyboard.press('Escape');
+	await change.click({ trial: true });
+	await version.click({ trial: true });
+	const bounds = (await timeline.boundingBox())!;
+	const flag = (await version.boundingBox())!;
+	expect(flag.x + flag.width).toBeLessThanOrEqual(bounds.x + bounds.width);
 });
 
 test('the nav drawer stays out of the tab order until it is opened', async ({ page }) => {

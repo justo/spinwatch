@@ -1,4 +1,5 @@
 import { Link } from 'react-router';
+import type { CSSProperties } from 'react';
 import type { ChangeMarker } from '@spinwatch/shared';
 import { makeScale, type TimeWindow } from './lib/timeWindow';
 import { sourceLabel } from '../changes/format';
@@ -8,6 +9,8 @@ const COLOR = 'var(--info)';
 const MERGE_PX = 6;
 // Room above the first track for the flags, so a label never covers a process dot.
 export const FLAG_LANE_PX = 16;
+const FLAG_WIDTH_PX = 160;
+const FLAG_GAP_PX = 2;
 
 type Line = { x: number; markers: ChangeMarker[] };
 
@@ -31,16 +34,24 @@ export function ChangeMarkerLines({
 	markers,
 	window,
 	width,
+	offsetPx = 0,
+	flagTop = 0,
 }: {
 	markers: ChangeMarker[];
 	window: TimeWindow;
 	width: number;
+	offsetPx?: number;
+	flagTop?: number;
 }) {
 	return (
 		<>
 			{groupLines(markers, window, width).map(line => {
 				const first = line.markers[0]!;
 				const title = line.markers.map(m => `${m.label} (${sourceLabel(m)})`).join('\n');
+				const roomToRight = width - offsetPx - line.x;
+				const roomToLeft = line.x - offsetPx;
+				const flagOnLeft = roomToRight >= 0 && roomToRight < FLAG_WIDTH_PX + FLAG_GAP_PX && roomToLeft > roomToRight;
+				const flagSpace = (flagOnLeft ? roomToLeft : roomToRight) - FLAG_GAP_PX;
 				return (
 					<div
 						key={first.id}
@@ -59,10 +70,18 @@ export function ChangeMarkerLines({
 					>
 						<Link
 							to={`/markers/${first.id}`}
-							className="sw-cmk-flag"
+							className={`sw-cmk-flag${flagOnLeft ? ' sw-cmk-flag--left' : ''}`}
 							title={title}
 							aria-label={`Before and after: ${first.label}`}
-							style={{ pointerEvents: 'auto' }}
+							style={
+								{
+									pointerEvents: 'auto',
+									top: flagTop,
+									'--sw-cmk-flag-space': `${Math.max(0, flagSpace)}px`,
+									'--sw-cmk-flag-width': `${FLAG_WIDTH_PX}px`,
+									'--sw-cmk-flag-gap': `${FLAG_GAP_PX}px`,
+								} as CSSProperties
+							}
 						>
 							{line.markers.length > 1 ? `${line.markers.length} changes` : first.label}
 						</Link>

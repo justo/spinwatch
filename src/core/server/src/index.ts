@@ -48,7 +48,6 @@ const stream = new EventStream();
 // inline rather than needing to be backgrounded.
 runKbBackfillOnBoot(db, log);
 rederiveTiersIfStale(db, log);
-recordAppVersion(db, process.env.SPINWATCH_VERSION);
 
 const probe = probeClientFromEnv();
 // Hoisted so the API can notify the loop when database maintenance replaces the
@@ -128,4 +127,5 @@ app.get('*', () => new Response(Bun.file('./public/index.html')));
 
 const port = parseInt(process.env.PORT ?? '3000');
 const server = await serveCore({ port, fetch: (req, srv) => app.fetch(req, srv), tls });
+recordAppVersion(db, process.env.SPINWATCH_VERSION);
 log.info('spinwatch-core listening', { port, scheme: server.scheme });
