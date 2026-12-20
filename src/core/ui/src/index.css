@@ -3684,6 +3684,10 @@ a:focus-visible {
 	line-height: 1.5;
 	max-width: 64ch;
 }
+/* A flush body has no padding of its own; keep the message level with the card title. */
+.sw-card__body--flush > .sw-sysempty {
+	padding: 14px;
+}
 .sw-sysnote {
 	font-size: var(--t-sm);
 	color: var(--fg-2);
