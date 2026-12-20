@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react';
-import { RESOLUTION_MS, rulerMarks, type TimeWindow } from '../lib/timeWindow';
+import { MIN, rulerMarks, type TimeWindow } from '../lib/timeWindow';
 
 const STROKE: Record<0 | 1 | 2, { color: string; opacity: number }> = {
 	0: { color: 'var(--ink-4)', opacity: 0.7 },
@@ -7,15 +7,14 @@ const STROKE: Record<0 | 1 | 2, { color: string; opacity: number }> = {
 	2: { color: 'var(--ink-3)', opacity: 0.6 },
 };
 
-// Time after `now` as graph paper on the ruler's own marks, so empty future still
-// reads at the current zoom. No line finer than the data's resolution.
+// The future grid uses the ruler's whole-minute marks at every zoom.
 function FutureGridImpl({ window, width, now }: { window: TimeWindow; width: number; now: number }) {
 	const span = window.end - window.start;
 	const x0 = Math.max(0, ((now - window.start) / span) * width);
 	const lines = useMemo(
 		() =>
 			rulerMarks(window.start, window.end, width)
-				.filter(m => m.t > now && m.t % RESOLUTION_MS === 0)
+				.filter(m => m.t > now && m.t % MIN === 0)
 				.map(m => ({ x: ((m.t - window.start) / span) * width - x0, level: m.level })),
 		[window.start, window.end, width, now, span, x0],
 	);
