@@ -71,6 +71,7 @@ export interface PoolTimelinePanelProps {
 	defaultOpen?: boolean;
 	/** Off where the page has its own settings panel (the homepage, #605). */
 	trackMenu?: boolean;
+	showVersionMarkers?: boolean;
 	/**
 	 * False for the "Unknown" bucket — drives we monitor but can't associate with a
 	 * pool. They are not one pool, so there is no pool-level anything to draw:
@@ -114,6 +115,7 @@ export function PoolTimelinePanel({
 	activePreset = '24h',
 	defaultOpen = false,
 	trackMenu = true,
+	showVersionMarkers = false,
 	isPool = true,
 }: PoolTimelinePanelProps) {
 	// The pool's own severity, from its own state line. Threaded to the aggregate
@@ -158,9 +160,11 @@ export function PoolTimelinePanel({
 	const aggSeries = useMemo(() => (isPool ? foldPool(members.map(m => m.series)) : EMPTY_SERIES), [isPool, members]);
 	const markers = useMemo(() => {
 		const ids = drives.map(d => d.id);
-		const mine = allMarkers.filter(m => markerOnPool(m, pool, ids));
+		const mine = allMarkers.filter(
+			m => (showVersionMarkers || m.kind !== 'app_version_changed') && markerOnPool(m, pool, ids),
+		);
 		return mine.length > 0 ? mine : EMPTY_MARKERS;
-	}, [allMarkers, drives, pool]);
+	}, [allMarkers, drives, pool, showVersionMarkers]);
 
 	// NB: the view window is only moved by explicit user actions (preset, zoom, pan,
 	// jump-to-now) — or by follow mode, which the user turned on and any pan or zoom

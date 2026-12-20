@@ -76,6 +76,21 @@ describe('Change markers page', () => {
 		expect(cmp).toHaveBeenCalledWith(2, undefined, expect.anything());
 	});
 
+	test('lists app versions separately and links them to their comparisons', async () => {
+		vi.spyOn(api, 'getChangeMarkers').mockResolvedValue([
+			marker({}),
+			marker({ id: 2, kind: 'app_version_changed', scope: { type: 'system' }, label: 'SpinWatch 1.0.0 → 1.1.0' }),
+		]);
+		page();
+		const versions = await screen.findByRole('region', { name: 'App version changes' });
+		expect(within(versions).getByRole('link', { name: /SpinWatch 1.0.0 → 1.1.0/ })).toHaveAttribute(
+			'href',
+			'/markers/2',
+		);
+		expect(screen.getByRole('region', { name: 'Markers' })).not.toHaveTextContent('SpinWatch 1.0.0');
+		expect(within(versions).queryByRole('button', { name: /Delete marker/ })).toBeNull();
+	});
+
 	test('marks a change and opens it', async () => {
 		vi.spyOn(api, 'getChangeMarkers').mockResolvedValue([]);
 		vi.spyOn(api, 'getChangeComparison').mockResolvedValue(improvementComparison());

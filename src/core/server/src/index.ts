@@ -12,6 +12,7 @@ import { setupRoutes } from './routes/setup';
 import { getAdminAccount } from './db/queries/adminAccount';
 import { verifyApiKey } from './db/queries/apiKeys';
 import { getOrCreateSessionSecret } from './db/queries/authState';
+import { recordAppVersion } from './db/queries/changeMarkers';
 import { sessionStore } from './db/queries/sessions';
 import { EventStream } from './stream';
 import { probeClientFromEnv } from './poller/probe-client';
@@ -47,6 +48,7 @@ const stream = new EventStream();
 // inline rather than needing to be backgrounded.
 runKbBackfillOnBoot(db, log);
 rederiveTiersIfStale(db, log);
+recordAppVersion(db, process.env.SPINWATCH_VERSION);
 
 const probe = probeClientFromEnv();
 // Hoisted so the API can notify the loop when database maintenance replaces the

@@ -3,7 +3,7 @@ import { render, screen, fireEvent, within, waitFor } from '@testing-library/rea
 import type { FleetPower } from '@spinwatch/shared';
 import { api, type Disk } from '../../api';
 import { useStore } from '../../store';
-import { defaultDashboardSettings } from '../../store/dashboardSlice';
+import { defaultDashboardSettings, loadDashboardSettings } from '../../store/dashboardSlice';
 import { DashboardSettingsButton, DashboardSettingsDrawer, moveCard } from './DashboardSettingsDrawer';
 import { StatCards } from './StatCards';
 import { TrackConfigProvider, useTrackConfig } from '../timeline/TrackConfigContext';
@@ -119,6 +119,25 @@ describe('DashboardSettingsDrawer', () => {
 		expect(s.expandPools).toBe(true);
 		expect(s.hiddenPools).toEqual(['backup']);
 		expect(useStore.getState().tracks.showPlatterIo).toBe(true);
+	});
+
+	it('keeps app version markers off by default and persists a change to the switch', async () => {
+		useStore.setState({ dashboardSettingsOpen: true });
+		render(<DashboardSettingsDrawer pools={pools} />);
+		const toggle = screen.getByRole('switch', { name: 'App version markers' });
+		expect(toggle).toHaveAttribute('aria-checked', 'false');
+		fireEvent.click(toggle);
+		expect(loadDashboardSettings().showVersionMarkers).toBe(true);
+		await waitFor(() =>
+			expect(api.putPreference).toHaveBeenCalledWith(
+				'dashboard',
+				expect.objectContaining({
+					showVersionMarkers: true,
+				}),
+			),
+		);
+		fireEvent.click(toggle);
+		expect(loadDashboardSettings().showVersionMarkers).toBe(false);
 	});
 });
 

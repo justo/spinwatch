@@ -71,6 +71,29 @@ export function getMarker(db: Database, id: number): ChangeMarker | null {
 	return row ? toMarker(row) : null;
 }
 
+export function recordAppVersion(db: Database, version: string | undefined, at = Math.floor(Date.now() / 1000)) {
+	const current = version?.trim();
+	if (!current || current === '0.0.0-dev') return;
+	db.transaction(() => {
+		const previous = db.prepare('SELECT version FROM app_version_state WHERE id = 1').get() as {
+			version: string;
+		} | null;
+		if (previous?.version === current) return;
+		if (previous) {
+			recordMarker(db, {
+				at,
+				kind: 'app_version_changed',
+				source: 'detected',
+				scope: { type: 'system' },
+				label: `SpinWatch ${previous.version} → ${current}`,
+			});
+		}
+		db.prepare(
+			'INSERT INTO app_version_state (id, version) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET version = excluded.version',
+		).run(current);
+	}).immediate();
+}
+
 // Only an operator's own marker can be removed; a detected one is a record of the system.
 export function deleteOperatorMarker(db: Database, id: number): 'deleted' | 'not_found' | 'not_operator' {
 	const row = db.prepare('SELECT source FROM change_markers WHERE id = ?').get(id) as { source: string } | null;
