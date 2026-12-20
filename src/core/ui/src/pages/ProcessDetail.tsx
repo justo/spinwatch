@@ -61,6 +61,12 @@ const Failed = ({ what, retry, pending }: { what: string; retry?: () => void; pe
 	</Page>
 );
 
+// Process strips and durations end at observed I/O. Older servers only give
+// us a start time until the session closes.
+function observedEvents(events: IdentityEvent[] = []) {
+	return events.map(e => (e.endedAt === null ? { ...e, endedAt: e.lastActivityAt ?? e.startedAt } : e));
+}
+
 function Events({ events, hour12 }: { events: IdentityEvent[]; hour12: boolean }) {
 	if (events.length === 0) {
 		return (
@@ -173,7 +179,7 @@ function ProcessTemplate({ id }: { id: number }) {
 	const { data: detail, error, status, retry, pending } = useRequest(readDetail);
 	const readEvents = useCallback(() => api.getIdentityEvents(id), [id]);
 	const eventRequest = useRequest(readEvents);
-	const events = eventRequest.data ?? [];
+	const events = observedEvents(eventRequest.data);
 
 	if (error) return <Failed what="process" {...(status === 404 ? {} : { retry, pending })} />;
 	if (!detail) return <Loading />;
@@ -304,7 +310,7 @@ function GroupTemplate({ name }: { name: string }) {
 	const { data: detail, error, status, retry, pending } = useRequest(readDetail);
 	const readEvents = useCallback(() => api.getProcessGroupEvents(name), [name]);
 	const eventRequest = useRequest(readEvents);
-	const events = eventRequest.data ?? [];
+	const events = observedEvents(eventRequest.data);
 
 	if (error) return <Failed what="process" {...(status === 404 ? {} : { retry, pending })} />;
 	if (!detail) return <Loading />;

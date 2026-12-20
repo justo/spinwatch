@@ -30,7 +30,14 @@ function event(db: Database, id: number, startedAt: number, o: Partial<{ open: n
 	).run(startedAt, startedAt + 60, o.reads ?? 5, o.open ?? 0, id);
 }
 
-type EventRow = { id: number; startedAt: number; endedAt: number | null; readCount: number; wokeDisk: boolean };
+type EventRow = {
+	id: number;
+	startedAt: number;
+	endedAt: number | null;
+	lastActivityAt?: number;
+	readCount: number;
+	wokeDisk: boolean;
+};
 
 test('identity detail only explains the requested session of this identity', async () => {
 	const a = app();
@@ -63,7 +70,7 @@ describe('GET /identities/:id/events', () => {
 		expect(body[0]!.wokeDisk).toBe(false);
 	});
 
-	test('an event still running has no end rather than a stale one', async () => {
+	test('an open event includes its latest observation and keeps a null end', async () => {
 		// `ended_at` on an open row is the last sample, not an ending.
 		const a = app();
 		const id = identity(a.db);
@@ -71,6 +78,7 @@ describe('GET /identities/:id/events', () => {
 
 		const body = (await (await get(a, `/identities/${id}/events`)).json()) as EventRow[];
 		expect(body[0]!.endedAt).toBeNull();
+		expect(body[0]!.lastActivityAt).toBe(T + 60);
 	});
 
 	test('limit is honoured and clamped', async () => {

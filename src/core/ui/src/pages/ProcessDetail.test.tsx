@@ -274,12 +274,14 @@ describe('ProcessDetail', () => {
 		expect(screen.getByText('WOKE')).toBeInTheDocument();
 	});
 
-	test('an event still running is not given an end it does not have', async () => {
+	test('an open session draws only through its last observed I/O', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
-		vi.spyOn(api, 'getIdentityEvents').mockResolvedValue([event({ endedAt: null })]);
+		vi.spyOn(api, 'getIdentityEvents').mockResolvedValue([event({ endedAt: null, lastActivityAt: 1_770_000_012 })]);
 		show();
 
-		await waitFor(() => expect(screen.getByText('running')).toBeInTheDocument());
+		expect(await screen.findByText('12s')).toBeInTheDocument();
+		expect(screen.getByTestId('event-strip').querySelector('rect title')).toHaveTextContent('12s');
+		expect(screen.queryByText('running')).toBeNull();
 	});
 
 	test('no events is a stated absence, not an empty table', async () => {

@@ -99,8 +99,10 @@ export interface SessionSpan {
 	/** Sessions folded into the bar: 1 for a plain one, more for a cluster. */
 	count: number;
 	startedAt: number;
-	/** null = at least one session in the bar is still open. */
-	endedAt: number | null;
+	/** The last I/O seen in the bar. */
+	endedAt: number;
+	/** At least one session in the bar can still grow. */
+	open: boolean;
 	/** Sum of per-session estimates; simultaneous activity on different datasets overlaps. */
 	activeSeconds: number;
 	/** What readCount and writeCount count; null when no bar in the span has calls. */
@@ -143,7 +145,8 @@ export function sessionFromDatum(datum: unknown): SessionSpan | null {
 		clusterSessionIds: sessions.length > 1 ? sessions.filter(s => !s.fromWake).map(s => s.id) : undefined,
 		count: sessions.length,
 		startedAt: Math.min(...sessions.map(s => s.startedAt)),
-		endedAt: sessions.some(s => s.endedAt === null) ? null : Math.max(...sessions.map(s => s.endedAt as number)),
+		endedAt: Math.max(...sessions.map(s => s.endedAt)),
+		open: sessions.some(s => s.open),
 		activeSeconds: sessions.reduce((n, s) => n + s.activeSeconds, 0),
 		...spanCounts(sessions),
 		wokeDisk: sessions.some(s => !!s.wokeDisk),

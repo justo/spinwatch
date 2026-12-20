@@ -204,13 +204,14 @@ function datasetsOf(db: Database, id: number): string[] {
 	).map(r => r.dataset);
 }
 
-// One continuous run of IO. `endedAt` is null while it is still going.
+// An open session can collect more I/O after its last observation.
 export type IdentityEvent = {
 	id: number;
 	pool: string;
 	dataset: string | null;
 	startedAt: number;
 	endedAt: number | null;
+	lastActivityAt?: number;
 	activeSeconds: number;
 	readCount: number;
 	writeCount: number;
@@ -238,6 +239,7 @@ function eventsOf(db: Database, scope: Scope, limit: number): IdentityEvent[] {
 		dataset: (r.dataset as string | null) || null,
 		startedAt: Number(r.started_at),
 		endedAt: r.open === 1 ? null : Number(r.ended_at),
+		...(r.open === 1 && { lastActivityAt: Number(r.ended_at) }),
 		activeSeconds: Number(r.active_seconds ?? 0),
 		readCount: Number(r.read_count ?? 0),
 		writeCount: Number(r.write_count ?? 0),

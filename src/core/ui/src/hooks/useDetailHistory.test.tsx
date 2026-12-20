@@ -10,6 +10,7 @@ const span = (): SessionSpan => ({
 	count: 1,
 	startedAt: 1_770_000_000_000,
 	endedAt: 1_770_000_600_000,
+	open: false,
 	activeSeconds: 240,
 	countUnit: 'calls',
 	readsCounted: true,

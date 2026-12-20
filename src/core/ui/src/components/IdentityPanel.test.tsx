@@ -77,6 +77,7 @@ function span(p: Partial<SessionSpan> = {}): SessionSpan {
 		count: 1,
 		startedAt: 1_770_000_000_000,
 		endedAt: 1_770_000_600_000,
+		open: false,
 		activeSeconds: 240,
 		countUnit: 'calls',
 		readsCounted: true,
@@ -245,12 +246,14 @@ describe('IdentityPanel', () => {
 		expect(await screen.findByTestId('cause-scheduled')).toHaveTextContent('During TrueNAS Replication · Nightly copy');
 	});
 
-	test('a still-running event says so instead of inventing an end', async () => {
+	test('an open event shows its last activity, not an end or a running clock', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
-		openBar(span({ endedAt: null, wokeDisk: true }));
+		openBar(span({ open: true, wokeDisk: true }));
 
-		await waitFor(() => expect(screen.getByText('still running')).toBeInTheDocument());
+		expect(await screen.findByText('last activity')).toBeInTheDocument();
+		expect(screen.getByTestId('event-stats')).toHaveTextContent('10mduration');
+		expect(screen.queryByText(/still running|ended|elapsed/)).toBeNull();
 		expect(screen.getByTestId('event-woke')).toBeInTheDocument();
 	});
 
@@ -276,7 +279,7 @@ describe('IdentityPanel', () => {
 		expect(screen.queryByText(/No disk reads or ZFS cache/)).toBeNull();
 	});
 
-	test.each([{ count: 2 }, { endedAt: null }])(
+	test.each([{ count: 2 }, { open: true }])(
 		'never explains a whole cluster or an open run from one session %o',
 		async over => {
 			const get = vi

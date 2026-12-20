@@ -66,7 +66,7 @@ const identityFor = (process: string): number => 100 + ([...process].reduce((a, 
 const proc = (
 	id: number,
 	fromH: number,
-	toH: number | null,
+	toH: number,
 	process: string,
 	container: string | null,
 	wokeDisk = false,
@@ -88,11 +88,11 @@ const proc = (
 	composeService: compose?.service ?? null,
 	dataset: container ? `tank/${container}` : 'tank',
 	startedAt: DTP_NOW - fromH * HOUR,
-	endedAt: toH === null ? null : DTP_NOW - toH * HOUR,
-	activeSeconds: Math.round((fromH - (toH ?? 0)) * 3600 * 0.4),
+	endedAt: DTP_NOW - toH * HOUR,
+	activeSeconds: Math.round((fromH - toH) * 3600 * 0.4),
 	readCount: id * 137,
 	writeCount: id * 19,
-	open: toH === null,
+	open: toH === 0,
 	wokeDisk,
 });
 // `wokeDisk` is served by the API (queryIoSessions joins the session to the wake
@@ -104,7 +104,7 @@ const DTP_ACTIVITY: TimelineProcessEvent[] = [
 	// name and the comm the host actually reports (#78).
 	proc(3, 6, 5.3, 'middlewared', null, false, 'asyncio_loop'),
 	proc(4, 5.6, 4.8, 'zfs-recv', 'backup', true),
-	proc(5, 1, null, 'syncthing', 'syncthing', true, null, {
+	proc(5, 1, 0, 'syncthing', 'syncthing', true, null, {
 		project: 'ix-syncthing',
 		service: 'syncthing',
 		image: 'syncthing/syncthing:2.1.2',
@@ -159,7 +159,7 @@ const DTP_SEGMENTS_B: TimelineSegment[] = [
 const procB = (
 	id: number,
 	fromH: number,
-	toH: number | null,
+	toH: number,
 	process: string,
 	container: string | null,
 	wokeDisk = false,
@@ -181,17 +181,17 @@ const procB = (
 	composeService: compose?.service ?? null,
 	dataset: container ? `pool2/${container}` : 'pool2',
 	startedAt: DTP_NOW - fromH * HOUR,
-	endedAt: toH === null ? null : DTP_NOW - toH * HOUR,
-	activeSeconds: Math.round((fromH - (toH ?? 0)) * 3600 * 0.4),
+	endedAt: DTP_NOW - toH * HOUR,
+	activeSeconds: Math.round((fromH - toH) * 3600 * 0.4),
 	readCount: id * 53,
 	writeCount: id * 11,
-	open: toH === null,
+	open: toH === 0,
 	wokeDisk,
 });
 const DTP_ACTIVITY_B: TimelineProcessEvent[] = [
 	procB(11, 16, 15.4, 'restic', 'backup', true),
 	procB(12, 8, 7.3, 'postgres', 'db', true),
-	procB(13, 2, null, 'nextcloud', 'cloud'),
+	procB(13, 2, 0, 'nextcloud', 'cloud'),
 ];
 
 const DTP_COMPARE_GROUP = 'preview-compare';
@@ -338,7 +338,7 @@ const DTP_DENSE_ACTIVITY: TimelineProcessEvent[] = (() => {
 			composeService: null,
 			dataset: DENSE_POOL,
 			startedAt,
-			endedAt: open ? null : startedAt + durMs,
+			endedAt: startedAt + durMs,
 			activeSeconds: Math.round(durMs / 1000),
 			readCount: Math.round(rand() * 4000),
 			writeCount: Math.round(rand() * 900),

@@ -22,7 +22,7 @@ const scale = makeScale(win, 100);
 const ev = (
 	id: number,
 	startedAt: number,
-	endedAt: number | null,
+	endedAt: number,
 	over: Partial<TimelineProcessEvent> = {},
 ): TimelineProcessEvent => ({
 	id,
@@ -41,7 +41,7 @@ const ev = (
 	activeSeconds: 0,
 	readCount: 3,
 	writeCount: 1,
-	open: endedAt === null,
+	open: false,
 	...over,
 });
 
@@ -138,9 +138,39 @@ describe('ProcessActivityTrack', () => {
 	});
 
 	it('marks a live session open and a finished one closed', () => {
-		const { container } = renderTrack([ev(1, 0, 40), ev(2, 60, null)]);
+		const { container } = renderTrack([ev(1, 0, 40), ev(2, 60, 80, { open: true })]);
 		const bars = [...container.querySelectorAll<HTMLElement>('[data-testid="process-bar"]')];
 		expect(bars.map(b => b.dataset.open !== undefined)).toEqual([false, true]);
+	});
+
+	it('draws an open session through its last I/O and extends it only on new data', () => {
+		const track = (data: TimelineBar[], now: number) => (
+			<ProcessActivityTrack data={data} scale={scale} window={win} now={now} panelId="sda" trackId="process" />
+		);
+		const brief = [ev(1, 20, 21, { open: true })];
+		const { rerender } = render(track(brief, 30));
+		const bar = screen.getByTestId('process-bar');
+		fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+		const before = screen.getByTestId('process-tooltip').textContent;
+		expect(before).not.toMatch(/now|live/);
+
+		rerender(track(brief, 90));
+		expect(bar.style.width).toBe('10px');
+		expect(screen.getByTestId('process-tooltip').textContent).toBe(before);
+
+		rerender(track([ev(1, 20, 60, { open: true, process: 'restic' })], 90));
+		expect(screen.getByTestId('process-bar').style.width).toBe('40px');
+		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('restic');
+	});
+
+	it('still runs open maintenance through now', () => {
+		renderTrack([
+			{ kind: 'maintenance', id: 1, pool: 'tank', operation: 'scrub', startedAt: 20, endedAt: null, open: true },
+		]);
+		const bar = screen.getByTestId('process-bar');
+		expect(bar.style.width).toBe('80px');
+		fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+		expect(screen.getByTestId('process-tooltip')).toHaveTextContent(/now.*live/);
 	});
 
 	describe('a wake cause with no process', () => {
@@ -190,7 +220,7 @@ describe('ProcessActivityTrack', () => {
 		});
 
 		it('keeps a live waking session in the wake tier', () => {
-			const { container } = renderTrack([ev(1, 60, null, { wokeDisk: true })]);
+			const { container } = renderTrack([ev(1, 60, 80, { open: true, wokeDisk: true })]);
 			const bar = container.querySelector<HTMLElement>('[data-testid="process-bar"]')!;
 			expect(bar.dataset.tier).toBe('wake');
 			expect(bar.dataset.open).toBe('');

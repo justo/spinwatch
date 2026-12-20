@@ -93,7 +93,7 @@ const title = () => document.querySelector('.sw-drawer-name')?.textContent;
 
 beforeEach(() => {
 	vi.useFakeTimers();
-	useStore.setState({ latestWakeEvent: null, selectedDetail: null });
+	useStore.setState({ latestWakeEvent: null, selectedDetail: null, activityByPool: {} });
 	vi.spyOn(api, 'getCauseGuidance').mockResolvedValue({ guidance: null });
 	vi.spyOn(api, 'getIdentity').mockImplementation(async id => identity(id));
 });
@@ -201,6 +201,48 @@ describe('drawer', () => {
 		send(wake());
 		await settle();
 		expect(screen.getByTestId('detail-superseded')).toBeInTheDocument();
+	});
+
+	const quiet = { woke_disk: 0, wake_event_ids: [], wake_evidence: [] };
+	const refresh = (...items: ActivityItemDTO[]) =>
+		act(async () => useStore.setState({ activityByPool: { tank: items.map(toTimelineBar) } }));
+	const openBars = (...items: ActivityItemDTO[]) =>
+		act(async () =>
+			useStore.getState().openIdentity(7, { session: sessionFromDatum(items.map(toTimelineBar)) ?? undefined }),
+		);
+	const shownSession = () => {
+		const sel = useStore.getState().selectedDetail;
+		return sel?.kind === 'identity' ? sel.session : undefined;
+	};
+
+	test('an open session follows timeline refreshes until it closes', async () => {
+		show();
+		await openBars(session({ ...quiet, open: 1, ended_at: AT }));
+		expect(screen.getByTestId('event-stats')).toHaveTextContent('1mduration');
+		expect(api.getIdentity).toHaveBeenLastCalledWith(7);
+
+		await refresh(session({ ...quiet, open: 1, ended_at: AT + 60, write_count: 9 }));
+		expect(screen.getByTestId('event-stats')).toHaveTextContent('2mduration');
+		expect(screen.getByTestId('event-stats')).toHaveTextContent('9');
+		expect(screen.getByText('last activity')).toBeInTheDocument();
+
+		await refresh();
+		expect(shownSession()).toMatchObject({ open: true, writeCount: 9 });
+
+		await refresh(session({ ...quiet, ended_at: AT + 60, write_count: 9 }));
+		expect(screen.getByText('ended')).toBeInTheDocument();
+		expect(api.getIdentity).toHaveBeenLastCalledWith(7, 500);
+		await act(async () => back());
+		expect(useStore.getState().selectedDetail).toBeNull();
+	});
+
+	test('a merged bar with an open session refreshes only its own sessions', async () => {
+		const first = session({ ...quiet, ended_at: AT - 30 });
+		const growing = (at: number) => session({ ...quiet, id: 501, started_at: AT - 20, ended_at: at, open: 1 });
+		show();
+		await openBars(first, growing(AT));
+		await refresh(first, growing(AT + 60), session({ ...quiet, id: 502, started_at: AT + 90, ended_at: AT + 95 }));
+		expect(shownSession()).toMatchObject({ count: 2, open: true, endedAt: (AT + 60) * 1000 });
 	});
 
 	test('the open process is re-read even when its event and id are unchanged', async () => {

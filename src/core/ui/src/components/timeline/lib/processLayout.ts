@@ -26,7 +26,7 @@ export interface ProcessBar {
 	/** Painted left edge / width in track pixels. */
 	x: number;
 	w: number;
-	/** Time extent of the union. `endedAt: null` = at least one session is open. */
+	/** Time extent of the union. `endedAt: null` = maintenance still running. */
 	startedAt: number;
 	endedAt: number | null;
 	items: TimelineBar[];
@@ -136,7 +136,7 @@ export function layoutProcessBars(
 			cur.x = Math.min(cur.x, next.x);
 			cur.w = right - cur.x;
 			cur.startedAt = Math.min(cur.startedAt, item.startedAt);
-			// A cluster holding any open session has no end.
+			// A cluster holding running maintenance has no end.
 			cur.endedAt = cur.endedAt === null || item.endedAt === null ? null : Math.max(cur.endedAt, item.endedAt);
 			cur.open = cur.open || item.open;
 			cur.woke = cur.woke || !!item.wokeDisk;

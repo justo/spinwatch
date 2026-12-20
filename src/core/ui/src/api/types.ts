@@ -567,14 +567,14 @@ export type IdentityActivity = {
 	lastActivityAt: number | null;
 };
 
-// One continuous run of IO — what a timeline bar is. Epoch seconds, as
-// everywhere here; `endedAt` is null while it is still going.
+// Times in epoch seconds. Open sessions carry the last observation separately.
 export type IdentityEvent = {
 	id: number;
 	pool: string;
 	dataset: string | null;
 	startedAt: number;
 	endedAt: number | null;
+	lastActivityAt?: number;
 	activeSeconds: number;
 	readCount: number;
 	writeCount: number;

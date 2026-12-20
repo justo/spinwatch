@@ -49,7 +49,7 @@ export interface TimelineProcessEvent {
 	composeService: string | null;
 	dataset: string | null; // resolved ZFS dataset the session touched
 	startedAt: number; // epoch ms
-	endedAt: number | null; // epoch ms; null = live (open)
+	endedAt: number; // Last observed I/O in epoch ms, even when the session can still grow.
 	activeSeconds: number;
 	readCount: number;
 	writeCount: number;

@@ -101,9 +101,7 @@ export function toScheduledMatch(m: ScheduledMatchDTO | null | undefined): Sched
 	};
 }
 
-// A maintenance span as a track bar (#210). Seconds → ms, and `open` is derived
-// from a null end exactly as it is for a live IO session, so both kinds of bar
-// answer "is this still running" the same way.
+// A maintenance span as a track bar (#210). Seconds → ms. A null end is still running.
 function toTimelineMaintenanceEvent(m: MaintenanceSpanDTO): TimelineMaintenanceEvent {
 	return {
 		kind: 'maintenance',
@@ -135,7 +133,8 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 		composeService: s.compose_service || null,
 		dataset: s.dataset,
 		startedAt: s.started_at * 1000,
-		endedAt: s.open === 1 ? null : s.ended_at * 1000,
+		// The last I/O seen, even while open: an open session may already be idle.
+		endedAt: s.ended_at * 1000,
 		activeSeconds: s.active_seconds,
 		readCount: s.read_count,
 		writeCount: s.write_count,

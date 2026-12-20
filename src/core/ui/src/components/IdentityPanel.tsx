@@ -49,6 +49,19 @@ function useSelectionCorrections(): number {
 		);
 		return () => ctrl.abort();
 	}, [wakes]);
+	// An open session keeps growing, so follow each timeline refresh until it closes.
+	useEffect(
+		() =>
+			useStore.subscribe((s, prev) => {
+				const selection = s.selectedDetail;
+				if (s.activityByPool === prev.activityByPool || selection?.kind !== 'identity' || !selection.session?.open)
+					return;
+				const next = correctedSelection(selection, s.activityByPool[selection.session.pool] ?? []);
+				// A session outside the loaded window is missing, not superseded.
+				if (!next.superseded) s.correctDetail(selection, next);
+			}),
+		[],
+	);
 	return revision;
 }
 
@@ -67,9 +80,7 @@ function useSelectionCorrections(): number {
 // and a media query cannot be expressed in a style prop.
 
 function powerSessionId(session: SessionSpan | null) {
-	return session && !session.wokeDisk && session.endedAt !== null && session.count === 1
-		? session.sessionId
-		: undefined;
+	return session && !session.wokeDisk && !session.open && session.count === 1 ? session.sessionId : undefined;
 }
 
 function wakeReason(session: SessionSpan, power: IdentityDetail['session_power']) {
@@ -99,14 +110,13 @@ function SelectedEvent({
 	hour12: boolean;
 	power: IdentityDetail['session_power'];
 }) {
-	const end = session.endedAt ?? Date.now();
 	const evidence = session.wakeEvidence ?? [];
 	return (
 		<Section title={session.count > 1 ? `THIS BAR · ${session.count} EVENTS` : 'THIS EVENT'}>
 			<div className="sw-detail-stats" data-testid="event-stats">
 				<div>
-					<b>{fmtDur(Math.max(0, end - session.startedAt))}</b>
-					<span>{session.endedAt === null ? 'elapsed' : 'duration'}</span>
+					<b>{fmtDur(Math.max(0, session.endedAt - session.startedAt))}</b>
+					<span>duration</span>
 				</div>
 				<div>
 					<b>{fmtDur(session.activeSeconds * 1000)}</b>
@@ -141,12 +151,8 @@ function SelectedEvent({
 				</div>
 			)}
 			<Field label="started">{fmtDatetime(Math.floor(session.startedAt / 1000), hour12)}</Field>
-			<Field label="ended">
-				{session.endedAt === null ? (
-					<span style={{ color: 'var(--ok)' }}>still running</span>
-				) : (
-					fmtDatetime(Math.floor(session.endedAt / 1000), hour12)
-				)}
+			<Field label={session.open ? 'last activity' : 'ended'}>
+				{fmtDatetime(Math.floor(session.endedAt / 1000), hour12)}
 			</Field>
 			<Field label="pool" mono>
 				{session.pool}

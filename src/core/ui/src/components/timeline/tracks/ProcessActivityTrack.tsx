@@ -87,7 +87,7 @@ function ContainerIcon() {
 // budget caps it — a pool with 400 concurrent sessions gets the same 5 rows as one
 // with 6, and the surplus folds into clusters instead of pushing the axis off
 // screen. Callers that have the render's `now` should pass it, so the height and
-// the layout inside the track agree on how far an open session extends; the
+// the layout inside the track agree on how far running maintenance extends; the
 // registry has no clock at sizing time and falls back to wall-clock (the lane cap
 // keeps the difference from moving the answer, and reading it here rather than in
 // a render body keeps the panel's render pure).
@@ -170,25 +170,20 @@ export function ProcessActivityTrack({
 	const [tip, setTip] = useState<Tip | null>(null);
 	const tipRef = useRef<HTMLDivElement>(null);
 
-	const close = useCallback(() => {
-		setHovered(null);
-		setTip(null);
-	}, [setHovered]);
+	// A refresh can extend the bar under an open tooltip.
+	const tipBar = tip && (bars.find(bar => bar.key === tip.bar.key) ?? tip.bar);
+	// Only a single process session spotlights the power track: a cluster spans too
+	// much time, and maintenance is pool-wide.
+	const only = tipBar?.items.length === 1 ? tipBar.items[0]! : null;
+	const spotlight = only && isProcessBar(only) ? only : null;
+	useEffect(() => setHovered(spotlight), [spotlight, setHovered]);
 
-	const show = useCallback(
-		(bar: ProcessBar, target: Element, clientX: number, tapAgain = false) => {
-			const r = target.getBoundingClientRect();
-			// Spotlighting the power track is a single-session affair; a cluster spans
-			// too much time for the scrim to mean anything.
-			// Spotlighting the power track only makes sense for a single process
-			// session — a cluster spans too much time, and maintenance is pool-wide
-			// rather than something one drive did.
-			const only = bar.items.length === 1 ? bar.items[0] : null;
-			setHovered(only && isProcessBar(only) ? only : null);
-			setTip({ bar, left: tipLeft(clientX), top: r.top, bottom: r.bottom, tapAgain });
-		},
-		[setHovered],
-	);
+	const close = useCallback(() => setTip(null), []);
+
+	const show = useCallback((bar: ProcessBar, target: Element, clientX: number, tapAgain = false) => {
+		const r = target.getBoundingClientRect();
+		setTip({ bar, left: tipLeft(clientX), top: r.top, bottom: r.bottom, tapAgain });
+	}, []);
 
 	// Touch has no "leave": a tap opens the tooltip and the next press anywhere off
 	// a bar dismisses it. Bound only while a tip is open, so idle panels cost nothing.
@@ -387,7 +382,9 @@ export function ProcessActivityTrack({
 				);
 			})}
 
-			{tip && createPortal(<ProcessTip tip={tip} tipRef={tipRef} now={now} hour12={hour12} />, document.body)}
+			{tip &&
+				tipBar &&
+				createPortal(<ProcessTip tip={tip} bar={tipBar} tipRef={tipRef} now={now} hour12={hour12} />, document.body)}
 		</div>
 	);
 }
@@ -417,23 +414,24 @@ function barScheduled(bar: ProcessBar) {
 // come back somewhere.
 function ProcessTip({
 	tip,
+	bar,
 	tipRef,
 	now,
 	hour12,
 }: {
 	tip: Tip;
+	bar: ProcessBar;
 	tipRef: RefObject<HTMLDivElement | null>;
 	now: number;
 	hour12: boolean;
 }) {
-	const { bar } = tip;
 	// Above the bar unless that would run off the top of the viewport.
 	useLayoutEffect(() => {
 		const el = tipRef.current;
 		if (!el) return;
 		const above = tip.top - TIP_GAP - el.offsetHeight;
 		el.style.top = `${above >= TIP_MARGIN ? above : tip.bottom + TIP_GAP}px`;
-	}, [tip, tipRef]);
+	}, [tip, bar, tipRef]);
 	const cluster = bar.items.length > 1;
 	const end = bar.endedAt ?? now;
 	const maintRuns = useMemo(
@@ -599,7 +597,7 @@ function ProcessTip({
 				<span style={{ color: 'var(--fg-3)' }}>· {fmtDur(end - bar.startedAt)}</span>
 				{/* No r/w counts: a call count is no quantity a reader can act on, and bytes
 				    are not captured yet. */}
-				{bar.open && <span style={{ color: 'var(--fg-3)' }}>· live</span>}
+				{bar.endedAt === null && <span style={{ color: 'var(--fg-3)' }}>· live</span>}
 			</div>
 			{tip.tapAgain && <div style={{ color: 'var(--accent)' }}>Tap again for details</div>}
 		</div>

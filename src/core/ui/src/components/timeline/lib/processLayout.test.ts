@@ -13,7 +13,7 @@ import {
 const win = { start: 0, end: 1000 };
 const scale = makeScale(win, 1000); // 1 time unit = 1px, so pixels read as times
 
-const ev = (id: number, startedAt: number, endedAt: number | null, over: Partial<TimelineProcessEvent> = {}) =>
+const ev = (id: number, startedAt: number, endedAt: number, over: Partial<TimelineProcessEvent> = {}) =>
 	({
 		id,
 		pool: 'tank',
@@ -31,7 +31,7 @@ const ev = (id: number, startedAt: number, endedAt: number | null, over: Partial
 		activeSeconds: 0,
 		readCount: 10,
 		writeCount: 2,
-		open: endedAt === null,
+		open: false,
 		...over,
 	}) satisfies TimelineProcessEvent;
 
@@ -76,13 +76,13 @@ describe('layoutProcessBars', () => {
 		const at = 1_175_000;
 		for (const width of [388, 600, 1200]) {
 			const zoom = makeScale(window, width);
-			for (const end of [at + 53_000, null]) {
+			for (const end of [at + 53_000, at + 57_000]) {
 				const now = at + 60_000;
-				const { bars } = layoutProcessBars([ev(1, at, end), txg(2, at)], window, zoom, now);
+				const { bars } = layoutProcessBars([ev(1, at, end, { open: true }), txg(2, at)], window, zoom, now);
 				expect(bars).toHaveLength(2);
 				expect(bars[0].x).toBeCloseTo(zoom.xOf(at), 6);
 				expect(bars[1].x).toBeCloseTo(zoom.xOf(at), 6);
-				expect(bars[0].w).toBeCloseTo(Math.max(10, zoom.xOf(end ?? now) - zoom.xOf(at)), 6);
+				expect(bars[0].w).toBeCloseTo(Math.max(10, zoom.xOf(end) - zoom.xOf(at)), 6);
 			}
 		}
 	});
@@ -127,10 +127,9 @@ describe('layoutProcessBars', () => {
 		]);
 	});
 
-	it('keeps a cluster open when any member session is still running', () => {
-		const [bar] = layoutProcessBars([ev(1, 500, 501), ev(2, 504, null)], win, scale, 1000).bars;
-		expect(bar.endedAt).toBeNull();
-		expect(bar.open).toBe(true);
+	it('ends a cluster at its last I/O while a member session is open', () => {
+		const [bar] = layoutProcessBars([ev(1, 500, 501), ev(2, 504, 520, { open: true })], win, scale, 1000).bars;
+		expect(bar).toMatchObject({ x: 500, w: 20, endedAt: 520, open: true });
 	});
 
 	it('never exceeds the lane budget, however deep the concurrency', () => {

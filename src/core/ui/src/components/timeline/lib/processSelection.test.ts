@@ -202,9 +202,9 @@ describe('sessionFromDatum', () => {
 		expect(span).toMatchObject({ count: 2, dataset: null, activeSeconds: 18, startedAt: 1000, endedAt: 10000 });
 	});
 
-	test('an open run leaves the cluster open-ended', () => {
-		const span = sessionFromDatum([run(1, { endedAt: 2000 }), run(2, { endedAt: null, open: true })]);
-		expect(span?.endedAt).toBeNull();
+	test('an open run leaves the cluster open, ending at the last I/O', () => {
+		const span = sessionFromDatum([run(1, { endedAt: 2000 }), run(2, { endedAt: 3000, open: true })]);
+		expect(span).toMatchObject({ endedAt: 3000, open: true });
 	});
 
 	test('a wake anywhere in the cluster marks the whole bar', () => {

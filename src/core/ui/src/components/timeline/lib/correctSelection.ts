@@ -8,7 +8,9 @@ import { causeFromDatum, sessionFromDatum } from './processSelection';
 export function selectionSpan(sel: DetailSelection | null): { pool: string; from: number; to: number } | null {
 	if (!sel || sel.superseded) return null;
 	const span = sel.kind === 'identity' ? sel.session : sel;
-	return span ? { pool: span.pool, from: span.startedAt, to: span.endedAt ?? Date.now() } : null;
+	if (!span) return null;
+	const growing = 'open' in span && span.open;
+	return { pool: span.pool, from: span.startedAt, to: growing ? Date.now() : (span.endedAt ?? Date.now()) };
 }
 
 export function wakeIds(sel: DetailSelection): number[] {
