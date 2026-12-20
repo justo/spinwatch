@@ -71,6 +71,7 @@ export interface PoolTimelinePanelProps {
 	defaultOpen?: boolean;
 	/** Off where the page has its own settings panel (the homepage, #605). */
 	trackMenu?: boolean;
+	showVersionMarkers?: boolean;
 	/**
 	 * False for the "Unknown" bucket — drives we monitor but can't associate with a
 	 * pool. They are not one pool, so there is no pool-level anything to draw:
@@ -114,6 +115,7 @@ export function PoolTimelinePanel({
 	activePreset = '24h',
 	defaultOpen = false,
 	trackMenu = true,
+	showVersionMarkers = false,
 	isPool = true,
 }: PoolTimelinePanelProps) {
 	// The pool's own severity, from its own state line. Threaded to the aggregate
@@ -156,11 +158,14 @@ export function PoolTimelinePanel({
 	// the crosshair readout and the stats below read as "nothing to say" rather
 	// than inventing a fleet state across unrelated disks.
 	const aggSeries = useMemo(() => (isPool ? foldPool(members.map(m => m.series)) : EMPTY_SERIES), [isPool, members]);
-	const markers = useMemo(() => {
+	const { markers, versionMarkers } = useMemo(() => {
 		const ids = drives.map(d => d.id);
 		const mine = allMarkers.filter(m => markerOnPool(m, pool, ids));
-		return mine.length > 0 ? mine : EMPTY_MARKERS;
-	}, [allMarkers, drives, pool]);
+		return {
+			markers: mine.filter(m => m.kind !== 'app_version_changed'),
+			versionMarkers: showVersionMarkers ? mine.filter(m => m.kind === 'app_version_changed') : EMPTY_MARKERS,
+		};
+	}, [allMarkers, drives, pool, showVersionMarkers]);
 
 	// NB: the view window is only moved by explicit user actions (preset, zoom, pan,
 	// jump-to-now) — or by follow mode, which the user turned on and any pan or zoom
@@ -181,7 +186,9 @@ export function PoolTimelinePanel({
 	const dpr = useDevicePixelRatio();
 	const { scale, offsetPx } = useTimeScale(window, trackWidth, dpr);
 	const paintWindow = useMemo(() => overscanWindow(window, offsetPx / trackWidth), [window, offsetPx, trackWidth]);
-	const markerInView = markers.some(m => m.at * 1000 >= window.start && m.at * 1000 <= window.end);
+	const inView = (m: ChangeMarker) => m.at * 1000 >= window.start && m.at * 1000 <= window.end;
+	const markerLaneHeight = markers.some(inView) ? FLAG_LANE_PX : 0;
+	const versionLaneHeight = versionMarkers.some(inView) ? FLAG_LANE_PX : 0;
 
 	// The header counts what is in the machine, not what the database still holds
 	// an open membership for — those outlive a pulled drive (#60, #286).
@@ -412,7 +419,7 @@ export function PoolTimelinePanel({
 									flexDirection: 'column',
 									gap: 6,
 									position: 'relative',
-									paddingTop: markerInView ? FLAG_LANE_PX : 0,
+									paddingTop: markerLaneHeight + versionLaneHeight,
 								}}
 							>
 								{isPool && tracks.showProcessEvents && (
@@ -623,7 +630,14 @@ export function PoolTimelinePanel({
 										pointerEvents: 'none',
 									}}
 								>
-									<ChangeMarkerLines markers={markers} window={paintWindow} width={scale.width} />
+									<ChangeMarkerLines markers={markers} window={paintWindow} width={scale.width} offsetPx={offsetPx} />
+									<ChangeMarkerLines
+										markers={versionMarkers}
+										window={paintWindow}
+										width={scale.width}
+										offsetPx={offsetPx}
+										flagTop={markerLaneHeight}
+									/>
 									<NowMarker window={paintWindow} width={scale.width} now={now} style={tracks.nowMarkerStyle} />
 								</div>
 							</div>

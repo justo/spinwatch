@@ -544,6 +544,18 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 30,
+		name: 'app version tracking',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS app_version_state (
+          id      INTEGER PRIMARY KEY CHECK (id = 1),
+          version TEXT NOT NULL
+        );
+      `);
+		},
+	},
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations

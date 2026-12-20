@@ -24,6 +24,7 @@ export type DashboardSettings = {
 	tracks: TrackConfig;
 	window: string;
 	expandPools: boolean;
+	showVersionMarkers: boolean;
 	hiddenPools: string[];
 };
 
@@ -48,7 +49,14 @@ export function normalizeCards(stored: unknown): StatCardSetting[] {
 }
 
 export function defaultDashboardSettings(tracks: TrackConfig = loadTracksFromStorage()): DashboardSettings {
-	return { cards: normalizeCards(null), tracks, window: '24h', expandPools: false, hiddenPools: [] };
+	return {
+		cards: normalizeCards(null),
+		tracks,
+		window: '24h',
+		expandPools: false,
+		showVersionMarkers: false,
+		hiddenPools: [],
+	};
 }
 
 const MARKER_STYLES: ReadonlySet<string> = new Set(['line', 'caret']);
@@ -78,6 +86,7 @@ export function parseDashboardSettings(raw: unknown): DashboardSettings {
 		tracks: parseTracks(s.tracks, base.tracks),
 		window: PRESETS.some(p => p.key === s.window) ? (s.window as string) : base.window,
 		expandPools: s.expandPools === true,
+		showVersionMarkers: s.showVersionMarkers === true,
 		hiddenPools: Array.isArray(s.hiddenPools) ? s.hiddenPools.filter(p => typeof p === 'string') : [],
 	};
 }

@@ -74,6 +74,7 @@ describe('the consolidated baseline', () => {
 			'admin_account',
 			'alerts',
 			'api_keys',
+			'app_version_state',
 			'attribution_audit',
 			'attribution_identities',
 			'auth_state',

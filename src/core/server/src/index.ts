@@ -12,6 +12,7 @@ import { setupRoutes } from './routes/setup';
 import { getAdminAccount } from './db/queries/adminAccount';
 import { verifyApiKey } from './db/queries/apiKeys';
 import { getOrCreateSessionSecret } from './db/queries/authState';
+import { recordAppVersion } from './db/queries/changeMarkers';
 import { sessionStore } from './db/queries/sessions';
 import { EventStream } from './stream';
 import { probeClientFromEnv } from './poller/probe-client';
@@ -126,4 +127,5 @@ app.get('*', () => new Response(Bun.file('./public/index.html')));
 
 const port = parseInt(process.env.PORT ?? '3000');
 const server = await serveCore({ port, fetch: (req, srv) => app.fetch(req, srv), tls });
+recordAppVersion(db, process.env.SPINWATCH_VERSION);
 log.info('spinwatch-core listening', { port, scheme: server.scheme });
