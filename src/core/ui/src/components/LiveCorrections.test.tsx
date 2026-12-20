@@ -218,10 +218,10 @@ describe('drawer', () => {
 	test('the drawer distinguishes a pending check, pending evidence and a confirmed wake even after closure', async () => {
 		show();
 		await openBars(session({ ...quiet, open: 1, wake_pending: 'power' }));
-		expect(screen.getByTestId('event-woke')).toHaveTextContent('Pending');
+		expect(screen.getByTestId('event-woke')).toHaveTextContent('Resolving…');
 		expect(screen.getByTestId('event-reason')).toHaveTextContent('next power check');
 		await refresh(session({ ...quiet, open: 0, wake_pending: 'evidence' }));
-		expect(screen.getByTestId('event-woke')).toHaveTextContent('Pending');
+		expect(screen.getByTestId('event-woke')).toHaveTextContent('Resolving…');
 		expect(screen.getByTestId('event-reason')).toHaveTextContent('wake evidence');
 		expect(screen.getByText('ended')).toBeInTheDocument();
 		expect(api.getIdentity).toHaveBeenLastCalledWith(7);
@@ -232,7 +232,7 @@ describe('drawer', () => {
 	test('an open session follows timeline refreshes until it closes', async () => {
 		show();
 		await openBars(session({ ...quiet, open: 1, ended_at: AT, wake_pending: 'power' }));
-		expect(screen.getByTestId('event-woke')).toHaveTextContent('Pending');
+		expect(screen.getByTestId('event-woke')).toHaveTextContent('Resolving…');
 		expect(screen.getByTestId('event-stats')).toHaveTextContent('1mduration');
 		expect(api.getIdentity).toHaveBeenLastCalledWith(7);
 

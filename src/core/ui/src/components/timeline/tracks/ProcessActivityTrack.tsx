@@ -283,7 +283,7 @@ export function ProcessActivityTrack({
 						aria-label={
 							(scheduled && !cluster ? `Scheduled: ${scheduledLabel(scheduled)} (${scheduled.schedule}) · ` : '') +
 							(cluster ? clusterNoun(bar) : barName(first)) +
-							(bar.woke ? ' · woke disk' : pending ? ' · wake pending' : '') +
+							(bar.woke ? ' · woke disk' : pending ? ' · resolving…' : '') +
 							(session ? ` · session ${session}` : '')
 						}
 						onPointerEnter={onEnter(bar)}
@@ -497,7 +497,7 @@ function ProcessTip({
 					WOKE DISK
 				</div>
 			)}
-			{pending && <div className="dtp-pending-label">WAKE PENDING</div>}
+			{pending && <div className="dtp-pending-label">RESOLVING…</div>}
 			{summary ? (
 				<>
 					<div style={{ color: 'var(--accent)', fontWeight: 600 }}>{clusterNoun(bar)}</div>

@@ -158,13 +158,14 @@ describe('ProcessActivityTrack', () => {
 		const bar = screen.getByTestId('process-bar');
 		fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
 		expect(bar.dataset.tier).toBe('pending');
+		expect(bar).toHaveAttribute('aria-label', expect.stringContaining('resolving…'));
 		expect(bar.style.backgroundColor).toBe('var(--tier-pending)');
 		expect(bar.dataset.session).toBe('open');
-		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('WAKE PENDING');
+		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('RESOLVING…');
 		rerender(track({ open: true }));
 		expect(bar.dataset.tier).toBe('process');
 		expect(bar.dataset.session).toBe('open');
-		expect(screen.getByTestId('process-tooltip')).not.toHaveTextContent('WAKE PENDING');
+		expect(screen.getByTestId('process-tooltip')).not.toHaveTextContent('RESOLVING…');
 		rerender(track({ open: true, wokeDisk: true, wakePending: 'power' }));
 		expect(bar.dataset.tier).toBe('wake');
 		expect(bar.dataset.session).toBe('open');

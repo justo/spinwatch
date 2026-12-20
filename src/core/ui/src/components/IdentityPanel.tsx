@@ -173,7 +173,7 @@ function SelectedEvent({
 					data-testid="event-woke"
 					style={session.wokeDisk ? { color: 'var(--tier-wake)', fontWeight: 600 } : undefined}
 				>
-					{session.wokeDisk ? 'Yes' : session.wakePending ? 'Pending' : 'No'}
+					{session.wokeDisk ? 'Yes' : session.wakePending ? 'Resolving…' : 'No'}
 				</span>
 			</Field>
 			<Field label="reason">

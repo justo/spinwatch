@@ -7,7 +7,7 @@ export function ProcessLegend() {
 		<div className="dtp-process-legend" role="group" aria-label="Process activity legend">
 			<span>
 				<i style={{ background: 'var(--tier-pending)' }} />
-				Pending
+				Resolving
 			</span>
 			<span>
 				<i style={{ background: 'var(--accent-dim)' }} />
