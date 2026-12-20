@@ -3684,9 +3684,19 @@ a:focus-visible {
 	line-height: 1.5;
 	max-width: 64ch;
 }
-/* A flush body has no padding of its own; keep the message level with the card title. */
+/* A message placed straight in a card, or in a flush body, has no padding of its
+   own; keep it level with the card title. */
+.sw-card > .sw-sysempty,
 .sw-card__body--flush > .sw-sysempty {
 	padding: 14px;
+}
+.sw-card > .sw-request-error,
+.sw-card__body--flush > .sw-request-error {
+	padding: 8px 14px;
+}
+.sw-card__body--flush > .sw-set-status {
+	display: block;
+	padding: 8px 14px;
 }
 .sw-sysnote {
 	font-size: var(--t-sm);
