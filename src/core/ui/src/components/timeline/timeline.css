@@ -301,3 +301,50 @@ body.dtp-dragging {
 		filter: brightness(1.25);
 	}
 }
+
+.dtp-procbar[data-session]::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border: 1px solid rgb(255 255 255 / 35%);
+	border-radius: inherit;
+	pointer-events: none;
+}
+.dtp-procbar[data-session="open"]::after {
+	border: 1px dashed var(--fg-0);
+	background: color-mix(in srgb, var(--ink-1) 26%, transparent);
+}
+.dtp-procbar[data-tier="pending"][data-session="open"]::after {
+	border-color: var(--fg-4);
+	background: color-mix(in srgb, var(--ink-1) 12%, transparent);
+}
+.dtp-pending-label {
+	font-size: 9px;
+	letter-spacing: 0.12em;
+	font-weight: 700;
+	color: var(--tier-pending);
+}
+.dtp-process-legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 16px;
+	margin: 10px 2px;
+	font: 11px / 1.4 var(--font-mono);
+	color: var(--fg-2);
+}
+.dtp-process-legend span {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.dtp-process-legend i {
+	width: 18px;
+	height: 9px;
+	border-radius: 6px;
+}
+.dtp-process-legend i[data-session] {
+	border: 1px solid currentColor;
+}
+.dtp-process-legend i[data-session="open"] {
+	border-style: dashed;
+}

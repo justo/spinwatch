@@ -143,6 +143,38 @@ describe('ProcessActivityTrack', () => {
 		expect(bars.map(b => b.dataset.open !== undefined)).toEqual([false, true]);
 	});
 
+	it('settles a pending dot independently of session closure and keeps a confirmed wake orange', () => {
+		const track = (props: Partial<TimelineProcessEvent>) => (
+			<ProcessActivityTrack
+				data={[ev(1, 20, 20, props)]}
+				scale={scale}
+				window={win}
+				now={90}
+				panelId="sda"
+				trackId="process"
+			/>
+		);
+		const { rerender } = render(track({ open: true, wakePending: 'power' }));
+		const bar = screen.getByTestId('process-bar');
+		fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+		expect(bar.dataset.tier).toBe('pending');
+		expect(bar.style.backgroundColor).toBe('var(--tier-pending)');
+		expect(bar.dataset.session).toBe('open');
+		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('WAKE PENDING');
+		rerender(track({ open: true }));
+		expect(bar.dataset.tier).toBe('process');
+		expect(bar.dataset.session).toBe('open');
+		expect(screen.getByTestId('process-tooltip')).not.toHaveTextContent('WAKE PENDING');
+		rerender(track({ open: true, wokeDisk: true, wakePending: 'power' }));
+		expect(bar.dataset.tier).toBe('wake');
+		expect(bar.dataset.session).toBe('open');
+		rerender(track({ open: false, wokeDisk: true }));
+		expect(bar.dataset.tier).toBe('wake');
+		expect(bar.dataset.session).toBe('closed');
+		expect(bar.style.width).toBe('10px');
+		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('Session closed');
+	});
+
 	it('draws an open session through its last I/O and extends it only on new data', () => {
 		const track = (data: TimelineBar[], now: number) => (
 			<ProcessActivityTrack data={data} scale={scale} window={win} now={now} panelId="sda" trackId="process" />

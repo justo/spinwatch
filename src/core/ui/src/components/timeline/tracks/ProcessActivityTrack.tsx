@@ -250,6 +250,17 @@ export function ProcessActivityTrack({
 				// A cluster that is not all wakes keeps the process fill and marks only
 				// its wakers orange, so the wake covers the session rather than the run.
 				const wakeFill = hot ? hot.wake : bar.woke && bar.wakeMarks.length === 0;
+				const pending = wakePending(bar);
+				const session = sessionState(bar);
+				const tier = pending
+					? 'pending'
+					: tintScheduled
+						? 'scheduled'
+						: tintMaint
+							? 'maintenance'
+							: wakeFill
+								? 'wake'
+								: 'process';
 				const padX = Math.max(0, (HIT_SIZE - bar.w) / 2);
 				return (
 					<div
@@ -264,12 +275,16 @@ export function ProcessActivityTrack({
 						data-scheduled={scheduled ? '' : undefined}
 						data-selected={selected ? '' : undefined}
 						data-highlight={hot ? 'lit' : dim ? 'dim' : undefined}
-						data-tier={scheduled ? 'scheduled' : maint ? 'maintenance' : bar.woke ? 'wake' : 'process'}
+						data-session={session}
+						data-tier={
+							pending ? 'pending' : scheduled ? 'scheduled' : maint ? 'maintenance' : bar.woke ? 'wake' : 'process'
+						}
 						data-open={bar.open ? '' : undefined}
 						aria-label={
 							(scheduled && !cluster ? `Scheduled: ${scheduledLabel(scheduled)} (${scheduled.schedule}) · ` : '') +
 							(cluster ? clusterNoun(bar) : barName(first)) +
-							(bar.woke ? ' · woke disk' : '')
+							(bar.woke ? ' · woke disk' : pending ? ' · wake pending' : '') +
+							(session ? ` · session ${session}` : '')
 						}
 						onPointerEnter={onEnter(bar)}
 						onPointerMove={onMove}
@@ -282,38 +297,7 @@ export function ProcessActivityTrack({
 							width: bar.w,
 							top: bar.lane * (PROCESS_LANE_H + PROCESS_LANE_GAP) + PAD_Y,
 							height: PILL_H,
-							// A cluster carries a low-contrast diagonal texture so it reads as
-							// "several sessions" rather than one long run. The colour stays a
-							// theme token on `backgroundColor`; the hatch on top is a neutral
-							// SVG that just darkens it, since a data URI cannot read CSS vars.
-							//
-							// Orange marks what spun the pool up: the session that did, recoloured,
-							// or — when no session carries the wake — a bar drawn from the wake.
-							// Maintenance is a solid green, distinct from every process colour:
-							// it shares the lane so the "what kept my disk awake" question has
-							// one answer list, but it is not a process and must not read as
-							// one. Green survives the `woke` recolouring: a resilver that spun
-							// the pool up is still a resilver, and losing that would trade the
-							// rarer fact for the commoner one. The wake is not dropped — it
-							// moves to the rim, which is orange for any woken bar whatever
-							// filled it, and to the tooltip's WOKE DISK header.
-							// Scheduled violet (#236) wins over both, for the reason green does:
-							// the wake is still said on the rim and in the tooltip.
-							backgroundColor: tintScheduled
-								? bar.open
-									? 'var(--tier-scheduled)'
-									: 'var(--tier-scheduled-dim)'
-								: tintMaint
-									? bar.open
-										? 'var(--ok)'
-										: 'var(--ok-2)'
-									: wakeFill
-										? bar.open
-											? 'var(--tier-wake)'
-											: 'var(--tier-wake-dim)'
-										: bar.open
-											? 'var(--accent)'
-											: 'var(--accent-dim)',
+							backgroundColor: pillFill(tier, bar.open),
 							backgroundImage: cluster ? SHADE_HATCH : undefined,
 							// A halo, so a 2px-wide bar is still findable once selected — at
 							// that size a rim colour alone is a single pixel nobody will spot.
@@ -389,6 +373,35 @@ export function ProcessActivityTrack({
 	);
 }
 
+function pillFill(tier: 'pending' | 'scheduled' | 'maintenance' | 'wake' | 'process', open: boolean) {
+	switch (tier) {
+		case 'pending':
+			return 'var(--tier-pending)';
+		case 'scheduled':
+			return open ? 'var(--tier-scheduled)' : 'var(--tier-scheduled-dim)';
+		case 'maintenance':
+			return open ? 'var(--ok)' : 'var(--ok-2)';
+		case 'wake':
+			return open ? 'var(--tier-wake)' : 'var(--tier-wake-dim)';
+		case 'process':
+			return open ? 'var(--accent)' : 'var(--accent-dim)';
+	}
+}
+
+function sessionState(bar: ProcessBar) {
+	let closed = false;
+	for (const item of bar.items) {
+		if (!isProcessBar(item) || item.fromWake) continue;
+		if (item.open) return 'open';
+		closed = true;
+	}
+	return closed ? 'closed' : undefined;
+}
+
+function wakePending(bar: ProcessBar) {
+	return !bar.woke && bar.items.some(item => isProcessBar(item) && item.wakePending);
+}
+
 function barName(bar: TimelineBar): string {
 	if (isMaintenanceBar(bar)) return `ZFS ${maintenanceLabel(bar.operation)}`;
 	if (isCauseBar(bar)) return bar.name;
@@ -444,6 +457,8 @@ function ProcessTip({
 	const singleCause = single && isCauseBar(single) ? single : null;
 	const singleProc: TimelineProcessEvent | null = single && isProcessBar(single) ? single : null;
 	const scheduled = single?.scheduled ?? null;
+	const pending = wakePending(bar);
+	const session = sessionState(bar);
 
 	return (
 		<div
@@ -460,7 +475,7 @@ function ProcessTip({
 				background: 'var(--ink-1)',
 				// The frame picks up the bar's own colour, so a tooltip opened over a
 				// crowded track is traceable back to the pill it belongs to.
-				border: `1px solid ${bar.woke ? 'var(--tier-wake)' : scheduled ? 'var(--tier-scheduled)' : 'var(--accent)'}`,
+				border: `1px solid ${bar.woke ? 'var(--tier-wake)' : pending ? 'var(--tier-pending)' : scheduled ? 'var(--tier-scheduled)' : 'var(--accent)'}`,
 				borderRadius: 'var(--r-sm, 3px)',
 				padding: '7px 9px',
 				fontFamily: 'var(--font-mono)',
@@ -482,6 +497,7 @@ function ProcessTip({
 					WOKE DISK
 				</div>
 			)}
+			{pending && <div className="dtp-pending-label">WAKE PENDING</div>}
 			{summary ? (
 				<>
 					<div style={{ color: 'var(--accent)', fontWeight: 600 }}>{clusterNoun(bar)}</div>
@@ -599,6 +615,7 @@ function ProcessTip({
 				    are not captured yet. */}
 				{bar.endedAt === null && <span style={{ color: 'var(--fg-3)' }}>· live</span>}
 			</div>
+			{session && <span style={{ color: 'var(--fg-2)' }}>Session {session}</span>}
 			{tip.tapAgain && <div style={{ color: 'var(--accent)' }}>Tap again for details</div>}
 		</div>
 	);

@@ -1,3 +1,4 @@
+import type { PendingWake } from '../../poller/loop/wakeProgress';
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
 import { queryMemberships, queryWakes } from '../../db/queries/timeline';
@@ -40,7 +41,7 @@ function parseStatesQuery(
 
 // Timeline tracks. The windowed ones take the same [from, to] window supplied by
 // withRange, defaulting to the last 24h; /timeline/states takes tile-aligned bounds.
-export function timelineRoutes(db: Database, pollIntervalSeconds?: () => number) {
+export function timelineRoutes(db: Database, pollIntervalSeconds?: () => number, pendingWake?: PendingWake) {
 	const app = new Hono<{ Variables: RangeVars }>();
 	app.use('/memberships', withRange);
 	app.use('/activity', withRange);
@@ -68,7 +69,7 @@ export function timelineRoutes(db: Database, pollIntervalSeconds?: () => number)
 	app.get('/activity', c => {
 		const { from, to } = c.get('range');
 		const pool = c.req.query('pool') ?? null;
-		return c.json(queryActivity(db, { pool, from, to }));
+		return c.json(queryActivity(db, { pool, from, to }, pendingWake));
 	});
 
 	// Every drive's completed platter I/O (#402), host-wide: diskstats

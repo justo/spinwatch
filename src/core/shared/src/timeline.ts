@@ -27,6 +27,7 @@ export function scheduledLabel(task: Pick<ScheduledMatch, 'kind' | 'name' | 'run
 
 // A continuous IO-attribution session (#84) as a process-track bar. Pool-grained.
 export interface TimelineProcessEvent {
+	wakePending?: 'power' | 'evidence';
 	wakeEventIds?: number[];
 	id: number;
 	pool: string;

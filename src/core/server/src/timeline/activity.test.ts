@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk, insertWake, flushIoSessions, type IoSession, type WakeAttribution } from '../db';
 import { recordMaintenance } from '../poller/maintenance';
+import { timelineRoutes } from '../routes/api/timeline';
 import { queryActivity } from './activity';
 
 type DB = ReturnType<typeof openMemoryDb>;
@@ -479,4 +480,21 @@ describe('queryActivity', () => {
 			expect(items.filter(i => i.type === 'wake' && i.id === a.id).length === 1 ? drawn : 1).toBe(1);
 		}
 	});
+});
+
+test('the activity route reports pending wake checks without changing stored sessions', async () => {
+	const db = openMemoryDb();
+	try {
+		flushIoSessions(db, [session({ started_at: 1195, ended_at: 1196, open: true })]);
+		let pending = true;
+		const app = timelineRoutes(db, undefined, () => (pending ? 'power' : undefined));
+		const read = async () => (await app.request('/activity?pool=tank&from=1000&to=2000')).json();
+		expect(await read()).toMatchObject([{ type: 'session', wake_pending: 'power', open: 1, woke_disk: 0 }]);
+		pending = false;
+		const result = await read();
+		expect(result).toMatchObject([{ type: 'session', open: 1, woke_disk: 0 }]);
+		expect(result).not.toHaveProperty('0.wake_pending');
+	} finally {
+		db.close();
+	}
 });

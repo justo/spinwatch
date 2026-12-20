@@ -49,12 +49,16 @@ function useSelectionCorrections(): number {
 		);
 		return () => ctrl.abort();
 	}, [wakes]);
-	// An open session keeps growing, so follow each timeline refresh until it closes.
+	// A wake can still settle after the session closes.
 	useEffect(
 		() =>
 			useStore.subscribe((s, prev) => {
 				const selection = s.selectedDetail;
-				if (s.activityByPool === prev.activityByPool || selection?.kind !== 'identity' || !selection.session?.open)
+				if (
+					s.activityByPool === prev.activityByPool ||
+					selection?.kind !== 'identity' ||
+					(!selection.session?.open && !selection.session?.wakePending)
+				)
 					return;
 				const next = correctedSelection(selection, s.activityByPool[selection.session.pool] ?? []);
 				// A session outside the loaded window is missing, not superseded.
@@ -80,11 +84,15 @@ function useSelectionCorrections(): number {
 // and a media query cannot be expressed in a style prop.
 
 function powerSessionId(session: SessionSpan | null) {
-	return session && !session.wokeDisk && !session.open && session.count === 1 ? session.sessionId : undefined;
+	return session && !session.wokeDisk && !session.wakePending && !session.open && session.count === 1
+		? session.sessionId
+		: undefined;
 }
 
 function wakeReason(session: SessionSpan, power: IdentityDetail['session_power']) {
 	if (!session.wokeDisk) {
+		if (session.wakePending === 'power') return 'Waiting for the next power check.';
+		if (session.wakePending === 'evidence') return 'Waiting for wake evidence.';
 		if (power?.state === 'already_awake') return 'The drives were already awake.';
 		if (power?.state === 'no_disk_reads')
 			return 'The drives stayed asleep. No disk reads or ZFS cache (ARC) misses were recorded.';
@@ -165,7 +173,7 @@ function SelectedEvent({
 					data-testid="event-woke"
 					style={session.wokeDisk ? { color: 'var(--tier-wake)', fontWeight: 600 } : undefined}
 				>
-					{session.wokeDisk ? 'Yes' : 'No'}
+					{session.wokeDisk ? 'Yes' : session.wakePending ? 'Pending' : 'No'}
 				</span>
 			</Field>
 			<Field label="reason">

@@ -124,6 +124,7 @@ app.route(
 		() => poller?.pollIntervalSeconds() ?? readConfig(db).pollIntervalSeconds,
 		enhancedTracing,
 		new CaptureHealthHub(probe, captureFeed),
+		session => poller?.pendingWake(session),
 	),
 );
 // Static SPA assets stay public so the login page itself can load; the app

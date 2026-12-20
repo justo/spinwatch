@@ -684,3 +684,25 @@ test('stamps the probe capture status for the System page', async () => {
 		fixture.db.close();
 	}
 });
+
+test('new activity remains pending across the power check and a late capture retry', async () => {
+	const observed: (string | undefined)[] = [];
+	const fixture = replay({ state: 'active' }, true, 'drain', async () => {
+		observed.push(fixture.poller.pendingWake(session));
+	});
+	const at = fixture.base / 1000 + 2;
+	const session = { pool: 'tank', started_at: at, ended_at: at };
+	try {
+		await fixture.poller.started;
+		await wait(() => fixture.calls.drives >= 5);
+		expect(observed).toEqual(['power', 'evidence']);
+		expect(fixture.poller.pendingWake(session)).toBeUndefined();
+		const fresh = { ...session, started_at: at + 100, ended_at: at + 100 };
+		expect(fixture.poller.pendingWake(fresh)).toBe('power');
+		fixture.poller.renewSession();
+		expect(fixture.poller.pendingWake(fresh)).toBeUndefined();
+	} finally {
+		await fixture.poller.stop();
+		fixture.db.close();
+	}
+});

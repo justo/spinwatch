@@ -45,6 +45,7 @@
 	/* Wake orange — the IO session a spin-up was attributed to. Deliberately off
 	   the cyan power ramp, so "this is what woke the pool" is a colour you cannot
 	   mistake for another activity level. */
+	--tier-pending: #d5dae3;
 	--tier-wake: #ff9d4d;
 	--tier-wake-dim: #c9762f; /* a closed session's fill */
 	--tier-wake-bright: #ffc08a; /* rim on a live one */

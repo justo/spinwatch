@@ -116,6 +116,7 @@ export interface SessionSpan {
 	/** A verified writer's TXG commit-hook hits, kept apart from file writes. */
 	commitCount: number;
 	wokeDisk: boolean;
+	wakePending?: TimelineProcessEvent['wakePending'];
 	pool: string;
 	/** Null when a cluster spans datasets — there is no one answer to give. */
 	dataset: string | null;
@@ -140,6 +141,7 @@ export function sessionFromDatum(datum: unknown): SessionSpan | null {
 	if (sessions.length === 0) return null;
 
 	const datasets = new Set(sessions.map(s => s.dataset));
+	const wokeDisk = sessions.some(s => s.wokeDisk);
 	return {
 		sessionId: sessions.length === 1 && !sessions[0].fromWake ? sessions[0].id : undefined,
 		clusterSessionIds: sessions.length > 1 ? sessions.filter(s => !s.fromWake).map(s => s.id) : undefined,
@@ -149,7 +151,8 @@ export function sessionFromDatum(datum: unknown): SessionSpan | null {
 		open: sessions.some(s => s.open),
 		activeSeconds: sessions.reduce((n, s) => n + s.activeSeconds, 0),
 		...spanCounts(sessions),
-		wokeDisk: sessions.some(s => !!s.wokeDisk),
+		wokeDisk,
+		wakePending: wokeDisk ? undefined : sessions.find(s => s.wakePending)?.wakePending,
 		pool: sessions[0].pool,
 		dataset: datasets.size === 1 ? sessions[0].dataset : null,
 		wakeEvidence: wakeEvidence(sessions),

@@ -7,6 +7,7 @@
 // wait for the probe, then run the tick, heartbeat and prune schedules until
 // stop() clears them.
 
+import { wakeProgress, type PendingWake } from './wakeProgress';
 import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../../stream';
 import { ProbeHttpError } from '../probe-client';
@@ -160,6 +161,7 @@ export type PollerOptions = {
 };
 
 export type PollerHandle = {
+	pendingWake: PendingWake;
 	stop: () => Promise<void>;
 	started: Promise<void>; // resolves once the probe is ready and the first tick completes
 	// Opens a fresh coverage session, abandoning the one this loop was holding.
@@ -227,6 +229,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	let legacyWriterQuery = false;
 	const standbyChecks = new Map<string, StandbyCheck>();
 	const reliablePower = new Map<string, PowerObservation>();
+	let pendingWake: PendingWake = () => undefined;
 	const pendingCaptureWakes: PendingCaptureWake[] = [];
 	// Bumped by renewSession. Work that awaits while holding row ids re-checks it before writing.
 	let dbGeneration = 0;
@@ -897,6 +900,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			await handleWakes(wakeMembers, drives, now, cfg, { mixedPools, zvolPools, missingWriterHook }, wakesCurrent);
 		}
 
+		if (wakesCurrent()) pendingWake = wakeProgress(drives, now.getTime(), pendingCaptureWakes, standbyChecks);
 		await recordPlatterIo(drives);
 
 		// After the wakes: naming is read-time, so a slow registry read costs only freshness.
@@ -1339,6 +1343,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const renewSession = () => {
 		dbGeneration++;
 		sampler?.reset();
+		pendingWake = () => undefined;
 		pendingCaptureWakes.length = 0;
 		standbyChecks.clear();
 		reliablePower.clear();
@@ -1355,7 +1360,13 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 	};
 
-	return { stop, started, renewSession, pollIntervalSeconds: pollIntervalSec };
+	return {
+		stop,
+		started,
+		renewSession,
+		pollIntervalSeconds: pollIntervalSec,
+		pendingWake: session => pendingWake(session),
+	};
 }
 
 export { sleep };

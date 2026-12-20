@@ -139,6 +139,7 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 		readCount: s.read_count,
 		writeCount: s.write_count,
 		open: s.open === 1,
+		wakePending: s.woke_disk ? undefined : s.wake_pending,
 		wokeDisk: s.woke_disk === 1,
 		wakeEvidence: (s.wake_evidence ?? []).flatMap(actorEvidence),
 		wakeReadMissCount: s.wake_evidence?.reduce((sum, e) => sum + (e.miss_count ?? 0), 0),

@@ -158,6 +158,7 @@ export type MaintenanceSpanDTO = {
 };
 
 export type ActivitySession = {
+	wake_pending?: 'power' | 'evidence';
 	type: 'session';
 	id: number;
 	process_name: string;

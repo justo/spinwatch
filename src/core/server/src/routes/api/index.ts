@@ -1,3 +1,4 @@
+import type { PendingWake } from '../../poller/loop/wakeProgress';
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../../stream';
@@ -49,6 +50,7 @@ export function apiRoutes(
 	pollIntervalSeconds?: () => number,
 	enhancedTracing = new EnhancedTracingSync(db, probe),
 	captureHealth = new CaptureHealthHub(probe),
+	pendingWake?: PendingWake,
 ) {
 	const app = new Hono();
 
@@ -57,7 +59,7 @@ export function apiRoutes(
 	app.route('/', disksRoutes(db));
 	app.route('/', powerRoutes(db));
 	app.route('/', poolsRoutes(db));
-	app.route('/', timelineRoutes(db, pollIntervalSeconds));
+	app.route('/', timelineRoutes(db, pollIntervalSeconds, pendingWake));
 	app.route('/', eventsRoutes(db));
 	app.route('/', statsRoutes(db));
 	app.route('/', configRoutes(db));
