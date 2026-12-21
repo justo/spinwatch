@@ -1,10 +1,5 @@
 # Changelog
 
-What changed for someone running SpinWatch, one section per versioned release,
-newest first. A section is written in a pull request before the release runs —
-the Release workflow refuses a version that has no section here, and copies the
-section into the GitHub Release. How: [docs/RELEASING.md](docs/RELEASING.md#release-notes).
-
 ## 0.0.5 — 2026-12-21
 
 A minor release before the eBPF feature: version-change markers, seconds on a
