@@ -19,6 +19,8 @@ zoomed-in Timeline, and layout fixes.
   longer claims one-minute resolution. (#718)
 - Errors and empty-list messages that ran into card borders are now padded.
   (#721)
+- Dragging a stat card in **Dashboard settings** no longer makes a scrolled
+  panel jump. (#722)
 
 ### Upgrade notes
 
