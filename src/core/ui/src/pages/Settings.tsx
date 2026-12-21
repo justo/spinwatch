@@ -128,7 +128,7 @@ export default function Settings() {
 				<div className="sw-set-row">
 					<div>
 						<div className="sw-set-label">Time format</div>
-						<div className="sw-set-help">Applies to graphs, event timestamps, and debug tables</div>
+						<div className="sw-set-help">Applies to graphs and event timestamps</div>
 					</div>
 					<div className="sw-set-control">
 						<Button variant={hour12 ? 'primary' : 'secondary'} onClick={() => setHour12(true)}>
