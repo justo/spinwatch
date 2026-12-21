@@ -3902,6 +3902,8 @@ a:focus-visible {
 	background: color-mix(in oklab, var(--accent) 14%, transparent);
 }
 .sw-dset-cards {
+	/* Scroll anchoring would follow a reordered card and jump the drawer mid-drag. */
+	overflow-anchor: none;
 	list-style: none;
 	margin: 0;
 	padding: 0;

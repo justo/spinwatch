@@ -49,7 +49,7 @@ Release body. This skill writes it. The process around it is
    `infra/docker-compose.yml`, and env vars in the sub-directory `AGENTS.md`
    files. A destructive migration is a rollback barrier — say so, per "Rolling
    back" in `docs/RELEASING.md`.
-7. **Write** the section at the top of `CHANGELOG.md`, under the intro.
+7. **Write** the section at the top of `CHANGELOG.md`, under the title.
 8. **Check** with `scripts/changelog-section.sh <version>` — its output is
    exactly what gets published.
 9. **PR** to `develop`, titled `Release notes for v<version>`. Running the
