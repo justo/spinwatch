@@ -1,9 +1,34 @@
 # Changelog
 
-What changed for someone running SpinWatch, one section per versioned release,
-newest first. A section is written in a pull request before the release runs —
-the Release workflow refuses a version that has no section here, and copies the
-section into the GitHub Release. How: [docs/RELEASING.md](docs/RELEASING.md#release-notes).
+## 0.0.5 — 2026-12-21
+
+A minor release before the eBPF feature: version-change markers, seconds on a
+zoomed-in Timeline, and layout fixes.
+
+### Features
+
+- SpinWatch now records when its version changes and lists each change under
+  **App version changes** on **Change markers**, with a before/after
+  comparison. To show them on the timelines, turn on **App version markers**
+  in the Dashboard settings. (#720)
+
+### Fixes
+
+- Zoomed in close on **Timeline**, the cursor label now shows seconds instead
+  of staying on the same minute. The zoom badge reads **MAX ZOOM** and no
+  longer claims one-minute resolution. (#718)
+- Errors and empty-list messages that ran into card borders are now padded.
+  (#721)
+- Dragging a stat card in **Dashboard settings** no longer makes a scrolled
+  panel jump. (#722)
+
+### Upgrade notes
+
+- This release changes the database. To go back to 0.0.4, restore the
+  `pre-migrate` backup SpinWatch takes during the upgrade; anything recorded
+  after the upgrade is lost. (#720)
+- Version history starts after 0.0.5 is installed, so the first marker appears
+  at your next version change. (#720)
 
 ## 0.0.4 — 2026-12-17
 
