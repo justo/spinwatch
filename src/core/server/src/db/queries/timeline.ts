@@ -32,12 +32,7 @@ export function queryWakes(db: Database, from: number, to: number): TimelineWake
 	return rows.map(r => ({ ...r, disk_ids: JSON.parse(r.disk_ids) as number[] }));
 }
 
-// Match the captured identity, since different services can share a name.
-// A pool read miss may have no dataset. When it does, require a match against
-// the session's single dataset or one of its recorded members.
-// Older sessions can lack all dataset evidence. Only match a logical write
-// entirely inside one such session with enough recorded calls to account for
-// it. Verified commit counts cannot be compared to logical call counts.
+// Match rules are in the `src/timeline/activity.ts` row of AGENTS.md.
 // `<> 'ebpf_io'` is the partial index predicate, which SQLite matches by text.
 const matchesSession = (a: string, s: string) => `
       ${a}.identity_id = ${s}.identity_id
@@ -60,12 +55,8 @@ const matchesSession = (a: string, s: string) => `
         AND NOT EXISTS (SELECT 1 FROM io_session_datasets d WHERE d.session_id = ${s}.id)
       ))`;
 
-// A pool miss and the first logical read can fall on opposite sides of a
-// second boundary. Prefer overlap, then a unique next-second read session.
-// A write can itself need a block read. Only the next-second fallback
-// requires a logical read. Keep the original call counts in both cases.
-// UNVALIDATED(#649): adjacent calls from one identity could be separate
-// operations. A controlled read can check whether they belong together.
+// A pool miss and its logical read can straddle a second: prefer overlap, then one next-second read session.
+// UNVALIDATED(#649): adjacent calls from one identity could be separate operations, misattributing the wake.
 export const sessionCarries = (a: string, s: string) => `
       ${a}.is_primary = 1
       AND ${a}.source IN ('disk_read', 'txg_candidate', 'txg_writer')

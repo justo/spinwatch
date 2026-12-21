@@ -814,11 +814,8 @@ setKbState(db, {
 	[KB_CONTENT_FINGERPRINT]: contentFingerprint,
 });
 
-// Continuous IO sessions (#84) for the timeline's PROCESS track: eBPF activity, whose
-// active seconds are the seconds the process was seen doing ZFS file-system calls.
-// The verified apache2 writer straddles its wake with the same identity, dataset and
-// container, so the track paints that run as the one that spun the pool up; read-miss
-// wakes stand as their own bars. The rest is ordinary activity on an awake pool.
+// eBPF IO sessions (#84) for the PROCESS track. The apache2 writer straddles its wake so the track
+// paints that run as the waker; read-miss wakes stand as their own bars.
 const ses = (
 	p: IoCaptureProcess,
 	pool: string,

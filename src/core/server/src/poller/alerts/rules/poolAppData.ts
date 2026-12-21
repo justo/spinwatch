@@ -14,9 +14,7 @@ import { probeIsRecording } from './probeUnreachable';
 
 export { busyIdentities, type BusyIdentity };
 
-// Activity is measured per displayed workload. Frequent logical calls alone do
-// not establish whether a drive stayed awake. Placement facts add context or
-// stand alone as configuration advisories when a pool has no busy workload.
+// Logical calls alone don't show a drive stayed awake, so placement facts only add context or advise.
 // Both checks stand aside on stale probe contact and system dataset pools (#225).
 export const WINDOW_SECONDS = BUSY_WINDOW_SECONDS;
 // UNVALIDATED(#649): the bar for eBPF logical active seconds, set to keep the file-event release's verdicts on

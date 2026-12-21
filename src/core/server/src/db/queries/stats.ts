@@ -36,10 +36,7 @@ export function getStats(db: Database): Record<string, unknown> {
 	return { ...stats, top_waker_7d: topWaker };
 }
 
-// Top wake causes over `from`..`to` (epoch seconds, inclusive), monitored pools
-// only. A process has one row across its primary read and write attributions;
-// a process-less cause is still keyed by name and source. Ranking happens after
-// grouping so each of the 12 rows represents a distinct cause.
+// One row per process across its read and write primaries, ranked after grouping so 12 rows are 12 causes.
 // `group_name` is the dominant identity's listed name (#573).
 export function getCauses(db: Database, from: number, to: number) {
 	const totals = db
