@@ -422,6 +422,29 @@ for (const mode of ['writers', 'slow-writers', 'legacy-writers'] as const) {
 	});
 }
 
+test('a failed writer revisit keeps the confirmed flush waiting for its late writer', async () => {
+	const fixture = replay(
+		{ state: 'active', txg_writers: true, missing_hooks: ['mmap_write'] },
+		true,
+		'slow-writers',
+		async n => {
+			if (n === 2) throw new Error('probe timeout');
+		},
+	);
+	try {
+		await fixture.poller.started;
+		await wait(() => fixture.events.some(e => e.type === 'wake-attribution'));
+		const writers = attributions(fixture.db)
+			.filter(a => a.source === 'txg_writer')
+			.map(a => a.process_name)
+			.sort();
+		expect(writers).toEqual(['early-writer', 'late-writer']);
+	} finally {
+		await fixture.poller.stop();
+		fixture.db.close();
+	}
+});
+
 const WRITE_HOOKS = ['fallocate', 'copy_range', 'posix_acl', 'nfs4_acl', 'trusted_xattr'];
 test.each(WRITE_HOOKS)('a missing %s hook qualifies the writer set after the observed writers settle', async hook => {
 	const fixture = replay({ state: 'active', verdict: 'partial', missing_hooks: [hook] }, true, 'writers');

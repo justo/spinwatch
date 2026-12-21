@@ -708,10 +708,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		) {
 			return null;
 		}
-		// After a probe restart, the first active check starts an asynchronous
-		// identity read. Allow exactly the next dated awake check to verify the
-		// same registered disk. The wake still belongs to the first check.
-		// UNVALIDATED(#649): a slower identity refresh can still omit a member.
+		// After a probe restart the next dated awake check may confirm the disk; the wake keeps the first check.
+		// UNVALIDATED(#649): a slower identity refresh can still omit a member from the wake.
 		if (standby.awaitingSerialAt !== undefined) {
 			if (!drive.serial || checkedAt === undefined || checkedAt <= standby.awaitingSerialAt) return null;
 		} else if (standby.missedOnce && !drive.serial) {
@@ -1192,7 +1190,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				const final = Date.now() >= bracket.to + WRITER_SETTLE_MS;
 				const result = await attributeCaptureWake(pool, bracket, pending, true, final);
 				const { attrs, status } = result;
-				if (status === 'unavailable' || stopped || !current()) continue;
+				if (stopped || !current()) continue;
+				// A failed query keeps a confirmed wake waiting for its writers until they settle.
+				if (status === 'unavailable') {
+					if (flushes && !final) waiting.push(pending);
+					continue;
+				}
 				if (flushes && JSON.stringify(flushes) !== JSON.stringify(result.flushes)) continue;
 				const revisit = result.retry ? { ...pending, flushes: result.flushes } : null;
 				if (flushes && revisit) {
