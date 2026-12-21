@@ -6,6 +6,11 @@ SpinWatch records when each drive spins down and when it wakes. When the evidenc
 allows, it names the process, app or ZFS, TrueNAS or system task behind the wake.
 It runs as an app on the NAS and has a web UI.
 
+It watches from inside the kernel with eBPF. Small programs attached to the kernel's
+I/O and ZFS paths see each read that misses the ZFS cache and reaches the disks, and
+which process issued it, as it happens, without polling for activity or mounting your
+pools into the app.
+
 It only observes. Checking a drive's power state does not wake it, and SpinWatch changes
 nothing on the NAS unless you ask it to.
 
