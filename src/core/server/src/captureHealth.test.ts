@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Hono } from 'hono';
 import type { CaptureDrainSummary, CaptureHealthEvent } from '@spinwatch/shared';
-import { openMemoryDb } from './db';
 import { CaptureFeedStats, CaptureHealthHub } from './captureHealth';
 import type { IoHealth, ProbeClient } from './poller/probe-client';
 import { debugRoutes } from './routes/api/debug';
@@ -138,7 +137,7 @@ describe('GET /api/debug/capture', () => {
 		const { probe } = fakeProbe();
 		const hub = new CaptureHealthHub(probe, new CaptureFeedStats(), POLL_MS);
 		const app = new Hono();
-		app.route('/api', debugRoutes(openMemoryDb(), hub));
+		app.route('/api', debugRoutes(hub));
 		const ac = new AbortController();
 		const res = await app.fetch(new Request('http://localhost/api/debug/capture', { signal: ac.signal }));
 		expect(res.headers.get('content-type')).toBe('text/event-stream');

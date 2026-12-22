@@ -214,7 +214,6 @@ export type PoolStatus = {
 };
 
 export const api = {
-	getDebug: () => request<Record<string, Record<string, unknown>[]>>('/api/debug'),
 	createDiagnosticReport: (body: DiagnosticReportRequest) =>
 		requestWithReason<Record<string, unknown>>('/api/diagnostics/report', {
 			method: 'POST',

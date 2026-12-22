@@ -63,7 +63,7 @@ function SensorReport({ failures }: { failures: ProbeSensorFailure[] | undefined
 // The probe's host-compatibility report lives here rather than on Debug because
 // it is not debug output: it is the deployment's own state, it names the
 // versions monitoring depends on, and it is the first thing to check when the
-// numbers elsewhere look wrong. Debug stays a raw inspector.
+// numbers elsewhere look wrong.
 export default function System() {
 	const host = useSystemInfo();
 	const poll = useDaemonStatus();

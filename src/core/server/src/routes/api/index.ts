@@ -68,7 +68,7 @@ export function apiRoutes(
 	app.route('/', controlRoutes(db, probe));
 	app.route('/', logsRoutes(db, probe));
 	app.route('/', enhancedTracingRoutes(enhancedTracing));
-	app.route('/', debugRoutes(db, captureHealth, auth));
+	app.route('/', debugRoutes(captureHealth, auth));
 	app.route('/', streamRoutes(stream, auth));
 	app.route('/', alertsRoutes(db, stream));
 	app.route('/', knowledgeRoutes(db));
