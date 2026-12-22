@@ -1,6 +1,6 @@
 name: Bug report
 description: Something in SpinWatch is broken or wrong
-labels: ["bug"]
+labels: ["type:bug"]
 body:
   - type: textarea
     id: what
@@ -43,6 +43,6 @@ body:
       label: Diagnostic report
       description: >-
         Download it from Settings → Diagnostics and drag it here. Check the preview for
-        private information first. If the app won't start, paste the container logs instead.
+        private information first. If you can't open Settings, paste the container logs instead.
     validations:
       required: true
