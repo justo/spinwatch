@@ -1,6 +1,6 @@
 # Contributing
 
-For anything beyond a small fix, open an issue or discussion first.
+For anything beyond a small fix, open an issue first.
 
 1. Branch from `develop` and open your PR against it. [Set up](README.md#development)
 2. Before committing, run `task fmt`, `task lint` and `task test`. For probe changes, also run
