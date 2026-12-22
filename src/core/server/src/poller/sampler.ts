@@ -206,7 +206,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 				dropped = primed.dropped;
 				lastThroughMs = primed.through_ms;
 				generation = primed.generation;
-				lastWatchedPools = reportedPools(db, Math.floor(Date.now() / 1_000));
+				lastWatchedPools = reportedPools(db);
 			} catch (e) {
 				drainFailed(e);
 				schedule(cfg.sampleIntervalSeconds * 1_000);
@@ -285,7 +285,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 			Math.floor(capture.through_ms / 1_000),
 		);
 		for (const row of dirty) pending.add(row);
-		const pools = reportedPools(db, nowUnix);
+		const pools = reportedPools(db);
 		lastWatchedPools = pools;
 		if (retentionReset && previousThroughMs > 0 && capture.from_ms > previousThroughMs + 1) {
 			pendingRetentionLosses.push({

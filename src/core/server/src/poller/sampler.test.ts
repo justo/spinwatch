@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { CaptureFeedStats } from '../captureHealth';
 import { openMemoryDb, registerDisk } from '../db';
-import { stampProbeContact } from '../db/queries/probeSensors';
+import { recordPowerPoll } from '../db/queries/powerPolls';
 import { captureCoverage, captureLoss } from '../db/queries/captureSpans';
 import { CoreLogger } from '../log';
 import { type IoCaptureResult, ProbeClient } from './probe-client';
@@ -105,7 +105,7 @@ test('an exported pool gains no coverage', async () => {
 	registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' }, 90);
 	registerDisk(db, { device: '/dev/sdb', pool: 'pool2', serial: 'SERIAL456' }, 90);
 	registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' }, now);
-	stampProbeContact(db, now, undefined);
+	recordPowerPoll(db, now, 60);
 	let through = 100;
 	const probe = {
 		ioDrain: async () => {

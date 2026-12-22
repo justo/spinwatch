@@ -138,7 +138,7 @@ export function getCaptureCoverage(db: Database, now: number): CaptureCoverage {
 	);
 	const sampledAt = status?.state === 'active' ? Math.min(status.sampled_at ?? now, now) : now;
 	const zvols = poolsWithZvols(db);
-	const pools: PoolCaptureCoverage[] = [...reportedPools(db, now)].sort().map(pool => {
+	const pools: PoolCaptureCoverage[] = [...reportedPools(db)].sort().map(pool => {
 		const poolStartedAt = Math.max(activatedAt, poolCaptureStart(db, pool));
 		const spans = captureCoverage(db, pool, window, status?.generation);
 		const losses = captureLoss(db, pool, window);

@@ -14,6 +14,11 @@ export function recordPowerPoll(db: Database, at: number, maxGap: number): void 
 	if (extended === 0) db.prepare('INSERT INTO power_poll_spans (started_at, last_at) VALUES (?, ?)').run(at, at);
 }
 
+export function lastPowerPoll(db: Database): number | null {
+	const row = db.query<{ at: number }, []>('SELECT last_at AS at FROM power_poll_spans ORDER BY id DESC LIMIT 1').get();
+	return row?.at ?? null;
+}
+
 export function powerPollSpans(db: Database, from: number, to: number): PowerPollSpan[] {
 	return db
 		.prepare(

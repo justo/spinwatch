@@ -4,6 +4,7 @@ import { getCaptureCoverage, stampCaptureStatus } from './captureCoverage';
 import { captureCoverage, recordCaptureDrain, spanSeconds } from './captureSpans';
 import { upsertConfig } from './config';
 import { setPoolMonitored } from './poolMonitoring';
+import { recordPowerPoll } from './powerPolls';
 import { stampProbeContact } from './probeSensors';
 
 let db: ReturnType<typeof openMemoryDb>;
@@ -51,10 +52,13 @@ test('an exported pool is left out once the probe stops reporting its drives, an
 	const pools = (at: number) => getCaptureCoverage(db, at).pools.map(p => p.pool);
 	const later = now + 600;
 	registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' }, later);
-	// With the probe silent, every drive looks old and none counts as gone.
-	expect(pools(later)).toEqual(['pool2', 'tank']);
 	stampProbeContact(db, later, undefined);
+	recordPowerPoll(db, now, 60);
+	expect(pools(later)).toEqual(['pool2', 'tank']);
+	recordPowerPoll(db, later, 60);
 	expect(pools(later)).toEqual(['tank']);
+	// However long ago that read was, the pool stays gone and the others stay.
+	expect(pools(later + 7_200)).toEqual(['tank']);
 	registerDisk(db, { device: '/dev/sdb', pool: 'pool2', serial: 'SERIAL456' }, later);
 	expect(pools(later)).toEqual(['pool2', 'tank']);
 });
