@@ -180,10 +180,19 @@ function barFor(item: TimelineBar, lane: number, scale: TimeScale, now: number, 
 	};
 }
 
+export interface ClusterRow {
+	key: string;
+	name: string;
+	rawName: string | null;
+	count: number;
+	woke: boolean;
+	items: TimelineBar[];
+}
+
 export interface ClusterSummary {
 	count: number;
 	/** Distinct process names, wakers first, then busiest. */
-	processes: { name: string; rawName: string | null; count: number; woke: boolean }[];
+	processes: ClusterRow[];
 	reads: number;
 	writes: number;
 }
@@ -193,22 +202,25 @@ export interface ClusterSummary {
 // pinned to its own lanes, but is filtered defensively all the same.
 export function summarizeCluster(bars: TimelineBar[]): ClusterSummary {
 	const items = bars.filter(b => !isMaintenanceBar(b)) as Exclude<TimelineBar, TimelineMaintenanceEvent>[];
-	const byName = new Map<string, { count: number; rawName: string | null; woke: boolean }>();
+	const byName = new Map<string, ClusterRow>();
 	let reads = 0;
 	let writes = 0;
 	for (const it of items) {
 		const name = isCauseBar(it) ? it.name : it.process;
 		const rawName = isProcessBar(it) ? it.rawProcess : null;
-		const entry = byName.get(name);
+		// A cause and a process can share a name, and each opens a different view.
+		const key = isCauseBar(it) ? `${it.source}:${name}` : name;
+		const entry = byName.get(key);
 		if (entry) {
 			entry.count++;
+			entry.items.push(it);
 			// Two identities can share a display name while differing underneath
 			// (an enriched `middlewared` beside a literal one). Only claim a raw
 			// name when the whole group agrees on it.
 			if (entry.rawName !== rawName) entry.rawName = null;
 			entry.woke ||= !!it.wokeDisk;
 		} else {
-			byName.set(name, { count: 1, rawName, woke: !!it.wokeDisk });
+			byName.set(key, { key, name, rawName, count: 1, woke: !!it.wokeDisk, items: [it] });
 		}
 		if (isProcessBar(it)) {
 			reads += it.readCount;
@@ -217,9 +229,9 @@ export function summarizeCluster(bars: TimelineBar[]): ClusterSummary {
 	}
 	return {
 		count: items.length,
-		processes: [...byName.entries()]
-			.map(([name, v]) => ({ name, rawName: v.rawName, count: v.count, woke: v.woke }))
-			.sort((a, b) => Number(b.woke) - Number(a.woke) || b.count - a.count || a.name.localeCompare(b.name)),
+		processes: [...byName.values()].sort(
+			(a, b) => Number(b.woke) - Number(a.woke) || b.count - a.count || a.name.localeCompare(b.name),
+		),
 		reads,
 		writes,
 	};

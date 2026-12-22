@@ -8,6 +8,7 @@ import {
 	type MouseEvent as ReactMouseEvent,
 	type PointerEvent as ReactPointerEvent,
 	type RefObject,
+	type SyntheticEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -36,7 +37,8 @@ import { useTimelineInteractions } from '../hooks/useTimelineInteractions';
 import { useProcessHover } from '../ProcessHoverContext';
 import { useTimeFormat } from '../../../hooks/useTimeFormat';
 import { useStore, selectCauseHighlight, selectSelectedDetail, selectSelectedIdentityId } from '../../../store';
-import { causeFromDatum, identityFromDatum, maintenanceFromDatum } from '../lib/processSelection';
+import { causeFromDatum, identityFromDatum, opensDetail } from '../lib/processSelection';
+import { useEscape } from '../hooks/useEscape';
 import { barMatchesCause } from '../lib/causeMatch';
 import { ClockIcon } from '../../ui/ClockIcon';
 import type { TrackRenderProps } from './TrackDefinition';
@@ -108,6 +110,9 @@ interface Tip {
 
 const TIP_GAP = 6;
 
+// The portal is still a React child of the panel, whose crosshair would track the cursor under the tip.
+const stop = (e: SyntheticEvent) => e.stopPropagation();
+
 // Centred on the cursor rather than the bar, so a bar wider than the screen still
 // opens its tip where the user is looking.
 function tipLeft(clientX: number): number {
@@ -131,7 +136,7 @@ export function ProcessActivityTrack({
 	trackId,
 	group,
 }: TrackRenderProps<TimelineBar[]>) {
-	const { bars } = useMemo(
+	const { bars, laneCount } = useMemo(
 		() => layoutProcessBars(data, window, scale, now, { maxLanes: MAX_PROCESS_LANES }),
 		[data, window, scale, now],
 	);
@@ -178,22 +183,34 @@ export function ProcessActivityTrack({
 	const spotlight = only && isProcessBar(only) ? only : null;
 	useEffect(() => setHovered(spotlight), [spotlight, setHovered]);
 
-	const close = useCallback(() => setTip(null), []);
+	const setView = useStore(s => s.setView);
+	const close = useCallback(() => {
+		// Removing the tip from under the cursor fires no leave, which would strand the crosshair.
+		if (group && tipRef.current?.matches(':hover')) setView(group, { hoverTime: null, hoverOrigin: null });
+		setTip(null);
+	}, [group, setView]);
 
 	const show = useCallback((bar: ProcessBar, target: Element, clientX: number, tapAgain = false) => {
 		const r = target.getBoundingClientRect();
 		setTip({ bar, left: tipLeft(clientX), top: r.top, bottom: r.bottom, tapAgain });
 	}, []);
 
+	useEscape(tip !== null && tip.bar.items.length > 1, close);
+
 	// Touch has no "leave": a tap opens the tooltip and the next press anywhere off
 	// a bar dismisses it. Bound only while a tip is open, so idle panels cost nothing.
 	useEffect(() => {
 		if (!tip) return;
 		const dismiss = (e: Event) => {
-			if (!(e.target as Element | null)?.closest?.('[data-testid="process-bar"]')) close();
+			const target = e.target as Element | null;
+			if (!target?.closest?.('[data-testid="process-bar"]') && !tipRef.current?.contains(target)) close();
 		};
 		document.addEventListener('pointerdown', dismiss);
-		return () => document.removeEventListener('pointerdown', dismiss);
+		document.addEventListener('scroll', dismiss, true);
+		return () => {
+			document.removeEventListener('pointerdown', dismiss);
+			document.removeEventListener('scroll', dismiss, true);
+		};
 	}, [tip, close]);
 
 	const onEnter = (bar: ProcessBar) => (e: ReactPointerEvent) => {
@@ -205,7 +222,11 @@ export function ProcessActivityTrack({
 		if (e.pointerType !== 'touch' && tipRef.current) tipRef.current.style.left = `${tipLeft(e.clientX)}px`;
 	};
 	const onLeave = (e: ReactPointerEvent) => {
-		if (e.pointerType !== 'touch') close();
+		if (e.pointerType !== 'touch' && !tipRef.current?.contains(e.relatedTarget as Node | null)) close();
+	};
+	const onOpenRow = (datum: unknown) => {
+		close();
+		emit({ trackId, panelId, datum, kind: 'click' });
 	};
 	// Touch previews on the first tap and opens on the second. Not on press: a swipe
 	// to pan or scroll starts with one, and would pop a tooltip on whatever it began over.
@@ -290,7 +311,7 @@ export function ProcessActivityTrack({
 						onPointerMove={onMove}
 						onPointerLeave={onLeave}
 						onPointerDown={onDown}
-						onClick={onTap(bar, datum, !!(maintenanceFromDatum(datum) || cause || barIdentity !== null))}
+						onClick={onTap(bar, datum, opensDetail(datum))}
 						style={{
 							position: 'absolute',
 							left: bar.x,
@@ -368,7 +389,20 @@ export function ProcessActivityTrack({
 
 			{tip &&
 				tipBar &&
-				createPortal(<ProcessTip tip={tip} bar={tipBar} tipRef={tipRef} now={now} hour12={hour12} />, document.body)}
+				createPortal(
+					<ProcessTip
+						key={tip.bar.key}
+						tip={tip}
+						bar={tipBar}
+						below={tipBar.items.length > 1 && tipBar.lane * 2 >= laneCount}
+						tipRef={tipRef}
+						now={now}
+						hour12={hour12}
+						onLeave={onLeave}
+						onOpenRow={onOpenRow}
+					/>,
+					document.body,
+				)}
 		</div>
 	);
 }
@@ -423,23 +457,40 @@ function barScheduled(bar: ProcessBar) {
 function ProcessTip({
 	tip,
 	bar,
+	below,
 	tipRef,
 	now,
 	hour12,
+	onLeave,
+	onOpenRow,
 }: {
 	tip: Tip;
 	bar: ProcessBar;
+	/** A tip that catches the cursor opens on the side where it hides fewer lanes. */
+	below: boolean;
 	tipRef: RefObject<HTMLDivElement | null>;
 	now: number;
 	hour12: boolean;
+	onLeave: (e: ReactPointerEvent) => void;
+	onOpenRow: (datum: unknown) => void;
 }) {
-	// Above the bar unless that would run off the top of the viewport.
+	const [expanded, setExpanded] = useState(false);
+	const above = useRef(true);
+	const listRef = useRef<HTMLDivElement>(null);
+	// Never off the top of the viewport. Expanding keeps the side,
+	// or the tip would jump out from under the cursor, and scrolls what does not fit there.
 	useLayoutEffect(() => {
 		const el = tipRef.current;
 		if (!el) return;
-		const above = tip.top - TIP_GAP - el.offsetHeight;
-		el.style.top = `${above >= TIP_MARGIN ? above : tip.bottom + TIP_GAP}px`;
-	}, [tip, bar, tipRef]);
+		const list = listRef.current;
+		if (list) list.style.maxHeight = '';
+		const roomAbove = tip.top - TIP_GAP - TIP_MARGIN;
+		const roomBelow = window.innerHeight - tip.bottom - TIP_GAP - TIP_MARGIN;
+		if (!expanded) above.current = el.offsetHeight <= roomAbove && !(below && el.offsetHeight <= roomBelow);
+		const room = above.current ? roomAbove : roomBelow;
+		if (list && expanded) list.style.maxHeight = `${room - (el.offsetHeight - list.offsetHeight)}px`;
+		el.style.top = `${above.current ? tip.top - TIP_GAP - el.offsetHeight : tip.bottom + TIP_GAP}px`;
+	}, [tip, bar, below, tipRef, expanded]);
 	const cluster = bar.items.length > 1;
 	const end = bar.endedAt ?? now;
 	const maintRuns = useMemo(
@@ -447,6 +498,8 @@ function ProcessTip({
 		[cluster, bar.items],
 	);
 	const summary = useMemo(() => (cluster ? summarizeCluster(bar.items) : null), [cluster, bar.items]);
+	const limit = expanded ? Infinity : TIP_PROCESS_LIMIT;
+	const hidden = Math.max(0, (summary?.processes.length ?? 0) - limit) + Math.max(0, maintRuns.length - limit);
 	const single = cluster ? null : bar.items[0];
 	const singleMaint = single && isMaintenanceBar(single) ? single : null;
 	const singleCause = single && isCauseBar(single) ? single : null;
@@ -458,14 +511,20 @@ function ProcessTip({
 		<div
 			ref={tipRef}
 			data-testid="process-tooltip"
-			role="tooltip"
+			role={cluster ? 'group' : 'tooltip'}
+			aria-label={cluster ? clusterNoun(bar) : undefined}
+			onPointerLeave={onLeave}
+			onPointerDown={stop}
+			onPointerMove={stop}
+			// Keeps focus where it was, so closing the sidebar can return it there.
+			onMouseDown={e => e.preventDefault()}
 			style={{
 				position: 'fixed',
 				left: tip.left,
 				top: tip.bottom + TIP_GAP,
 				zIndex: 50,
 				width: TIP_W,
-				pointerEvents: 'none',
+				pointerEvents: cluster ? 'auto' : 'none',
 				background: 'var(--ink-1)',
 				// The frame picks up the bar's own colour, so a tooltip opened over a
 				// crowded track is traceable back to the pill it belongs to.
@@ -481,6 +540,8 @@ function ProcessTip({
 				gap: 5,
 			}}
 		>
+			{/* Bridges the gap to the bar, so the cursor can cross it without closing the tip. */}
+			{cluster && <span aria-hidden style={{ position: 'absolute', inset: -TIP_GAP - 1, zIndex: -1 }} />}
 			{/* Why this bar is orange, said in words. A cluster earns the header when
 			    any session folded into it did the waking. */}
 			{bar.woke && (
@@ -495,10 +556,18 @@ function ProcessTip({
 			{summary ? (
 				<>
 					<div style={{ color: 'var(--accent)', fontWeight: 600 }}>{clusterNoun(bar)}</div>
-					<div style={{ display: 'flex', flexDirection: 'column', gap: 2, color: 'var(--fg-2)' }}>
-						{summary.processes.slice(0, TIP_PROCESS_LIMIT).map(p => (
-							<div key={p.name} data-woke={p.woke ? '' : undefined} style={{ display: 'flex', gap: 8 }}>
+					<div ref={listRef} className="dtp-tiplist">
+						{summary.processes.slice(0, limit).map(p => (
+							<button
+								key={p.key}
+								type="button"
+								className="dtp-tiprow"
+								data-woke={p.woke ? '' : undefined}
+								disabled={!opensDetail(p.items)}
+								onClick={() => onOpenRow(p.items)}
+							>
 								<span
+									className="dtp-tiprow-name"
 									style={{
 										flex: 1,
 										overflow: 'hidden',
@@ -511,22 +580,32 @@ function ProcessTip({
 								</span>
 								{p.woke && <span style={{ color: 'var(--tier-wake)' }}>woke</span>}
 								<span style={{ color: 'var(--fg-3)' }}>×{p.count}</span>
-							</div>
+							</button>
 						))}
-						{summary.processes.length > TIP_PROCESS_LIMIT && (
-							<div style={{ color: 'var(--fg-3)' }}>+{summary.processes.length - TIP_PROCESS_LIMIT} more</div>
-						)}
 						{/* Maintenance runs share a handful of names, so each is listed by when it ran. */}
-						{maintRuns.slice(0, TIP_PROCESS_LIMIT).map(m => (
-							<div key={m.id} data-testid="maintenance-run" style={{ display: 'flex', gap: 8 }}>
-								<span style={{ flex: 1, color: m.wokeDisk ? 'var(--tier-wake)' : 'var(--ok)' }}>{barName(m)}</span>
+						{maintRuns.slice(0, limit).map(m => (
+							<button
+								key={m.id}
+								type="button"
+								className="dtp-tiprow"
+								data-testid="maintenance-run"
+								onClick={() => onOpenRow(m)}
+							>
+								<span
+									className="dtp-tiprow-name"
+									style={{ flex: 1, color: m.wokeDisk ? 'var(--tier-wake)' : 'var(--ok)' }}
+								>
+									{barName(m)}
+								</span>
 								<span style={{ color: 'var(--fg-3)' }}>
 									{fmtClock(m.startedAt, hour12)} · {fmtDur((m.endedAt ?? now) - m.startedAt)}
 								</span>
-							</div>
+							</button>
 						))}
-						{maintRuns.length > TIP_PROCESS_LIMIT && (
-							<div style={{ color: 'var(--fg-3)' }}>+{maintRuns.length - TIP_PROCESS_LIMIT} more</div>
+						{hidden > 0 && (
+							<button type="button" className="dtp-tiprow dtp-tiprow--more" onClick={() => setExpanded(true)}>
+								<span className="dtp-tiprow-name">+{hidden} more</span>
+							</button>
 						)}
 					</div>
 				</>

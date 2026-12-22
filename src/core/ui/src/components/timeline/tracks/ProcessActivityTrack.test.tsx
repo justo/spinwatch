@@ -394,6 +394,53 @@ describe('ProcessActivityTrack', () => {
 		expect(tip).toHaveTextContent('smbd');
 	});
 
+	describe('a merged bar’s tooltip', () => {
+		const names = ['smbd', 'rsync', 'restic', 'nfsd', 'rclone', 'postgres'];
+		const merged = () => names.map((process, i) => ev(i + 1, 10 + i * 2, 11 + i * 2, { process, identityId: i + 1 }));
+		const open = (data: TimelineBar[], onEmit = vi.fn()) => {
+			renderTrack(data, onEmit);
+			const bar = screen.getByTestId('process-bar');
+			fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+			return { bar, tip: screen.getByTestId('process-tooltip'), onEmit };
+		};
+
+		it('stays open while the cursor is in it, and closes once it leaves', () => {
+			const { bar, tip } = open(merged());
+			fireEvent.pointerLeave(bar, { pointerType: 'mouse', relatedTarget: tip });
+			expect(screen.getByTestId('process-tooltip')).toBe(tip);
+			fireEvent.pointerLeave(tip, { pointerType: 'mouse', relatedTarget: document.body });
+			expect(screen.queryByTestId('process-tooltip')).toBeNull();
+		});
+
+		it('opens a row’s own sessions and closes', () => {
+			const { tip, onEmit } = open([...merged(), ev(9, 22, 23, { process: 'smbd', identityId: 1 })]);
+			fireEvent.pointerDown(tip, { pointerType: 'mouse' });
+			fireEvent.click(screen.getByRole('button', { name: /smbd/ }));
+			expect(onEmit).toHaveBeenCalledTimes(1);
+			expect(onEmit.mock.calls[0][0].datum.map((s: TimelineProcessEvent) => s.id)).toEqual([1, 9]);
+			expect(screen.queryByTestId('process-tooltip')).toBeNull();
+		});
+
+		it('lists the rest from “+N more”', () => {
+			open(merged());
+			expect(screen.getAllByRole('button')).toHaveLength(5);
+			fireEvent.click(screen.getByRole('button', { name: '+2 more' }));
+			expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual([...names].sort().map(n => `${n}×1`));
+		});
+
+		it('leaves a row with nothing to open inert', () => {
+			open([ev(1, 10, 11, { process: 'smbd' }), ev(2, 12, 13, { process: 'rsync', identityId: 2 })]);
+			expect(screen.getByRole('button', { name: /smbd/ })).toBeDisabled();
+			expect(screen.getByRole('button', { name: /rsync/ })).toBeEnabled();
+		});
+
+		it('closes on Escape', () => {
+			open(merged());
+			fireEvent.keyDown(document, { key: 'Escape' });
+			expect(screen.queryByTestId('process-tooltip')).toBeNull();
+		});
+	});
+
 	it('emits an app-level event on click', () => {
 		const onEmit = vi.fn();
 		const { container } = renderTrack([ev(7, 0, 40)], onEmit);

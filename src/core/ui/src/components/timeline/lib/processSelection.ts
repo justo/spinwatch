@@ -137,9 +137,24 @@ const WAKE_VIA: Partial<Record<string, string>> = {
 export function sessionFromDatum(datum: unknown): SessionSpan | null {
 	if (identityFromDatum(datum) === null) return null;
 	const bars = (Array.isArray(datum) ? datum : [datum]) as TimelineBar[];
-	const sessions = bars.filter(isProcessBar);
-	if (sessions.length === 0) return null;
+	return spanOf(bars.filter(isProcessBar));
+}
 
+// One name can cover several identities, such as an app's container before and after an update.
+export function groupFromDatum(datum: unknown): { name: string; session: SessionSpan } | null {
+	if (!Array.isArray(datum) || identityFromDatum(datum) !== null) return null;
+	const sessions = (datum as TimelineBar[]).filter(isProcessBar);
+	const name = sessions[0]?.process;
+	if (!name || sessions.length !== datum.length || sessions.some(s => s.process !== name)) return null;
+	return sessions.some(s => s.identityId !== null) ? { name, session: spanOf(sessions) } : null;
+}
+
+/** Whether a click on this datum has a detail view to open. */
+export const opensDetail = (datum: unknown): boolean =>
+	!!(maintenanceFromDatum(datum) || causeFromDatum(datum) || groupFromDatum(datum)) ||
+	identityFromDatum(datum) !== null;
+
+function spanOf(sessions: TimelineProcessEvent[]): SessionSpan {
 	const datasets = new Set(sessions.map(s => s.dataset));
 	const wokeDisk = sessions.some(s => s.wokeDisk);
 	return {

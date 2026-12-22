@@ -180,7 +180,7 @@ describe('summarizeCluster', () => {
 			ev(3, 4, 5, { process: 'smbd' }),
 		]);
 		expect(s.count).toBe(3);
-		expect(s.processes).toEqual([
+		expect(s.processes).toMatchObject([
 			{ name: 'smbd', rawName: null, count: 2, woke: false },
 			{ name: 'restic', rawName: null, count: 1, woke: false },
 		]);
@@ -193,7 +193,12 @@ describe('summarizeCluster', () => {
 			ev(1, 0, 1, { process: 'middlewared', rawProcess: 'asyncio_loop' }),
 			ev(2, 2, 3, { process: 'middlewared', rawProcess: 'asyncio_loop' }),
 		]);
-		expect(s.processes).toEqual([{ name: 'middlewared', rawName: 'asyncio_loop', count: 2, woke: false }]);
+		expect(s.processes).toMatchObject([{ name: 'middlewared', rawName: 'asyncio_loop', count: 2, woke: false }]);
+	});
+
+	it('keeps a cause apart from a process of the same name', () => {
+		const s = summarizeCluster([ev(1, 0, 4), { ...txg(2, 5), source: 'journal', name: 'rsync' }]);
+		expect(s.processes.map(p => p.items.map(i => i.id))).toEqual([[2], [1]]);
 	});
 
 	it('drops the comm when identities sharing a display name disagree', () => {
@@ -203,7 +208,7 @@ describe('summarizeCluster', () => {
 			ev(1, 0, 1, { process: 'middlewared', rawProcess: 'asyncio_loop' }),
 			ev(2, 2, 3, { process: 'middlewared', rawProcess: null }),
 		]);
-		expect(s.processes).toEqual([{ name: 'middlewared', rawName: null, count: 2, woke: false }]);
+		expect(s.processes).toMatchObject([{ name: 'middlewared', rawName: null, count: 2, woke: false }]);
 	});
 });
 

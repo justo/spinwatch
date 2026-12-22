@@ -2,12 +2,12 @@ import { isCauseBar, isMaintenanceBar, isProcessBar, type TimelineBar } from '@s
 import type { WakeEvent } from '../../../api';
 import { CORRECTION_SLACK_MS } from '../../../hooks/useWakeCorrections';
 import type { DetailSelection } from '../../../store/identitySlice';
-import { causeFromDatum, sessionFromDatum } from './processSelection';
+import { causeFromDatum, groupFromDatum, sessionFromDatum } from './processSelection';
 
 /** The pool and time a drawer selection describes, or null when a correction cannot change it. */
 export function selectionSpan(sel: DetailSelection | null): { pool: string; from: number; to: number } | null {
 	if (!sel || sel.superseded) return null;
-	const span = sel.kind === 'identity' ? sel.session : sel;
+	const span = 'session' in sel ? sel.session : sel.kind === 'identity' ? null : sel;
 	if (!span) return null;
 	const growing = 'open' in span && span.open;
 	return { pool: span.pool, from: span.startedAt, to: growing ? Date.now() : (span.endedAt ?? Date.now()) };
@@ -25,6 +25,7 @@ export function correctionTouches(sel: DetailSelection | null, wake: WakeEvent):
 	// A wake it did not carry can still newly land on this process, or on a maintenance run.
 	if (sel.kind === 'cause' || wake.pool !== span.pool) return false;
 	if (sel.kind === 'identity' && wake.identity_id !== sel.id) return false;
+	if (sel.kind === 'group' && wake.waker_process !== sel.name) return false;
 	const at = wake.woken_at * 1000;
 	return at >= span.from - CORRECTION_SLACK_MS && at <= span.to + CORRECTION_SLACK_MS;
 }
@@ -57,11 +58,15 @@ export function correctedSelection(sel: DetailSelection, bars: TimelineBar[]): D
 		const { sessionId, clusterSessionIds, count: events = 1 } = sel.session ?? {};
 		count = events;
 		const mine = here.filter(isProcessBar).filter(b => {
-			if (b.identityId !== sel.id) return false;
+			if (sel.kind === 'group' ? b.process !== sel.name : b.identityId !== sel.id) return false;
 			if (sessionId) return !b.fromWake && b.id === sessionId;
 			if (count === 1 || b.fromWake) return carries(b);
 			return clusterSessionIds?.includes(b.id);
 		});
+		if (sel.kind === 'group') {
+			const group = mine.length === count ? groupFromDatum(mine) : null;
+			return group ? { kind: 'group', ...group } : { ...sel, superseded: true };
+		}
 		const session = mine.length === count ? sessionFromDatum(mine) : null;
 		if (session) return { kind: 'identity', id: sel.id, session };
 	}

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { api, type IdentityDetail } from '../api';
+import { api, type IdentityDetail, type KbGuidance } from '../api';
 import { useStore, selectSelectedDetail } from '../store';
-import type { CauseSelection, MaintenanceSelection } from '../store/identitySlice';
+import type { CauseSelection, GroupSelection, MaintenanceSelection } from '../store/identitySlice';
 import type { SessionSpan } from './timeline/lib/processSelection';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { maintenanceLabel, zfsCauseName } from '@spinwatch/shared';
@@ -14,11 +14,12 @@ import {
 	ContainerFields,
 	EMPTY,
 	Field,
+	GuidanceBlock,
 	inContainer,
 	Recognition,
 	Section,
 } from './identity/sections';
-import { causePath, processPath } from './identity/route';
+import { causePath, processGroupPath, processPath } from './identity/route';
 import { toTimelineBar } from '../store/timelineSlice';
 import { CORRECTION_SLACK_MS, useWakeCorrections } from '../hooks/useWakeCorrections';
 import { correctedSelection, correctionTouches, selectionSpan, wakeIds } from './timeline/lib/correctSelection';
@@ -56,7 +57,7 @@ function useSelectionCorrections(): number {
 				const selection = s.selectedDetail;
 				if (
 					s.activityByPool === prev.activityByPool ||
-					selection?.kind !== 'identity' ||
+					(selection?.kind !== 'identity' && selection?.kind !== 'group') ||
 					(!selection.session?.open && !selection.session?.wakePending)
 				)
 					return;
@@ -194,6 +195,7 @@ function SelectedEvent({
 			)}
 			{evidence.map(
 				({ detail, via }, index) =>
+					session.count === 1 &&
 					detail && (
 						<Field key={index} label={via}>
 							{wakeDetail(detail)}
@@ -337,6 +339,36 @@ function CauseBody({ sel, hour12 }: { sel: CauseSelection; hour12: boolean }) {
 	);
 }
 
+// Several identities under one name: the bar's figures, and what the name is known to be.
+function GroupBody({ sel, hour12 }: { sel: GroupSelection; hour12: boolean }) {
+	const [programs, setPrograms] = useState<KbGuidance[]>([]);
+	useEffect(() => {
+		let live = true;
+		setPrograms([]);
+		api.getProcessGroup(sel.name).then(
+			d => live && setPrograms(d.programs),
+			() => {
+				// Guidance is optional: a failed read leaves it hidden.
+			},
+		);
+		return () => {
+			live = false;
+		};
+	}, [sel.name]);
+	return (
+		<>
+			<SelectedEvent session={sel.session} hour12={hour12} power={undefined} />
+			{programs.length > 0 && (
+				<Section title="RECOGNITION">
+					{programs.map(p => (
+						<GuidanceBlock key={p.id} guidance={p} />
+					))}
+				</Section>
+			)}
+		</>
+	);
+}
+
 export function IdentityPanel() {
 	const selection = useStore(selectSelectedDetail);
 	const closeIdentity = useStore(s => s.closeIdentity);
@@ -356,6 +388,7 @@ export function IdentityPanel() {
 	const id = shown?.kind === 'identity' ? shown.id : null;
 	const maintenance = shown?.kind === 'maintenance' ? shown : null;
 	const cause = shown?.kind === 'cause' ? shown : null;
+	const group = shown?.kind === 'group' ? shown : null;
 	const session = (shown?.kind === 'identity' ? shown.session : null) ?? null;
 
 	const sessionId = powerSessionId(session);
@@ -413,7 +446,9 @@ export function IdentityPanel() {
 			? `ZFS ${maintenanceLabel(maintenance.operation)}`
 			: cause
 				? cause.name
-				: detail?.identity.process || detail?.identity.raw_process || 'Process';
+				: group
+					? group.name
+					: detail?.identity.process || detail?.identity.raw_process || 'Process';
 	// The captured comm is only worth a subtitle when the knowledge base renamed
 	// the identity — "smbd (smbd)" helps nobody.
 	// Null while the identity is loading, since the page is keyed on it.
@@ -423,9 +458,11 @@ export function IdentityPanel() {
 			? causePath('zfs', zfsCauseName(maintenance.operation))
 			: cause
 				? causePath(cause.source, cause.name)
-				: detail
-					? processPath(detail.identity.id)
-					: null;
+				: group
+					? processGroupPath(group.name)
+					: detail
+						? processPath(detail.identity.id)
+						: null;
 
 	const comm = superseded
 		? null
@@ -433,7 +470,7 @@ export function IdentityPanel() {
 			? maintenance.pool
 			: cause
 				? cause.pool
-				: detail && detail.identity.raw_process && detail.identity.raw_process !== detail.identity.process
+				: !group && detail && detail.identity.raw_process && detail.identity.raw_process !== detail.identity.process
 					? detail.identity.raw_process
 					: null;
 
@@ -491,6 +528,8 @@ export function IdentityPanel() {
 						<MaintenanceBody sel={maintenance} hour12={hour12} />
 					) : cause ? (
 						<CauseBody sel={cause} hour12={hour12} />
+					) : group ? (
+						<GroupBody sel={group} hour12={hour12} />
 					) : detail === null ? (
 						<p className="sw-detail-prose sw-detail-empty">{failed ? 'Could not load this process.' : 'Loading…'}</p>
 					) : (
