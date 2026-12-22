@@ -66,7 +66,10 @@ export function remedyFixture(p: Partial<RemedyView> = {}): RemedyView {
 			},
 		],
 		changes: ['Unloads the drivetemp driver at boot and hourly.'],
-		costs: ['No SATA disk temperatures in TrueNAS.', 'SMART health alerts only weekly.'],
+		costs: [
+			'No SATA disk temperatures or overheating alerts in TrueNAS.',
+			'TrueNAS checks for SMART problems only on Sunday, 02:00–03:59. Your scheduled self-tests still run, but a failure isn’t reported until then.',
+		],
 		links: [{ label: 'NAS-137887 (upstream bug)', url: 'https://ixsystems.atlassian.net/browse/NAS-137887' }],
 		version: { targets: ['25.10'], verified_in: 'TS-25.10.7', nas: '25.10.7', gate: 'targeted', note: null },
 		status: {
