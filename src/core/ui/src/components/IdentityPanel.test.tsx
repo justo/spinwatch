@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { IdentityPanel } from './IdentityPanel';
@@ -293,6 +293,44 @@ describe('IdentityPanel', () => {
 		},
 	);
 
+	test('several processes under one name show the bar’s figures, what they are, and a link to them all', async () => {
+		const get = vi.spyOn(api, 'getIdentity');
+		const { program, activity } = detail();
+		const group = vi
+			.spyOn(api, 'getProcessGroup')
+			.mockResolvedValue({ name: 'smbd', activity, programs: [program!], stale_causes: [], members: [] });
+		show();
+		act(() => useStore.getState().openGroup({ name: 'smbd', session: span({ count: 14 }) }));
+		expect(screen.getByText('14 EVENTS')).toBeVisible();
+		expect(await screen.findByTestId('guidance')).toHaveTextContent('Polls dataset statistics on a timer.');
+		expect(screen.getByTestId('detail-name-link')).toHaveAttribute('href', '/processes/name/smbd');
+		expect(group).toHaveBeenCalledWith('smbd');
+		expect(get).not.toHaveBeenCalled();
+	});
+
+	test('several processes under one name still show their figures, unlinked, when the name cannot be read', async () => {
+		vi.spyOn(api, 'getProcessGroup').mockRejectedValue(new Error('offline'));
+		show();
+		await act(async () => useStore.getState().openGroup({ name: 'smbd', session: span({ count: 14 }) }));
+		expect(screen.getByText('14 EVENTS')).toBeVisible();
+		expect(screen.queryByText('RECOGNITION')).toBeNull();
+		expect(screen.queryByTestId('detail-name-link')).toBeNull();
+	});
+
+	test('a merged bar gives the reason without a line per wake', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		const wakeEvidence = [41, 42].map(txg => ({
+			via: 'write',
+			detail: `Verified writer in TXG ${txg}`,
+			confidence: 'high',
+			likely: false,
+		}));
+		openBar(span({ count: 2, wokeDisk: true, wakeEvidence }));
+		expect(await screen.findByTestId('event-reason')).toHaveTextContent('ZFS flushed this process’s writes.');
+		expect(screen.queryByText(/Verified writer/)).toBeNull();
+	});
+
 	test('a verified writer bar names the flush that carried its write to the disk', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
@@ -433,7 +471,7 @@ describe('IdentityPanel', () => {
 		show();
 		openBar(span({ count: 3 }));
 
-		await waitFor(() => expect(screen.getByText(/THIS BAR · 3 EVENTS/)).toBeInTheDocument());
+		await waitFor(() => expect(screen.getByText(/^3 EVENTS/)).toBeInTheDocument());
 		expect(screen.getByText(/these figures cover all 3/)).toBeInTheDocument();
 	});
 

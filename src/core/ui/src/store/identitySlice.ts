@@ -33,6 +33,9 @@ export type MaintenanceSelection = {
 // What a process-less cause bar opens: the bar is the whole fact, as for maintenance.
 export type CauseSelection = CauseSpan;
 
+// Several identities listed under one name: there is no single process to describe.
+export type GroupSelection = { name: string; session: SessionSpan };
+
 // The panel shell — focus return, Escape, open/close, drawer chrome — is
 // identical for every body, so the discriminator lives here and only the body
 // switches. A third kind means one variant here and one component, not another
@@ -41,6 +44,7 @@ export type DetailSelection = (
 	| ({ kind: 'identity' } & IdentitySelection)
 	| ({ kind: 'maintenance' } & MaintenanceSelection)
 	| ({ kind: 'cause' } & CauseSelection)
+	| ({ kind: 'group' } & GroupSelection)
 ) & {
 	/** Set when a live correction rewrote the selection, so history replaces it instead of adding a step. */
 	correction?: number;
@@ -56,6 +60,7 @@ export type IdentitySlice = {
 	openIdentity: (id: number, opts?: { session?: SessionSpan }) => void;
 	openMaintenance: (sel: MaintenanceSelection) => void;
 	openCause: (sel: CauseSelection) => void;
+	openGroup: (sel: GroupSelection) => void;
 	closeIdentity: () => void;
 	/** Swap a selection for its corrected self. Ignored once the reader has opened something else. */
 	correctDetail: (from: DetailSelection, next: DetailSelection) => void;
@@ -68,6 +73,7 @@ export const createIdentitySlice: StateCreator<IdentitySlice, [], [], IdentitySl
 	openIdentity: (id, opts) => set({ selectedDetail: { kind: 'identity', id, session: opts?.session } }),
 	openMaintenance: sel => set({ selectedDetail: { kind: 'maintenance', ...sel } }),
 	openCause: sel => set({ selectedDetail: { kind: 'cause', ...sel } }),
+	openGroup: sel => set({ selectedDetail: { kind: 'group', ...sel } }),
 	closeIdentity: () => set({ selectedDetail: null }),
 	correctDetail: (from, next) =>
 		set(s => {

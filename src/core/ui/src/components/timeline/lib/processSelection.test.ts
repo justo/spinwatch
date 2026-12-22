@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import type { TimelineCauseEvent, TimelineProcessEvent } from '@spinwatch/shared';
-import { causeFromDatum, identityFromDatum, sessionFromDatum } from './processSelection';
+import { causeFromDatum, groupFromDatum, identityFromDatum, sessionFromDatum } from './processSelection';
 
 function txg(id: number, at: number, over: Partial<TimelineCauseEvent> = {}): TimelineCauseEvent {
 	return {
@@ -76,6 +76,22 @@ describe('identityFromDatum', () => {
 		expect(identityFromDatum([])).toBeNull();
 		expect(identityFromDatum(null)).toBeNull();
 		expect(identityFromDatum(undefined)).toBeNull();
+	});
+});
+
+describe('groupFromDatum', () => {
+	test('sums one name across its identities', () => {
+		expect(groupFromDatum([ev(1, 7), ev(2, 8), ev(3, null)])).toMatchObject({
+			name: ev(1, 7).process,
+			session: { count: 3 },
+		});
+	});
+
+	test('is null for one identity, several names, a cause, or no identity at all', () => {
+		expect(groupFromDatum([ev(1, 7), ev(2, 7)])).toBeNull();
+		expect(groupFromDatum([ev(1, 7), { ...ev(2, 8), process: 'other' }])).toBeNull();
+		expect(groupFromDatum([ev(1, 7), txg(2, 5)])).toBeNull();
+		expect(groupFromDatum([ev(1, null), ev(2, null)])).toBeNull();
 	});
 });
 

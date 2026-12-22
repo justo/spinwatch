@@ -8,7 +8,7 @@ import { useDetailHistory } from '../hooks/useDetailHistory';
 import { IdentityPanel } from './IdentityPanel';
 import { IoAttribution } from './drives/IoAttribution';
 import { useTimelineData } from './timeline/hooks/useTimelineData';
-import { causeFromDatum, sessionFromDatum } from './timeline/lib/processSelection';
+import { causeFromDatum, groupFromDatum, sessionFromDatum } from './timeline/lib/processSelection';
 import { toTimelineBar } from '../store/timelineSlice';
 
 const AT = 1_770_000_030;
@@ -126,6 +126,23 @@ describe('drawer', () => {
 		// One Back closes the panel; the superseded flush is not a step behind it.
 		await act(async () => back());
 		expect(useStore.getState().selectedDetail).toBeNull();
+	});
+
+	test('a correction re-reads several processes opened under one name', async () => {
+		const pair = (woke: number) => [
+			session({ woke_disk: woke }),
+			session({ id: 501, identity_id: 8, woke_disk: 0, wake_event_ids: [] }),
+		];
+		vi.spyOn(api, 'getActivity').mockResolvedValue(pair(0));
+		show();
+		await act(async () => useStore.getState().openGroup(groupFromDatum(pair(1).map(toTimelineBar))!));
+		expect(screen.getByTestId('event-woke')).toHaveTextContent('Yes');
+
+		send(wake());
+		await settle();
+
+		expect(title()).toBe('app1');
+		expect(screen.getByTestId('event-woke')).toHaveTextContent('No');
 	});
 
 	test('a second correction of the same wake updates the selection again', async () => {

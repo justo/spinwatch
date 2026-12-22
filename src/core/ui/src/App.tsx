@@ -33,6 +33,7 @@ import { IdentityPanel } from './components/IdentityPanel';
 import { TimelineInteractionProvider, type TimelineEvent } from './components/timeline/hooks/useTimelineInteractions';
 import {
 	causeFromDatum,
+	groupFromDatum,
 	identityFromDatum,
 	maintenanceFromDatum,
 	sessionFromDatum,
@@ -160,6 +161,11 @@ function AuthenticatedApp({ platform, platformError }: { platform: PlatformStatu
 		const cause = causeFromDatum(ev.datum);
 		if (cause) {
 			useStore.getState().openCause(cause);
+			return;
+		}
+		const group = groupFromDatum(ev.datum);
+		if (group) {
+			useStore.getState().openGroup(group);
 			return;
 		}
 		const identityId = identityFromDatum(ev.datum);
