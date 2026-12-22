@@ -1,0 +1,20 @@
+name: Bug report
+description: Something in SpinWatch is broken or wrong
+labels: ["type:bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+  - type: input
+    id: versions
+    attributes:
+      label: SpinWatch and TrueNAS versions
+      description: Optional.
+  - type: textarea
+    id: report
+    attributes:
+      label: Diagnostic report, logs or screenshots
+      description: >-
+        Optional, but the report from Settings → Diagnostics helps a lot. Drag files here.
+        Check them for private information first.
