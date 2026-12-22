@@ -7,7 +7,7 @@ import { ActivitySparklineTrack } from './ActivitySparklineTrack';
 const win = { start: 0, end: 100 };
 const scale = makeScale(win, 90);
 
-const ev = (id: number, startedAt: number, endedAt: number | null): TimelineProcessEvent => ({
+const ev = (id: number, startedAt: number, endedAt: number): TimelineProcessEvent => ({
 	id,
 	pool: 'tank',
 	process: 'rsync',
@@ -24,7 +24,7 @@ const ev = (id: number, startedAt: number, endedAt: number | null): TimelineProc
 	activeSeconds: 0,
 	readCount: 0,
 	writeCount: 0,
-	open: endedAt === null,
+	open: false,
 });
 
 describe('ActivitySparklineTrack', () => {

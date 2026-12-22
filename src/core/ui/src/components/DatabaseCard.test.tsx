@@ -127,6 +127,20 @@ describe('DatabaseCard — confirming runs the operation', () => {
 		expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:snapshot');
 	});
 
+	test('Enter in the password field exports once a password is typed', async () => {
+		const exportDb = vi.spyOn(api, 'exportDatabase').mockRejectedValue(new Error('wrong password'));
+		await renderCard();
+		await userEvent.click(screen.getByRole('button', { name: 'Export' }));
+		const password = screen.getByLabelText('Admin password');
+
+		await userEvent.type(password, '{Enter}');
+		expect(exportDb).not.toHaveBeenCalled();
+
+		await userEvent.type(password, 'hunter22{Enter}');
+		await waitFor(() => expect(screen.getByText('wrong password')).toBeTruthy());
+		expect(exportDb.mock.calls).toEqual([['hunter22']]);
+	});
+
 	test('import stays disabled until a file is chosen', async () => {
 		const importDb = vi.spyOn(api, 'importDatabase');
 		await renderCard();

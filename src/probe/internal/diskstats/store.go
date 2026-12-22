@@ -78,7 +78,7 @@ func (s *Store) Query(from, to time.Time) []Window {
 	return out
 }
 
-// Latest is the most recent sample per device, for /metrics and diagnostics.
+// Latest is the most recent sample per device, for diagnostics.
 func (s *Store) Latest() []Sample {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

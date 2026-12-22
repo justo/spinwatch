@@ -15,17 +15,17 @@ describe('createAttributionHealth', () => {
 		const health = createAttributionHealth(db);
 		health.record('journal', false);
 		health.record('journal', false);
-		health.record('file', false);
-		expect(stored(db)).toEqual({ file: 1, zfs: 0, txg: 0, journal: 2 });
+		health.record('capture', false);
+		expect(stored(db)).toEqual({ capture: 1, zfs: 0, txg: 0, journal: 2 });
 	});
 
 	test('a success resets only its own source', () => {
 		const db = openMemoryDb();
 		const health = createAttributionHealth(db);
 		health.record('journal', false);
-		health.record('file', false);
+		health.record('capture', false);
 		health.record('journal', true);
-		expect(stored(db)).toEqual({ file: 1, zfs: 0, txg: 0, journal: 0 });
+		expect(stored(db)).toEqual({ capture: 1, zfs: 0, txg: 0, journal: 0 });
 	});
 
 	test('repeated success writes nothing', () => {
@@ -33,6 +33,21 @@ describe('createAttributionHealth', () => {
 		const health = createAttributionHealth(db);
 		health.record('zfs', true);
 		expect(stored(db)).toBeNull();
+	});
+
+	test('a failed write is retried by the next outcome', () => {
+		const db = openMemoryDb();
+		const health = createAttributionHealth(db);
+		for (let i = 0; i < 3; i++) health.record('capture', false);
+		const block = (op: string) =>
+			db.run(`CREATE TRIGGER fail_${op} BEFORE ${op} ON config BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+		block('UPDATE');
+		block('INSERT');
+		expect(() => health.record('capture', true)).toThrow();
+		db.run('DROP TRIGGER fail_UPDATE');
+		db.run('DROP TRIGGER fail_INSERT');
+		health.record('capture', true);
+		expect(stored(db)!.capture).toBe(0);
 	});
 
 	test('resumes persisted counts across recreation (restart)', () => {
@@ -46,13 +61,13 @@ describe('createAttributionHealth', () => {
 
 describe('readAttributionFailures', () => {
 	test('zeroes on missing or malformed input', () => {
-		expect(readAttributionFailures(undefined)).toEqual({ file: 0, zfs: 0, txg: 0, journal: 0 });
-		expect(readAttributionFailures('nope')).toEqual({ file: 0, zfs: 0, txg: 0, journal: 0 });
+		expect(readAttributionFailures(undefined)).toEqual({ capture: 0, zfs: 0, txg: 0, journal: 0 });
+		expect(readAttributionFailures('nope')).toEqual({ capture: 0, zfs: 0, txg: 0, journal: 0 });
 	});
 
 	test('tolerates partial and junk fields', () => {
 		expect(readAttributionFailures('{"journal":3,"file":-2,"zfs":"x"}')).toEqual({
-			file: 0,
+			capture: 0,
 			zfs: 0,
 			txg: 0,
 			journal: 3,

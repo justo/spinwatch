@@ -9,13 +9,12 @@ import (
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/attachments"
+	"github.com/justo/spinwatch/src/probe/internal/attribution"
 	"github.com/justo/spinwatch/src/probe/internal/containers"
 	"github.com/justo/spinwatch/src/probe/internal/discovery"
 	"github.com/justo/spinwatch/src/probe/internal/diskstats"
 	"github.com/justo/spinwatch/src/probe/internal/drives"
-	"github.com/justo/spinwatch/src/probe/internal/events"
-	"github.com/justo/spinwatch/src/probe/internal/events/attribution"
-	"github.com/justo/spinwatch/src/probe/internal/events/capture"
+	"github.com/justo/spinwatch/src/probe/internal/iocapture"
 	"github.com/justo/spinwatch/src/probe/internal/jobs"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
 	"github.com/justo/spinwatch/src/probe/internal/kmod"
@@ -34,7 +33,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "--healthcheck" {
 		os.Exit(healthcheckMain())
 	}
+	os.Exit(runProbe())
+}
 
+func runProbe() int {
 	log, logCloser, logLevel := newLogger(envOr("LOG_DIR", ""))
 	defer logCloser.Close()
 	slog.SetDefault(log)
@@ -44,7 +46,10 @@ func main() {
 		log.Warn("DEVICES is no longer supported and is ignored; every rotational pool member is monitored (#387)")
 	}
 
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	shutdown, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stopSignals()
+	// In-flight requests can still need middleware while the HTTP servers drain.
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	sensors := newSensorSupervisor(log)
 
@@ -52,9 +57,7 @@ func main() {
 	// missing the probe boots into diagnostic mode instead: no discovery, no
 	// sensors, functional endpoints 503. Half-running produces empty results
 	// indistinguishable from a genuinely idle NAS, which is what this prevents.
-	report := preflight.Run(preflight.HostDeps(capture.Supported))
-
-	buf := events.NewBuffer(bufferCapacity())
+	report := preflight.Run(preflight.HostDeps())
 
 	// Runs regardless of preflight (#230), whose scope is host binaries: a
 	// missing key is fixed through the API, so the transport has to be up in
@@ -64,20 +67,32 @@ func main() {
 	containerResolver := containers.NewResolver(appContainers(middleware), log)
 	sensors.start(ctx, middleware, containerResolver)
 
-	var runner *capture.Runner
-	discovered := discovery.New(discovery.Options{
-		Disks:    middleware.Disks,
-		OnChange: func() { runner.Resync() },
-		Log:      log,
-	})
-	// Assigned before the source starts refreshing, so OnChange never races it.
-	// Empty until then: the first refresh fires OnChange, and Run marks from it.
-	runner = capture.NewRunner(buf, nil,
-		func() map[string]string { return drives.DiscoverDatasets(discovered.Pools()) },
-		attribution.NewAttributor(containerResolver), log)
-	runner.SetOwnMounts(capture.OwnZFSMounts)
-	runner.SetMonitorable(func() map[string]bool {
-		return drives.MonitorablePools(discovered.Pools(), drives.IsRotational)
+	discovered := discovery.New(discovery.Options{Disks: middleware.Disks, Log: log})
+	datasets := drives.NewDatasetTable(discovered.Pools, log)
+	ioCapture := iocapture.New(iocapture.Config{
+		PreflightFailed: !report.OK,
+		Topology: func() (map[string]iocapture.Rotation, bool) {
+			pools, current := discovered.CurrentPools()
+			if !current {
+				return nil, false
+			}
+			rotation := make(map[string]iocapture.Rotation)
+			for device, pool := range pools {
+				spins, known := drives.Rotational(device)
+				prior, seen := rotation[pool]
+				switch {
+				case known && spins:
+					rotation[pool] = iocapture.Rotational
+				case !known && prior != iocapture.Rotational:
+					rotation[pool] = iocapture.UnknownRotation
+				case !seen:
+					rotation[pool] = iocapture.SolidState
+				}
+			}
+			return rotation, true
+		},
+		Attributor: attribution.NewAttributor(containerResolver),
+		Log:        log,
 	})
 	if report.OK {
 		sensors.start(ctx, discovered)
@@ -87,6 +102,7 @@ func main() {
 	zfsStore := zfs.NewActivityStore(0)
 	zpoolStatus := zfs.NewStatusReader()
 	txgStore := txg.NewStore(0)
+	txgLedger := txg.NewLedger(0)
 	diskStatsStore := diskstats.NewStore(diskstats.DefaultCapacity)
 	poolNames := discovered.Names
 	snapshotStore := zfs.NewSnapshotStore(0)
@@ -99,23 +115,31 @@ func main() {
 	if report.OK {
 		kicker := zfs.NewStatusKicker(zpoolStatus, poolNames, log)
 		zevents.OnStateChange(kicker.Kick)
+		ioDone := make(chan struct{})
+		go func() {
+			defer close(ioDone)
+			ioCapture.Run(ctx)
+		}()
+		defer func() {
+			cancel()
+			<-ioDone
+		}()
 		sensors.start(ctx,
-			runner,
 			zfs.NewSensor(zfsStore, zpoolStatus, poolNames, log),
 			zevents,
 			kicker,
-			txg.NewSensor(txgStore, poolNames, log),
+			txg.NewSensor(txgStore, txgLedger, poolNames, log),
 		)
 	}
 
-	// Outside that gate deliberately: diskstats is a procfs read, not a host
-	// command, so it still answers in diagnostic mode when nothing else can.
+	// Diskstats can sample procfs without host commands. Its query route still
+	// returns 503 during diagnostic mode or while discovery is pending.
 	sensors.start(ctx, diskstats.NewSensor(diskStatsStore, func() []string { return nil }, log))
 
-	// Placement facts read the runner's live mount table, so they follow pool
+	// Placement facts read the host's live dataset table, so they follow pool
 	// imports and exports without a restart. The system dataset (#225) and the
 	// apps dataset (#345) are TrueNAS configuration, so they are asked first.
-	placements := placement.NewCollector(runner.MountTable, log)
+	placements := placement.NewCollector(datasets.Table, log)
 	placements.SetSystemDataset(func(ctx context.Context) (placement.SystemDatasetConfig, error) {
 		cfg, err := middleware.SystemDataset(ctx)
 		if err != nil {
@@ -137,9 +161,9 @@ func main() {
 	})
 	placements.SetPoolNames(poolNames)
 
-	// Keyed off the same live mount table as placement, so a dataset mounted
+	// Keyed off the same live dataset table as placement, so a dataset mounted
 	// after startup is swept on the next collection (#235).
-	attached := attachments.NewCollector(runner.MountTable, func(ctx context.Context, dataset string) ([]attachments.Attachment, error) {
+	attached := attachments.NewCollector(datasets.Table, func(ctx context.Context, dataset string) ([]attachments.Attachment, error) {
 		found, err := middleware.DatasetAttachments(ctx, dataset)
 		if err != nil {
 			return nil, err
@@ -151,9 +175,9 @@ func main() {
 		return out, nil
 	}, log)
 
-	registry := schedules.NewCollector(runner.MountTable, middleware.ScheduledTasks, log)
+	registry := schedules.NewCollector(datasets.Table, middleware.ScheduledTasks, log)
 
-	atime := zfs.NewAtimeCollector(runner.MountTable, poolNames, log)
+	atime := zfs.NewAtimeCollector(datasets.Table, poolNames, log)
 
 	jobStore := jobs.NewStore()
 	if err := middleware.WatchJobs(ctx, jobs.MethodNames(), jobStore.Apply, jobStore.Seeded); err != nil {
@@ -165,12 +189,10 @@ func main() {
 	selfPID := os.Getpid()
 
 	srv := server.New(server.Config{
-		Buffer:      buf,
-		WatchPaths:  runner.WatchPaths,
-		MountTable:  runner.MountTable,
-		PoolAccess:  runner.Access,
+		IOCapture:   ioCapture,
 		ZFSActivity: zfsStore.Query,
 		TxgActivity: txgStore.Query,
+		TxgOutcomes: txgLedger.Lookup,
 		DiskStats:   diskStatsStore.Query,
 		Journal: func(from, to time.Time) ([]journal.Entry, error) {
 			return journal.Query(selfPID, from, to)
@@ -184,10 +206,10 @@ func main() {
 		AdvPowerMgmt:  discovered.AdvPowerMgmt,
 		Identity:      discovered.Identity,
 		Transport:     drives.Classify,
-		ExcludedPools: runner.ExcludePools,
+		ExcludedPools: ioCapture.ExcludePools,
 		PoolNames:     poolNames,
-		PoolStatus: func(pool string) (zfs.PoolStatus, error) {
-			status, err := zpoolStatus.PoolStatus(pool)
+		PoolStatus: func(ctx context.Context, pool string) (zfs.PoolStatus, error) {
+			status, err := zpoolStatus.PoolStatusContext(ctx, pool)
 			if err != nil {
 				return status, err
 			}
@@ -201,6 +223,7 @@ func main() {
 			}
 			return status, nil
 		},
+		Zvols: func(pool string) (bool, error) { return zfs.HasZvols(zfs.ZvolRoot, pool) },
 		CachedIdleSpares: func(pool string) ([]string, time.Time, bool) {
 			status, at, ok := zpoolStatus.Cached(pool)
 			for i := range status.IdleSpares {
@@ -242,12 +265,13 @@ func main() {
 		go superviseDiscovery(ctx, discovered, func() platform.State { return middleware.Status().State }, srv, report, discoveryGrace, log)
 	}
 
-	if err := srv.ListenAndServe(ctx, envOr("SOCKET_PATH", defaultSocketPath)); err != nil {
+	if err := srv.ListenAndServe(shutdown, envOr("SOCKET_PATH", defaultSocketPath)); err != nil {
 		log.Error("server error", "err", err)
-		os.Exit(1)
+		return 1
 	}
 
 	log.Info("probe stopped")
+	return 0
 }
 
 func logPreflight(report preflight.Report, log *slog.Logger) {

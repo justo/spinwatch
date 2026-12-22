@@ -1,26 +1,43 @@
 import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk, insertWake, flushIoSessions, type IoSession, type WakeAttribution } from '../db';
 import { recordMaintenance } from '../poller/maintenance';
+import { timelineRoutes } from '../routes/api/timeline';
 import { queryActivity } from './activity';
-import { buildAttributions } from '../poller/attribution';
-import { buildPoolGroups } from '../poller/sampler';
-import { SessionTable } from '../poller/sessions';
-import type { ProbeEvent } from '../poller/probe-client';
 
 type DB = ReturnType<typeof openMemoryDb>;
+const IDENTITY = {
+	rawProcess: 'jellyfin',
+	commandLine: '',
+	parentProcess: '',
+	containerId: '',
+	containerName: '',
+	runtime: '',
+	userId: null,
+	cgroupPath: '/system.slice/jellyfin.service',
+	process: 'jellyfin',
+	containerImage: '',
+	composeProject: '',
+	composeService: '',
+	knownCause: null,
+	kbFingerprint: '',
+};
 
 function wake(db: DB, at: number, attr: Partial<WakeAttribution>) {
 	registerDisk(db, { device: '/dev/sda', serial: 'W1', pool: 'tank' });
-	insertWake(db, {
+	return insertWake(db, {
 		device: '/dev/sda',
 		pool: 'tank',
 		woken_at: at,
 		attributions: [
 			{
 				process_name: 'jellyfin',
+				identity:
+					!attr.source || attr.source === 'txg_writer' || attr.source === 'txg_candidate'
+						? { ...IDENTITY, rawProcess: attr.process_name ?? 'jellyfin' }
+						: undefined,
 				pool: 'tank',
 				dataset: 'tank/shared',
-				source: 'file',
+				source: 'txg_writer',
 				read_count: 1,
 				write_count: 1,
 				first_event_at: at - 5,
@@ -37,6 +54,7 @@ function session(p: Partial<IoSession> & { started_at: number; ended_at: number 
 	return {
 		id: null,
 		process_name: 'jellyfin',
+		identity: { ...IDENTITY, rawProcess: p.process_name ?? 'jellyfin' },
 		container_id: '',
 		container_name: '',
 		pool: 'tank',
@@ -46,6 +64,7 @@ function session(p: Partial<IoSession> & { started_at: number; ended_at: number 
 		sample_count: 1,
 		active_seconds: 1,
 		open: false,
+		capture_kind: 'ebpf_activity',
 		...p,
 	};
 }
@@ -53,44 +72,6 @@ function session(p: Partial<IoSession> & { started_at: number; ended_at: number 
 const window = { pool: 'tank', from: 1000, to: 2000 };
 
 describe('queryActivity', () => {
-	for (const [olderDataset, wakingDataset] of [
-		['tank', 'tank/shared'],
-		['tank/shared', 'tank'],
-	]) {
-		test(`attributes a mixed-dataset wake to ${wakingDataset}, not the earlier ${olderDataset} access`, () => {
-			const db = openMemoryDb();
-			const mountTable = { '/mnt/tank': 'tank', '/mnt/tank/shared': 'tank/shared' };
-			const event = (dataset: string, at: number): ProbeEvent => ({
-				process: 'cat',
-				pid: 100,
-				path: `/mnt/${dataset}/file`,
-				op: 'read',
-				at: new Date(at * 1000).toISOString(),
-			});
-			const older = event(olderDataset!, 1100);
-			const recent = event(wakingDataset!, 1189);
-			const table = new SessionTable(120, 10);
-			flushIoSessions(db, table.ingest(buildPoolGroups([older], mountTable), 1100));
-			flushIoSessions(db, table.ingest(buildPoolGroups([recent], mountTable), 1189));
-			const attrs = buildAttributions([older, recent], new Date(1190 * 1000), 90, 'tank', { mountTable });
-			expect(attrs).toHaveLength(2);
-			expect(attrs.find(a => a.is_primary)).toMatchObject({
-				dataset: wakingDataset,
-				first_event_at: 1189,
-				last_event_at: 1189,
-				read_count: 1,
-			});
-			registerDisk(db, { device: '/dev/sda', serial: 'W1', pool: 'tank' });
-			insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: 1190, attributions: attrs });
-			const items = queryActivity(db, window);
-			expect(items).toHaveLength(2);
-			expect(items).toMatchObject([
-				{ type: 'session', dataset: olderDataset, woke_disk: 0, read_count: 1 },
-				{ type: 'session', dataset: wakingDataset, woke_disk: 1, read_count: 1 },
-			]);
-		});
-	}
-
 	test('draws a txg flush that woke the pool', () => {
 		const db = openMemoryDb();
 		wake(db, 1200, { source: 'txg', process_name: 'ZFS txg sync', detail: 'txg 9 · 4 KiB flushed' });
@@ -110,19 +91,212 @@ describe('queryActivity', () => {
 	});
 
 	// #169: continuous attribution off, so no session exists to carry the wake.
-	test('draws a file wake no session carries', () => {
+	test('draws a writer wake no session carries', () => {
 		const db = openMemoryDb();
 		wake(db, 1200, {});
-		expect(queryActivity(db, window)).toMatchObject([{ type: 'wake', source: 'file', process_name: 'jellyfin' }]);
+		expect(queryActivity(db, window)).toMatchObject([{ type: 'wake', source: 'txg_writer', process_name: 'jellyfin' }]);
 	});
 
-	test('a file wake a session already carries is drawn once, as the session', () => {
+	test('a writer wake a session already carries is drawn once, as the session', () => {
 		const db = openMemoryDb();
 		wake(db, 1200, {});
 		flushIoSessions(db, [session({ started_at: 1100, ended_at: 1400 })]);
 		const items = queryActivity(db, window);
 		expect(items).toHaveLength(1);
-		expect(items[0]).toMatchObject({ type: 'session', woke_disk: 1 });
+		expect(items[0]).toMatchObject({
+			type: 'session',
+			woke_disk: 1,
+			wake_evidence: [{ source: 'txg_writer', confidence: 'high', detail: null }],
+		});
+	});
+
+	const readMiss = {
+		source: 'disk_read',
+		identity: IDENTITY,
+		dataset: null,
+		first_event_at: 1195,
+		last_event_at: 1195,
+		write_count: 0,
+		detail: 'Read missed the cache',
+	} as const;
+
+	test('one three-second run carries its read wake, both call counts and separate misses', () => {
+		const db = openMemoryDb();
+		const { wakeEventId } = wake(db, 1200, readMiss);
+		db.run('UPDATE wake_attributions SET id = 1234');
+		expect(queryActivity(db, window)).toMatchObject([
+			{ type: 'wake', id: 1234, wake_event_ids: [wakeEventId], source: 'disk_read', read_count: 1 },
+		]);
+		flushIoSessions(db, [session({ started_at: 1195, ended_at: 1198, read_count: 7, write_count: 3 })]);
+		expect(queryActivity(db, window)).toMatchObject([
+			{
+				type: 'session',
+				woke_disk: 1,
+				wake_event_ids: [wakeEventId],
+				read_count: 7,
+				write_count: 3,
+				wake_evidence: [{ source: 'disk_read', detail: readMiss.detail, miss_count: 1 }],
+			},
+		]);
+	});
+
+	test('a pool miss just before the first logical read draws once without adding a call', () => {
+		const db = openMemoryDb();
+		const { wakeEventId } = wake(db, 1200, readMiss);
+		flushIoSessions(db, [session({ started_at: 1196, ended_at: 1240, read_count: 8, write_count: 2 })]);
+		expect(queryActivity(db, window)).toMatchObject([
+			{
+				type: 'session',
+				started_at: 1196,
+				woke_disk: 1,
+				wake_event_ids: [wakeEventId],
+				read_count: 8,
+				write_count: 2,
+				wake_evidence: [{ source: 'disk_read', miss_count: 1 }],
+			},
+		]);
+		expect(queryActivity(db, { ...window, to: 1195 })).toMatchObject([{ type: 'wake', wake_event_ids: [wakeEventId] }]);
+	});
+
+	test('an overlapping read wins over a next-second read', () => {
+		const db = openMemoryDb();
+		wake(db, 1200, readMiss);
+		flushIoSessions(db, [session({ started_at: 1194, ended_at: 1195 }), session({ started_at: 1196, ended_at: 1200 })]);
+		expect(queryActivity(db, window)).toMatchObject([
+			{ type: 'session', woke_disk: 1 },
+			{ type: 'session', woke_disk: 0 },
+		]);
+	});
+
+	test('an overlapping write can require a block read without any logical read calls', () => {
+		const db = openMemoryDb();
+		wake(db, 1200, readMiss);
+		flushIoSessions(db, [
+			session({ started_at: 1195, ended_at: 1195, read_count: 0, write_count: 2 }),
+			session({ started_at: 1196, ended_at: 1197 }),
+		]);
+		expect(queryActivity(db, window)).toMatchObject([
+			{ type: 'session', woke_disk: 1, read_count: 0, write_count: 2, wake_evidence: [{ miss_count: 1 }] },
+			{ type: 'session', woke_disk: 0 },
+		]);
+	});
+
+	test('ambiguous, write-only, distant and unrelated runs cannot take a preceding pool miss', () => {
+		for (const runs of [
+			[
+				session({ started_at: 1196, ended_at: 1200 }),
+				session({ started_at: 1196, ended_at: 1201, dataset: 'tank/other' }),
+			],
+			[session({ started_at: 1196, ended_at: 1197, read_count: 0, write_count: 2 })],
+			[session({ started_at: 1197, ended_at: 1200 }), session({ started_at: 1191, ended_at: 1194 })],
+			[
+				session({ started_at: 1196, ended_at: 1200, pool: 'pool2' }),
+				session({ started_at: 1196, ended_at: 1200, identity: { ...IDENTITY, cgroupPath: '/other' } }),
+			],
+		]) {
+			const db = openMemoryDb();
+			wake(db, 1200, readMiss);
+			flushIoSessions(db, runs);
+			const items = queryActivity(db, { from: 1000, to: 2000 });
+			expect(items.filter(item => item.type === 'wake')).toHaveLength(1);
+			expect(items.some(item => item.type === 'session' && item.woke_disk)).toBe(false);
+			db.close();
+		}
+	});
+
+	test('counts repeated read misses even with identical detail and a write wake on the same session', () => {
+		const db = openMemoryDb();
+		wake(db, 1200, readMiss);
+		wake(db, 1300, { ...readMiss, first_event_at: 1295, last_event_at: 1295, read_count: 2, dataset: 'tank/shared' });
+		wake(db, 1400, { source: 'txg_writer' });
+		flushIoSessions(db, [session({ started_at: 1190, ended_at: 1400, read_count: 8, write_count: 4 })]);
+		expect(queryActivity(db, window)).toMatchObject([
+			{
+				type: 'session',
+				woke_disk: 1,
+				wake_event_ids: [1, 2, 3],
+				read_count: 8,
+				write_count: 4,
+				wake_evidence: [
+					{ source: 'disk_read', miss_count: 3 },
+					{ source: 'txg_writer', miss_count: 0 },
+				],
+			},
+		]);
+	});
+
+	test('a shared name, other pool, disjoint run or conflicting dataset cannot take the read wake', () => {
+		const db = openMemoryDb();
+		wake(db, 1200, { ...readMiss, dataset: 'tank/shared' });
+		const span = { started_at: 1195, ended_at: 1198 };
+		flushIoSessions(db, [
+			session({ ...span, identity: { ...IDENTITY, cgroupPath: '/system.slice/other.service' } }),
+			session({ ...span, pool: 'pool2' }),
+			session({ ...span, started_at: 1196 }),
+			session({ ...span, dataset: 'tank/other' }),
+			session({ ...span, capture_kind: 'ebpf_io' }),
+		]);
+		const items = queryActivity(db, { from: window.from, to: window.to });
+		expect(items.filter(i => i.type === 'wake')).toMatchObject([{ source: 'disk_read' }]);
+		expect(items.filter(i => i.type === 'session' && i.woke_disk)).toHaveLength(0);
+	});
+
+	test('a read with no dataset stays standalone when two runs overlap it', () => {
+		const db = openMemoryDb();
+		wake(db, 1200, readMiss);
+		flushIoSessions(db, [session({ started_at: 1190, ended_at: 1195 }), session({ started_at: 1195, ended_at: 1198 })]);
+		const items = queryActivity(db, window);
+		expect(items.filter(i => i.type === 'wake')).toHaveLength(1);
+		expect(items.filter(i => i.type === 'session' && i.woke_disk)).toHaveLength(0);
+	});
+
+	for (const source of ['txg_candidate', 'txg_writer'] as const) {
+		test(`${source} stays with the writing service across a session flush and reload`, () => {
+			const db = openMemoryDb();
+			const evidence =
+				source === 'txg_candidate'
+					? { source, confidence: 'low' as const, detail: 'Wrote to tank/shared before TXG 41 flushed' }
+					: { source, confidence: 'high' as const, detail: 'Verified writer in TXG 41' };
+			wake(db, 1200, evidence);
+			expect(queryActivity(db, window)).toMatchObject([{ type: 'wake', ...evidence }]);
+			const span = { started_at: 1100, ended_at: 1400 };
+			flushIoSessions(db, [
+				session({ ...span, identity: { ...IDENTITY, cgroupPath: '/system.slice/reader.service' } }),
+				session({ ...span, started_at: 1101, read_count: 42, write_count: 17 }),
+			]);
+			for (let i = 0; i < 2; i++)
+				expect(queryActivity(db, window)).toMatchObject([
+					{ type: 'session', woke_disk: 0 },
+					{ type: 'session', woke_disk: 1, read_count: 42, write_count: 17, wake_evidence: [evidence] },
+				]);
+		});
+	}
+
+	test('a single candidate spanning two disjoint runs stays on one standalone bar', () => {
+		const db = openMemoryDb();
+		wake(db, 1200, { source: 'txg_candidate', confidence: 'low' });
+		flushIoSessions(db, [session({ started_at: 1100, ended_at: 1195 }), session({ started_at: 1199, ended_at: 1201 })]);
+		const items = queryActivity(db, window);
+		expect(items.filter(i => i.type === 'wake')).toHaveLength(1);
+		expect(items.filter(i => i.type === 'session' && i.woke_disk)).toHaveLength(0);
+	});
+
+	test('retains evidence for multiple wakes absorbed by one session', () => {
+		const db = openMemoryDb();
+		wake(db, 1200, { source: 'txg_writer', confidence: 'high', detail: 'Verified writer in TXG 9' });
+		wake(db, 1500, { source: 'txg_candidate', confidence: 'medium', detail: 'Candidate before TXG 10' });
+		wake(db, 1550, { source: 'txg_writer', confidence: 'high', detail: 'Verified writer in TXG 9' });
+		flushIoSessions(db, [session({ started_at: 1100, ended_at: 1600 })]);
+		const items = queryActivity(db, window);
+		expect(items).toHaveLength(1);
+		expect(items[0]).toMatchObject({
+			type: 'session',
+			woke_disk: 1,
+			wake_evidence: [
+				{ source: 'txg_writer', confidence: 'high', detail: 'Verified writer in TXG 9' },
+				{ source: 'txg_candidate', confidence: 'medium', detail: 'Candidate before TXG 10' },
+			],
+		});
 	});
 
 	test('a ZFS wake its span already carries is drawn once, as the span', () => {
@@ -190,6 +364,75 @@ describe('queryActivity', () => {
 		expect(queryActivity(db, window).map(i => i.type)).toEqual(['session', 'wake']);
 	});
 
+	test('draws causes and sessions touching either edge of the window, for one pool or all', () => {
+		const db = openMemoryDb();
+		for (const pool of ['tank', 'pool2']) registerDisk(db, { device: `/dev/${pool}`, serial: pool, pool });
+		const cause = (name: string, pool: string, first: number, last: number) =>
+			insertWake(db, {
+				device: `/dev/${pool}`,
+				pool,
+				woken_at: last + 1,
+				attributions: [
+					{
+						process_name: name,
+						identity: { ...IDENTITY, rawProcess: name },
+						pool,
+						dataset: 'tank/shared',
+						source: 'txg_writer',
+						read_count: 0,
+						write_count: 1,
+						first_event_at: first,
+						last_event_at: last,
+						confidence: 'high',
+						is_primary: true,
+					} as WakeAttribution,
+				],
+			});
+		const run = (process_name: string, pool: string, started_at: number, ended_at: number) =>
+			flushIoSessions(db, [session({ process_name, pool, started_at, ended_at })]);
+
+		cause('left-carried', 'tank', 1000, 1000);
+		run('left-carried', 'tank', 900, 1100);
+		cause('left-alone', 'tank', 995, 1000);
+		cause('left-outside', 'tank', 990, 999);
+		cause('whole-window', 'tank', 900, 2100);
+		run('whole-window', 'tank', 1400, 1500);
+		cause('right-carried', 'tank', 2000, 2000);
+		run('right-carried', 'tank', 1900, 2100);
+		cause('right-alone', 'tank', 2000, 2010);
+		cause('right-outside', 'tank', 2001, 2001);
+		cause('other-carried', 'pool2', 1500, 1500);
+		run('other-carried', 'pool2', 1400, 1600);
+		// The same service ran on tank, which says nothing about a wake of pool2.
+		cause('other-alone', 'pool2', 1600, 1600);
+		run('other-alone', 'tank', 1550, 1700);
+
+		const drawn = (pool?: string) =>
+			queryActivity(db, { from: 1000, to: 2000, pool }).map(i => [
+				i.type === 'session' && i.woke_disk ? 'carried' : i.type,
+				i.type === 'maintenance' ? i.kind : i.process_name,
+			]);
+		const tank = {
+			before: [
+				['carried', 'left-carried'],
+				['wake', 'left-alone'],
+				['carried', 'whole-window'],
+			],
+			after: [
+				['session', 'other-alone'],
+				['carried', 'right-carried'],
+				['wake', 'right-alone'],
+			],
+		};
+		expect(drawn('tank')).toEqual([...tank.before, ...tank.after]);
+		expect(drawn('pool2')).toEqual([
+			['carried', 'other-carried'],
+			['wake', 'other-alone'],
+		]);
+		expect(drawn()).toHaveLength(8);
+		expect(drawn().sort()).toEqual([...drawn('tank'), ...drawn('pool2')].sort());
+	});
+
 	// The invariant itself: every primary cause in the window is drawn exactly once,
 	// as the session or span it coloured or as a wake of its own.
 	test('draws every primary cause in the window exactly once', () => {
@@ -237,4 +480,21 @@ describe('queryActivity', () => {
 			expect(items.filter(i => i.type === 'wake' && i.id === a.id).length === 1 ? drawn : 1).toBe(1);
 		}
 	});
+});
+
+test('the activity route reports pending wake checks without changing stored sessions', async () => {
+	const db = openMemoryDb();
+	try {
+		flushIoSessions(db, [session({ started_at: 1195, ended_at: 1196, open: true })]);
+		let pending = true;
+		const app = timelineRoutes(db, undefined, () => (pending ? 'power' : undefined));
+		const read = async () => (await app.request('/activity?pool=tank&from=1000&to=2000')).json();
+		expect(await read()).toMatchObject([{ type: 'session', wake_pending: 'power', open: 1, woke_disk: 0 }]);
+		pending = false;
+		const result = await read();
+		expect(result).toMatchObject([{ type: 'session', open: 1, woke_disk: 0 }]);
+		expect(result).not.toHaveProperty('0.wake_pending');
+	} finally {
+		db.close();
+	}
 });

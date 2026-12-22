@@ -5,7 +5,7 @@
 // SMB browsing (smbd) — yet they still spin a parked drive up. journalctl is the
 // one place those leave a trace.
 //
-// Unlike the continuous fanotify and txg sensors this one is on-demand: the
+// Unlike the continuous eBPF and txg sensors this one is on-demand: the
 // journal already indexes by time, so querying a wake's ±window when the web
 // side asks is cheaper than tailing a high-volume stream.
 package journal
@@ -23,7 +23,7 @@ import (
 // daemonRe selects journal lines from the host daemons whose activity can wake a
 // parked drive. Matched case-insensitively against a line's unit, comm, syslog
 // identifier, and message. Kept deliberately broad — the web side's scoring and
-// the #51 provenance stages rank this evidence against fanotify and txg signals
+// the #51 provenance stages rank this evidence against eBPF and txg signals
 // rather than trusting it blindly. (trim is intentionally absent: ZFS TRIM is an
 // SSD operation and is never issued against the rotational drives we watch.)
 // On 25.10+ a SMART test is cron's `cronjob.run` line (`\bcron`; `\b` excludes

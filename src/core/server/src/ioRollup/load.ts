@@ -47,6 +47,9 @@ export function driveIo(
 				writes: 0,
 				sessions: 0,
 				wakes: 0,
+				read_misses: 0,
+				likely_writers: 0,
+				txg_contributors: 0,
 				last_seen: null,
 				bins: new Array(nBins).fill(0),
 				nameAt: 0,
@@ -70,7 +73,8 @@ export function driveIo(
 		else memberships.push(row);
 	}
 	const hours = db.prepare(`
-      SELECT hour_start, proc_key, identity_id, process_name, active_seconds, read_count, write_count, sessions, last_at
+      SELECT hour_start, proc_key, identity_id, process_name, active_seconds, read_count, write_count,
+             sessions, last_at
         FROM io_rollup_hourly WHERE pool = ? AND hour_start >= ? AND hour_start < ?`);
 	const spans = db.prepare(`
       SELECT kind, started_at, COALESCE(ended_at, last_seen_at) AS ended_at
@@ -133,17 +137,25 @@ export function driveIo(
 
 	const wakes = db
 		.prepare(
-			`SELECT we.woken_at AS at, wa.identity_id, wa.process_name
+			`SELECT we.woken_at AS at, wa.identity_id, wa.process_name, wa.source
          FROM wake_event_disks wed
          JOIN wake_events we ON we.id = wed.wake_event_id
          LEFT JOIN wake_attributions wa ON wa.wake_event_id = we.id AND wa.is_primary = 1
         WHERE wed.disk_id = ? AND we.woken_at >= ? AND we.woken_at < ?`,
 		)
-		.iterate(diskId, from, to) as Iterable<{ at: number; identity_id: number | null; process_name: string | null }>;
+		.iterate(diskId, from, to) as Iterable<{
+		at: number;
+		identity_id: number | null;
+		process_name: string | null;
+		source: string | null;
+	}>;
 	for (const w of wakes) {
 		const name = w.process_name ?? 'unattributed';
 		const p = proc(procKey(w.identity_id, name), name, w.identity_id);
 		p.wakes++;
+		if (w.source === 'disk_read') p.read_misses++;
+		if (w.source === 'txg_candidate') p.likely_writers++;
+		if (w.source === 'txg_writer') p.txg_contributors++;
 		p.last_seen = Math.max(p.last_seen ?? 0, w.at);
 	}
 

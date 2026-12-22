@@ -128,10 +128,8 @@ export function rematchIdentities(
 	return { runId, evaluated, changed, fromFingerprint: stored, toFingerprint: signatureFingerprint };
 }
 
-// A stored identity row read back as matcher input. `sample_path` is a single
-// representative of the many paths this identity touched, so a path-anchored
-// signature backfills approximately where it matches live exactly — the reason
-// to use path predicates sparingly.
+// A stored identity row read back as matcher input. It records no op, so an op-anchored
+// signature backfills as a read.
 function matchInputFor(row: IdentityRow) {
 	return {
 		process: row.process,
@@ -139,10 +137,10 @@ function matchInputFor(row: IdentityRow) {
 		commandLine: row.command_line,
 		parentProcess: row.parent_process,
 		containerName: row.container_name,
+		containerImage: row.container_image,
 		cgroupPath: row.cgroup_path,
 		runtime: row.runtime,
 		userId: row.user_id,
-		path: row.sample_path,
 		op: 'read' as const,
 	};
 }
@@ -158,7 +156,7 @@ function blastRadius(db: Database, identityId: number): number {
 	const row = db
 		.prepare(
 			`SELECT
-         (SELECT COUNT(*) FROM io_sessions       WHERE identity_id = ?1) +
+         (SELECT COUNT(*) FROM io_sessions       WHERE identity_id = ?1 AND capture_kind <> 'ebpf_io') +
          (SELECT COUNT(*) FROM wake_attributions WHERE identity_id = ?1) AS n`,
 		)
 		.get(identityId) as { n: number };

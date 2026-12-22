@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/justo/spinwatch/src/probe/internal/events/attribution"
+	"github.com/justo/spinwatch/src/probe/internal/attribution"
 )
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))

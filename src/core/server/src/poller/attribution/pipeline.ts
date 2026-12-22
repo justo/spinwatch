@@ -1,34 +1,37 @@
-// Wake attribution turns the events the probe captured around a wake into a
-// ranked, explainable list of "who touched the drive", as an ordered chain of
-// pure, individually-testable stages:
+// The identity stages an eBPF actor goes through before persistence:
 //
-//   normalize → enrich → scope → group → score → selectPrimary
+//   normalize → enrich → group
 //
 // Each lives in its own file under ./stages and transforms one typed shape into
-// the next. runPipeline is the only place that knows the order, so inserting a
-// stage (a future applyRules between enrich and group, #54) is a one-line
-// change with no ripple.
+// the next. `captureActor` (./ebpf.ts) runs them for every captured process.
 
-import type { ProbeEvent } from '../probe-client';
-import type { WakeAttribution } from '../../db';
 import type { IdentityFields } from '../../db/identities';
-
-import { normalize } from './stages/normalize';
-import { enrich } from './stages/enrich';
-import { scope } from './stages/scope';
-import { group } from './stages/group';
-import { score } from './stages/score';
-import { selectPrimary } from './stages/selectPrimary';
 
 // Read-only: stages return new values rather than mutating this.
 export type PipelineContext = {
 	wakeAt: Date;
 	windowSeconds: number;
 	pool: string | null;
-	// Events within this many seconds before the wake score 'high'. Defaults to
-	// the legacy hardcoded 2 when omitted.
-	highThresholdSeconds?: number;
-	mountTable?: Record<string, string>; // mountpoint → dataset, from the probe
+};
+
+// One captured actor, in the probe's field names. All optional fields are best-effort.
+export type RawEvent = {
+	process: string;
+	pid: number;
+	container_id?: string;
+	container_name?: string;
+	op?: 'read' | 'write';
+	at: string;
+	command_line?: string;
+	executable?: string;
+	parent_pid?: number;
+	parent_process?: string;
+	user_id?: number;
+	cgroup_path?: string;
+	runtime?: string;
+	container_image?: string;
+	compose_project?: string;
+	compose_service?: string;
 };
 
 // The lingua franca the rest of the pipeline speaks. rawProcess preserves the
@@ -39,7 +42,6 @@ export type NormalizedEvent = {
 	pid: number;
 	containerId: string;
 	containerName: string;
-	path: string;
 	op: 'read' | 'write';
 	atUnix: number;
 	dataset: string | null;
@@ -93,17 +95,6 @@ export type AttributionGroup = {
 	knownCause: string | null;
 	// The captured facts behind this group, snapshotted from its first event, so
 	// persistence can resolve it to a row in attribution_identities (#78). Every
-	// event in a group shares an identity by construction; only `samplePath`
-	// varies within one, and it is stored as a representative, not a claim.
+	// event in a group shares an identity by construction.
 	identity: IdentityFields;
 };
-
-// The stage order is the contract; keep it in step with the module doc above.
-export function runPipeline(events: ProbeEvent[], ctx: PipelineContext): WakeAttribution[] {
-	const normalized = normalize(events, ctx);
-	const enriched = enrich(normalized, ctx);
-	const scoped = scope(enriched, ctx);
-	const grouped = group(scoped, ctx);
-	const scored = score(grouped, ctx);
-	return selectPrimary(scored, ctx);
-}

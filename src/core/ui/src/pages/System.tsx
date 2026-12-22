@@ -2,7 +2,8 @@ import { api } from '../api';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { CompatCheckList, useProbeCompat } from '../components/ProbeDiagnostics';
-import { PoolAccessList, poolAccessSummary } from '../components/PoolAccessList';
+import { CaptureCoverageList, captureSummary } from '../components/CaptureCoverageList';
+import { captureHostRelease } from '../components/captureHooks';
 import { useSystemInfo } from '../hooks/useSystemInfo';
 import { useDaemonStatus } from '../hooks/useDaemonStatus';
 import { fmtDatetime, useTimeFormat } from '../hooks/useTimeFormat';
@@ -67,13 +68,12 @@ export default function System() {
 	const host = useSystemInfo();
 	const poll = useDaemonStatus();
 	const report = useProbeCompat();
-	const poolsRequest = useRequest(api.getPoolMonitoring);
 	const configRequest = useRequest(api.getConfig);
+	const captureRequest = useRequest(api.getCaptureCoverage);
 	const info = host.data;
 	const daemon = poll.data;
 	const compat = report.data;
 	const config = configRequest.data;
-	const monitoring = Object.fromEntries((poolsRequest.data ?? []).map(p => [p.pool, p.state]));
 
 	const pollTone = daemon?.online ? 'ok' : 'alert';
 	const pollLabel = daemon ? (daemon.online ? 'Running' : 'Stopped') : 'Unknown';
@@ -89,8 +89,9 @@ export default function System() {
 		compatLabel = degraded ? 'Degraded' : 'Compatible';
 	}
 
-	const pools = daemon?.pool_access;
-	const poolSummary = pools ? poolAccessSummary(pools, monitoring) : null;
+	const capture = captureRequest.data;
+	const captureRelease = captureHostRelease(info);
+	const captureBadge = capture ? captureSummary(capture.status, captureRelease) : null;
 
 	return (
 		<div className="sw-sysgrid">
@@ -129,39 +130,22 @@ export default function System() {
 					}
 				/>
 				<Field label="Last ping" value={ago(daemon?.seconds_ago ?? null)} />
-				<Field
-					label="Watch paths"
-					value={
-						daemon?.fatrace_paths === undefined
-							? 'not reported'
-							: daemon.fatrace_paths === null
-								? 'disabled'
-								: `${daemon.fatrace_paths.length} watched`
-					}
-				/>
 			</Card>
 
 			<Card title="Probe sensors">
 				<SensorReport failures={daemon?.sensor_failures} />
 			</Card>
 
-			<Card title="Pool access" meta={poolSummary && <Badge tone={poolSummary.tone}>{poolSummary.label}</Badge>}>
-				{poolsRequest.error && (
-					<RequestError retry={poolsRequest.retry} pending={poolsRequest.pending} stale={!!poolsRequest.data}>
-						Could not load pool monitoring settings.
+			<Card title="Capture" meta={captureBadge && <Badge tone={captureBadge.tone}>{captureBadge.label}</Badge>}>
+				{captureRequest.error && (
+					<RequestError retry={captureRequest.retry} pending={captureRequest.pending} stale={!!capture}>
+						Could not load capture coverage.
 					</RequestError>
 				)}
-				{pools === undefined && !poll.error && (
-					<div className="sw-sysempty">Waiting for the probe to report which pools it was given.</div>
-				)}
-				{pools?.length === 0 && <div className="sw-sysempty">No pools found on this system.</div>}
-				{pools && pools.length > 0 && (
-					<>
-						<p className="sw-sysnote">
-							Wakes on pools outside the app’s storage are recorded without file attribution.
-						</p>
-						<PoolAccessList pools={pools} monitoring={monitoring} />
-					</>
+				{capture ? (
+					<CaptureCoverageList coverage={capture} osVersion={captureRelease} />
+				) : (
+					!captureRequest.error && <div className="sw-sysempty">Loading…</div>
 				)}
 			</Card>
 

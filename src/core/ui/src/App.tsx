@@ -49,12 +49,12 @@ const LIVE_ROUTES = ['/', '/power', '/timeline', '/events'];
 
 export function LiveInterruptedBanner() {
 	const { pathname } = useLocation();
-	const interrupted = useStore(s => s.connectionError !== null);
+	const stale = useStore(s => s.connectionStale);
 	const live = LIVE_ROUTES.some(r => pathname === r || (r !== '/' && pathname.startsWith(r + '/')));
-	if (!interrupted || !live) return null;
+	if (!stale || !live) return null;
 	return (
 		<div className="sw-request-error" role="status">
-			Live updates are interrupted. Showing last loaded data.
+			Reconnecting… drive states, wakes and alerts may be out of date.
 		</div>
 	);
 }

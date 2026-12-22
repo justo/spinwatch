@@ -13,6 +13,7 @@ import (
 type Sample struct {
 	Pool     string    `json:"pool"`
 	Txg      uint64    `json:"txg"`
+	BirthMS  int64     `json:"birth_ms,omitempty"`
 	Ndirty   uint64    `json:"ndirty"`   // bytes of dirty data the txg flushed
 	Nwritten uint64    `json:"nwritten"` // bytes written committing it
 	At       time.Time `json:"at"`

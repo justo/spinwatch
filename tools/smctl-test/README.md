@@ -125,6 +125,5 @@ The system smctl output will have no `power_mode` key at all.
 
 ## What this does NOT test
 
-- fatrace (Phase 2, separate capability requirement)
 - Multiple drives simultaneously (the daemon will do this — this is per-drive validation)
 - Standby detection edge cases (we need a drive to naturally spin down to capture those)

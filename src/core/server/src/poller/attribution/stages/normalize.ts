@@ -1,24 +1,19 @@
-// Stage 1 — cleans raw probe events into NormalizedEvent. No grouping or
-// judgement happens here.
+// Stage 1 — cleans raw events into NormalizedEvent. No grouping or judgement
+// happens here. The caller sets `dataset`: eBPF rows carry it.
 
-import type { ProbeEvent } from '../../probe-client';
-import type { NormalizedEvent, PipelineContext } from '../pipeline';
+import type { NormalizedEvent, PipelineContext, RawEvent } from '../pipeline';
 import { maskCommandLine } from '../../../secretMask';
-import { resolveDataset } from '../dataset';
 
-export function normalize(events: ProbeEvent[], ctx: PipelineContext): NormalizedEvent[] {
+export function normalize(events: RawEvent[], _ctx: PipelineContext): NormalizedEvent[] {
 	return events.map(e => ({
 		process: e.process,
 		rawProcess: e.process,
 		pid: e.pid,
 		containerId: e.container_id ?? '',
 		containerName: e.container_name ?? '',
-		path: e.path,
-		// Events from probes that predate op tagging count as writes — the only op
-		// they could observe.
 		op: e.op === 'read' ? 'read' : 'write',
 		atUnix: Math.floor(new Date(e.at).getTime() / 1000),
-		dataset: resolveDataset(e.path, ctx.mountTable),
+		dataset: null,
 		commandLine: maskCommandLine(e.command_line ?? ''),
 		executable: e.executable ?? '',
 		parentPid: e.parent_pid ?? 0,

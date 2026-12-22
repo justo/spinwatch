@@ -1,4 +1,5 @@
 import { compileCron, describeCron, firedBefore, type CompiledCron } from './cron';
+import type { MiddlewareJob } from '../db/queries/middlewareJobs';
 import type { StoredTask } from '../db/queries/scheduledTasks';
 import { SMART_TEST_PROCESS, smartTestType } from './smartTest';
 
@@ -24,11 +25,12 @@ const SNAPSHOT_CAUSES = new Set(['zfs snapshot', 'zfs snapshot destroy']);
 
 export type Activity = {
 	startedAt: number; // epoch seconds
+	identityId?: number | null;
 	pool: string;
 	dataset: string | null;
 	process: string | null;
 	rawProcess: string | null;
-	source: string; // file | zfs | txg | journal | maintenance
+	source: string; // activity | disk_read | txg_writer | txg_candidate | zfs | txg | journal | maintenance
 	operation?: string; // maintenance kind, for source 'maintenance'
 };
 
@@ -38,6 +40,7 @@ export type ScheduledMatchDTO = {
 	name: string;
 	schedule: string;
 	fired_at: number;
+	running?: true;
 };
 
 const basename = (p: string) => p.slice(p.lastIndexOf('/') + 1).toLowerCase();
@@ -53,6 +56,15 @@ function datasetsRelated(a: string, b: string): boolean {
 }
 
 function onTaskData(task: StoredTask, a: Activity): boolean {
+	// A local replication can read several pools and write yet another.
+	if (task.kind === 'replication' && task.datasets.length) {
+		return (
+			!!a.pool &&
+			task.datasets.some(
+				d => (d === a.pool || d.startsWith(a.pool + '/')) && (!a.dataset || datasetsRelated(d, a.dataset)),
+			)
+		);
+	}
 	if (task.pool === '' || task.pool !== a.pool) return false;
 	if (!a.dataset || task.datasets.length === 0) return true;
 	return task.datasets.some(d => datasetsRelated(d, a.dataset!));
@@ -172,13 +184,21 @@ export class ScheduleMatcher {
 
 	// A task retired before the activity started cannot have started it. Of the
 	// rest, the version that was current at the time wins over a later rename.
-	match(a: Activity): ScheduledMatchDTO | null {
+	match(a: Activity, runningReplication?: MiddlewareJob): ScheduledMatchDTO | null {
 		let best: { task: StoredTask; firedAt: number } | null = null;
 		for (const { task, cron } of this.compiled) {
 			if (task.retiredAt !== null && task.retiredAt < a.startedAt) continue;
-			if (!kindFits(task, a)) continue;
+			if (runningReplication !== undefined) {
+				if (
+					task.kind !== 'replication' ||
+					task.taskId !== runningReplication.taskId ||
+					task.firstSeenAt > runningReplication.startedAt
+				)
+					continue;
+			} else if (!kindFits(task, a)) continue;
 			const firedAt = firedBefore(cron, task.timezone, a.startedAt, MATCH_LAG_SECONDS);
-			if (firedAt === null) continue;
+			// An unfinished job from an earlier schedule cannot confirm a later one.
+			if (firedAt === null || (runningReplication && runningReplication.startedAt < firedAt)) continue;
 			if (!best || preferred({ task, firedAt }, best, a.startedAt)) best = { task, firedAt };
 		}
 		if (!best) return null;
@@ -188,6 +208,7 @@ export class ScheduleMatcher {
 			name: displayName(best.task),
 			schedule: displaySchedule(best.task),
 			fired_at: best.firedAt,
+			...(runningReplication !== undefined && { running: true as const }),
 		};
 	}
 }

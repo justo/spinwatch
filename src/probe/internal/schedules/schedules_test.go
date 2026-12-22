@@ -77,3 +77,26 @@ func TestRegistry_NothingToServeUntilARead(t *testing.T) {
 		t.Error("ok with no read ever succeeding; core would retire every stored task on it")
 	}
 }
+
+func TestRegistry_ResolutionWithoutAMountTableIsRetriedSoon(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	var table map[string]string
+	task := platform.ScheduledTask{Kind: platform.TaskCloudSync, ID: 1, Paths: []string{"/mnt/tank/shared/photos"}}
+	c := NewCollector(func() map[string]string { return table },
+		func(context.Context) (platform.TaskRegistry, error) { return registryWith(task), nil }, testLog())
+	c.now = func() time.Time { return now }
+
+	if got, _ := c.Registry(); len(got.Tasks[0].Datasets) != 0 {
+		t.Fatalf("datasets = %v with no mount table", got.Tasks[0].Datasets)
+	}
+	table = mounts()
+	now = now.Add(retryFloor)
+	if got, _ := c.Registry(); len(got.Tasks[0].Datasets) != 1 {
+		t.Fatalf("datasets = %v, want the task resolved once the table landed, well inside the TTL", got.Tasks[0].Datasets)
+	}
+	now = now.Add(retryFloor)
+	table = nil
+	if got, _ := c.Registry(); len(got.Tasks[0].Datasets) != 1 {
+		t.Fatal("a resolved registry was not kept for its full TTL")
+	}
+}

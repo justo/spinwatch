@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { isCatalogSpecName } from '@spinwatch/hdddb';
 import { DIAGNOSTIC_IDENTIFIERS } from '@spinwatch/shared';
 import { guidanceById, programById } from '../poller/attribution/knowledge/registry';
-import { ACTIVITY_ENUMS } from './activity';
+import { ACTIVITY_ENUMS, CAPTURE_ENUMS, CAPTURE_VERDICT_ENUMS, WRITER_TRACING_ENUMS } from './activity';
 import { ALIAS_LABEL, type DiagnosticAlias } from './aliases';
 import { DRIVE_ENUMS } from './drives';
 import { LOG_ENUMS } from './logs';
@@ -47,13 +47,19 @@ const FIELD_KEYS = new Set([
 	'state',
 	'window_days',
 	'collection',
-	'file_attribution_enabled',
 	'continuous_attribution_enabled',
 	'poll_interval_seconds',
 	'wake_window_seconds',
-	'watch_path_count',
 	'probe_compatible',
 	'consecutive_query_failures',
+	'capture_verdict',
+	'missing_hook_count',
+	'writer_tracing',
+	'capture_coverage',
+	'writers',
+	'covered',
+	'gap_seconds',
+	'starting',
 	'wakes_truncated',
 	'wakes',
 	'age_minutes',
@@ -62,6 +68,7 @@ const FIELD_KEYS = new Set([
 	'counter_reset',
 	'reads',
 	'writes',
+	'txg_commits',
 	'sectors_read',
 	'sectors_written',
 	'io_ticks',
@@ -84,6 +91,7 @@ const FIELD_KEYS = new Set([
 	'last_sample_age_minutes',
 	'duration_seconds',
 	'active_seconds',
+	'capture',
 	'samples',
 	'open',
 	'total',
@@ -97,7 +105,6 @@ const FIELD_KEYS = new Set([
 	'container_name',
 	'runtime',
 	'user_id',
-	'sample_path',
 	'container_image',
 	'compose_project',
 	'compose_service',
@@ -121,14 +128,10 @@ const FIELD_KEYS = new Set([
 	'http_status',
 	'error_kind',
 	'metrics',
-	'events',
-	'events_found',
 	'dropped',
-	'distinct',
 	'found',
 	'retry_in_ms',
 	'window_seconds',
-	'file',
 	'zfs',
 	'txg',
 	'journal',
@@ -145,6 +148,9 @@ const VALUE_KEYS: Record<string, ReadonlySet<string>> = {
 	confidence: new Set(ACTIVITY_ENUMS),
 	source: new Set(ACTIVITY_ENUMS),
 	relation: new Set(ACTIVITY_ENUMS),
+	capture: new Set(CAPTURE_ENUMS),
+	capture_verdict: new Set(CAPTURE_VERDICT_ENUMS),
+	writer_tracing: new Set(WRITER_TRACING_ENUMS),
 	recognition: new Set(PROCESS_ENUMS),
 	event: new Set(LOG_ENUMS),
 	probe_endpoint: new Set(LOG_ENUMS),
@@ -210,7 +216,6 @@ const IDENTITY_FIELDS = [
 	'compose_project',
 	'compose_service',
 	'cgroup_path',
-	'sample_path',
 ] as const;
 
 function compact(row: Record<string, unknown>) {

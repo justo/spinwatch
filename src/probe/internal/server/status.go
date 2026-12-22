@@ -27,25 +27,14 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 // "is this history from before #414" on when it first sees this value (#409).
 const PowerPollMethod = "check_power_mode"
 
-// handleInfo serves the bootstrap handshake: what the probe is watching, how to
-// map its paths onto datasets, and whether it passed preflight.
+// handleInfo serves the bootstrap handshake: what the probe is watching, its
+// capture state, and whether it passed preflight.
 //
-// Authenticated, unlike /health: watch_paths and mount_table are host paths and
-// dataset names, placement names both plus the Docker data-root, and
-// monitored_devices names the drives.
+// Authenticated, unlike /health: placement names host paths and datasets plus
+// the Docker data-root, and monitored_devices names the drives.
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	devices, _ := s.resolveDevices()
 	slices.Sort(devices)
-	watchPaths := s.watchPathsFn()
-	if watchPaths == nil {
-		watchPaths = []string{}
-	}
-	mountTable := map[string]string{}
-	if s.mountTableFn != nil {
-		if table := s.mountTableFn(); table != nil {
-			mountTable = table
-		}
-	}
 	// Always an array, never null: an older probe omits the key entirely, and
 	// that absence is how a caller tells "this probe cannot report placement"
 	// apart from "it looked and found nothing".
@@ -56,23 +45,20 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	body := map[string]any{
-		"watch_paths":       watchPaths,
-		"mount_table":       mountTable,
 		"monitored_devices": devices,
 		"placement":         facts,
 		"power_poll":        PowerPollMethod,
+	}
+	if s.ioCapture != nil {
+		status := s.ioCapture.Status()
+		body["capture"] = status
+		body["enhanced_tracing"] = status.Enhanced
 	}
 	// Core replays its stored level whenever this differs (#400), so a restart
 	// that came back on LOG_LEVEL is corrected on the next tick.
 	if s.logLevel != nil {
 		body["log_level"] = LevelName(s.logLevel.Level())
 		body["log_level_boot"] = LevelName(s.logLevelBoot)
-	}
-	// Absent when this probe cannot compare, which is not "everything reached".
-	if s.poolAccessFn != nil {
-		if access := s.poolAccessFn(); access != nil {
-			body["pool_access"] = access
-		}
 	}
 	// One sysfs stat, so it rides the handshake core reads every tick (#427).
 	// Absent when unreadable, which core reads as unknown, never as unloaded.
@@ -111,16 +97,6 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, body)
-}
-
-// handleMetrics is ungated in diagnostic mode: a probe that failed preflight
-// has an empty buffer, and saying so is more useful than a 503.
-func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]any{
-		"event_buffer_size":     s.buf.Count(),
-		"event_buffer_capacity": s.buf.Capacity(),
-		"dropped_events":        s.buf.Dropped(),
-	})
 }
 
 // handleDiagnostics serves the full preflight report. Authenticated, because it

@@ -51,7 +51,6 @@ export function group(events: EnrichedEvent[], _ctx: PipelineContext): Attributi
 					runtime: e.runtime,
 					userId: e.userId,
 					process,
-					samplePath: e.path,
 					knownCause: e.knownCause,
 					kbFingerprint: signatureFingerprint,
 				},

@@ -1,3 +1,4 @@
+import type { PendingWake } from '../../poller/loop/wakeProgress';
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../../stream';
@@ -14,7 +15,10 @@ import { keysRoutes } from './keys';
 import { systemRoutes } from './system';
 import { controlRoutes } from './control';
 import { logsRoutes } from './logs';
+import { EnhancedTracingSync } from '../../enhancedTracing';
+import { enhancedTracingRoutes } from './enhancedTracing';
 import { debugRoutes } from './debug';
+import { CaptureHealthHub } from '../../captureHealth';
 import { streamRoutes } from './stream';
 import { alertsRoutes } from './alerts';
 import { knowledgeRoutes } from './knowledge';
@@ -44,6 +48,9 @@ export function apiRoutes(
 	onDatabaseReplaced?: () => void,
 	// The poller's effective interval; absent, readers fall back to the stored setting.
 	pollIntervalSeconds?: () => number,
+	enhancedTracing = new EnhancedTracingSync(db, probe),
+	captureHealth = new CaptureHealthHub(probe),
+	pendingWake?: PendingWake,
 ) {
 	const app = new Hono();
 
@@ -52,7 +59,7 @@ export function apiRoutes(
 	app.route('/', disksRoutes(db));
 	app.route('/', powerRoutes(db));
 	app.route('/', poolsRoutes(db));
-	app.route('/', timelineRoutes(db, pollIntervalSeconds));
+	app.route('/', timelineRoutes(db, pollIntervalSeconds, pendingWake));
 	app.route('/', eventsRoutes(db));
 	app.route('/', statsRoutes(db));
 	app.route('/', configRoutes(db));
@@ -60,7 +67,8 @@ export function apiRoutes(
 	app.route('/', systemRoutes(db));
 	app.route('/', controlRoutes(db, probe));
 	app.route('/', logsRoutes(db, probe));
-	app.route('/', debugRoutes(db));
+	app.route('/', enhancedTracingRoutes(enhancedTracing));
+	app.route('/', debugRoutes(db, captureHealth, auth));
 	app.route('/', streamRoutes(stream, auth));
 	app.route('/', alertsRoutes(db, stream));
 	app.route('/', knowledgeRoutes(db));

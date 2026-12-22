@@ -19,53 +19,7 @@
 
 import type { Enricher } from './index';
 import type { Identity, EnrichedEvent } from '../pipeline';
-
-// Process names that are too generic to attribute a wake to on their own.
-const GENERIC = new Set(['python', 'python3', 'sh', 'bash', 'node', 'perl', 'ruby', 'sudo', 'env']);
-
-// comm is truncated by the kernel to 15 chars (TASK_COMM_LEN-1); a name at that
-// exact length probably lost information.
-const COMM_MAX = 15;
-
-function isInterpreter(name: string): boolean {
-	return name === '' || GENERIC.has(name);
-}
-
-function isTruncated(name: string): boolean {
-	return name.length >= COMM_MAX;
-}
-
-// scriptName pulls a meaningful token out of a command line: the first argument
-// that looks like a script/module rather than the interpreter or a flag.
-function scriptName(commandLine: string): string | null {
-	const parts = commandLine.split(/\s+/).filter(Boolean);
-	for (let i = 1; i < parts.length; i++) {
-		const p = parts[i]!;
-		if (p.startsWith('-')) {
-			// `-m module` → take the module name.
-			if (p === '-m' && parts[i + 1]) return basename(parts[i + 1]!);
-			continue;
-		}
-		return basename(p);
-	}
-	return null;
-}
-
-function basename(p: string): string {
-	const slash = p.lastIndexOf('/');
-	return slash >= 0 ? p.slice(slash + 1) : p;
-}
-
-// End offsets of each whitespace-delimited token, i.e. every position at which
-// argv[0] could plausibly have ended once the probe joined argv with spaces.
-function tokenEnds(s: string): number[] {
-	const ends: number[] = [];
-	for (let i = 0; i < s.length; i++) {
-		if (/\s/.test(s[i]!) && i > 0 && !/\s/.test(s[i - 1]!)) ends.push(i);
-	}
-	if (s.length > 0 && !/\s/.test(s[s.length - 1]!)) ends.push(s.length);
-	return ends;
-}
+import { basename, isInterpreter, isTruncated, scriptName, truncatedFromCommandLine } from '../../../commandProgram';
 
 // recoverTruncated rebuilds a full process name from a comm the kernel clipped.
 // Returns null when nothing verifiable is available — keeping the honest
@@ -76,15 +30,7 @@ function recoverTruncated(comm: string, executable: string, commandLine: string)
 		const name = basename(executable);
 		if (name.startsWith(comm)) return name;
 	}
-	// Older probes only send the space-joined command line. argv[0]'s end is
-	// unknowable, so try each token boundary and take the shortest prefix whose
-	// basename still starts with comm — the longest would happily swallow
-	// trailing flags, which also start with comm by construction.
-	for (const end of tokenEnds(commandLine)) {
-		const name = basename(commandLine.slice(0, end));
-		if (name.startsWith(comm)) return name;
-	}
-	return null;
+	return truncatedFromCommandLine(comm, commandLine);
 }
 
 export const genericNameEnricher: Enricher = {

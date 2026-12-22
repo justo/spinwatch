@@ -2,13 +2,14 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -17,8 +18,6 @@ import (
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/drives"
-	"github.com/justo/spinwatch/src/probe/internal/events"
-	"github.com/justo/spinwatch/src/probe/internal/events/capture"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
 	"github.com/justo/spinwatch/src/probe/internal/placement"
 	"github.com/justo/spinwatch/src/probe/internal/txg"
@@ -32,9 +31,6 @@ var discardLog = slog.New(slog.NewTextHandler(io.Discard, nil))
 
 func defaultOpts() Config {
 	return Config{
-		Buffer:     events.NewBuffer(100),
-		WatchPaths: func() []string { return nil },
-		MountTable: func() map[string]string { return nil },
 		ATA:        testATA(reply(0xff), sn001),
 		Standby:    func(string) error { return nil },
 		Pools:      func() map[string]string { return nil },
@@ -93,130 +89,6 @@ func mustDecodeJSON(t *testing.T, w *httptest.ResponseRecorder, v any) {
 	t.Helper()
 	if err := json.NewDecoder(w.Body).Decode(v); err != nil {
 		t.Fatalf("JSON decode failed: %v (body: %s)", err, w.Body.String())
-	}
-}
-
-// eventsQueryURL builds a /events/query URL from parts.
-func eventsQueryURL(wokenAt int64, windowSeconds int, paths ...string) string {
-	q := url.Values{}
-	q.Set("woken_at", strconv.FormatInt(wokenAt, 10))
-	if windowSeconds >= 0 {
-		q.Set("window_seconds", strconv.Itoa(windowSeconds))
-	}
-	for _, p := range paths {
-		q.Add("paths", p)
-	}
-	return "/events/query?" + q.Encode()
-}
-
-// --- /events/drain ---
-
-func TestEventsDrain_ReturnsEventsAndCursor(t *testing.T) {
-	opts := defaultOpts()
-	now := time.Now()
-	for range 3 {
-		opts.Buffer.Add(events.Event{Process: "p", Path: "/data/file", Op: "read", At: now})
-	}
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, "/events/drain")
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-	var resp struct {
-		Events  []events.Event `json:"events"`
-		NextSeq uint64         `json:"next_seq"`
-		Dropped uint64         `json:"dropped"`
-	}
-	mustDecodeJSON(t, w, &resp)
-	if len(resp.Events) != 3 {
-		t.Errorf("events len = %d, want 3", len(resp.Events))
-	}
-	if resp.NextSeq != 3 {
-		t.Errorf("next_seq = %d, want 3", resp.NextSeq)
-	}
-}
-
-func TestEventsDrain_SinceSeqAdvances(t *testing.T) {
-	opts := defaultOpts()
-	now := time.Now()
-	for range 5 {
-		opts.Buffer.Add(events.Event{Process: "p", Path: "/data/file", Op: "read", At: now})
-	}
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, "/events/drain?since_seq=2")
-	var resp struct {
-		Events  []events.Event `json:"events"`
-		NextSeq uint64         `json:"next_seq"`
-	}
-	mustDecodeJSON(t, w, &resp)
-	if len(resp.Events) != 3 || resp.NextSeq != 5 {
-		t.Errorf("since_seq=2: got %d events, next_seq=%d; want 3 events, next_seq=5", len(resp.Events), resp.NextSeq)
-	}
-}
-
-func TestEventsDrain_InvalidSinceSeq(t *testing.T) {
-	h := buildServer(defaultOpts()).Handler()
-	w := doGet(t, h, "/events/drain?since_seq=notanumber")
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("status = %d, want 400", w.Code)
-	}
-}
-
-func TestEventsDrain_PathAllowlistEnforced(t *testing.T) {
-	opts := defaultOpts()
-	opts.WatchPaths = func() []string { return []string{"/data"} }
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, "/events/drain?paths=/etc")
-	if w.Code != http.StatusForbidden {
-		t.Errorf("status = %d, want 403", w.Code)
-	}
-}
-
-// --- isAllowedPath ---
-
-func TestIsAllowedPath(t *testing.T) {
-	watchPaths := []string{"/mnt/data", "/tank/shared"}
-
-	tests := []struct {
-		path string
-		want bool
-	}{
-		// Exact matches.
-		{"/mnt/data", true},
-		{"/tank/shared", true},
-		// Sub-paths (prefix + "/").
-		{"/mnt/data/file.txt", true},
-		{"/mnt/data/sub/dir/file", true},
-		{"/tank/shared/projects", true},
-		// No match.
-		{"/other/path", false},
-		{"/mnt", false},
-		// Prefix without slash — should NOT match "/mnt/data" as "/mntdata/...".
-		{"/mntdata/file", false},
-		// Sibling path.
-		{"/mnt/data2/file", false},
-		// Empty path.
-		{"", false},
-		// Path that is a parent of a watch path.
-		{"/tank", false},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.path, func(t *testing.T) {
-			got := isAllowedPath(tc.path, watchPaths)
-			if got != tc.want {
-				t.Errorf("isAllowedPath(%q, ...) = %v, want %v", tc.path, got, tc.want)
-			}
-		})
-	}
-}
-
-func TestIsAllowedPath_EmptyWatchPaths(t *testing.T) {
-	if isAllowedPath("/anything", []string{}) {
-		t.Error("empty watchPaths: expected false")
 	}
 }
 
@@ -386,7 +258,7 @@ func TestHandleDrives_DriveFieldsPopulated(t *testing.T) {
 func TestHandlePools_ReturnsHealthPerPool(t *testing.T) {
 	opts := defaultOpts()
 	opts.PoolNames = func() []string { return []string{"tank", "pool2"} }
-	opts.PoolStatus = func(pool string) (zfs.PoolStatus, error) {
+	opts.PoolStatus = func(_ context.Context, pool string) (zfs.PoolStatus, error) {
 		if pool == "pool2" {
 			return zfs.PoolStatus{
 				Name:       pool,
@@ -436,29 +308,80 @@ func TestHandlePools_ReturnsHealthPerPool(t *testing.T) {
 	}
 }
 
-func TestHandlePools_HealthFnError_PoolOmitted(t *testing.T) {
+func TestHandlePools_HealthFnError_PoolListedAsUnreadable(t *testing.T) {
 	opts := defaultOpts()
-	opts.PoolNames = func() []string { return []string{"tank", "pool2"} }
-	opts.PoolStatus = func(pool string) (zfs.PoolStatus, error) {
+	names := []string{"tank", "pool2"}
+	opts.PoolNames = func() []string { return names }
+	opts.PoolStatus = func(_ context.Context, pool string) (zfs.PoolStatus, error) {
 		if pool == "tank" {
 			return zfs.PoolStatus{}, io.ErrUnexpectedEOF
 		}
 		return zfs.PoolStatus{Name: pool, Health: "ONLINE"}, nil
 	}
+	opts.Zvols = func(string) (bool, error) { return true, nil }
 	h := buildServer(opts).Handler()
 
 	w := doGet(t, h, "/pools")
-	var pools []Pool
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	var pools []map[string]any
 	mustDecodeJSON(t, w, &pools)
-	if len(pools) != 1 || pools[0].Name != "pool2" {
-		t.Errorf("failing pool should be omitted: got %v, want [{pool2 ONLINE}]", pools)
+	if len(pools) != 2 {
+		t.Fatalf("got %v, want one unreadable and one online pool", pools)
+	}
+	failed := pools[0]
+	vdevs, isArray := failed["vdevs"].([]any)
+	if failed["name"] != "tank" || failed["health"] != "UNKNOWN" || failed["unreadable"] != true || !isArray || len(vdevs) != 0 {
+		t.Errorf("failed pool = %v, want tank with UNKNOWN health, unreadable marker and empty vdev array", failed)
+	}
+	if _, present := failed["has_zvols"]; present {
+		t.Error("failed status must leave has_zvols out")
+	}
+	if _, marked := pools[1]["unreadable"]; pools[1]["name"] != "pool2" || pools[1]["health"] != "ONLINE" || marked {
+		t.Errorf("healthy pool = %v, want pool2 ONLINE without a marker", pools[1])
+	}
+
+	names = []string{"pool2"}
+	pools = nil
+	mustDecodeJSON(t, doGet(t, h, "/pools"), &pools)
+	if len(pools) != 1 || pools[0]["name"] != "pool2" {
+		t.Errorf("pool removed from discovery: got %v, want pool2 only", pools)
+	}
+}
+
+func TestHandlePools_HasZvols(t *testing.T) {
+	opts := defaultOpts()
+	opts.PoolNames = func() []string { return []string{"tank", "pool2", "pool3"} }
+	opts.PoolStatus = func(_ context.Context, pool string) (zfs.PoolStatus, error) {
+		return zfs.PoolStatus{Name: pool, Health: "ONLINE"}, nil
+	}
+	opts.Zvols = func(pool string) (bool, error) {
+		if pool == "pool3" {
+			return false, io.ErrUnexpectedEOF
+		}
+		return pool == "tank", nil
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/pools")
+	var pools []map[string]any
+	mustDecodeJSON(t, w, &pools)
+	if len(pools) != 3 {
+		t.Fatalf("got %d pools, want 3", len(pools))
+	}
+	if pools[0]["has_zvols"] != true || pools[1]["has_zvols"] != false {
+		t.Errorf("has_zvols: tank %v, pool2 %v; want true, false", pools[0]["has_zvols"], pools[1]["has_zvols"])
+	}
+	if _, present := pools[2]["has_zvols"]; present {
+		t.Error("an unreadable zvol directory must leave has_zvols out, not report false")
 	}
 }
 
 func TestHandlePools_NoPools_ReturnsEmptyArray(t *testing.T) {
 	opts := defaultOpts()
 	opts.PoolNames = func() []string { return nil }
-	opts.PoolStatus = func(p string) (zfs.PoolStatus, error) {
+	opts.PoolStatus = func(_ context.Context, p string) (zfs.PoolStatus, error) {
 		return zfs.PoolStatus{Name: p, Health: "ONLINE"}, nil
 	}
 	h := buildServer(opts).Handler()
@@ -481,276 +404,6 @@ func TestHandlePools_NilFns_ReturnsEmptyArray(t *testing.T) {
 	mustDecodeJSON(t, w, &body)
 	if string(body) != "[]" {
 		t.Errorf("nil pool fns: got %s, want [] (not null)", body)
-	}
-}
-
-// --- GET /events/query ---
-
-func TestHandleEventsQuery_MissingWokenAt_Returns400(t *testing.T) {
-	h := buildServer(defaultOpts()).Handler()
-	w := doGet(t, h, "/events/query")
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("missing woken_at: status = %d, want 400", w.Code)
-	}
-}
-
-func TestHandleEventsQuery_InvalidWokenAt_Returns400(t *testing.T) {
-	h := buildServer(defaultOpts()).Handler()
-	w := doGet(t, h, "/events/query?woken_at=notanumber")
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("invalid woken_at: status = %d, want 400", w.Code)
-	}
-}
-
-func TestHandleEventsQuery_InvalidWindowSeconds_Returns400(t *testing.T) {
-	h := buildServer(defaultOpts()).Handler()
-	w := doGet(t, h, "/events/query?woken_at=1000000&window_seconds=abc")
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("invalid window_seconds: status = %d, want 400", w.Code)
-	}
-}
-
-func TestHandleEventsQuery_ValidRequest_ReturnsOK(t *testing.T) {
-	h := buildServer(defaultOpts()).Handler()
-	w := doGet(t, h, eventsQueryURL(1000000, 30, "/data"))
-	if w.Code != http.StatusOK {
-		t.Errorf("valid request: status = %d, want 200", w.Code)
-	}
-}
-
-func TestHandleEventsQuery_NoMatchingEvents_ReturnsEmptyArray(t *testing.T) {
-	// Empty buffer → query must return [] not null (nil slice was the bug).
-	opts := defaultOpts()
-	h := buildServer(opts).Handler()
-	w := doGet(t, h, eventsQueryURL(1000000, 60, "/data"))
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-	var raw json.RawMessage
-	mustDecodeJSON(t, w, &raw)
-	if string(raw) != "[]" {
-		t.Errorf("empty events: got %s, want [] (not null — clients rely on array type)", raw)
-	}
-}
-
-func TestHandleEventsQuery_MatchingEvents_Returned(t *testing.T) {
-	buf := events.NewBuffer(100)
-	at := time.Unix(1000000, 0)
-	buf.Add(events.Event{
-		Process: "testproc",
-		PID:     42,
-		Path:    "/data/file.txt",
-		At:      at,
-	})
-
-	opts := defaultOpts()
-	opts.Buffer = buf
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, eventsQueryURL(at.Unix(), 60, "/data/"))
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", w.Code)
-	}
-	var evts []events.Event
-	mustDecodeJSON(t, w, &evts)
-	if len(evts) != 1 {
-		t.Fatalf("expected 1 event, got %d: %v", len(evts), evts)
-	}
-	if evts[0].Process != "testproc" || evts[0].PID != 42 {
-		t.Errorf("wrong event: %+v", evts[0])
-	}
-}
-
-func TestHandleEventsQuery_WokenAtEpoch_IsValid(t *testing.T) {
-	// woken_at=0 is a valid Unix timestamp (epoch).
-	h := buildServer(defaultOpts()).Handler()
-	w := doGet(t, h, eventsQueryURL(0, 30, "/data"))
-	if w.Code != http.StatusOK {
-		t.Errorf("woken_at=0: status = %d, want 200", w.Code)
-	}
-}
-
-func TestHandleEventsQuery_WindowSecondsDefault_IsThirty(t *testing.T) {
-	// Window of 30s means events at ±30s from woken_at are included.
-	// We verify this by placing an event 29s before and another 31s before.
-	buf := events.NewBuffer(100)
-	at := time.Unix(1000000, 0)
-	buf.Add(events.Event{Path: "/data/in", At: at.Add(-29 * time.Second)})
-	buf.Add(events.Event{Path: "/data/out", At: at.Add(-31 * time.Second)})
-
-	opts := defaultOpts()
-	opts.Buffer = buf
-	h := buildServer(opts).Handler()
-
-	// Omit window_seconds → defaults to 30.
-	q := url.Values{}
-	q.Set("woken_at", strconv.FormatInt(at.Unix(), 10))
-	q.Add("paths", "/data/")
-	w := doGet(t, h, "/events/query?"+q.Encode())
-
-	var evts []events.Event
-	mustDecodeJSON(t, w, &evts)
-	if len(evts) != 1 {
-		t.Errorf("default window=30s: expected 1 event (in-window), got %d: %v", len(evts), evts)
-	}
-	if len(evts) > 0 && evts[0].Path != "/data/in" {
-		t.Errorf("wrong event: %s", evts[0].Path)
-	}
-}
-
-func TestHandleEventsQuery_WindowSecondsZero_DefaultsToThirty(t *testing.T) {
-	buf := events.NewBuffer(100)
-	at := time.Unix(1000000, 0)
-	// Event at 29s before — inside 30s window, outside 0s window.
-	buf.Add(events.Event{Path: "/data/f", At: at.Add(-29 * time.Second)})
-
-	opts := defaultOpts()
-	opts.Buffer = buf
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, eventsQueryURL(at.Unix(), 0, "/data/"))
-	var evts []events.Event
-	mustDecodeJSON(t, w, &evts)
-	// window_seconds=0 is reset to 30 → event at -29s is included.
-	if len(evts) != 1 {
-		t.Errorf("window_seconds=0 → 30: expected 1 event, got %d: %v", len(evts), evts)
-	}
-}
-
-func TestHandleEventsQuery_NegativeWindowSeconds_DefaultsToThirty(t *testing.T) {
-	buf := events.NewBuffer(100)
-	at := time.Unix(1000000, 0)
-	buf.Add(events.Event{Path: "/data/f", At: at.Add(-29 * time.Second)})
-
-	opts := defaultOpts()
-	opts.Buffer = buf
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, eventsQueryURL(at.Unix(), -10, "/data/"))
-	var evts []events.Event
-	mustDecodeJSON(t, w, &evts)
-	if len(evts) != 1 {
-		t.Errorf("window_seconds=-10 → 30: expected 1 event, got %d", len(evts))
-	}
-}
-
-func TestHandleEventsQuery_WindowSecondsClamped_To300(t *testing.T) {
-	buf := events.NewBuffer(100)
-	at := time.Unix(1000000, 0)
-	// Event 295s before: inside 300s window, outside 30s window.
-	buf.Add(events.Event{Path: "/data/f", At: at.Add(-295 * time.Second)})
-
-	opts := defaultOpts()
-	opts.Buffer = buf
-	h := buildServer(opts).Handler()
-
-	// window_seconds=9999 must be clamped to 300, which includes the -295s event.
-	w := doGet(t, h, eventsQueryURL(at.Unix(), 9999, "/data/"))
-	var evts []events.Event
-	mustDecodeJSON(t, w, &evts)
-	if len(evts) != 1 {
-		t.Errorf("window_seconds clamped to 300: expected 1 event at -295s, got %d", len(evts))
-	}
-}
-
-func TestHandleEventsQuery_WindowSeconds300_NotClamped(t *testing.T) {
-	buf := events.NewBuffer(100)
-	at := time.Unix(1000000, 0)
-	buf.Add(events.Event{Path: "/data/f", At: at.Add(-295 * time.Second)})
-
-	opts := defaultOpts()
-	opts.Buffer = buf
-	h := buildServer(opts).Handler()
-
-	// window_seconds=300 is exactly the max; not clamped.
-	w := doGet(t, h, eventsQueryURL(at.Unix(), 300, "/data/"))
-	var evts []events.Event
-	mustDecodeJSON(t, w, &evts)
-	if len(evts) != 1 {
-		t.Errorf("window_seconds=300 (max): expected 1 event at -295s, got %d", len(evts))
-	}
-}
-
-func TestHandleEventsQuery_PathNotInWatchList_Returns403(t *testing.T) {
-	opts := defaultOpts()
-	opts.WatchPaths = func() []string { return []string{"/data"} }
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, eventsQueryURL(1000000, 30, "/other/path"))
-	if w.Code != http.StatusForbidden {
-		t.Errorf("path not in watch list: status = %d, want 403", w.Code)
-	}
-}
-
-func TestHandleEventsQuery_PathExactlyInWatchList_Returns200(t *testing.T) {
-	opts := defaultOpts()
-	opts.WatchPaths = func() []string { return []string{"/data"} }
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, eventsQueryURL(1000000, 30, "/data"))
-	if w.Code != http.StatusOK {
-		t.Errorf("exact watch path: status = %d, want 200", w.Code)
-	}
-}
-
-func TestHandleEventsQuery_PathUnderWatchList_Returns200(t *testing.T) {
-	opts := defaultOpts()
-	opts.WatchPaths = func() []string { return []string{"/data"} }
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, eventsQueryURL(1000000, 30, "/data/subdir"))
-	if w.Code != http.StatusOK {
-		t.Errorf("sub-path of watch path: status = %d, want 200", w.Code)
-	}
-}
-
-func TestHandleEventsQuery_EmptyWatchPaths_AllPathsAllowed(t *testing.T) {
-	opts := defaultOpts()
-	opts.WatchPaths = func() []string { return nil }
-	h := buildServer(opts).Handler()
-
-	// Any path is allowed when watchPaths is empty.
-	w := doGet(t, h, eventsQueryURL(1000000, 30, "/arbitrary/path"))
-	if w.Code != http.StatusOK {
-		t.Errorf("empty watchPaths: status = %d, want 200", w.Code)
-	}
-}
-
-func TestHandleEventsQuery_MultiplePathsAllValid_Returns200(t *testing.T) {
-	opts := defaultOpts()
-	opts.WatchPaths = func() []string { return []string{"/data", "/tank"} }
-	h := buildServer(opts).Handler()
-
-	q := url.Values{}
-	q.Set("woken_at", "1000000")
-	q.Add("paths", "/data/files")
-	q.Add("paths", "/tank/shared")
-	w := doGet(t, h, "/events/query?"+q.Encode())
-	if w.Code != http.StatusOK {
-		t.Errorf("multiple valid paths: status = %d, want 200", w.Code)
-	}
-}
-
-func TestHandleEventsQuery_OneInvalidPath_Returns403(t *testing.T) {
-	opts := defaultOpts()
-	opts.WatchPaths = func() []string { return []string{"/data"} }
-	h := buildServer(opts).Handler()
-
-	q := url.Values{}
-	q.Set("woken_at", "1000000")
-	q.Add("paths", "/data/files")  // valid
-	q.Add("paths", "/other/stuff") // invalid
-	w := doGet(t, h, "/events/query?"+q.Encode())
-	if w.Code != http.StatusForbidden {
-		t.Errorf("one invalid path: status = %d, want 403", w.Code)
-	}
-}
-
-func TestHandleEventsQuery_ContentType(t *testing.T) {
-	h := buildServer(defaultOpts()).Handler()
-	w := doGet(t, h, eventsQueryURL(1000000, 30, "/data"))
-	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
-		t.Errorf("Content-Type = %q, want application/json", ct)
 	}
 }
 
@@ -1108,13 +761,10 @@ func TestHandleHealth_ReturnsBare200(t *testing.T) {
 // gone from it. /health is the one auth-exempt route, so a regression here
 // re-opens unauthenticated disclosure of host paths and dataset names.
 func TestHandleHealth_CarriesNoPayload(t *testing.T) {
-	opts := defaultOpts()
-	opts.WatchPaths = func() []string { return []string{"/mnt/tank"} }
-	opts.MountTable = func() map[string]string { return map[string]string{"/mnt/tank": "tank"} }
-	h := buildServer(opts).Handler()
+	h := buildServer(defaultOpts()).Handler()
 
 	raw := doGet(t, h, "/health").Body.String()
-	for _, leak := range []string{"watch_paths", "mount_table", "monitored_devices", "placement", "compat", "event_buffer"} {
+	for _, leak := range []string{"monitored_devices", "placement", "compat", "capture"} {
 		if strings.Contains(raw, leak) {
 			t.Errorf("/health leaks %q: %s", leak, raw)
 		}
@@ -1128,57 +778,6 @@ func TestHandleInfo_ContentType(t *testing.T) {
 	w := doGet(t, h, "/info")
 	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
 		t.Errorf("Content-Type = %q, want application/json", ct)
-	}
-}
-
-func TestHandleInfo_WatchPaths(t *testing.T) {
-	opts := defaultOpts()
-	opts.WatchPaths = func() []string { return []string{"/data", "/tank/shared"} }
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, "/info")
-	var body map[string]any
-	mustDecodeJSON(t, w, &body)
-
-	rawPaths, _ := body["watch_paths"].([]any)
-	var paths []string
-	for _, p := range rawPaths {
-		paths = append(paths, p.(string))
-	}
-	sort.Strings(paths)
-	if len(paths) != 2 || paths[0] != "/data" || paths[1] != "/tank/shared" {
-		t.Errorf("watch_paths = %v, want [/data /tank/shared]", paths)
-	}
-}
-
-func TestHandleInfo_MountTable(t *testing.T) {
-	opts := defaultOpts()
-	opts.MountTable = func() map[string]string {
-		return map[string]string{"/mnt/tank": "tank", "/mnt/tank/shared": "tank/shared"}
-	}
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, "/info")
-	var body map[string]any
-	mustDecodeJSON(t, w, &body)
-
-	table, _ := body["mount_table"].(map[string]any)
-	if len(table) != 2 || table["/mnt/tank"] != "tank" || table["/mnt/tank/shared"] != "tank/shared" {
-		t.Errorf("mount_table = %v, want {/mnt/tank: tank, /mnt/tank/shared: tank/shared}", table)
-	}
-}
-
-func TestHandleInfo_NilMountTable_ReturnsEmptyObject(t *testing.T) {
-	// mount_table must be {} not null when the table is nil.
-	opts := defaultOpts()
-	opts.MountTable = func() map[string]string { return nil }
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, "/info")
-	var body map[string]json.RawMessage
-	mustDecodeJSON(t, w, &body)
-	if string(body["mount_table"]) != "{}" {
-		t.Errorf("mount_table with nil fn: got %s, want {} (not null)", body["mount_table"])
 	}
 }
 
@@ -1212,73 +811,6 @@ func TestHandleInfo_NoPlacementCollector_ReturnsEmptyArray(t *testing.T) {
 	mustDecodeJSON(t, w, &body)
 	if string(body["placement"]) != "[]" {
 		t.Errorf("placement with no collector: got %s, want [] (not null)", body["placement"])
-	}
-}
-
-func TestHandleInfo_PoolAccess(t *testing.T) {
-	opts := defaultOpts()
-	h := buildServer(opts).Handler()
-	var body map[string]json.RawMessage
-	mustDecodeJSON(t, doGet(t, h, "/info"), &body)
-	if _, present := body["pool_access"]; present {
-		t.Errorf("pool_access with no reporter: got %s, want the key absent", body["pool_access"])
-	}
-
-	opts.PoolAccess = func() []capture.PoolAccess {
-		return []capture.PoolAccess{{Pool: "pool2", Status: capture.AccessNotAdded,
-			Unwatched: []capture.DatasetAccess{{Dataset: "pool2", Mountpoint: "/mnt/pool2", Grantable: true}}}}
-	}
-	h = buildServer(opts).Handler()
-	var withAccess map[string]any
-	mustDecodeJSON(t, doGet(t, h, "/info"), &withAccess)
-	pools, _ := withAccess["pool_access"].([]any)
-	if len(pools) != 1 {
-		t.Fatalf("pool_access = %v, want one pool", withAccess["pool_access"])
-	}
-	if p, _ := pools[0].(map[string]any); p["pool"] != "pool2" || p["status"] != "not_added" {
-		t.Errorf("pool_access[0] = %v, want pool2 not_added", p)
-	}
-}
-
-// Buffer counters belong to /metrics now, not the bootstrap handshake.
-func TestHandleInfo_OmitsBufferStats(t *testing.T) {
-	h := buildServer(defaultOpts()).Handler()
-	raw := doGet(t, h, "/info").Body.String()
-	if strings.Contains(raw, "event_buffer") || strings.Contains(raw, "dropped_events") {
-		t.Errorf("/info carries buffer counters, want them on /metrics only: %s", raw)
-	}
-}
-
-// --- GET /metrics ---
-
-func TestHandleMetrics_BufferStats(t *testing.T) {
-	buf := events.NewBuffer(500)
-	buf.Add(events.Event{Path: "/x", At: time.Now()})
-	buf.Add(events.Event{Path: "/y", At: time.Now()})
-
-	opts := defaultOpts()
-	opts.Buffer = buf
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, "/metrics")
-	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
-		t.Errorf("Content-Type = %q, want application/json", ct)
-	}
-
-	var body map[string]any
-	mustDecodeJSON(t, w, &body)
-
-	size, _ := body["event_buffer_size"].(float64)
-	cap_, _ := body["event_buffer_capacity"].(float64)
-
-	if int(size) != 2 {
-		t.Errorf("event_buffer_size = %v, want 2", size)
-	}
-	if int(cap_) != 500 {
-		t.Errorf("event_buffer_capacity = %v, want 500", cap_)
-	}
-	if _, ok := body["dropped_events"]; !ok {
-		t.Error("dropped_events missing from /metrics")
 	}
 }
 
@@ -1357,6 +889,35 @@ func TestHandleZFSTxgs_NilFn_ReturnsEmptyArray(t *testing.T) {
 	mustDecodeJSON(t, w, &body)
 	if string(body) != "[]" {
 		t.Errorf("nil txgActivityFn: got %s, want [] (not null)", body)
+	}
+}
+
+func TestHandleZFSTxgOutcomes(t *testing.T) {
+	opts := defaultOpts()
+	var asked []txg.SyncStamp
+	opts.TxgOutcomes = func(pool string, syncs []txg.SyncStamp) txg.Outcomes {
+		asked = syncs
+		return txg.Outcomes{Pool: pool, Written: []txg.Sample{}, Idle: []uint64{41}}
+	}
+	h := buildServer(opts).Handler()
+	w := doGet(t, h, "/zfs/txgs/outcomes?pool=tank&syncs=41:5000123,42:9007199254740991")
+	want := []txg.SyncStamp{{Txg: 41, Mono: 5_000_123_000}, {Txg: 42, Mono: 9_007_199_254_740_991_000}}
+	if w.Code != http.StatusOK ||
+		strings.TrimSpace(w.Body.String()) != `{"pool":"tank","written":[],"idle":[41]}` || !slices.Equal(asked, want) {
+		t.Fatalf("got %d %s for %v, want tank's 41 idle", w.Code, w.Body, asked)
+	}
+	tooMany := strings.Repeat("1:1,", txg.MaxOutcomeTxgs) + "1:1"
+	for _, query := range []string{
+		"syncs=41:1", "pool=tank", "pool=tank&syncs=41", "pool=tank&syncs=41:1,x:1", "pool=tank&syncs=0:1",
+		"pool=tank&syncs=41:0", "pool=tank&syncs=41:9223372036854776", "pool=tank&syncs=" + tooMany,
+	} {
+		if w := doGet(t, h, "/zfs/txgs/outcomes?"+query); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400", query, w.Code)
+		}
+	}
+	w = doGet(t, buildServer(defaultOpts()).Handler(), "/zfs/txgs/outcomes?pool=tank&syncs=41:1")
+	if strings.TrimSpace(w.Body.String()) != `{"pool":"tank","written":[],"idle":[]}` {
+		t.Errorf("no sensor: got %s, want nothing known", w.Body)
 	}
 }
 
@@ -1476,27 +1037,10 @@ func TestHandleInfo_MonitoredDevices_RotationalPoolMembers(t *testing.T) {
 	}
 }
 
-func TestHandleInfo_NilWatchPaths_ReturnsEmptyArray(t *testing.T) {
-	// watch_paths must be [] not null when watchPathsFn returns nil.
-	opts := defaultOpts()
-	opts.WatchPaths = func() []string { return nil }
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, "/info")
-	if w.Code != http.StatusOK {
-		t.Fatalf("nil watchPaths: status = %d, want 200", w.Code)
-	}
-	var body map[string]json.RawMessage
-	mustDecodeJSON(t, w, &body)
-	if string(body["watch_paths"]) != "[]" {
-		t.Errorf("watch_paths with nil fn: got %s, want [] (not null)", body["watch_paths"])
-	}
-}
-
 func TestHandler_RoutesRegistered(t *testing.T) {
 	h := buildServer(defaultOpts()).Handler()
 
-	routes := []string{"/drives", "/events/query?woken_at=0&paths=/x", "/health"}
+	routes := []string{"/drives", "/io/health", "/health"}
 	for _, path := range routes {
 		w := doGet(t, h, path)
 		if w.Code == http.StatusNotFound {
@@ -1627,14 +1171,14 @@ func TestAuthMiddleware_HealthExempt_NoToken(t *testing.T) {
 	}
 }
 
-func TestAuthMiddleware_EventsQuery_RequiresToken(t *testing.T) {
+func TestAuthMiddleware_IODrain_RequiresToken(t *testing.T) {
 	opts := defaultOpts()
 	opts.APIKey = "secret123"
 	s := buildServer(opts)
 	h := s.authMiddleware(s.Handler())
-	w := authGet(t, h, eventsQueryURL(1000000, 30, "/data"), "", "")
+	w := authGet(t, h, "/io/drain", "", "")
 	if w.Code != http.StatusUnauthorized {
-		t.Errorf("/events/query without token: expected 401, got %d", w.Code)
+		t.Errorf("/io/drain without token: expected 401, got %d", w.Code)
 	}
 }
 

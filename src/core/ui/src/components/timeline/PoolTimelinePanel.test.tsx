@@ -27,7 +27,7 @@ function seed(serial: string, segments: TimelineSegment[]) {
 describe('PoolTimelinePanel', () => {
 	beforeEach(() => {
 		localStorage.clear();
-		useStore.setState({ stateSeries: {}, views: {}, activityByPool: {} });
+		useStore.setState({ stateSeries: {}, views: {}, activityByPool: {}, wakes: null });
 	});
 
 	const base = { group: 'g', now: NOW, activePreset: '24h' };
@@ -57,6 +57,45 @@ describe('PoolTimelinePanel', () => {
 		expect(screen.getByText('tank')).toBeInTheDocument();
 		expect(container.querySelector('[data-track-id="power"]')).not.toBeNull();
 		expect(within(screen.getByTestId('panel-header')).getByText(/asleep/)).toBeInTheDocument();
+	});
+
+	describe('wake counts', () => {
+		const gap: TimelineSegment[] = [
+			seg(NOW - 24 * HOUR, NOW - 2 * HOUR, 'standby'),
+			seg(NOW - 2 * HOUR, NOW - HOUR, 'unreadable'),
+			seg(NOW - HOUR, null, 'active'),
+		];
+		const counts = (c: HTMLElement) =>
+			[...c.querySelectorAll('[title="Spin-ups from sleep in the visible window"] b')].map(b => b.textContent);
+		const renderPool = () => {
+			seed('SER-1', gap);
+			seed('SER-2', [seg(NOW - 24 * HOUR, null, 'standby')]);
+			return render(
+				<PoolTimelinePanel
+					{...base}
+					pool="tank"
+					defaultOpen
+					drives={[disk(1, '/dev/sda', 'SER-1', 'tank'), disk(2, '/dev/sdb', 'SER-2', 'tank')]}
+				/>,
+			).container;
+		};
+
+		it('counts a recorded wake across an unreadable check, which stays on the bar', () => {
+			const woken_at = (NOW - HOUR) / 1000;
+			useStore.setState({
+				wakes: {
+					range: { start: 0, end: Infinity },
+					events: [{ id: 1, woken_at, pool: 'tank', disk_ids: [1] }],
+				},
+			});
+			const c = renderPool();
+			expect(counts(c)).toEqual(['1', '1', '0']);
+			expect(c.querySelector('[data-track-id="disk:SER-1"] [data-state="unreadable"]')).not.toBeNull();
+		});
+
+		it('reads —, not 0, while the wakes are unknown', () => {
+			expect(counts(renderPool())).toEqual(['—', '—', '—']);
+		});
 	});
 
 	describe('the Unknown bucket (isPool=false)', () => {

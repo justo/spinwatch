@@ -251,7 +251,6 @@ export const isAwake = (s: TimelinePowerState): boolean =>
 
 export interface WindowStats {
 	asleepPct: number | null; // % of *evidenced* time spent asleep (unknown excluded); null while an unsupported drive is in the window
-	wakes: number; // awake runs whose last evidenced state before them was asleep
 }
 
 // Clips segments to the window (ongoing → now). asleep% excludes UNKNOWN from
@@ -263,17 +262,11 @@ export function windowStats(segments: TimelineSegment[], window: TimeWindow, now
 	let asleepMs = 0;
 	let unknownMs = 0;
 	let unsupported = false;
-	let wakes = 0;
-	// Looks back past unevidenced states, and before the window: a run already
-	// awake when the window opens, or resumed after a restart, is not a wake.
-	let lastEvidenced: TimelinePowerState | null = null;
 	for (const s of ordered) {
 		const e = s.endedAt ?? now;
 		const a = Math.max(s.startedAt, start);
 		const b = Math.min(e, end);
 		const evidenced = !isUnevidenced(s.state);
-		if (b > a && isAwake(s.state) && lastEvidenced !== null && isAsleep(lastEvidenced) && s.startedAt >= start) wakes++;
-		if (evidenced) lastEvidenced = s.state;
 		if (b <= a) continue;
 		const dur = b - a;
 		if (isAsleep(s.state)) asleepMs += dur;
@@ -286,9 +279,9 @@ export function windowStats(segments: TimelineSegment[], window: TimeWindow, now
 		if (s.state === 'unsupported') unsupported = true;
 	}
 	// A drive whose state is never read could have been spinning, so no share can be claimed (#356).
-	if (unsupported) return { asleepPct: null, wakes };
+	if (unsupported) return { asleepPct: null };
 	const denom = Math.max(1, end - start - unknownMs);
-	return { asleepPct: Math.round((asleepMs / denom) * 100), wakes };
+	return { asleepPct: Math.round((asleepMs / denom) * 100) };
 }
 
 // Weighted by evidenced time, UNKNOWN excluded as in windowStats. Null when the

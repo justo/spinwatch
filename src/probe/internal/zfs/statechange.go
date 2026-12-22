@@ -81,15 +81,21 @@ func (k *StatusKicker) Run(ctx context.Context) error {
 			continue
 		}
 		last = time.Now()
+		var reads sync.WaitGroup
 		for _, pool := range pools {
-			if _, err := k.refresh(pool); err != nil {
-				k.log.Warn("zpool status re-read after a vdev state change failed; the sampler's next tick will retry",
-					"pool", pool, "err", err)
-				continue
-			}
-			k.log.Debug("zpool status re-read after a vdev state change", "pool", pool)
+			reads.Go(func() { k.refreshPool(pool) })
 		}
+		reads.Wait()
 	}
+}
+
+func (k *StatusKicker) refreshPool(pool string) {
+	if _, err := k.refresh(pool); err != nil {
+		k.log.Warn("zpool status re-read after a vdev state change failed; the sampler's next tick will retry",
+			"pool", pool, "err", err)
+		return
+	}
+	k.log.Debug("zpool status re-read after a vdev state change", "pool", pool)
 }
 
 // take drains the pending set, keeping only pools still watched: an event for a

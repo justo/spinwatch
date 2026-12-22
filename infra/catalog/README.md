@@ -25,10 +25,9 @@ Three things here are load-bearing and easy to lose in a rewrite:
   account exists. #243 collects it from an authenticated operator instead;
   these questions exist so a scripted deploy can seed one.
 
-- **One storage entry per pool, chosen by the user.** `host_path` refuses bare
-  `/mnt` (#249). Each `/mnt/<pool>` must be mounted at the same path inside the
-  container, since watch paths are the host's mountpoints. A pool left out, or a
-  dataset created since the last start, is listed on SpinWatch's System page.
+- **No pool storage entries.** `host_path` refuses bare `/mnt` (#249), and
+  none is needed: eBPF capture reads the host's mount table under `pid: host`,
+  so the probe mounts no `/mnt/<pool>` (#687).
 
 `community/omni-infra-provider-truenas` is the precedent for the whole pattern.
 

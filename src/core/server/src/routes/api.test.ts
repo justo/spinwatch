@@ -31,7 +31,9 @@ function seed(db: ReturnType<typeof openMemoryDb>) {
 		woken_at: now - 60,
 		attributions: [
 			{
+				source: 'disk_read',
 				process_name: 'php-fpm',
+				is_primary: true,
 				container_name: 'nextcloud',
 				read_count: 0,
 				write_count: 2,
@@ -49,12 +51,12 @@ async function get(app: Hono, path: string) {
 }
 
 describe('GET /api/stats/causes', () => {
-	test('aggregates primary attributions by process and source', async () => {
+	test('combines read and write wakes for one process', async () => {
 		const { app, db } = makeApp();
 		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
 		const now = Math.floor(Date.now() / 1000);
 
-		// Two wakes caused by smbd (file), one by a scrub (zfs). is_primary marks
+		// A write and a read by smbd, plus one wake from a scrub. is_primary marks
 		// the cause counted per wake.
 		insertWake(db, {
 			device: '/dev/sda',
@@ -62,6 +64,7 @@ describe('GET /api/stats/causes', () => {
 			woken_at: now - 100,
 			attributions: [
 				{
+					source: 'txg_candidate',
 					process_name: 'smbd',
 					read_count: 0,
 					write_count: 1,
@@ -78,6 +81,7 @@ describe('GET /api/stats/causes', () => {
 			woken_at: now - 200,
 			attributions: [
 				{
+					source: 'disk_read',
 					process_name: 'smbd',
 					read_count: 1,
 					write_count: 0,
@@ -117,9 +121,10 @@ describe('GET /api/stats/causes', () => {
 			}>;
 		};
 
+		expect(causes).toHaveLength(2);
 		expect(causes[0]).toMatchObject({
 			process: 'smbd',
-			source: 'file',
+			source: 'process',
 			wakes: 2,
 			last_wake_at: now - 100,
 			last_wake_pool: 'tank',
@@ -148,20 +153,20 @@ describe('GET /api/stats/causes', () => {
 				device: '/dev/sda',
 				pool: 'tank',
 				woken_at: at,
-				attributions: [{ ...attribution, process_name: `cause-${n}`, pool: 'tank' }],
+				attributions: [{ source: 'disk_read', ...attribution, process_name: `cause-${n}`, pool: 'tank' }],
 			});
 		}
 		insertWake(db, {
 			device: '/dev/sda',
 			pool: 'tank',
 			woken_at: at,
-			attributions: [{ ...attribution, is_primary: false, pool: 'tank' }],
+			attributions: [{ source: 'disk_read', ...attribution, is_primary: false, pool: 'tank' }],
 		});
 		insertWake(db, {
 			device: '/dev/sdb',
 			pool: 'pool2',
 			woken_at: at,
-			attributions: [{ ...attribution, pool: 'pool2' }],
+			attributions: [{ source: 'disk_read', ...attribution, pool: 'pool2' }],
 		});
 
 		const window = `from=${at}&to=${at}`;
@@ -186,6 +191,7 @@ describe('GET /api/stats/causes', () => {
 			woken_at: old,
 			attributions: [
 				{
+					source: 'disk_read',
 					process_name: 'smbd',
 					read_count: 0,
 					write_count: 1,
@@ -217,6 +223,7 @@ describe('GET /api/stats/causes', () => {
 				woken_at: at,
 				attributions: [
 					{
+						source: 'disk_read',
 						process_name: name,
 						read_count: 0,
 						write_count: 1,
@@ -250,6 +257,7 @@ describe('GET /api/stats/causes', () => {
 				woken_at: at,
 				attributions: [
 					{
+						source: 'disk_read',
 						process_name: 'smbd',
 						read_count: 1,
 						write_count: 0,
@@ -279,6 +287,7 @@ describe('GET /api/stats/causes', () => {
 			woken_at: at,
 			attributions: [
 				{
+					source: 'disk_read',
 					process_name: 'smbd',
 					read_count: 0,
 					write_count: 1,
@@ -457,7 +466,7 @@ describe('GET /api/daemon', () => {
 		const { app, db } = makeApp();
 		const now = Math.floor(Date.now() / 1000);
 		const failures = [
-			{ name: 'fanotify', failures: 2, last_error: 'example read failed', last_error_at: now, running: false },
+			{ name: 'diskstats', failures: 2, last_error: 'example read failed', last_error_at: now, running: false },
 		];
 		stampProbeContact(db, now, failures);
 		expect(await (await get(app, '/api/daemon')).json()).toHaveProperty('sensor_failures', failures);
@@ -547,7 +556,7 @@ describe('PATCH /api/config validation (#491)', () => {
 		[{ poll_interval_seconds: 60 }, 'a non-string value'],
 		[{ poll_interval_seconds: '-5' }, 'a negative interval'],
 		[{ poll_interval_seconds: '0' }, 'a zero interval'],
-		[{ fatrace_enabled: 'yes' }, 'a boolean that is not true or false'],
+		[{ continuous_attribution_enabled: 'yes' }, 'a boolean that is not true or false'],
 		[[], 'an array'],
 	])('%j is refused (%s) and nothing is stored', async (body, _why) => {
 		const { app, db } = makeApp();
@@ -952,7 +961,6 @@ const IDENTITY = {
 	runtime: '',
 	userId: 0,
 	process: 'middlewared',
-	samplePath: '/mnt/tank/x',
 	knownCause: 'truenas-middlewared',
 	kbFingerprint: 'fp1',
 };
@@ -968,6 +976,7 @@ function wakeWithIdentity(
 		woken_at: at,
 		attributions: [
 			{
+				source: 'disk_read',
 				process_name: 'middlewared',
 				read_count: 0,
 				write_count: 1,
@@ -1094,7 +1103,7 @@ describe('identity_id on the read models (#171)', () => {
 		wakeWithIdentity(db, now - 100);
 		wakeWithIdentity(db, now - 200);
 		wakeWithIdentity(db, now - 300, {
-			identity: { ...IDENTITY, commandLine: '/usr/bin/python3 /usr/local/bin/middlewared --other' },
+			identity: { ...IDENTITY, parentProcess: 'systemd' },
 		});
 
 		const { rows: causes } = (await (await get(app, '/api/stats/causes')).json()) as {
@@ -1108,7 +1117,7 @@ describe('identity_id on the read models (#171)', () => {
 		expect(row.identity_count).toBe(2);
 
 		const dominant = (
-			db.prepare('SELECT id FROM attribution_identities WHERE command_line = ?').get(IDENTITY.commandLine) as {
+			db.prepare('SELECT id FROM attribution_identities WHERE parent_process = ?').get(IDENTITY.parentProcess) as {
 				id: number;
 			}
 		).id;

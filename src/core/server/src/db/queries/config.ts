@@ -15,6 +15,7 @@ export const UNSERVED_CONFIG_KEYS = new Set([
 	'remedy_host_admin',
 	'remedy_host_revision',
 	'probe_sensor_failures',
+	'capture_status',
 ]);
 
 export function servedConfig(config: Record<string, string>): Record<string, string> {
@@ -32,13 +33,11 @@ const OPERATOR_CONFIG_KEYS = new Map<string, Rule>(
 		ping_interval_seconds: { kind: 'int', min: 1, max: 86_400 },
 		epc_recheck_hours: { kind: 'int', min: 1 },
 		attribution_window_seconds: { kind: 'int', min: 1 },
-		attribution_high_threshold_seconds: { kind: 'int', min: 1 },
 		continuous_sample_interval_seconds: { kind: 'int', min: 1, max: 86_400 },
 		session_gap_seconds: { kind: 'int', min: 1 },
 		retention_days: { kind: 'int', min: 0 },
 		continuous_retention_days: { kind: 'int', min: 0 },
 		platter_io_retention_days: { kind: 'int', min: 0 },
-		fatrace_enabled: { kind: 'bool' },
 		continuous_attribution_enabled: { kind: 'bool' },
 		system_changes_enabled: { kind: 'bool' },
 	} satisfies Record<string, Rule>),

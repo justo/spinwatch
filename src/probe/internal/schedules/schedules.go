@@ -25,6 +25,7 @@ type Collector struct {
 	mu          sync.Mutex
 	cached      *platform.TaskRegistry
 	cachedAt    time.Time
+	cachedTTL   time.Duration
 	abandonedAt time.Time
 }
 
@@ -51,14 +52,18 @@ func NewCollector(mountTableFn func() map[string]string, fetch FetchFn, log *slo
 func (c *Collector) Registry() (platform.TaskRegistry, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	stale := c.cached == nil || c.now().Sub(c.cachedAt) >= c.ttl
+	stale := c.cached == nil || c.now().Sub(c.cachedAt) >= c.cachedTTL
 	backingOff := !c.abandonedAt.IsZero() && c.now().Sub(c.abandonedAt) < retryFloor
 	if stale && !backingOff && c.fetch != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
 		registry, err := c.fetch(ctx)
 		cancel()
 		if err == nil {
-			c.resolve(&registry)
+			// Paths resolved against no mount table are retried soon, not held for the full TTL.
+			c.cachedTTL = c.ttl
+			if !c.resolve(&registry) {
+				c.cachedTTL = min(c.ttl, retryFloor)
+			}
 			c.cached = &registry
 			c.cachedAt = c.now()
 			c.abandonedAt = time.Time{}
@@ -74,16 +79,19 @@ func (c *Collector) Registry() (platform.TaskRegistry, bool) {
 }
 
 // resolve fills Datasets for path-keyed tasks from the live mount table; a path
-// on no mounted dataset stays unresolved rather than guessed from /mnt.
-func (c *Collector) resolve(registry *platform.TaskRegistry) {
+// on no mounted dataset stays unresolved rather than guessed from /mnt. It is
+// false when a task has paths but there was no mount table to resolve them by.
+func (c *Collector) resolve(registry *platform.TaskRegistry) bool {
 	var mounts map[string]string
 	if c.mountTableFn != nil {
 		mounts = c.mountTableFn()
 	}
+	complete := true
 	for i, task := range registry.Tasks {
 		if len(task.Paths) == 0 {
 			continue
 		}
+		complete = complete && len(mounts) > 0
 		datasets := []string{}
 		for _, path := range task.Paths {
 			if dataset := DatasetFor(path, mounts); dataset != "" {
@@ -92,6 +100,7 @@ func (c *Collector) resolve(registry *platform.TaskRegistry) {
 		}
 		registry.Tasks[i].Datasets = datasets
 	}
+	return complete
 }
 
 // DatasetFor is the dataset whose mountpoint is the longest prefix of path.

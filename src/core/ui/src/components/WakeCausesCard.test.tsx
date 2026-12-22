@@ -10,8 +10,11 @@ import { TimeFormatProvider } from '../hooks/useTimeFormat';
 function cause(p: Partial<WakeCause> = {}): WakeCause {
 	return {
 		process: 'middlewared',
-		source: 'file',
+		source: 'process',
 		wakes: 12,
+		read_misses: 6,
+		likely_writers: 6,
+		txg_contributors: 0,
 		last_wake_at: 4500,
 		last_wake_pool: 'tank',
 		identity_id: 42,
@@ -44,13 +47,34 @@ beforeEach(() => {
 
 describe('WakeCausesCard', () => {
 	test('a cause with an identity links to that process page', async () => {
-		vi.spyOn(api, 'getWakeCauses').mockResolvedValue(summary(cause()));
+		vi.spyOn(api, 'getWakeCauses').mockResolvedValue(summary(cause({ wakes: 38, likely_writers: 32 })));
 		show();
 
 		await waitFor(() => expect(screen.getByText('middlewared')).toBeInTheDocument());
 		expect(screen.getByRole('link', { name: 'middlewared' })).toHaveAttribute('href', '/processes/42');
+		fireEvent.click(screen.getByRole('button', { name: 'Wake evidence for middlewared, 38 wakes' }));
+		const evidence = screen.getByRole('dialog', { name: 'Wake evidence' });
+		expect(evidence).toHaveTextContent('6 read wakes');
+		expect(evidence).toHaveTextContent('32 write wakes');
+		expect(evidence).not.toHaveTextContent(/Enhanced tracing|likely/i);
 	});
 
+	test('a late verification refreshes the open breakdown without changing the total', async () => {
+		const read = vi
+			.spyOn(api, 'getWakeCauses')
+			.mockResolvedValueOnce(summary(cause()))
+			.mockResolvedValue(summary(cause({ likely_writers: 5, txg_contributors: 1 })));
+		show();
+		fireEvent.click(await screen.findByRole('button', { name: 'Wake evidence for middlewared, 12 wakes' }));
+		expect(screen.getByRole('dialog')).toHaveTextContent('6 write wakes');
+		act(() =>
+			useStore.getState().setLatestWakeEvent({ id: 32, attribution_updated: true } as import('../api').WakeEvent),
+		);
+		await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('Enhanced tracing matched 1 of 6'));
+		expect(screen.getByRole('dialog')).toHaveTextContent('6 write wakes');
+		expect(read).toHaveBeenCalledTimes(2);
+		act(() => useStore.setState({ latestWakeEvent: null }));
+	});
 	test('links to every process under the name when the server names it (#573)', async () => {
 		vi.spyOn(api, 'getWakeCauses').mockResolvedValue(
 			summary(cause({ identity_id: 42, identity_count: 3, group_name: 'middlewared' })),
@@ -70,19 +94,31 @@ describe('WakeCausesCard', () => {
 		show();
 
 		await waitFor(() => expect(screen.getByText('ZFS scrub')).toBeInTheDocument());
-		expect(screen.getByRole('link', { name: 'ZFS scrub' })).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
+		const link = screen.getByRole('link', { name: 'ZFS scrub' });
+		expect(link).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
+		expect(link.closest('td')).toHaveTextContent(/^ZFS scrub$/);
 	});
 
-	test('a file cause with no identity is inert text, not a dead link', async () => {
-		// A wake recorded before identities existed (#78): nothing to open, and a
-		// dead control is worse than an obviously inert label.
+	test('a process cause with no identity is inert text, not a dead link', async () => {
+		// Nothing to open, and a dead control is worse than an obviously inert label.
 		vi.spyOn(api, 'getWakeCauses').mockResolvedValue(
-			summary(cause({ process: 'smbd', source: 'file', identity_id: null, identity_count: 0 })),
+			summary(cause({ process: 'smbd', source: 'process', identity_id: null, identity_count: 0 })),
 		);
 		show();
 
 		await waitFor(() => expect(screen.getByText('smbd')).toBeInTheDocument());
 		expect(screen.queryByRole('link', { name: 'smbd' })).not.toBeInTheDocument();
+	});
+
+	test('shows just the cause name alongside its wake totals', async () => {
+		vi.spyOn(api, 'getWakeCauses').mockResolvedValue(summary(cause({ process: 'smbd', wakes: 27, identity_id: 51 })));
+		show();
+
+		const link = await screen.findByRole('link', { name: 'smbd' });
+		expect(link).toHaveAttribute('href', '/processes/51');
+		const row = link.closest('tr')!;
+		expect(row.cells[0]).toHaveTextContent(/^smbd$/);
+		expect(row.cells[1]).toHaveTextContent(/^27$/);
 	});
 
 	test("asks for the timeline's visible window, and follows it", async () => {
@@ -141,7 +177,7 @@ describe('WakeCausesCard', () => {
 		const row = (await screen.findByText('middlewared')).closest('tr')!;
 
 		fireEvent.pointerEnter(row);
-		expect(useStore.getState().causeHighlight.g).toEqual({ process: 'middlewared', source: 'file' });
+		expect(useStore.getState().causeHighlight.g).toEqual({ process: 'middlewared', source: 'process' });
 		fireEvent.pointerLeave(row);
 		expect(useStore.getState().causeHighlight.g).toBeNull();
 	});

@@ -33,7 +33,7 @@ export const selectLastUpdated = (s: RootState): Date | null => s.lastUpdated;
 
 export const selectConnectionStatus = (s: RootState) => s.connectionStatus;
 
-export const selectConnectionError = (s: RootState) => s.connectionError;
+export const selectConnectionStale = (s: RootState) => s.connectionStale;
 
 export const selectTracks = (s: RootState) => s.tracks;
 

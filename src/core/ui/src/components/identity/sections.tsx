@@ -43,11 +43,17 @@ export function UnitField({ cgroupPath }: { cgroupPath: string }): ReactNode {
 	return <span title={cgroupPath}>{unit}</span>;
 }
 
-export function CommandLine({ value }: { value: string }) {
+// Activity counts every ZFS file-system call.
+export const CALL_LABEL = { read: 'read calls', write: 'write calls' };
+
+function missingCommand(parent: string): string {
+	if (parent === 'kthreadd') return 'none: kernel threads have no command line';
+	return 'not captured: the process exited before capture could read it, or its exec event was lost';
+}
+
+export function CommandLine({ value, parent = '' }: { value: string; parent?: string }) {
 	if (!value) {
-		return (
-			<div className="sw-detail-cmdline sw-detail-empty">not captured: this identity predates command-line capture</div>
-		);
+		return <div className="sw-detail-cmdline sw-detail-empty">{missingCommand(parent)}</div>;
 	}
 	return <code className="sw-detail-cmdline">{value}</code>;
 }
@@ -268,6 +274,7 @@ export function LifetimeActivity({
 	heading?: string | null;
 }) {
 	const { activity } = detail;
+	const label = CALL_LABEL;
 	return (
 		<Section title={heading}>
 			<div className="sw-detail-stats">
@@ -281,14 +288,11 @@ export function LifetimeActivity({
 				</div>
 				<div>
 					<b>{activity.reads.toLocaleString()}</b>
-					{/* "read events", not "reads": these count fanotify events, which the
-					    probe coalesces to one per (pid, path, op) per second. Naming the
-					    unit stops the figure being read as bytes or as a file count. */}
-					<span>read events</span>
+					<span>{label.read}</span>
 				</div>
 				<div>
 					<b>{activity.writes.toLocaleString()}</b>
-					<span>write events</span>
+					<span>{label.write}</span>
 				</div>
 			</div>
 			{/* Said out loud because a figure that silently meant "the last 24h"
@@ -321,14 +325,17 @@ export function Facts({
 		<>
 			<Section title={heading}>
 				<div className="sw-detail-field sw-detail-field--stack">
-					<span className="sw-detail-field-label">command line</span>
-					<CommandLine value={i.command_line} />
+					<span className="sw-detail-field-label">first command line seen</span>
+					<CommandLine value={i.command_line} parent={i.parent_process} />
 				</div>
 				<Field label="captured comm" mono>
 					{orDash(i.raw_process)}
 				</Field>
 				<Field label="parent" mono>
 					{orDash(i.parent_process)}
+				</Field>
+				<Field label="real UID" mono>
+					{i.user_id ?? EMPTY}
 				</Field>
 				{/* What launched this process (#176). Worth showing even — especially
 				    — when the knowledge base recognised nothing: "unrecognised, but
@@ -339,12 +346,9 @@ export function Facts({
 				<Field label="unit" mono>
 					<UnitField cgroupPath={i.cgroup_path} />
 				</Field>
-				<Field label="uid" mono>
-					{i.user_id === null ? EMPTY : i.user_id}
-				</Field>
 				<ContainerFields identity={i} />
-				<Field label="path" mono>
-					<span className="sw-detail-path">{orDash(i.sample_path)}</span>
+				<Field label="datasets" mono>
+					{detail.datasets?.length ? <span className="sw-detail-path">{detail.datasets.join(', ')}</span> : EMPTY}
 				</Field>
 				<Field label="pools" mono>
 					{detail.activity.pools.length > 0 ? detail.activity.pools.join(', ') : EMPTY}

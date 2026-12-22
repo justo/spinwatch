@@ -5,6 +5,7 @@ import { useStore, selectSeries, type RootState } from '../../store';
 import { useTrackConfig } from './TrackConfigContext';
 import { makeScale, overscanWindow, type TimeScale, type TimeWindow } from './lib/timeWindow';
 import { EMPTY_SERIES, stateAt, windowStats } from './lib/stateSeries';
+import { countWakes } from './lib/wakes';
 import { TIMELINE_TRACKS } from './tracks/registry';
 import type { TrackDefinition, TrackSelectCtx } from './tracks/TrackDefinition';
 import { TimelinePanelHeader } from './TimelinePanelHeader';
@@ -25,6 +26,7 @@ import { useGroupWindow } from './hooks/useGroupWindow';
 import './timeline.css';
 
 export interface DriveTimelinePanelProps {
+	diskId: number;
 	serial: string;
 	dev: string;
 	pool: string;
@@ -137,6 +139,7 @@ function TrackContentRow({
 // `setView`. Subscribes to the window edges as primitives (not the whole view) so
 // hover updates re-render only the crosshair.
 export function DriveTimelinePanel({
+	diskId,
 	serial,
 	dev,
 	pool,
@@ -204,6 +207,8 @@ export function DriveTimelinePanel({
 	const paintWindow = useMemo(() => overscanWindow(window, offsetPx / trackWidth), [window, offsetPx, trackWidth]);
 	const ctx = useMemo<TrackSelectCtx>(() => ({ serial, pool }), [serial, pool]);
 	const stats = useMemo(() => windowStats(series, window, now), [series, window, now]);
+	const held = useStore(s => s.wakes);
+	const wakes = useMemo(() => countWakes(held, window, w => w.disk_ids.includes(diskId)), [held, window, diskId]);
 	const currentState: TimelinePowerState = stateAt(series, now, now) ?? UNKNOWN_STATE;
 
 	// Drag feedback goes through the controller so every grouped panel slides, not
@@ -310,7 +315,7 @@ export function DriveTimelinePanel({
 				size={size}
 				currentState={currentState}
 				asleepPct={stats.asleepPct}
-				wakes={stats.wakes}
+				wakes={wakes}
 				vdevState={vdevState}
 				vdevNote={vdevNote}
 				vdevRead={vdevRead}

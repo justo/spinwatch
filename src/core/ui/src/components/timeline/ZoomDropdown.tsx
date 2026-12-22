@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
+import { AnchoredPopup } from '../ui/AnchoredPopup';
 import { useEscape } from './hooks/useEscape';
 import { PRESETS } from './lib/timeWindow';
 
@@ -13,6 +14,8 @@ export interface ZoomDropdownProps {
 // onChange. A custom span (value null) shows the neutral "—" label.
 export function ZoomDropdown({ value, onChange }: ZoomDropdownProps) {
 	const [open, setOpen] = useState(false);
+	const btn = useRef<HTMLButtonElement>(null);
+	const menuId = useId();
 	useEscape(open, () => setOpen(false));
 	const active = PRESETS.find(p => p.key === value);
 	const label = active ? active.label : '—';
@@ -20,11 +23,13 @@ export function ZoomDropdown({ value, onChange }: ZoomDropdownProps) {
 	return (
 		<div style={{ position: 'relative' }} onClick={e => e.stopPropagation()}>
 			<button
+				ref={btn}
 				type="button"
 				className="dtp-chip"
 				data-on={open ? '1' : undefined}
-				aria-haspopup="true"
+				aria-haspopup="menu"
 				aria-expanded={open}
+				aria-controls={open ? menuId : undefined}
 				onClick={() => setOpen(o => !o)}
 				style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
 			>
@@ -47,48 +52,50 @@ export function ZoomDropdown({ value, onChange }: ZoomDropdownProps) {
 				</svg>
 			</button>
 			{open && (
-				<>
-					{/* click-away backdrop */}
-					<div style={{ position: 'fixed', inset: 0, zIndex: 39 }} onClick={() => setOpen(false)} />
-					<div
-						role="listbox"
-						style={{
-							position: 'absolute',
-							right: 0,
-							top: 'calc(100% + 4px)',
-							zIndex: 40,
-							background: 'var(--ink-1)',
-							border: 'var(--border-1)',
-							borderRadius: 'var(--r-sm)',
-							boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
-							overflow: 'hidden',
-							minWidth: 92,
-						}}
-					>
-						{PRESETS.map(p => (
-							<button
-								key={p.key}
-								type="button"
-								className="dtp-chip"
-								onClick={() => {
-									onChange(p.key);
-									setOpen(false);
-								}}
-								style={{
-									display: 'flex',
-									width: '100%',
-									justifyContent: 'space-between',
-									border: 0,
-									borderRadius: 0,
-									background: value === p.key ? 'var(--ink-3)' : 'transparent',
-								}}
-							>
-								<span>{p.label}</span>
-								{value === p.key && <span style={{ color: 'var(--accent)' }}>·</span>}
-							</button>
-						))}
-					</div>
-				</>
+				<AnchoredPopup
+					anchorRef={btn}
+					onClose={() => setOpen(false)}
+					align="end"
+					id={menuId}
+					role="menu"
+					aria-label="Zoom"
+					style={{
+						background: 'var(--ink-1)',
+						border: 'var(--border-1)',
+						borderRadius: 'var(--r-sm)',
+						boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+						minWidth: 92,
+					}}
+				>
+					{PRESETS.map(p => (
+						<button
+							key={p.key}
+							type="button"
+							role="menuitemradio"
+							aria-checked={value === p.key}
+							className="dtp-chip"
+							onClick={() => {
+								onChange(p.key);
+								setOpen(false);
+							}}
+							style={{
+								display: 'flex',
+								width: '100%',
+								justifyContent: 'space-between',
+								border: 0,
+								borderRadius: 0,
+								background: value === p.key ? 'var(--ink-3)' : 'transparent',
+							}}
+						>
+							<span>{p.label}</span>
+							{value === p.key && (
+								<span aria-hidden style={{ color: 'var(--accent)' }}>
+									·
+								</span>
+							)}
+						</button>
+					))}
+				</AnchoredPopup>
 			)}
 		</div>
 	);

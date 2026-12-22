@@ -1,6 +1,7 @@
+import type { PendingWake } from '../../poller/loop/wakeProgress';
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
-import { queryMemberships } from '../../db/queries/timeline';
+import { queryMemberships, queryWakes } from '../../db/queries/timeline';
 import { queryMaintenanceSpans } from '../../poller/maintenance';
 import { withRange, type RangeVars } from '../middleware/range';
 import { annotateMaintenance } from '../../schedules/annotate';
@@ -40,12 +41,13 @@ function parseStatesQuery(
 
 // Timeline tracks. The windowed ones take the same [from, to] window supplied by
 // withRange, defaulting to the last 24h; /timeline/states takes tile-aligned bounds.
-export function timelineRoutes(db: Database, pollIntervalSeconds?: () => number) {
+export function timelineRoutes(db: Database, pollIntervalSeconds?: () => number, pendingWake?: PendingWake) {
 	const app = new Hono<{ Variables: RangeVars }>();
 	app.use('/memberships', withRange);
 	app.use('/activity', withRange);
 	app.use('/zfs/maintenance', withRange);
 	app.use('/platter-io', withRange);
+	app.use('/timeline/wakes', withRange);
 
 	// Attributes each disk's state segments to the pool it was actually in at
 	// that time (#61).
@@ -67,7 +69,7 @@ export function timelineRoutes(db: Database, pollIntervalSeconds?: () => number)
 	app.get('/activity', c => {
 		const { from, to } = c.get('range');
 		const pool = c.req.query('pool') ?? null;
-		return c.json(queryActivity(db, { pool, from, to }));
+		return c.json(queryActivity(db, { pool, from, to }, pendingWake));
 	});
 
 	// Every drive's completed platter I/O (#402), host-wide: diskstats
@@ -75,6 +77,12 @@ export function timelineRoutes(db: Database, pollIntervalSeconds?: () => number)
 	app.get('/platter-io', c => {
 		const span = parseInt(c.req.query('span') ?? '', 10);
 		return c.json(queryPlatterIo(db, { ...c.get('range'), span: Number.isFinite(span) ? span : undefined }));
+	});
+
+	// The wakes the panels count: the same events the Power page counts.
+	app.get('/timeline/wakes', c => {
+		const { from, to } = c.get('range');
+		return c.json(queryWakes(db, from, to));
 	});
 
 	// Drive power history as fixed tiles (#462), collapsed to drawn states, each tile

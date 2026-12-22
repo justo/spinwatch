@@ -63,8 +63,8 @@ function replacementAdvice(open: OpenMaintenance): string {
 
 // Raises critical for any pool the probe reports in a non-ONLINE state. The
 // poll loop fetches GET /pools each tick and stamps the result into the
-// `pool_health` config key as {"tank":"ONLINE",...}; ONLINE pools (and pools
-// the probe couldn't read, which it omits) raise nothing.
+// `pool_health` config key as {"tank":"ONLINE",...}. A failed status read keeps
+// the last stamped state for that pool (#615).
 //
 // Suppressed while probe contact is stale: a stale health snapshot says
 // nothing trustworthy about the pool — probe_unreachable owns that condition.

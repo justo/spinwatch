@@ -23,7 +23,6 @@ function recordingLog() {
 }
 
 const info = (log_level: string, log_level_boot = 'info'): ProbeInfo => ({
-	watch_paths: [],
 	monitored_devices: [],
 	log_level,
 	log_level_boot,

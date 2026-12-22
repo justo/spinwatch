@@ -1,6 +1,14 @@
 import type { Database } from 'bun:sqlite';
-import { CAUSE_SOURCES, DIAGNOSTIC_HISTORY_DAYS } from '@spinwatch/shared';
+import {
+	ACTOR_SOURCES,
+	CAPTURE_STATES,
+	CAPTURE_VERDICTS,
+	CAUSE_SOURCES,
+	DIAGNOSTIC_HISTORY_DAYS,
+	WRITER_TRACING_STATES,
+} from '@spinwatch/shared';
 import { getConfig } from '../db';
+import { getCaptureCoverage } from '../db/queries/captureCoverage';
 import { ATTRIBUTION_FAILURES_KEY, readAttributionFailures } from '../poller/attribution-health';
 import { causeGuidanceId } from '../poller/attribution/causes/guidance';
 import { readConfig } from '../poller/loop/config';
@@ -11,9 +19,13 @@ const MAX_WAKE_DISKS = 64;
 const MAX_CAUSES = 12;
 const MAX_SESSIONS = 100;
 const CONFIDENCE = ['high', 'medium', 'low', 'unknown'] as const;
-const SOURCES = ['file', ...CAUSE_SOURCES] as const;
+const SOURCES = [...ACTOR_SOURCES, ...CAUSE_SOURCES] as const;
 const RELATIONS = ['tie', 'flush'] as const;
+// Session capture kinds, then the probe's capture states.
+export const CAPTURE_ENUMS = ['ebpf_activity', 'ebpf', ...CAPTURE_STATES] as const;
 export const ACTIVITY_ENUMS = [...CONFIDENCE, ...SOURCES, ...RELATIONS] as const;
+export const CAPTURE_VERDICT_ENUMS = CAPTURE_VERDICTS;
+export const WRITER_TRACING_ENUMS = WRITER_TRACING_STATES;
 
 type WakeRow = { id: number; woken_at: number; pool: string };
 type WakeDiskRow = {
@@ -54,6 +66,7 @@ type SessionRow = {
 	sample_count: number;
 	active_seconds: number;
 	open: number;
+	capture_kind: string;
 };
 
 function knownValue<T extends string>(values: readonly T[], value: string | null): T | undefined {
@@ -66,16 +79,6 @@ function numberOrNull(value: unknown) {
 
 function relativeSeconds(value: number | null, reference: number) {
 	return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value - reference : null;
-}
-
-function watchPathCount(raw: string | undefined) {
-	if (!raw) return null;
-	try {
-		const paths: unknown = JSON.parse(raw);
-		return Array.isArray(paths) ? paths.length : paths === null ? 0 : null;
-	} catch {
-		return null;
-	}
 }
 
 export function collectDiagnosticActivity(db: Database, alias: DiagnosticAlias, now: number) {
@@ -99,24 +102,28 @@ export function collectDiagnosticActivity(db: Database, alias: DiagnosticAlias, 
 	const sessions = db
 		.query<SessionRow, [number, number, number]>(
 			`SELECT pool, dataset, identity_id, started_at, ended_at, read_count, write_count,
-			        sample_count, active_seconds, open
-			 FROM io_sessions WHERE ended_at BETWEEN ? AND ? ORDER BY ended_at DESC, id DESC LIMIT ?`,
+			        sample_count, active_seconds, open, capture_kind
+			 FROM io_sessions WHERE capture_kind <> 'ebpf_io' AND ended_at BETWEEN ? AND ? ORDER BY ended_at DESC, id DESC LIMIT ?`,
 		)
 		.all(since, now, MAX_SESSIONS + 1);
 
 	const config = getConfig(db);
 	const pollConfig = readConfig(db);
+	const coverage = getCaptureCoverage(db, now);
 	return {
 		window_days: DIAGNOSTIC_HISTORY_DAYS,
 		collection: {
-			file_attribution_enabled: pollConfig.fatraceEnabled,
 			continuous_attribution_enabled: config.continuous_attribution_enabled === 'true',
 			poll_interval_seconds: pollConfig.pollIntervalSeconds,
 			wake_window_seconds: pollConfig.attributionWindowSeconds,
-			watch_path_count: watchPathCount(config.daemon_fatrace_paths),
+			capture: knownValue(CAPTURE_ENUMS, coverage.status?.state ?? null) ?? null,
 			probe_compatible: config.probe_compat_ok === '1' ? true : config.probe_compat_ok === '0' ? false : null,
 			consecutive_query_failures: readAttributionFailures(config[ATTRIBUTION_FAILURES_KEY]),
+			capture_verdict: knownValue(CAPTURE_VERDICT_ENUMS, coverage.status?.verdict ?? null) ?? null,
+			missing_hook_count: coverage.status ? coverage.status.missing_hooks.length : null,
+			writer_tracing: knownValue(WRITER_TRACING_ENUMS, coverage.status?.writer_tracing ?? null) ?? null,
 		},
+		capture_coverage: coverage.pools.map(({ pool, streams }) => ({ pool: alias('pool', pool), ...streams })),
 		wakes_truncated: wakes.length > MAX_WAKES,
 		wakes: wakes.slice(0, MAX_WAKES).map(wake => {
 			const disks = wakeDisks.all(wake.id, MAX_WAKE_DISKS + 1);
@@ -150,7 +157,9 @@ export function collectDiagnosticActivity(db: Database, alias: DiagnosticAlias, 
 					primary: cause.is_primary === 1,
 					relation: knownValue(RELATIONS, cause.relation) ?? null,
 					reads: numberOrNull(cause.read_count),
-					writes: numberOrNull(cause.write_count),
+					...(cause.source === 'txg_writer'
+						? { txg_commits: numberOrNull(cause.write_count) }
+						: { writes: numberOrNull(cause.write_count) }),
 					first_event_offset_seconds: relativeSeconds(cause.first_event_at, wake.woken_at),
 					last_event_offset_seconds: relativeSeconds(cause.last_event_at, wake.woken_at),
 				})),
@@ -163,6 +172,7 @@ export function collectDiagnosticActivity(db: Database, alias: DiagnosticAlias, 
 			process: alias('process', session.identity_id),
 			last_sample_age_minutes: Math.floor((now - session.ended_at) / 60),
 			duration_seconds: numberOrNull(Math.max(0, session.ended_at - session.started_at)),
+			capture: knownValue(CAPTURE_ENUMS, session.capture_kind) ?? null,
 			active_seconds: numberOrNull(session.active_seconds),
 			samples: numberOrNull(session.sample_count),
 			reads: numberOrNull(session.read_count),

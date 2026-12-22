@@ -20,10 +20,6 @@ function seeded() {
 			pool2: { health: 'DEGRADED' },
 			'boot-pool': { health: 'ONLINE' },
 		}),
-		pool_access: JSON.stringify([
-			{ pool: 'tank', status: 'watched', unwatched: [] },
-			{ pool: 'pool2', status: 'not_added', unwatched: [] },
-		]),
 	});
 	return db;
 }
@@ -31,9 +27,21 @@ function seeded() {
 describe('listPoolMonitoring', () => {
 	test('lists every pool any source names, with its state', () => {
 		expect(listPoolMonitoring(seeded())).toEqual([
-			{ pool: 'boot-pool', state: 'flash_only', drives: 0, health: 'ONLINE', access: null },
-			{ pool: 'pool2', state: 'monitored', drives: 1, health: 'DEGRADED', access: 'not_added' },
-			{ pool: 'tank', state: 'monitored', drives: 2, health: 'ONLINE', access: 'watched' },
+			{ pool: 'boot-pool', state: 'flash_only', drives: 0, health: 'ONLINE' },
+			{ pool: 'pool2', state: 'monitored', drives: 1, health: 'DEGRADED' },
+			{ pool: 'tank', state: 'monitored', drives: 2, health: 'ONLINE' },
+		]);
+	});
+
+	test('each source alone lists its pool', () => {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'S-A' });
+		upsertConfig(db, { pool_status: JSON.stringify({ fast: { health: 'ONLINE' } }) });
+		setPoolMonitored(db, 'pool2', false, 1000);
+		expect(listPoolMonitoring(db)).toEqual([
+			{ pool: 'fast', state: 'flash_only', drives: 0, health: 'ONLINE' },
+			{ pool: 'pool2', state: 'disabled', drives: 0, health: null },
+			{ pool: 'tank', state: 'monitored', drives: 1, health: null },
 		]);
 	});
 

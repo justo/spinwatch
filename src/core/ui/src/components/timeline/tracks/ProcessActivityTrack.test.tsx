@@ -22,7 +22,7 @@ const scale = makeScale(win, 100);
 const ev = (
 	id: number,
 	startedAt: number,
-	endedAt: number | null,
+	endedAt: number,
 	over: Partial<TimelineProcessEvent> = {},
 ): TimelineProcessEvent => ({
 	id,
@@ -41,7 +41,7 @@ const ev = (
 	activeSeconds: 0,
 	readCount: 3,
 	writeCount: 1,
-	open: endedAt === null,
+	open: false,
 	...over,
 });
 
@@ -70,6 +70,20 @@ describe('ProcessActivityTrack', () => {
 	it('renders one bar per session', () => {
 		const { container } = renderTrack([ev(1, 0, 40), ev(2, 60, 90)]);
 		expect(container.querySelectorAll('[data-testid="process-bar"]')).toHaveLength(2);
+	});
+
+	it('keeps the visible start and duration independent of the padded pointer target', () => {
+		renderTrack([ev(1, 10, 11), ev(2, 40, 52)]);
+		const [dot, pill] = screen.getAllByTestId('process-bar');
+		expect(dot.style.left).toBe('10px');
+		expect(dot.style.width).toBe('10px');
+		expect(pill.style.left).toBe('40px');
+		expect(pill.style.width).toBe('12px');
+		for (const bar of [dot, pill]) {
+			const target = bar.firstElementChild as HTMLElement;
+			const width = parseFloat(bar.style.width) - parseFloat(target.style.left) - parseFloat(target.style.right);
+			expect(width).toBeGreaterThanOrEqual(PROCESS_LANE_H);
+		}
 	});
 
 	it('shows the display name and the captured comm together', () => {
@@ -124,9 +138,72 @@ describe('ProcessActivityTrack', () => {
 	});
 
 	it('marks a live session open and a finished one closed', () => {
-		const { container } = renderTrack([ev(1, 0, 40), ev(2, 60, null)]);
+		const { container } = renderTrack([ev(1, 0, 40), ev(2, 60, 80, { open: true })]);
 		const bars = [...container.querySelectorAll<HTMLElement>('[data-testid="process-bar"]')];
 		expect(bars.map(b => b.dataset.open !== undefined)).toEqual([false, true]);
+	});
+
+	it('reads as resolving until the session and its wake check are both done, and keeps a confirmed wake orange', () => {
+		const track = (props: Partial<TimelineProcessEvent>) => (
+			<ProcessActivityTrack
+				data={[ev(1, 20, 20, props)]}
+				scale={scale}
+				window={win}
+				now={90}
+				panelId="sda"
+				trackId="process"
+			/>
+		);
+		const { rerender } = render(track({ open: true, wakePending: 'power' }));
+		const bar = screen.getByTestId('process-bar');
+		fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+		expect(bar.dataset.tier).toBe('pending');
+		expect(bar).toHaveAttribute('aria-label', expect.stringContaining('resolving…'));
+		expect(bar.style.backgroundColor).toBe('var(--tier-pending)');
+		expect(bar.dataset.unresolved).toBe('');
+		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('RESOLVING…');
+		rerender(track({ open: true }));
+		expect(bar.dataset.tier).toBe('process');
+		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('RESOLVING…');
+		rerender(track({ open: true, wokeDisk: true, wakePending: 'power' }));
+		expect(bar.dataset.tier).toBe('wake');
+		expect(bar.dataset.unresolved).toBe('');
+		rerender(track({ open: false, wokeDisk: true }));
+		expect(bar.dataset.tier).toBe('wake');
+		expect(bar.dataset.unresolved).toBeUndefined();
+		expect(bar).not.toHaveAttribute('aria-label', expect.stringContaining('resolving'));
+		expect(bar.style.width).toBe('10px');
+		expect(screen.getByTestId('process-tooltip')).not.toHaveTextContent(/session|resolving/i);
+	});
+
+	it('draws an open session through its last I/O and extends it only on new data', () => {
+		const track = (data: TimelineBar[], now: number) => (
+			<ProcessActivityTrack data={data} scale={scale} window={win} now={now} panelId="sda" trackId="process" />
+		);
+		const brief = [ev(1, 20, 21, { open: true })];
+		const { rerender } = render(track(brief, 30));
+		const bar = screen.getByTestId('process-bar');
+		fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+		const before = screen.getByTestId('process-tooltip').textContent;
+		expect(before).not.toMatch(/now|live/);
+
+		rerender(track(brief, 90));
+		expect(bar.style.width).toBe('10px');
+		expect(screen.getByTestId('process-tooltip').textContent).toBe(before);
+
+		rerender(track([ev(1, 20, 60, { open: true, process: 'restic' })], 90));
+		expect(screen.getByTestId('process-bar').style.width).toBe('40px');
+		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('restic');
+	});
+
+	it('still runs open maintenance through now', () => {
+		renderTrack([
+			{ kind: 'maintenance', id: 1, pool: 'tank', operation: 'scrub', startedAt: 20, endedAt: null, open: true },
+		]);
+		const bar = screen.getByTestId('process-bar');
+		expect(bar.style.width).toBe('80px');
+		fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+		expect(screen.getByTestId('process-tooltip')).toHaveTextContent(/now.*live/);
 	});
 
 	describe('a wake cause with no process', () => {
@@ -176,7 +253,7 @@ describe('ProcessActivityTrack', () => {
 		});
 
 		it('keeps a live waking session in the wake tier', () => {
-			const { container } = renderTrack([ev(1, 60, null, { wokeDisk: true })]);
+			const { container } = renderTrack([ev(1, 60, 80, { open: true, wokeDisk: true })]);
 			const bar = container.querySelector<HTMLElement>('[data-testid="process-bar"]')!;
 			expect(bar.dataset.tier).toBe('wake');
 			expect(bar.dataset.open).toBe('');
@@ -397,13 +474,13 @@ describe('ProcessActivityTrack', () => {
 		beforeEach(() => useStore.getState().setCauseHighlight('g', null));
 
 		it('lights the hovered cause and dims the rest', () => {
-			useStore.getState().setCauseHighlight('g', { process: 'smbd', source: 'file' });
+			useStore.getState().setCauseHighlight('g', { process: 'smbd', source: 'process' });
 			const { container } = renderGrouped([ev(1, 0, 20, { process: 'smbd' }), ev(2, 50, 70), txg(3, 90)]);
 			expect(marks(container)).toEqual(['lit', 'dim', 'dim']);
 		});
 
 		it('lights a cluster holding the hovered cause among others', () => {
-			useStore.getState().setCauseHighlight('g', { process: 'smbd', source: 'file' });
+			useStore.getState().setCauseHighlight('g', { process: 'smbd', source: 'process' });
 			const { container } = renderGrouped([ev(1, 10, 11), ev(2, 12, 13, { process: 'smbd' })]);
 			const bar = container.querySelector('[data-testid="process-bar"]') as HTMLElement;
 			expect(bar.getAttribute('data-cluster')).toBe('2');
@@ -417,7 +494,7 @@ describe('ProcessActivityTrack', () => {
 		});
 
 		it('paints a lit waker orange and a lit non-waker blue', () => {
-			useStore.getState().setCauseHighlight('g', { process: 'smbd', source: 'file' });
+			useStore.getState().setCauseHighlight('g', { process: 'smbd', source: 'process' });
 			const { container } = renderGrouped([
 				ev(1, 0, 20, { process: 'smbd', wokeDisk: true }),
 				ev(2, 50, 70, { process: 'smbd' }),
@@ -429,7 +506,7 @@ describe('ProcessActivityTrack', () => {
 		});
 
 		it('marks only the lit wakers inside a cluster', () => {
-			useStore.getState().setCauseHighlight('g', { process: 'smbd', source: 'file' });
+			useStore.getState().setCauseHighlight('g', { process: 'smbd', source: 'process' });
 			const { container } = renderGrouped([
 				ev(1, 10, 11, { wokeDisk: true }),
 				ev(2, 12, 13, { process: 'smbd', wokeDisk: true }),
@@ -440,7 +517,7 @@ describe('ProcessActivityTrack', () => {
 		});
 
 		it('does not ring a lit bar like a selected one', () => {
-			useStore.getState().setCauseHighlight('g', { process: 'smbd', source: 'file' });
+			useStore.getState().setCauseHighlight('g', { process: 'smbd', source: 'process' });
 			const { container } = renderGrouped([ev(1, 0, 20, { process: 'smbd' })]);
 			expect(container.querySelector<HTMLElement>('[data-testid="process-bar"]')!.style.boxShadow).toBe('');
 		});

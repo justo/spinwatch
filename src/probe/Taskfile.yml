@@ -18,3 +18,17 @@ tasks:
     dir: '{{.TASKFILE_DIR}}'
     cmds:
       - go vet ./...
+
+  bpf-generate:
+    desc: Recompile the eBPF programs and their Go bindings (internal/ebpf/README.md, "Regenerating")
+    dir: '{{.TASKFILE_DIR}}'
+    vars:
+      IMAGE: golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
+      PACKAGES: clang-16=1:16.0.6-15~deb12u1 llvm-16=1:16.0.6-15~deb12u1 libbpf-dev=1:1.1.2-0+deb12u1
+    cmds:
+      - >-
+        docker run --rm --platform linux/amd64 -e OWNER="$(id -u):$(id -g)"
+        -v "{{.TASKFILE_DIR}}:/src" -w /src/internal/ebpf {{.IMAGE}}
+        sh -c 'apt-get update -qq && apt-get install -qq -y --no-install-recommends {{.PACKAGES}} >/dev/null
+        && BPF2GO_CC=clang-16 BPF2GO_STRIP=llvm-strip-16 go generate ./...
+        && chown "$OWNER" spinwatch_x86_bpfel.go spinwatch_x86_bpfel.o'

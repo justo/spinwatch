@@ -79,7 +79,6 @@ describe('equivalence with the segment implementations', () => {
 			const window = { start: a, end: a + 1 + Math.floor(rand() * (now - a)) };
 			const mine = windowStats(series, window, now);
 			const theirs = ref.windowStats(segments, window, now);
-			expect(mine.wakes, `seed ${seed}`).toBe(theirs.wakes);
 			// The one intended change: a window with no evidenced time reads null, not 0%.
 			if (mine.asleepPct === null && theirs.asleepPct !== null) expect(theirs.asleepPct).toBe(0);
 			else expect(mine.asleepPct, `seed ${seed}`).toBe(theirs.asleepPct);

@@ -50,6 +50,7 @@ function improvement(db: Database, diskId: number, at: number, days: number) {
 				woken_at: t,
 				attributions: [
 					{
+						source: 'disk_read',
 						process_name: before ? 'middlewared' : 'rclone',
 						pool: 'tank',
 						read_count: 1,
@@ -122,6 +123,122 @@ describe('compareAroundMarker', () => {
 		const b = compareAroundMarker(db, second, { now: NOW })!;
 		expect(b.window_seconds).toBe(3 * DAY);
 		expect(b.subjects.map(s => s.name)).toEqual(['tank', 'tank-1', 'tank-2']);
+	});
+
+	test('a cause is not ranked against a side where attribution could not name it', () => {
+		const { db, ids } = setup();
+		const at = NOW - 7 * DAY;
+		span(db, NOW - 30 * DAY, NOW);
+		for (const d of Object.values(ids)) state(db, d, NOW - 30 * DAY, 'spinning');
+		const cause = (t: number, process_name: string, source: 'txg' | 'txg_writer' | 'disk_read') =>
+			insertWake(db, {
+				device: '/dev/sda',
+				pool: 'tank',
+				woken_at: t,
+				attributions: [
+					{
+						process_name,
+						source,
+						pool: 'tank',
+						read_count: 0,
+						write_count: 1,
+						first_event_at: t - 2,
+						last_event_at: t - 1,
+						confidence: 'high',
+						is_primary: true,
+					},
+				],
+			});
+		for (let d = 1; d <= 3; d++) cause(at - d * DAY, 'ZFS txg sync', 'txg');
+		for (let d = 1; d <= 3; d++) cause(at + d * DAY, 'writer', 'txg_writer');
+		for (let d = 1; d <= 2; d++) cause(at + d * DAY + H, 'reader', 'disk_read');
+		cause(at - DAY - H, 'scanner', 'disk_read');
+		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: at + 4 * DAY, attributionStatus: 'unavailable' });
+		const c = compareAroundMarker(db, poolMarker(db, at), { now: NOW })!;
+		const tank = c.subjects.find(s => s.name === 'tank')!;
+		expect(tank.before.wakes).toBe(4);
+		expect(tank.after.wakes).toBe(6);
+		expect(tank.causes.map(x => [x.process, x.before, x.after])).toEqual([
+			['writer', null, 3],
+			// The unavailable wake after the marker could have been a flush too.
+			['ZFS txg sync', 3, null],
+			['reader', 0, 2],
+			['scanner', 1, null],
+		]);
+	});
+
+	test('across the fanotify purge, a cause the purged side recorded reads as unknown, not zero', () => {
+		const db = new Database(':memory:');
+		runMigrations(
+			db,
+			migrations.filter(m => m.id < 35),
+		);
+		const disk = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL-tank-1', label: 'tank-1' });
+		db.prepare('UPDATE pool_memberships SET joined_at = ?').run(NOW - 60 * DAY);
+		span(db, NOW - 30 * DAY, NOW);
+		state(db, disk, NOW - 30 * DAY, 'spinning');
+		const flush = (t: number, attributionStatus?: 'confirmed') =>
+			insertWake(db, {
+				device: '/dev/sda',
+				pool: 'tank',
+				woken_at: t,
+				attributionStatus,
+				attributions: [
+					{
+						process_name: 'ZFS txg sync',
+						source: 'txg',
+						pool: 'tank',
+						read_count: 0,
+						write_count: 1,
+						first_event_at: t - 2,
+						last_event_at: t - 1,
+						confidence: 'high',
+						is_primary: true,
+					},
+				],
+			});
+		const at = NOW - 7 * DAY;
+		// Recorded before eBPF attribution statuses: the purge drops its causes.
+		flush(at - DAY);
+		runMigrations(db);
+		flush(at + DAY, 'confirmed');
+		const tank = compareAroundMarker(db, poolMarker(db, at), { now: NOW })!.subjects.find(s => s.name === 'tank')!;
+		expect(tank.before.wakes).toBe(1);
+		expect(tank.after.wakes).toBe(1);
+		expect(tank.causes).toEqual([{ process: 'ZFS txg sync', source: 'txg', before: null, after: 1 }]);
+	});
+
+	test('likely and verified writers are counted apart, and neither reads as zero where the other hid it', () => {
+		const { db, ids } = setup();
+		const at = NOW - 7 * DAY;
+		span(db, NOW - 30 * DAY, NOW);
+		for (const d of Object.values(ids)) state(db, d, NOW - 30 * DAY, 'spinning');
+		const cause = (t: number, source: 'txg_candidate' | 'txg_writer') =>
+			insertWake(db, {
+				device: '/dev/sda',
+				pool: 'tank',
+				woken_at: t,
+				attributions: [
+					{
+						process_name: 'smbd',
+						source,
+						pool: 'tank',
+						read_count: 0,
+						write_count: 1,
+						first_event_at: t - 2,
+						last_event_at: t - 1,
+						confidence: source === 'txg_writer' ? 'high' : 'low',
+						is_primary: true,
+					},
+				],
+			});
+		for (let d = 1; d <= 3; d++) cause(at - d * DAY, 'txg_candidate');
+		for (let d = 1; d <= 2; d++) cause(at + d * DAY, 'txg_writer');
+		const tank = compareAroundMarker(db, poolMarker(db, at), { now: NOW })!.subjects.find(s => s.name === 'tank')!;
+		expect(tank.causes.map(x => [x.process, x.source, x.before, x.after])).toEqual([
+			['smbd', 'txg_candidate', 3, null],
+			['smbd', 'txg_writer', null, 2],
+		]);
 	});
 
 	test('a system marker compares every monitored pool', () => {

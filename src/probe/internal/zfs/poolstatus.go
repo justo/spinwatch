@@ -247,6 +247,7 @@ var (
 // word rather than the fixed set keeps an unfamiliar wording out of Note,
 // which is the direction worth being wrong in.
 var trimAnnotation = regexp.MustCompile(`(?i)\(([^)]*trim[^)]*)\)`)
+var activeTrimAnnotation = regexp.MustCompile(`\([0-9]+% trimmed, started at [^)]+\)`)
 
 // A sequential rebuild names the vdev — `resilver (mirror-0) in progress` — and
 // 2.3 prints no "rebuild in progress" at all; a healing resilver names none.
@@ -317,6 +318,9 @@ func parseScanState(status string) []Kind {
 			add(Initialize)
 		case strings.Contains(lower, "expansion in progress"), expandScan.MatchString(lower):
 			add(Expand)
+		}
+		if activeTrimAnnotation.MatchString(lower) {
+			add(Trim)
 		}
 	}
 	// A rebuild reports itself twice — the scan line, and "(resilvering)" per

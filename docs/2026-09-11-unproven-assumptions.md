@@ -164,6 +164,10 @@ unanchored scan read the copyright year, `2014`, as the version. Retired.
 
 ### 9. The core half — #283
 
+**Retired by #687 on 2026-12-12.** The flush-scoring and tie-break rules below
+describe the file-event pipeline. The [live capture queue](CAPTURE-REQUESTS.md#19-ebpf-pool-wake-evidence--649)
+tracks the evidence still owed for eBPF wake attribution.
+
 A txg flush is treated as the commit of a write seen on its pool by the flush's
 first sample, so the writer is named and the flush marked as its mechanism
 (`stages/explain.ts`, #299). An unseen writer sharing that flush — a path no
@@ -245,6 +249,14 @@ that restarts the idle timer still leaves the drive a full period to sleep in. I
 the timer a drive actually honours is longer than both reported values, the reads
 hold it awake. That is **silent**: the drive simply never sleeps and nothing flags
 it, so it ranks above the loud rows here.
+
+### 16. Every writable zvol is linked under `/dev/zvol` — #677
+
+`zfs.HasZvols` (`src/probe/internal/zfs/zvols.go`) decides a pool holds zvols from
+the links OpenZFS's udev rule makes under `/dev/zvol/<pool>/`. A missing link makes
+a pool with zvols read as having none, and core then names file writers for
+flushes that may have carried zvol writes. That is **silent**: the System page
+simply shows no zvol note.
 
 ## What this does not cover
 

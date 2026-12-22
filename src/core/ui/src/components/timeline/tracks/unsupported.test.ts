@@ -29,7 +29,7 @@ describe('unsupported is neither awake nor asleep (#356)', () => {
 			WINDOW,
 			4 * H,
 		);
-		expect(stats).toEqual({ asleepPct: null, wakes: 0 });
+		expect(stats).toEqual({ asleepPct: null });
 	});
 
 	it('adds nothing to the fleet figure', () => {

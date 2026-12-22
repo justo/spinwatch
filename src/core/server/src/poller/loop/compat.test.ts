@@ -22,7 +22,6 @@ describe('CompatTracker', () => {
 		const tracker = new CompatTracker(db, probe, silent, new AbortController().signal);
 		const info = () =>
 			({
-				watch_paths: [],
 				monitored_devices: [],
 				log_level: 'info',
 				log_level_boot: 'info',

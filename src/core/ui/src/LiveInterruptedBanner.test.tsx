@@ -12,21 +12,27 @@ const show = (path: string) =>
 	);
 
 describe('LiveInterruptedBanner', () => {
-	afterEach(() => useStore.getState().setConnectionError(null));
+	afterEach(() => {
+		useStore.getState().setConnectionStatus('disconnected');
+		useStore.getState().setConnectionStale(false);
+	});
 
 	test.each(['/', '/power', '/power/drives/3', '/timeline', '/events'])('shows on live page %s', path => {
-		useStore.getState().setConnectionError('SSE connection interrupted');
+		useStore.getState().setConnectionStale(true);
 		show(path);
-		expect(screen.getByRole('status')).toHaveTextContent('Live updates are interrupted');
+		expect(screen.getByRole('status')).toHaveTextContent(
+			'Reconnecting… drive states, wakes and alerts may be out of date.',
+		);
 	});
 
 	test.each(['/changes', '/settings', '/system', '/logs', '/processes/1'])('hidden on %s', path => {
-		useStore.getState().setConnectionError('SSE connection interrupted');
+		useStore.getState().setConnectionStale(true);
 		show(path);
 		expect(screen.queryByRole('status')).toBeNull();
 	});
 
-	test('hidden while connected', () => {
+	test('hidden during a brief interruption', () => {
+		useStore.getState().setConnectionStatus('connecting');
 		show('/');
 		expect(screen.queryByRole('status')).toBeNull();
 	});
