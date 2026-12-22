@@ -1597,7 +1597,7 @@ components:
           description: The /io/drain feed after this drain. Zero on a drain that stopped capture.
           properties:
             next_seq: { type: integer }
-            dropped: { type: integer, description: Cumulative rows the feed has evicted. }
+            dropped: { type: integer, description: Cumulative rows lost before /io/drain served them, plus known kernel-stream drops. }
             waiting: { type: integer, description: Rows past the cursor /io/drain last served. }
     IOCaptureFeed:
       type: object
@@ -1618,7 +1618,7 @@ components:
           description: Opaque feed identity. Changes when the probe starts a new buffer or resets it after a wall-clock change.
         dropped:
           type: integer
-          description: Cumulative known kernel-stream drops and buffer capacity evictions.
+          description: Cumulative known kernel-stream drops and rows evicted before /io/drain served them.
         from_ms:
           type: integer
           description: >-

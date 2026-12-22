@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { CaptureFeedStats } from '../captureHealth';
 import { openMemoryDb, registerDisk } from '../db';
+import { recordPowerPoll } from '../db/queries/powerPolls';
 import { captureCoverage, captureLoss } from '../db/queries/captureSpans';
 import { CoreLogger } from '../log';
 import { type IoCaptureResult, ProbeClient } from './probe-client';
@@ -96,6 +97,40 @@ test.concurrent.each([
 	},
 	6_000,
 );
+
+test('an exported pool gains no coverage', async () => {
+	const db = openMemoryDb();
+	db.run("UPDATE config SET value = '1' WHERE key = 'continuous_sample_interval_seconds'");
+	const now = Math.floor(Date.now() / 1_000);
+	registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' }, 90);
+	registerDisk(db, { device: '/dev/sdb', pool: 'pool2', serial: 'SERIAL456' }, 90);
+	registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' }, now);
+	recordPowerPoll(db, now, 60);
+	let through = 100;
+	const probe = {
+		ioDrain: async () => {
+			through += 10;
+			return { rows: [], gaps: [], next_seq: through, dropped: 0, from_ms: 90_000, through_ms: through * 1_000 };
+		},
+	} as unknown as ProbeClient;
+	const handle = startSampler({
+		db,
+		probe,
+		signal: new AbortController().signal,
+		capturing: () => true,
+		log: new CoreLogger('error', []),
+	});
+	try {
+		const covered = (pool: string) => captureCoverage(db, pool, { from: 90, to: 200 }).activity;
+		const deadline = performance.now() + 4_500;
+		while (covered('tank').length === 0 && performance.now() < deadline) await Bun.sleep(10);
+		expect(covered('tank')).toEqual([{ from: 110, to: 120 }]);
+		expect(covered('pool2')).toEqual([]);
+	} finally {
+		handle.stop();
+		db.close();
+	}
+}, 6_000);
 
 // Exercise the actual HTTP error shape, cursor retries, and logging together.
 describe('sampler drain retries', () => {

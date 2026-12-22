@@ -63,7 +63,6 @@ type Collector struct {
 	cfg         Config
 	feed        *feedBuffer
 	health      *healthRing
-	served      atomic.Uint64
 	status      atomic.Pointer[Status]
 	excluded    atomic.Pointer[map[string]bool]
 	wantWriters atomic.Bool
@@ -124,9 +123,7 @@ func (c *Collector) Query(from, to int64, writerBounds ...Gap) Feed {
 }
 
 func (c *Collector) Drain(since uint64) Feed {
-	feed := c.feed.read(since, nil, c.now().Add(-feedAge).UnixMilli(), c.exclusions())
-	c.served.Store(feed.NextSeq)
-	return feed
+	return c.feed.drain(since, c.now().Add(-feedAge).UnixMilli(), c.exclusions())
 }
 
 func (c *Collector) Run(ctx context.Context) {
@@ -184,7 +181,8 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		}
 	}()
 
-	uncertain := false
+	stale := false
+	var unknownPools map[string]bool
 	requested, stopFailed := false, false
 	var writersActive bool
 	for ctx.Err() == nil {
@@ -201,7 +199,6 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		var gaps []Gap
 		var devs map[ebpf.Dev]bool
 		reset := false
-		scopeUncertain := !current
 		inactivePools := appliedExclusions
 		var filterChangedAt int64
 		if current {
@@ -219,7 +216,6 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 				return
 			}
 			devs = observed
-			scopeUncertain = unknown
 			if started.IsZero() || !installed.equal(desired) {
 				if err := installFilters(kernel, desired); err != nil {
 					reason = err.Error()
@@ -241,9 +237,18 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 				installed = desired
 			}
 			appliedExclusions = excluded
-			if !lastTopology.IsZero() && (scopeUncertain || uncertain) {
-				gaps = append(gaps, Gap{FromMS: lastTopology.UnixMilli(), ToMS: sampledAt.UnixMilli()})
+			if !lastTopology.IsZero() {
+				gap := Gap{FromMS: lastTopology.UnixMilli(), ToMS: sampledAt.UnixMilli()}
+				if stale {
+					gaps = append(gaps, gap)
+				}
+				// Unknown at either end of the interval. The other pools are still covered.
+				for pool := range unionOf(unknownPools, unknown) {
+					gap.Pool = pool
+					gaps = append(gaps, gap)
+				}
 			}
+			unknownPools = unknown
 			lastTopology = sampledAt
 		}
 
@@ -258,7 +263,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		stopFailed = !requested && report.WriterState == ebpf.WriterFailed
 		summary := summarize(snapshot, report.WriterState, c.now().Sub(drainStart))
 		if err := mandatoryFailure(snapshot); err != nil {
-			summary.Feed = c.feed.backlog(c.served.Load())
+			summary.Feed = c.feed.backlog()
 			c.health.add(summary)
 			reason = err.Error()
 			return
@@ -267,7 +272,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 			devResult = devCheck.Observe(snapshot, devs)
 		}
 		if ok, why := ebpf.UseEBPF(report, devResult); !ok {
-			summary.Feed = c.feed.backlog(c.served.Load())
+			summary.Feed = c.feed.backlog()
 			c.health.add(summary)
 			reason = why
 			return
@@ -287,7 +292,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 			gaps = append(gaps, Gap{FromMS: lastTopology.UnixMilli(), ToMS: snapshot.At.UnixMilli()})
 		}
 		lastDrain = snapshot.At
-		uncertain = scopeUncertain
+		stale = !current
 		limit := sampledAt
 		if !current {
 			limit = snapshot.At
@@ -319,7 +324,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		}
 		c.feed.settleWriters(settled)
 		summary.Writers.SettledMS = settled
-		summary.Feed = c.feed.backlog(c.served.Load())
+		summary.Feed = c.feed.backlog()
 		c.health.add(summary)
 		c.publish(report, devResult, "", started)
 		select {
@@ -330,10 +335,10 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 	}
 }
 
-func (c *Collector) topology(hdd map[string]Rotation, excluded map[string]bool) (filters, map[ebpf.Dev]bool, bool, error) {
+func (c *Collector) topology(hdd map[string]Rotation, excluded map[string]bool) (filters, map[ebpf.Dev]bool, map[string]bool, error) {
 	mounts, err := c.readMounts()
 	if err != nil {
-		return filters{}, nil, false, fmt.Errorf("read host mountinfo: %w", err)
+		return filters{}, nil, nil, fmt.Errorf("read host mountinfo: %w", err)
 	}
 	return watchedMounts(mounts, hdd, excluded)
 }

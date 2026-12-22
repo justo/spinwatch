@@ -6,10 +6,13 @@ SpinWatch records when each drive spins down and when it wakes. When the evidenc
 allows, it names the process, app or ZFS, TrueNAS or system task behind the wake.
 It runs as an app on the NAS and has a web UI.
 
-It watches from inside the kernel with eBPF. Small programs attached to the kernel's
-I/O and ZFS paths see each read that misses the ZFS cache and reaches the disks, and
-which process issued it, as it happens, without polling for activity or mounting your
-pools into the app.
+**It watches from inside the kernel with [eBPF](https://ebpf.io).** Most tools can tell you
+a disk was busy, but not who was responsible. ZFS makes that harder: reads served from
+memory never touch the disks, and writes are saved up and flushed later by ZFS itself.
+SpinWatch attaches small programs to the kernel's I/O and ZFS paths, so it can tell a
+cached read from one that reached the disks and link a delayed write to the programs that
+likely made it. It does this without polling for activity or mounting your pools into the
+app.
 
 It only observes. Checking a drive's power state does not wake it, and SpinWatch changes
 nothing on the NAS unless you ask it to.
@@ -69,8 +72,8 @@ containers in one page, and database backup and restore.
 **Not supported:** TrueNAS CORE, releases older than 25.04, SAS drives
 ([#355](https://github.com/justo/spinwatch/issues/355)), USB drives, hardware RAID
 volumes, and more than one NAS per install. SSDs and NVMe drives are ignored.
-Zvols on a monitored pool aren't attributed: SpinWatch can't see their I/O, so
-flushes on that pool don't name a writer as their cause
+SpinWatch can't see zvol I/O (VM and iSCSI disks). On a pool with zvols, a wake can
+still name an app that wrote files in the same flush, though a zvol may have caused it
 ([#677](https://github.com/justo/spinwatch/issues/677)).
 
 ## Install

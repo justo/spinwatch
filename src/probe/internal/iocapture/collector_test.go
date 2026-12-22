@@ -393,11 +393,51 @@ func TestCommonThroughUsesSlowestStreamAndConservativeMillisecond(t *testing.T) 
 
 func TestMountedPoolWithoutDiscoveryMakesCoverageUncertain(t *testing.T) {
 	mounts := []mounttable.Mount{{FSType: "zfs", Device: "0:39", Source: "newpool/photos"}}
-	if _, _, uncertain, err := watchedMounts(mounts, nil, nil); err != nil || !uncertain {
-		t.Fatalf("undiscovered mount: uncertain = %v, error = %v", uncertain, err)
+	if _, _, unknown, err := watchedMounts(mounts, nil, nil); err != nil || !unknown["newpool"] {
+		t.Fatalf("undiscovered mount: unknown = %v, error = %v", unknown, err)
 	}
-	if _, _, uncertain, err := watchedMounts(mounts, map[string]Rotation{"newpool": SolidState}, nil); err != nil || uncertain {
-		t.Fatalf("known SSD mount: uncertain = %v, error = %v", uncertain, err)
+	if _, _, unknown, err := watchedMounts(mounts, map[string]Rotation{"newpool": SolidState}, nil); err != nil || len(unknown) != 0 {
+		t.Fatalf("known SSD mount: unknown = %v, error = %v", unknown, err)
+	}
+}
+
+// A second pool on a split boot SSD is mounted but never reported by disk.query.
+func TestUnreportedPoolLeavesOtherPoolsCovered(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	base := time.UnixMilli(10_000)
+	clock := base
+	c := New(Config{
+		Topology: func() (map[string]Rotation, bool) { return map[string]Rotation{"tank": Rotational}, true },
+	})
+	c.now = func() time.Time { return clock }
+	c.readMounts = func() ([]mounttable.Mount, error) {
+		return []mounttable.Mount{{FSType: "zfs", Device: "0:39", Source: "pool2/apps"}}, nil
+	}
+	ticks := make(chan time.Time, 1)
+	var during Feed
+	kernel := &fakeKernel{drain: func() ebpf.Snapshot {
+		clock = clock.Add(time.Second)
+		if clock.Sub(base) == 4*time.Second {
+			during = c.Query(0, 20_000)
+			cancel()
+		} else {
+			ticks <- clock
+		}
+		return testSnapshot(clock)
+	}}
+	c.open = func(ebpf.Config) (kernelCapture, error) { return kernel, nil }
+	c.run(ctx, ticks)
+
+	scoped := false
+	for _, gap := range during.Gaps {
+		if gap.Pool == "" && gap.Stream == "" {
+			t.Errorf("gap covers every pool: %+v", gap)
+		}
+		scoped = scoped || gap.Pool == "pool2"
+	}
+	if !scoped {
+		t.Errorf("gaps = %+v, want one for pool2", during.Gaps)
 	}
 }
 
@@ -435,8 +475,9 @@ func TestCollectorMarksUnknownRotationAsGapAndClosesOnShutdown(t *testing.T) {
 	feed := c.Query(0, 20000)
 	if feed.FromMS != 10001 || feed.ThroughMS != 10999 ||
 		!reflect.DeepEqual(feed.Gaps, []Gap{
-			{FromMS: 10001, ToMS: 12000},
+			{FromMS: 10001, ToMS: 11000, Pool: "pool2"},
 			{FromMS: 10001, ToMS: 10999, Stream: ebpf.StreamTxgWriters, Reason: "inactive"},
+			{FromMS: 11000, ToMS: 12000}, // shutdown
 		}) {
 		t.Errorf("feed with unclassified pool = %+v", feed)
 	}
