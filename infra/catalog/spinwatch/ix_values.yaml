@@ -1,0 +1,30 @@
+images:
+  image:
+    repository: ghcr.io/justo/spinwatch/core
+    tag: 0.0.5
+  probe_image:
+    repository: ghcr.io/justo/spinwatch/probe
+    tag: 0.0.5
+  container_utils_image:
+    repository: ghcr.io/truenas/containers/container-utils
+    tag: "1.1.2@sha256:6ddfdc314af9d18cfacb836ad266ef0ed91fecaa3686b20be72e464972860c08"
+
+consts:
+  core_container_name: core
+  probe_container_name: probe
+  perms_container_name: permissions
+  internal_web_port: 3000
+  socket_dir: /run/spinwatch
+  log_dir: /var/log/spinwatch
+  ssl_cert_path: /certs/tls.crt
+  ssl_key_path: /certs/tls.key
+  notes_body: |
+    ## First run
+
+    Open the Web UI, create the administrator account and connect to TrueNAS with an API key.
+    A key with the Readonly Admin role is enough for monitoring.
+
+    ## Before you remove SpinWatch
+
+    If you applied the spin-down fix, undo it in SpinWatch first. Deleting the app leaves its
+    cron jobs and Init/Shutdown script on TrueNAS. Delete the API keys you made for SpinWatch too.

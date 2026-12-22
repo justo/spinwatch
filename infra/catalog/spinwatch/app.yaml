@@ -1,0 +1,65 @@
+annotations:
+  min_scale_version: 25.04.0
+app_version: 0.0.5
+capabilities:
+- description: Probe is able to perform system administration operations
+  name: SYS_ADMIN
+- description: Probe is able to use chroot() system call
+  name: SYS_CHROOT
+- description: Probe is able to trace and control other processes
+  name: SYS_PTRACE
+- description: Probe is able to perform raw I/O operations
+  name: SYS_RAWIO
+categories:
+- monitoring
+changelog_url: https://github.com/justo/spinwatch/releases
+date_added: '2026-12-22'
+description: Records when your hard drives sleep and explains what wakes them
+home: https://github.com/justo/spinwatch
+host_mounts:
+- description: SpinWatch reads drive power states through the host's devices.
+  host_path: /dev
+- description: SpinWatch shows the NAS hostname. (Read Only)
+  host_path: /etc/hostname
+- description: SpinWatch shows the TrueNAS version. (Read Only)
+  host_path: /etc/os-release
+icon: https://media.sys.truenas.net/apps/spinwatch/icons/icon.svg
+keywords:
+- disk
+- monitoring
+- power
+- spindown
+lib_version: 2.3.24
+lib_version_hash: e7d267a3d06a268abd65e89f72f8b1d71bf4e958056a96bf69de145786bbdf06
+maintainers:
+- email: dev@truenas.com
+  name: truenas
+  url: https://www.truenas.com/
+name: spinwatch
+run_as_context:
+- description: Container [core] runs as root user and group.
+  gid: 0
+  group_name: Host group is [root]
+  uid: 0
+  user_name: Host user is [root]
+- description: Container [probe] runs as root user and group.
+  gid: 0
+  group_name: Host group is [root]
+  uid: 0
+  user_name: Host user is [root]
+screenshots: []
+sources:
+- https://apps.truenas.com/catalog/spinwatch_community/
+- https://github.com/justo/spinwatch
+title: SpinWatch
+train: community
+version: 1.0.0
+risks:
+- key: security_profiles
+  label: Disabled Security Profiles
+- key: host_capabilities
+  label: Extended System Capabilities
+- key: host_pid
+  label: Host Process Namespace
+- key: truenas_api_access
+  label: TrueNAS API Key
