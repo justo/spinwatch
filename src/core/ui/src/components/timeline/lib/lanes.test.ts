@@ -18,6 +18,10 @@ describe('packLanes', () => {
 		const { laneCount } = packLanes([it_(0, null), it_(10, 20)], 100);
 		expect(laneCount).toBe(2); // first runs to now=100, so they overlap
 	});
+	it('separates an item starting in the second another ended', () => {
+		const { placed } = packLanes([it_(0, 13), it_(13, 13), it_(14, 15)], 100);
+		expect(placed.map(p => p.lane)).toEqual([0, 1, 0]);
+	});
 	it('reuses a freed lane after an item ends', () => {
 		const { laneCount } = packLanes([it_(0, 10), it_(10, 20), it_(0, 5)], 100);
 		expect(laneCount).toBe(2);
