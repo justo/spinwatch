@@ -32,6 +32,7 @@ look tag-shaped but move.
 | `sharing/` | `samba`, `nfs-utils`, `nfs-ganesha`, `avahi`, `netatalk`, plus `linux` for kernel threads |
 | `apps/` | none, and no entries — a container reports its own image and compose identity since #172, so the UI names it without the KB. See `programs/apps/index.ts` |
 | `clients/` | none. Client-side software has no TrueNAS repo; evidence is observed paths and smbd lineage |
+| `spinwatch/` | this repo. Matched on the image TrueNAS's app registry reports, so it names only a registered app |
 
 `scale-build/conf/build.manifest` lists what actually ships. **Check it before
 writing an entry** — it is what proved TrueNAS ships no `plocate`.

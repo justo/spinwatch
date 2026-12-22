@@ -1,6 +1,8 @@
 import type {
+	CaptureCoverage,
 	ChangeComparison,
 	DiagnosticReportRequest,
+	EnhancedTracingSetting,
 	DriveIo,
 	DrivePower,
 	FleetPower,
@@ -20,6 +22,7 @@ import type {
 	SystemChanges,
 	WakeSmbClients,
 	TimelineStatesResponse,
+	TimelineWake,
 } from '@spinwatch/shared';
 export * from './types';
 
@@ -261,6 +264,11 @@ export const api = {
 		}).toString();
 		return request<PlatterIoResponse>(`/api/platter-io?${q}`, { signal });
 	},
+	// Without `to`, through the server's now.
+	getTimelineWakes: (params: { from: number; to?: number }, signal?: AbortSignal) => {
+		const q = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
+		return request<TimelineWake[]>(`/api/timeline/wakes?${q}`, { signal });
+	},
 	getPools: (signal?: AbortSignal) => request<PoolStatus[]>('/api/pools', { signal }),
 	getPoolMonitoring: () => request<PoolMonitoring[]>('/api/pools/monitoring'),
 	setPoolMonitored: (pool: string, monitored: boolean) =>
@@ -312,7 +320,8 @@ export const api = {
 	dismissTierNotice: () => request<{ ok: boolean }>('/api/drive-database/tier-changes/dismiss', { method: 'POST' }),
 	getKbPrograms: () => request<{ fingerprint: string; programs: KbProgram[] }>('/api/knowledge/programs'),
 	listIdentities: () => request<IdentityListItem[]>('/api/identities'),
-	getIdentity: (id: number) => request<IdentityDetail>(`/api/identities/${id}`),
+	getIdentity: (id: number, sessionId?: number) =>
+		request<IdentityDetail>(`/api/identities/${id}${sessionId ? `?session=${sessionId}` : ''}`),
 	getCause: (source: CauseSource, name: string) =>
 		request<CauseDetail>(`/api/causes/${source}/${encodeURIComponent(name)}`),
 	getCauseGuidance: (source: CauseSource, name: string) =>
@@ -330,6 +339,7 @@ export const api = {
 	},
 	getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),
 	getProbeCompat: () => request<ProbeCompat>('/api/compat'),
+	getCaptureCoverage: () => request<CaptureCoverage>('/api/capture'),
 	getConfig: () => request<Record<string, string>>('/api/config'),
 	getPreference: (key: 'dashboard') => request<{ value: unknown }>(`/api/preferences/${key}`),
 	putPreference: (key: 'dashboard', value: object) =>
@@ -395,6 +405,14 @@ export const api = {
 		return request<LogsPage>(`/api/logs${qs ? '?' + qs : ''}`);
 	},
 	logsDownloadUrl: (source?: LogService) => `/api/logs/download${source ? `?source=${source}` : ''}`,
+	getEnhancedTracing: () => request<EnhancedTracingSetting>('/api/enhanced-tracing'),
+	setEnhancedTracing: (enabled: boolean) =>
+		requestWithReason<EnhancedTracingSetting>('/api/enhanced-tracing', {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ enabled }),
+		}),
+	clearEnhancedTracing: () => requestWithReason<EnhancedTracingSetting>('/api/enhanced-tracing', { method: 'DELETE' }),
 	getLogLevels: () => request<LogLevels>('/api/log-levels'),
 	setLogLevel: (service: LogService, level: LogLevelName) =>
 		requestWithReason<LogLevelSaveResult>(`/api/log-levels/${service}`, {

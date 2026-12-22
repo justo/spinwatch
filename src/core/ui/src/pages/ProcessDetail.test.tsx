@@ -27,8 +27,7 @@ function identity(p: Partial<Identity> = {}): Identity {
 		compose_service: '',
 		cgroup_path: '/system.slice/middlewared.service',
 		runtime: '',
-		user_id: 0,
-		sample_path: '/mnt/tank/apps',
+		user_id: null,
 		known_cause: 'truenas-middlewared',
 		kb_fingerprint: 'fp1',
 		first_seen: 1_770_000_000,
@@ -50,6 +49,7 @@ function detail(p: Partial<IdentityDetail> = {}): IdentityDetail {
 			sources: [],
 		},
 		stale_cause: null,
+		datasets: ['tank/apps', 'tank/media'],
 		audit: [],
 		activity: {
 			sessions: 12,
@@ -140,8 +140,32 @@ describe('ProcessDetail', () => {
 		show();
 
 		await waitFor(() => expect(screen.getByText('/usr/bin/python3 /usr/local/bin/middlewared')).toBeInTheDocument());
-		expect(screen.getByText('/mnt/tank/apps')).toBeInTheDocument();
 		expect(screen.getByText('init')).toBeInTheDocument();
+		expect(screen.getByText('real UID').nextElementSibling).toHaveTextContent('—');
+	});
+
+	test('distinguishes a captured root UID from a missing UID', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ identity: identity({ user_id: 0 }) }));
+		show();
+		expect((await screen.findByText('real UID')).nextElementSibling).toHaveTextContent(/^0$/);
+	});
+
+	test('lists the datasets the process touched where it once showed a sample path', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+
+		const field = (await screen.findByText('datasets')).nextElementSibling!;
+		expect(field.textContent).toBe('tank/apps, tank/media');
+		expect(screen.queryByText('path')).not.toBeInTheDocument();
+		expect(screen.queryByText('uid')).not.toBeInTheDocument();
+		expect(screen.queryByText('captured by')).not.toBeInTheDocument();
+	});
+
+	test('no retained dataset reads as a dash', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ datasets: [] }));
+		show();
+
+		expect((await screen.findByText('datasets')).nextElementSibling!.textContent).toBe('—');
 	});
 
 	test('an unrecognised process still renders its facts', async () => {
@@ -174,6 +198,24 @@ describe('ProcessDetail', () => {
 
 		await waitFor(() => expect(screen.getByText(/Not recognised/)).toBeInTheDocument());
 		expect(screen.queryByTitle('/')).not.toBeInTheDocument();
+	});
+
+	test.each([
+		[{}, /exited before capture could read it, or its exec event was lost/],
+		[{ parent_process: 'kthreadd' }, /kernel threads have no command line/],
+	] as const)('a missing command line says why (%o)', async (facts, reason) => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ identity: identity({ command_line: '', ...facts }) }));
+		show();
+
+		expect(await screen.findByText(reason)).toBeInTheDocument();
+	});
+
+	test('lifetime counts are calls', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+
+		expect((await screen.findByText('read calls')).previousElementSibling?.textContent).toBe('100');
+		expect(screen.getByText('write calls').previousElementSibling?.textContent).toBe('4');
 	});
 
 	test('a cause the registry no longer defines says so', async () => {
@@ -232,12 +274,14 @@ describe('ProcessDetail', () => {
 		expect(screen.getByText('WOKE')).toBeInTheDocument();
 	});
 
-	test('an event still running is not given an end it does not have', async () => {
+	test('an open session draws only through its last observed I/O', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
-		vi.spyOn(api, 'getIdentityEvents').mockResolvedValue([event({ endedAt: null })]);
+		vi.spyOn(api, 'getIdentityEvents').mockResolvedValue([event({ endedAt: null, lastActivityAt: 1_770_000_012 })]);
 		show();
 
-		await waitFor(() => expect(screen.getByText('running')).toBeInTheDocument());
+		expect(await screen.findByText('12s')).toBeInTheDocument();
+		expect(screen.getByTestId('event-strip').querySelector('rect title')).toHaveTextContent('12s');
+		expect(screen.queryByText('running')).toBeNull();
 	});
 
 	test('no events is a stated absence, not an empty table', async () => {
@@ -344,9 +388,9 @@ describe('ProcessDetail', () => {
 		show('/processes/journal:zed');
 
 		await waitFor(() => expect(screen.getByText(/^4 events/)).toBeInTheDocument());
-		expect(screen.getByText(/a wake this was blamed for/)).toBeInTheDocument();
+		expect(screen.getByText(/wake causes and related activity/)).toBeInTheDocument();
 		expect(screen.getByText('zed.service · scrub_start')).toBeInTheDocument();
-		expect(screen.getByText('medium')).toBeInTheDocument();
+		expect(screen.getByText('Waker')).toBeInTheDocument();
 	});
 
 	test('a failed cause read shows an error and can be retried', async () => {
@@ -415,6 +459,17 @@ describe('ProcessGroupDetail (#573)', () => {
 		expect(screen.getByRole('link', { name: 'smbd[192.0.2.1]' })).toHaveAttribute('href', '/processes/1');
 		expect(screen.getByRole('link', { name: 'smbd[192.0.2.2]' })).toHaveAttribute('href', '/processes/2');
 		expect(screen.getByText('2 under this name')).toBeInTheDocument();
+	});
+
+	test('member rows carry no capture or user column', async () => {
+		vi.spyOn(api, 'getProcessGroup').mockResolvedValue(group());
+		vi.spyOn(api, 'getProcessGroupEvents').mockResolvedValue([]);
+		show('/processes/name/smbd');
+
+		await screen.findByText('2 under this name');
+		expect(screen.queryByRole('columnheader', { name: 'Capture' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('columnheader', { name: 'User' })).not.toBeInTheDocument();
+		expect(screen.getByText('read calls').previousElementSibling?.textContent).toBe('100');
 	});
 
 	test('a name with one process is that process page', async () => {

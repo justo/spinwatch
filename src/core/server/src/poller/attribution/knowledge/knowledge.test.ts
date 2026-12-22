@@ -159,10 +159,10 @@ describe('fingerprints', () => {
 			commandLine: [/alpha/, /beta/],
 			parentProcess: ['pa', 'pb'],
 			containerName: ['ca', 'cb'],
+			containerImage: [/^img-a/, /^img-b/],
 			cgroupPath: ['/system.slice/a.service', '/system.slice/b.service'],
 			runtime: ['docker', 'podman'],
 			userId: [0, 1000],
-			path: [/\/mnt\/one/, /\/mnt\/two/],
 			op: ['read', 'write'],
 		};
 

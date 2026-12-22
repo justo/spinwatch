@@ -1,7 +1,6 @@
 // Package mounttable reads a /proc/<pid>/mountinfo file. The probe reads PID
-// 1's to learn which datasets the host has mounted, and its own to learn which
-// of those reach the container; see the `internal/mounttable/` row in
-// src/probe/AGENTS.md.
+// 1's to learn which datasets the host has mounted; see the
+// `internal/mounttable/` row in src/probe/AGENTS.md.
 package mounttable
 
 import (
@@ -16,6 +15,7 @@ import (
 type Mount struct {
 	ID         int
 	Parent     int
+	Device     string // major:minor of the mounted superblock
 	Root       string // the directory of the filesystem mounted here; "/" for all of it
 	Mountpoint string
 	FSType     string
@@ -68,6 +68,7 @@ func parseLine(line string) (Mount, bool) {
 	return Mount{
 		ID:         id,
 		Parent:     parent,
+		Device:     fields[2],
 		Root:       unescape(fields[3]),
 		Mountpoint: unescape(fields[4]),
 		FSType:     after[0],

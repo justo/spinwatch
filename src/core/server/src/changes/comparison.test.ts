@@ -26,7 +26,7 @@ const wake = (at: number, process: string | null = 'smartctl', diskIds = [1]): W
 	pool: 'tank',
 	diskIds,
 	process,
-	source: process ? 'file' : null,
+	source: process ? 'disk_read' : null,
 });
 
 describe('planWindows', () => {
@@ -239,8 +239,8 @@ describe('compareSubject', () => {
 		expect(r.before.wakes_per_day).toBe(12);
 		expect(r.after.wakes_per_day).toBe(3);
 		expect(r.causes).toEqual([
-			{ process: 'middlewared', source: 'file', before: 84, after: 0 },
-			{ process: 'rclone', source: 'file', before: 0, after: 21 },
+			{ process: 'middlewared', source: 'disk_read', before: 84, after: 0 },
+			{ process: 'rclone', source: 'disk_read', before: 0, after: 21 },
 		]);
 	});
 
@@ -273,4 +273,16 @@ describe('affectsDrive', () => {
 		expect(affectsDrive({ type: 'pool', pool: 'tank' }, 3, 'backup')).toBe(false);
 		expect(affectsDrive({ type: 'system' }, 3, null)).toBe(true);
 	});
+});
+
+test('an unknown issuer can hide a reader when comparing wakes', () => {
+	const result = compareSubject({
+		subject: { kind: 'pool', pool: 'tank', disk_id: null, name: 'tank' },
+		at: T,
+		seconds: DAY,
+		covered: ALWAYS,
+		members: [drive([[T - DAY, 'spinning']])],
+		wakes: [{ ...wake(T - H, 'Disk read (unknown process)'), source: 'zfs' }, wake(T + H, 'reader')],
+	});
+	expect(result.causes).toContainEqual({ process: 'reader', source: 'disk_read', before: null, after: 1 });
 });

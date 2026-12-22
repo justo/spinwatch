@@ -45,6 +45,7 @@
 	/* Wake orange — the IO session a spin-up was attributed to. Deliberately off
 	   the cyan power ramp, so "this is what woke the pool" is a colour you cannot
 	   mistake for another activity level. */
+	--tier-pending: #d5dae3;
 	--tier-wake: #ff9d4d;
 	--tier-wake-dim: #c9762f; /* a closed session's fill */
 	--tier-wake-bright: #ffc08a; /* rim on a live one */
@@ -2668,18 +2669,6 @@ a:focus-visible {
 	color: var(--ink-4);
 	margin-left: 7px;
 }
-.sw-wake-src {
-	white-space: nowrap;
-	margin-left: 6px;
-	padding: 2px 5px 1px;
-	line-height: 1;
-	border: 1px solid var(--ink-4);
-	border-radius: var(--r-sm);
-	background: var(--ink-0);
-	color: var(--fg-2);
-	font-size: 9px;
-	letter-spacing: 0.06em;
-}
 .sw-table td.sw-wake-last {
 	white-space: nowrap;
 	font-family: var(--font-mono);
@@ -3708,27 +3697,27 @@ a:focus-visible {
 .sw-probe-sensors {
 	overflow-wrap: anywhere;
 }
-.sw-poolaccess__head {
+.sw-capture__head {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
 }
-.sw-poolaccess__datasets {
-	list-style: none;
-	margin: 6px 0 0;
-	padding: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 3px;
-	font-family: var(--font-mono);
-	font-size: var(--t-xs);
+.sw-capture__streams {
+	gap: 4px 14px;
 }
-.sw-poolaccess__datasets li {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-	word-break: break-word;
+.sw-capture__stream {
+	display: inline-flex;
+	gap: 6px;
+}
+.sw-capture__state {
+	color: var(--fg-2);
+}
+.sw-capture__state--ok {
+	color: var(--ok);
+}
+.sw-capture__state--alert {
+	color: var(--alert);
 }
 /* The check list carries its own spacing when embedded in a card. */
 .sw-sysgrid .sw-compat__group + .sw-compat__group {
@@ -5478,4 +5467,188 @@ a:focus-visible {
 }
 .sw-request-error p {
 	margin: 0;
+}
+
+/* ── Debug: live eBPF capture health (#670) ─────────── */
+.sw-ebpf {
+	margin-bottom: var(--sp-5);
+}
+.sw-ebpf__status {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--sp-3);
+	margin-bottom: var(--sp-3);
+}
+.sw-ebpf__note {
+	overflow-wrap: anywhere;
+}
+.sw-ebpf__grid {
+	display: grid;
+	gap: var(--sp-4);
+	grid-template-columns: minmax(0, 1fr);
+	align-items: start;
+}
+@media (min-width: 1100px) {
+	.sw-ebpf__grid {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	}
+	.sw-ebpf__hooks {
+		grid-row: span 3;
+	}
+}
+.sw-ebpf__grid > * {
+	min-width: 0;
+}
+.sw-ebpf__table {
+	table-layout: fixed;
+}
+.sw-ebpf__table td,
+.sw-ebpf__table th {
+	padding: 5px 12px;
+}
+.sw-ebpf__name {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+.sw-ebpf__table .sw-badge {
+	padding: 2px 5px 1px;
+	font-size: 9px;
+}
+.sw-ebpf__num {
+	width: 72px;
+	text-align: right;
+}
+.sw-ebpf__sparkcol {
+	width: 38%;
+}
+.sw-ebpf__table .sw-ebpf__group th {
+	padding-top: var(--sp-4);
+}
+.sw-ebpf__row--muted {
+	opacity: 0.55;
+}
+.sw-ebpf__hook {
+	font-family: var(--font-mono);
+	font-size: var(--t-sm);
+	color: var(--fg-1);
+	overflow-wrap: anywhere;
+}
+.sw-ebpf__spark {
+	display: block;
+	width: 100%;
+	height: 20px;
+	background: color-mix(in oklab, var(--ink-0) 60%, transparent);
+	border-radius: var(--r-sm);
+}
+.sw-ebpf__spark--accent {
+	fill: var(--accent-dim);
+}
+.sw-ebpf__spark--alert {
+	fill: var(--alert);
+}
+.sw-ebpf__stats {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+	gap: var(--sp-3) var(--sp-4);
+	margin: 0 0 var(--sp-3);
+}
+.sw-ebpf__stats + .sw-ebpf__spark,
+.sw-ebpf__spark + .sw-ebpf__stats,
+.sw-ebpf__spark + .sw-sysempty {
+	margin-top: var(--sp-3);
+}
+.sw-ebpf__stat dt {
+	overflow-wrap: anywhere;
+}
+.sw-ebpf__stat dd {
+	margin: 2px 0 0;
+	font-size: var(--t-lg);
+}
+.sw-ebpf__fills,
+.sw-ebpf__log {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.sw-ebpf__fill + .sw-ebpf__fill {
+	margin-top: var(--sp-3);
+}
+.sw-ebpf__fillhead {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--sp-2);
+	font-size: var(--t-sm);
+}
+.sw-ebpf__meter {
+	position: relative;
+	height: 6px;
+	margin: 4px 0;
+	background: var(--ink-3);
+	border-radius: var(--r-sm);
+}
+.sw-ebpf__meter span {
+	position: absolute;
+	inset: 0 auto 0 0;
+	border-radius: var(--r-sm);
+	background: var(--accent-dim);
+}
+.sw-ebpf__meter i {
+	position: absolute;
+	top: -2px;
+	bottom: -2px;
+	width: 2px;
+	margin-left: -1px;
+	background: var(--fg-2);
+}
+.sw-ebpf__meter--warn span {
+	background: var(--warn);
+}
+.sw-ebpf__meter--alert span {
+	background: var(--alert);
+}
+.sw-ebpf__fillnote {
+	font-size: var(--t-xs);
+	color: var(--fg-3);
+	overflow-wrap: anywhere;
+}
+.sw-ebpf__err {
+	color: var(--alert);
+}
+.sw-ebpf__log li {
+	display: flex;
+	align-items: center;
+	gap: var(--sp-3);
+	padding: 4px 0;
+	border-top: 1px solid color-mix(in oklab, var(--ink-4) 50%, transparent);
+	font-size: var(--t-sm);
+}
+.sw-ebpf__log li .sw-num:last-child {
+	margin-left: auto;
+}
+@media (max-width: 480px) {
+	.sw-ebpf__num {
+		width: 56px;
+	}
+	.sw-ebpf__table td,
+	.sw-ebpf__table th {
+		padding: 5px 8px;
+	}
+}
+.sw-ebpf__title {
+	margin: 0 0 var(--sp-3);
+	font-family: var(--font-display);
+	font-size: var(--t-lg);
+	font-weight: 500;
+	color: var(--fg-1);
+}
+.sw-ebpf__table .sw-num,
+.sw-ebpf__log .sw-num,
+.sw-ebpf__fillhead .sw-num {
+	font-size: var(--t-md);
+}
+.sw-ebpf__spark + .sw-ebpf__fillnote {
+	margin: 4px 0 var(--sp-3);
 }

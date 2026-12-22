@@ -1,3 +1,4 @@
+import type { CaptureDrainSummary, CaptureHookState, CaptureState, EnhancedTracingEffective } from '@spinwatch/shared';
 // HTTP client for the spinwatch-probe.
 //
 // Two transports are supported:
@@ -7,7 +8,7 @@
 // All endpoints are best-effort: callers should tolerate transient failures
 // and not crash the loop on a single error.
 
-import type { ManagedPlan, PoolAccess, ProbeSensorFailure, RemedyActionResult, Transport } from '@spinwatch/shared';
+import type { ManagedPlan, ProbeSensorFailure, RemedyActionResult, Transport } from '@spinwatch/shared';
 
 export type Drive = {
 	device: string;
@@ -15,6 +16,7 @@ export type Drive = {
 	model: string;
 	serial: string;
 	state: string;
+	checked_at?: number; // Unix milliseconds of a reliable power observation
 	// Absent from a probe predating #356. Only `ata` drives have a power state.
 	transport?: Transport;
 	// TrueNAS' HDD Standby setting: "ALWAYS ON" or minutes as a string ("30").
@@ -40,32 +42,6 @@ export type EpcTimers = {
 	idle_c?: EpcTimer;
 	standby_y?: EpcTimer;
 	standby_z?: EpcTimer;
-};
-
-export type ProbeEvent = {
-	process: string;
-	pid: number;
-	container_id?: string;
-	container_name?: string;
-	path: string;
-	op?: 'read' | 'write'; // absent on probes that predate op tagging
-	at: string; // RFC3339 timestamp from Go time.Time
-	// Enrichment signals (#53) — all optional/best-effort, absent on older probes.
-	command_line?: string;
-	// argv[0] verbatim (#207). command_line joins argv with spaces, so an
-	// executable path containing a space is unrecoverable from it alone.
-	executable?: string;
-	parent_pid?: number;
-	parent_process?: string;
-	user_id?: number;
-	cgroup_path?: string;
-	runtime?: string;
-	// Container context (#172) — image and compose identity, resolved by the
-	// probe from the same Docker inspect call as container_name. Absent on older
-	// probes, and on containers not managed by compose.
-	container_image?: string;
-	compose_project?: string;
-	compose_service?: string;
 };
 
 // One leaf device in a pool's config block, from GET /pools (#209).
@@ -107,11 +83,15 @@ export type PoolHealth = {
 	status_text?: string;
 	errors_text?: string;
 	vdevs?: Vdev[];
+	// The health and vdev fields are placeholders when this status read failed (#615).
+	unreadable?: boolean;
+	// Absent when the probe could not read it, or predates it.
+	has_zvols?: boolean;
 };
 
 // One host-dependency check from the probe's startup preflight (#33).
 export type CompatCheck = {
-	name: string; // "zfs", "fanotify", "capabilities", …
+	name: string; // "zfs", "txg", "zevents", "diskstats"
 	required: string; // ">=2.3.0", "present", "CAP_SYS_ADMIN + CAP_SYS_RAWIO"
 	found: string; // "2.2.2", "", "denied"
 	status: 'ok' | 'warn' | 'fail';
@@ -268,8 +248,16 @@ export type ProbeDatasetAttachments = {
 // to ride on /health; it moved so that /health — the one auth-exempt route —
 // discloses nothing but "the process is up".
 export type ProbeInfo = {
-	watch_paths: string[];
-	mount_table?: Record<string, string>; // mountpoint → ZFS dataset
+	capture?: {
+		state: CaptureState;
+		since_ms?: number;
+		generation?: string;
+		txg_writers?: boolean;
+		reason?: string;
+		verdict?: 'ok' | 'partial' | 'failed';
+		missing_hooks?: string[];
+	};
+	enhanced_tracing?: EnhancedTracingEffective & { requested: boolean };
 	monitored_devices: string[];
 	// Continuously-written data the probe found on a monitored pool (#130).
 	// Absent on probes predating it — which is not the same as an empty array:
@@ -287,8 +275,6 @@ export type ProbeInfo = {
 	// Pool membership from disk.query (#231). `pending` is the probe's own gate:
 	// true while its functional endpoints answer 503 "discovery pending".
 	discovery?: { last_refresh?: string; stale: boolean; error?: string; pending?: boolean };
-	// Absent when the probe cannot compare the host's datasets with its own.
-	pool_access?: PoolAccess[];
 	// The per-tick power command; absent on a probe predating #414's light poll.
 	power_poll?: string;
 	// The probe's running log level and the one LOG_LEVEL gave it (#400).
@@ -299,20 +285,68 @@ export type ProbeInfo = {
 	sensor_failures?: ProbeSensorFailure[];
 };
 
-// Event-buffer counters from GET /metrics (#88). Nothing in the poll loop reads
-// these today — they exist for operators and for whatever surfaces them next.
-export type ProbeMetrics = {
-	event_buffer_size: number;
-	event_buffer_capacity: number;
-	dropped_events: number; // events evicted before any drain read them
+export type IoCaptureProcess = {
+	pid: number;
+	start: string;
+	comm: string;
+	cgroup_id?: string;
+	cgroup_path?: string;
+	container_id?: string;
+	container?: string;
+	container_image?: string;
+	compose_project?: string;
+	compose_service?: string;
+	cmdline?: string;
+	parent_command?: string;
+	user_id?: number;
+	kernel_thread?: boolean;
 };
 
-// DrainResult is the envelope returned by /events/drain: the events newer than
-// the requested cursor, the next cursor to pass, and the lifetime drop count.
-export type DrainResult = {
-	events: ProbeEvent[];
+export type IoCaptureRow = {
+	kind: 'activity' | 'disk_read' | 'txg_sync' | 'txg_writer';
+	pool: string;
+	dataset?: string;
+	first_ms: number;
+	last_ms: number;
+	proc?: IoCaptureProcess;
+	op?: 'read' | 'write';
+	txg?: number;
+	mono_us?: number; // txg_sync only: spa_sync's CLOCK_MONOTONIC entry
+	verified?: boolean;
+	count?: number;
+};
+
+export type CaptureStream = 'activity' | 'disk_reads' | 'txg_syncs' | 'execs' | 'txg_writers' | 'bytes';
+
+// A gap without a recognised `stream` lost every stream; one without `pool`, every pool.
+export type IoCaptureGap = {
+	from_ms: number;
+	to_ms: number;
+	stream?: CaptureStream | (string & {});
+	reason?: 'inactive';
+	pool?: string;
+};
+
+export type IoCaptureResult = {
+	rows: IoCaptureRow[];
+	// Writer rows are complete, outside writer gaps, for syncs that began by this time.
+	writers_settled_ms?: number;
 	next_seq: number;
+	cursor_reset?: boolean;
+	generation?: string;
 	dropped: number;
+	from_ms: number;
+	through_ms: number;
+	gaps: IoCaptureGap[];
+};
+
+export type IoHealth = {
+	state: CaptureState;
+	reason?: string;
+	hooks: { hook: string; state: CaptureHookState }[];
+	summaries: CaptureDrainSummary[];
+	next_seq: number;
+	reset?: boolean;
 };
 
 // ZfsActivity is one observation of a ZFS maintenance task running on a pool.
@@ -342,10 +376,16 @@ export type ZfsSnapshotBatch = {
 export type TxgSample = {
 	pool: string;
 	txg: number;
+	birth_ms?: number;
 	ndirty: number; // bytes of dirty data the txg flushed
 	nwritten: number; // bytes written committing it
 	at: string; // RFC3339 (wall-clock sample time, not the txg's monotonic birth)
 };
+
+// Each asked sync answered by the kstat row whose sync window holds its stamp: an
+// asked txg in neither list is not known. Absent on a probe older than the route.
+export type TxgOutcomes = { pool: string; written: TxgSample[]; idle: number[] };
+export type TxgSyncStamp = { txg: number; mono_us: number };
 
 // One device's completed platter I/O across a wake window (#301). `device` is a
 // kernel name (`sdd`), whole disks only.
@@ -434,8 +474,8 @@ export class ProbeClient {
 		return this.getList<Drive>('/drives', query.size > 0 ? query : undefined, signal);
 	}
 
-	// Pool health as zpool reports it (ONLINE, DEGRADED, …). Pools whose status
-	// the probe couldn't read are omitted (#126).
+	// An unreadable pool is still present. Keep its last known health until
+	// the next successful status read (#615).
 	async pools(signal?: AbortSignal): Promise<PoolHealth[]> {
 		return this.getList<PoolHealth>('/pools', undefined, signal);
 	}
@@ -446,8 +486,8 @@ export class ProbeClient {
 		await this.getVoid('/health', signal);
 	}
 
-	// Bootstrap handshake: watch paths, mount table, monitored devices, and the
-	// preflight verdict. This is what the poll loop stamps contact from — the
+	// Bootstrap handshake: monitored devices, capture state, and the preflight
+	// verdict. This is what the poll loop stamps contact from — the
 	// probe keeps serving it in diagnostic mode for exactly that reason.
 	async info(signal?: AbortSignal): Promise<ProbeInfo> {
 		return this.get<ProbeInfo>('/info', undefined, signal);
@@ -482,10 +522,6 @@ export class ProbeClient {
 		return this.get<unknown>('/platform/jobs', new URLSearchParams({ since: String(sinceUnix) }), signal);
 	}
 
-	async metrics(signal?: AbortSignal): Promise<ProbeMetrics> {
-		return this.get<ProbeMetrics>('/metrics', undefined, signal);
-	}
-
 	// Full preflight report. Carries host binary names, versions and command
 	// stderr, so it stays separate from the verdict on /info. Only worth fetching
 	// when /info says compat.ok is false.
@@ -493,28 +529,26 @@ export class ProbeClient {
 		return this.get<ProbeDiagnostics>('/diagnostics', undefined, signal);
 	}
 
-	async eventsQuery(
-		wokenAtUnix: number,
-		windowSeconds: number,
-		paths: string[],
+	ioQuery(
+		from: number,
+		to: number,
 		signal?: AbortSignal,
-	): Promise<ProbeEvent[]> {
-		const params = new URLSearchParams();
-		params.set('woken_at', String(wokenAtUnix));
-		params.set('window_seconds', String(windowSeconds));
-		for (const p of paths) params.append('paths', p);
-		return this.getList<ProbeEvent>('/events/query', params, signal);
+		writers?: { from: number; to: number },
+	): Promise<IoCaptureResult> {
+		const params = new URLSearchParams({ from: String(from), to: String(to) });
+		if (writers) {
+			params.set('writer_from', String(writers.from));
+			params.set('writer_to', String(writers.to));
+		}
+		return this.get<IoCaptureResult>('/io/query', params, signal);
 	}
 
-	// eventsDrain reads buffered events with seq greater than sinceSeq, for
-	// wake-independent continuous attribution. The caller persists next_seq and
-	// passes it on the following call so events are read exactly once. `paths`
-	// constrains results to the watch list (same guard as /events/query).
-	async eventsDrain(sinceSeq: number, paths: string[], signal?: AbortSignal): Promise<DrainResult> {
-		const params = new URLSearchParams();
-		params.set('since_seq', String(sinceSeq));
-		for (const p of paths) params.append('paths', p);
-		return this.get<DrainResult>('/events/drain', params, signal);
+	ioDrain(sinceSeq: number, signal?: AbortSignal): Promise<IoCaptureResult> {
+		return this.get<IoCaptureResult>('/io/drain', new URLSearchParams({ since_seq: String(sinceSeq) }), signal);
+	}
+
+	ioHealth(since: number, signal?: AbortSignal): Promise<IoHealth> {
+		return this.get<IoHealth>('/io/health', new URLSearchParams({ since: String(since) }), signal);
 	}
 
 	async zfsActivity(
@@ -543,6 +577,17 @@ export class ProbeClient {
 		params.set('window_seconds', String(windowSeconds));
 		if (pool) params.set('pool', pool);
 		return this.getList<TxgSample>('/zfs/txgs', params, signal);
+	}
+
+	// A probe that predates the route answers 404: nothing is known.
+	async zfsTxgOutcomes(pool: string, syncs: TxgSyncStamp[], signal?: AbortSignal): Promise<TxgOutcomes | null> {
+		const params = new URLSearchParams({ pool, syncs: syncs.map(s => `${s.txg}:${s.mono_us}`).join(',') });
+		try {
+			return await this.get<TxgOutcomes>('/zfs/txgs/outcomes', params, signal);
+		} catch (e) {
+			if (e instanceof ProbeHttpError && e.status === 404) return null;
+			throw e;
+		}
 	}
 
 	// A probe that predates the route answers 404, which reads as no snapshots.
@@ -593,6 +638,10 @@ export class ProbeClient {
 		params.set('woken_at', String(wokenAtUnix));
 		params.set('window_seconds', String(windowSeconds));
 		return this.getList<JournalEntry>('/journal/query', params, signal);
+	}
+
+	async setEnhancedTracing(enabled: boolean, signal?: AbortSignal): Promise<void> {
+		await this.post('/enhanced-tracing', new URLSearchParams({ enabled: String(enabled) }), signal);
 	}
 
 	async setLogLevel(level: string, signal?: AbortSignal): Promise<void> {
@@ -706,7 +755,8 @@ export class ProbeClient {
 
 		const ac = new AbortController();
 		const timer = setTimeout(() => ac.abort(), opts.timeoutMs ?? this.timeoutMs);
-		opts.signal?.addEventListener('abort', () => ac.abort(), { once: true });
+		const onAbort = () => ac.abort();
+		opts.signal?.addEventListener('abort', onAbort, { once: true });
 
 		try {
 			const headers: Record<string, string> = { ...opts.headers };
@@ -732,6 +782,7 @@ export class ProbeClient {
 			return new Response(await resp.arrayBuffer(), { status: resp.status, headers: resp.headers });
 		} finally {
 			clearTimeout(timer);
+			opts.signal?.removeEventListener('abort', onAbort);
 		}
 	}
 }

@@ -95,6 +95,13 @@ describe('sampleSmbSessions', () => {
 		});
 		expect(warnings).toEqual(['storing SMB clients failed']);
 	});
+
+	test('a sample that resolves after a restore is not stored against the restored wake', async () => {
+		const db = openMemoryDb();
+		const id = wakeRow(db);
+		await attachSmbSample(db, id, Promise.resolve({ sampledAt: 1, sessions: captured }), silent, () => false);
+		expect(getWakeSmbClients(db, id).sampled).toBe(false);
+	});
 });
 
 describe('poller SMB enrichment (#239)', () => {
@@ -103,8 +110,7 @@ describe('poller SMB enrichment (#239)', () => {
 			describe: () => 'fake',
 			drives: async () => [{ device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S-A' }],
 			health: async () => {},
-			info: async () => ({ watch_paths: [], monitored_devices: [] }),
-			eventsQuery: async () => [],
+			info: async () => ({ monitored_devices: [] }),
 			smbSessions,
 			sleep: async () => {},
 		} as unknown as ProbeClient;

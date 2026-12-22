@@ -33,20 +33,21 @@ export function zfsAttributionLabel(kind: string): string {
 export function buildZfsAttributions(activities: ZfsActivity[], wakeAt: Date, pool: string | null): WakeAttribution[] {
 	// Null-tolerant: a probe that predates the nil-slice fix answers `null` here.
 	if (!activities || activities.length === 0) return [];
-	const wakeUnix = Math.floor(wakeAt.getTime() / 1000);
 
 	type Agg = { firstUnix: number; lastUnix: number; seenBeforeWake: boolean };
 	const byKind = new Map<string, Agg>();
 
 	for (const a of activities) {
-		const ts = Math.floor(new Date(a.at).getTime() / 1000);
+		if (pool && a.pool !== pool) continue;
+		const time = Date.parse(a.at);
+		const ts = Math.floor(time / 1000);
 		const g = byKind.get(a.kind);
 		if (g) {
 			if (ts < g.firstUnix) g.firstUnix = ts;
 			if (ts > g.lastUnix) g.lastUnix = ts;
-			if (ts <= wakeUnix) g.seenBeforeWake = true;
+			if (time <= wakeAt.getTime()) g.seenBeforeWake = true;
 		} else {
-			byKind.set(a.kind, { firstUnix: ts, lastUnix: ts, seenBeforeWake: ts <= wakeUnix });
+			byKind.set(a.kind, { firstUnix: ts, lastUnix: ts, seenBeforeWake: time <= wakeAt.getTime() });
 		}
 	}
 

@@ -80,7 +80,9 @@ func TestStatusKicker_EventWithoutAPoolReadsEveryWatchedPool(t *testing.T) {
 	shortenStateChangeTimers(t, time.Millisecond, time.Hour)
 	kicker, reads := startKicker(t, "tank", "pool2")
 	kicker.Kick("")
-	if got := waitForReads(t, reads, 2); !slices.Equal(got, []string{"tank", "pool2"}) {
+	got := waitForReads(t, reads, 2)
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"pool2", "tank"}) {
 		t.Fatalf("reads = %v, want both watched pools", got)
 	}
 }

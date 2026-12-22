@@ -23,7 +23,7 @@ function seed(serial: string, segments: TimelineSegment[]) {
 	useStore.setState(s => ({ stateSeries: { ...s.stateSeries, [serial]: seriesFromSegments(segments) } }));
 }
 
-const props = { dev: '/dev/sda', pool: 'tank', now: NOW, activePreset: '24h' as const };
+const props = { diskId: 1, dev: '/dev/sda', pool: 'tank', now: NOW, activePreset: '24h' as const };
 
 // Captures the controller the provider hands its children (the same instance the
 // panels register their layers with).

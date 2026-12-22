@@ -1,10 +1,18 @@
 # SpinWatch
 
-**A TrueNAS SCALE app that tracks the power state of your hard drives and identifies what caused each change.**
+**A TrueNAS SCALE app that tracks when your hard drives sleep and helps explain what wakes them.**
 
-SpinWatch records when each drive spins down and when it wakes, and names what woke it:
-the process, file and app, or the ZFS, TrueNAS or system task behind it. It runs as an
-app on the NAS and has a web UI.
+SpinWatch records when each drive spins down and when it wakes. When the evidence
+allows, it names the process, app or ZFS, TrueNAS or system task behind the wake.
+It runs as an app on the NAS and has a web UI.
+
+**It watches from inside the kernel with [eBPF](https://ebpf.io).** Most tools can tell you
+a disk was busy, but not who was responsible. ZFS makes that harder: reads served from
+memory never touch the disks, and writes are saved up and flushed later by ZFS itself.
+SpinWatch attaches small programs to the kernel's I/O and ZFS paths, so it can tell a
+cached read from one that reached the disks and link a delayed write to the programs that
+likely made it. It does this without polling for activity or mounting your pools into the
+app.
 
 It only observes. Checking a drive's power state does not wake it, and SpinWatch changes
 nothing on the NAS unless you ask it to.
@@ -18,13 +26,14 @@ nothing on the NAS unless you ask it to.
   (`IDLE_A/B/C`, `STANDBY_Y`) show those too.
 - **A page per drive with its power use.** Estimate energy use and standby savings
   using wattage data for roughly 900 HDD models.
-- **A cause for every wake.** The process that touched the pool, the file it opened, and
-  the TrueNAS app or container it runs in. Wakes with no file access are traced to a
-  scrub, resilver or trim, a snapshot, a SMART test, a host daemon, or a TrueNAS
-  scheduled task (snapshot, replication, cloud sync, rsync, scrub, cron). Each wake also
-  shows whether the drive actually read or wrote data, and which SMB clients were
-  connected.
-- **What keeps drives awake.** Track I/O continuously between wakes.
+- **Wake causes.** See which process, app or container touched the pool or whether
+  a scrub, SMART test, host daemon or TrueNAS scheduled task explains the wake. Each
+  wake also shows whether the drive read or wrote data and which SMB clients were
+  connected, when that information is available.
+- **Activity between wakes.** Process details list the ZFS datasets touched.
+  **Settings → Enhanced tracing** is off by default and can be enabled during an
+  investigation to verify which processes contributed to a ZFS transaction group.
+  I/O samples identify datasets and omit the paths of the files accessed.
 - **Explanations.** Known causes come with what the program is, why it touches disks,
   and what you can do about it.
 - **Sleep inspection.** One page per pool listing everything that decides whether it can
@@ -63,6 +72,9 @@ containers in one page, and database backup and restore.
 **Not supported:** TrueNAS CORE, releases older than 25.04, SAS drives
 ([#355](https://github.com/justo/spinwatch/issues/355)), USB drives, hardware RAID
 volumes, and more than one NAS per install. SSDs and NVMe drives are ignored.
+SpinWatch can't see zvol I/O (VM and iSCSI disks). On a pool with zvols, a wake can
+still name an app that wrote files in the same flush, though a zvol may have caused it
+([#677](https://github.com/justo/spinwatch/issues/677)).
 
 ## Install
 
@@ -76,7 +88,15 @@ volumes, and more than one NAS per install. SSDs and NVMe drives are ignored.
 ### Updates and version pinning
 
 To update, open the running app under **Apps → Installed → Edit** and save the
-existing YAML. This pulls newer images and keeps history and settings.
+YAML. This pulls newer images and keeps the data volume.
+
+**First update to eBPF-only capture.** Paste the updated
+[`infra/docker-compose.yml`](infra/docker-compose.yml) once, carrying over your
+custom settings. The probe no longer needs `/mnt:/mnt:ro`, `SPINWATCH_EBPF`, or
+watch grants. The upgrade keeps power history and wake records. It clears all
+causes on pre-eBPF wakes, fanotify attributions and sessions, sample file paths,
+and capture-change markers. It also drops hourly totals that include fanotify
+activity, including the eBPF activity in those mixed hours.
 
 `latest` tracks the newest stable release. Set
 `SPINWATCH_TAG=edge` to follow every build instead. **To pin or roll back**, set
@@ -116,10 +136,10 @@ and your history are in `core`, which has none.
 │ probe  (Go, privileged)              │        │ core  (Bun, unprivileged)            │
 │                                      │        │                                      │
 │ SYS_ADMIN, SYS_RAWIO, SYS_PTRACE     │        │ no added capabilities                │
-│ host PID namespace, /dev, /mnt (ro)  │        │ read-only host files                 │
+│ host PID namespace, /dev             │        │ read-only host files                 │
 │                                      │        │                                      │
 │ • Drive power state and disk I/O     │◀───────│ • Detects wakes, finds the cause     │
-│ • File access, by process            │        │ • Alerts and explanations            │
+│ • eBPF activity, by process          │        │ • Alerts and explanations            │
 │ • ZFS pool status and events         │        │ • History in SQLite                  │
 │ • System journal and SMB sessions    │        │ • Web UI and REST API on :7070       │
 │ • TrueNAS API (read-only key)        │        │                                      │
@@ -129,8 +149,8 @@ and your history are in `core`, which has none.
 `core` reaches `probe` over a Unix socket on a shared volume. The probe publishes no
 network port.
 
-- **The probe needs real privilege** to see file access and talk to drives: three added
-  capabilities, the host PID namespace, `/dev`, and `/mnt` read-only. It does not run
+- **The probe needs real privilege** to attach eBPF and talk to drives. It uses
+  three added capabilities, the host PID namespace and `/dev`. It does not run
   `privileged`, and neither container mounts the Docker socket.
 - **TrueNAS access is read-only by default.** A Readonly Admin key can't change anything.
 - **Write access is optional.** Only the spin-down fix uses it. Connect with an admin key
@@ -167,6 +187,13 @@ More in [`SECURITY.md`](SECURITY.md) and
 Everything else is in the [issue tracker](https://github.com/justo/spinwatch/issues).
 
 ## Report a problem
+
+**System → Capture** shows `Starting` while the probe discovers pools and attaches
+eBPF. An attach or runtime failure, or startup that stays pending past the grace
+period, raises **Activity capture unavailable**. Drive power states and wakes are
+still recorded while the probe can read the drives. eBPF has no fallback, so new
+process activity and I/O-based wake causes are missing until capture resumes. For
+an attach or runtime failure, check the reported reason, fix it and restart SpinWatch.
 
 In **Settings → Diagnostics**, choose what to include, preview the report, and
 download it. Attach it to an [issue](https://github.com/justo/spinwatch/issues/new).

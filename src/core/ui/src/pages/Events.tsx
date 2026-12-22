@@ -1,11 +1,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import type { WakeEvent, WakeAttribution, WakeTie, AttributionSource, ScheduledMatchDTO } from '../api';
-import { containerIdentityLabel } from '@spinwatch/shared';
+import { scheduledLabel, containerIdentityLabel, isActorSource, isTxgWriterSource } from '@spinwatch/shared';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { Link } from 'react-router';
 import { useStore } from '../store';
 import { causePath, processPath } from '../components/identity/route';
+import { wakeDetail } from '../components/wakeDetail';
 import { ClockIcon } from '../components/ui/ClockIcon';
 import { SmbClients, isSmbdAttribution } from '../components/SmbClients';
 import { ActionError, RequestError } from '../components/ui/RequestError';
@@ -25,32 +26,35 @@ function containerFields(r: {
 	};
 }
 
-const CONF_COLOR: Record<string, string> = {
-	high: 'var(--tier-awake)',
-	medium: 'var(--tier-low-power)',
-	low: 'var(--fg-3)',
-	unknown: 'var(--fg-3)',
-};
-
-// Non-file wake sources get a badge so a cause that wasn't a userspace file
-// access is visually distinct. 'file' is the default and shows nothing.
-const SOURCE_BADGE: Record<Exclude<AttributionSource, 'file'>, { label: string; title: string }> = {
+// Every wake source gets a badge naming the evidence behind the cause.
+const SOURCE_BADGE: Record<AttributionSource, { label: string; title: string }> = {
+	disk_read: {
+		label: 'READER',
+		title: 'Observed a ZFS read miss on this pool',
+	},
+	txg_writer: {
+		label: 'WRITER',
+		title: 'This process wrote to the ZFS flush that woke the disk. Others may have too.',
+	},
+	txg_candidate: {
+		label: 'WRITER',
+		title: 'SpinWatch matched this process to the wake by its activity on the pool',
+	},
 	zfs: {
 		label: 'ZFS',
-		title: 'Detected from ZFS pool maintenance (scrub/resilver/trim), not a file access',
+		title: 'ZFS recorded a pool operation',
 	},
 	txg: {
 		label: 'TXG',
-		title: 'Detected from a ZFS transaction-group flush (file writes or a ZFS operation), not a file access',
+		title: 'ZFS flushed pending changes to disk',
 	},
 	journal: {
 		label: 'JOURNAL',
-		title: 'Detected from host-daemon activity in the system journal, not a file access',
+		title: 'SpinWatch found this activity in the system journal',
 	},
 };
 
 function SourceBadge({ source }: { source: AttributionSource }) {
-	if (source === 'file') return null;
 	const badge = SOURCE_BADGE[source];
 	return (
 		<span
@@ -90,7 +94,11 @@ function ProcessLink({
 	children: ReactNode;
 }) {
 	const to =
-		identityId != null ? processPath(identityId) : source && source !== 'file' && name ? causePath(source, name) : null;
+		identityId != null
+			? processPath(identityId)
+			: source && !isActorSource(source) && name
+				? causePath(source, name)
+				: null;
 	if (to === null) return <>{children}</>;
 	return (
 		<Link
@@ -113,11 +121,15 @@ function ScheduledLine({ m }: { m: ScheduledMatchDTO | null | undefined }) {
 	return (
 		<div
 			data-testid="scheduled-line"
-			title="Started when this TrueNAS task was scheduled to run"
+			title={
+				m.running
+					? 'TrueNAS recorded this job running at the time of the activity'
+					: 'Started when this TrueNAS task was scheduled to run'
+			}
 			style={{ color: 'var(--tier-scheduled)', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}
 		>
 			<ClockIcon size={10} />
-			<span>{m.name}</span>
+			<span>{scheduledLabel(m)}</span>
 			<span style={{ color: 'var(--color-muted)' }}>· {m.schedule}</span>
 		</div>
 	);
@@ -125,19 +137,19 @@ function ScheduledLine({ m }: { m: ScheduledMatchDTO | null | undefined }) {
 
 const NOTE_STYLE = { color: 'var(--color-muted)', fontSize: 11 } as const;
 
-// The causes a wake could not choose between, named beside the primary rather
-// than hidden behind whichever one the list order happened to pick.
-function TiedLine({ ties }: { ties: WakeTie[] | undefined }) {
+function TiedLine({ source, ties }: { source: WakeEvent['attribution_source']; ties: WakeTie[] | undefined }) {
 	if (!ties || ties.length === 0) return null;
+	const writers = isTxgWriterSource(source) && ties.every(t => isTxgWriterSource(t.source));
 	return (
 		<div
 			data-testid="tied-line"
-			title="Just as close to the wake: the evidence cannot tell these apart"
+			title={writers ? 'Other writers on this wake' : 'These operations overlapped the wake window'}
 			style={NOTE_STYLE}
 		>
+			{writers ? 'Also wrote · ' : 'or '}
 			{ties.map((t, i) => (
-				<Fragment key={`${t.source}:${t.process_name}`}>
-					{i === 0 ? 'or ' : ', '}
+				<Fragment key={`${t.source}:${t.identity_id}:${t.process_name}`}>
+					{i > 0 && ', '}
 					<ProcessLink identityId={t.identity_id} source={t.source} name={t.process_name}>
 						{t.process_name}
 					</ProcessLink>
@@ -148,29 +160,24 @@ function TiedLine({ ties }: { ties: WakeTie[] | undefined }) {
 	);
 }
 
-const RELATION_NOTE: Record<'tie' | 'flush', { text: string; title: string }> = {
-	tie: {
-		text: 'As likely as the primary',
-		title: 'Just as close to the wake: the evidence cannot tell it apart from the primary',
-	},
-	flush: {
-		text: 'Committed the change above, not a cause of its own',
-		title: 'A ZFS transaction-group flush is how a write or a ZFS operation reaches the disk',
-	},
-};
-
-function RelationNote({ relation }: { relation: WakeAttribution['relation'] }) {
-	if (!relation) return null;
-	const note = RELATION_NOTE[relation];
+function WakeContext({ cause }: { cause: NonNullable<WakeEvent['possible_cause']> }) {
 	return (
-		<div data-testid={`relation-${relation}`} title={note.title} style={NOTE_STYLE}>
-			{note.text}
+		<div data-testid="possible-cause" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', maxWidth: 460 }}>
+			{cause.schedule_only ? (
+				<>Scheduled · {cause.name}</>
+			) : (
+				<ProcessLink identityId={null} source={cause.source} name={cause.name}>
+					{cause.name}
+				</ProcessLink>
+			)}
+			<div style={NOTE_STYLE}>{cause.detail}</div>
 		</div>
 	);
 }
 
-function AttrRow({ a, smbWake }: { a: WakeAttribution; smbWake: WakeEvent | null }) {
-	const conf = a.confidence ?? 'unknown';
+function AttrRow({ a, smbWake, timedFlush }: { a: WakeAttribution; smbWake: WakeEvent | null; timedFlush: boolean }) {
+	// An activity first seen after spin-up may be a response to it.
+	const after = !a.is_primary && (a.source === 'journal' || a.source === 'zfs') && a.confidence === 'low';
 	return (
 		<tr className="sw-attr-row" style={{ background: 'var(--ink-2)' }}>
 			<td className="sw-attr-row__lead" style={{ fontSize: 12 }} colSpan={2}>
@@ -189,15 +196,29 @@ function AttrRow({ a, smbWake }: { a: WakeAttribution; smbWake: WakeEvent | null
 						← {a.raw_process_name}
 					</span>
 				)}
-				<RelationNote relation={a.relation} />
+				{after ? (
+					<div style={NOTE_STYLE}>First seen after wake</div>
+				) : (
+					a.relation && (
+						<div data-testid={`relation-${a.relation}`} style={NOTE_STYLE}>
+							{a.relation === 'flush'
+								? 'ZFS flushed the pool'
+								: isTxgWriterSource(a.source)
+									? 'Also wrote'
+									: 'Also active at wake'}
+						</div>
+					)
+				)}
 				<ScheduledLine m={a.scheduled} />
 				{a.dataset && <div style={{ color: 'var(--color-muted)', fontSize: 11 }}>{a.dataset}</div>}
 				{a.detail && (
 					<div className="sw-mono" style={{ color: 'var(--color-muted)', fontSize: 11, marginTop: 2 }}>
-						{a.detail}
+						{wakeDetail(a.detail, timedFlush && a.relation === 'flush')}
 					</div>
 				)}
-				{smbWake && <SmbClients eventId={smbWake.id} wokenAt={smbWake.woken_at} />}
+				{smbWake && (
+					<SmbClients eventId={smbWake.id} wokenAt={smbWake.woken_at} verifiedWriter={a.source === 'txg_writer'} />
+				)}
 			</td>
 			<td style={{ fontSize: 12 }} data-label="Container" title={a.container_name ?? undefined}>
 				{containerIdentityLabel(containerFields(a)) ?? <span style={{ color: 'var(--color-muted)' }}>—</span>}
@@ -213,16 +234,30 @@ function AttrRow({ a, smbWake }: { a: WakeAttribution; smbWake: WakeEvent | null
 			<td style={{ fontSize: 12 }} data-label="Pool">
 				{a.pool ?? '—'}
 			</td>
-			<td style={{ fontSize: 12 }} data-label="File events">
-				{a.read_count > 0 && <span>{a.read_count}r</span>}
-				{a.read_count > 0 && a.write_count > 0 && ' · '}
-				{a.write_count > 0 && <span>{a.write_count}w</span>}
-				{a.read_count === 0 && a.write_count === 0 && '—'}
-			</td>
-			<td style={{ fontSize: 12 }} data-label="Confidence">
-				<span style={{ color: CONF_COLOR[conf] }}>{conf}</span>
+			<td style={{ fontSize: 12 }} data-label="Count">
+				<CauseCount source={a.source} read={a.read_count} write={a.write_count} />
 			</td>
 		</tr>
+	);
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+// Each source counts something different; the cell names it rather than sharing one header unit.
+function CauseCount({ source, read, write }: { source: string; read: number; write: number }) {
+	if (source === 'txg_writer')
+		return <span title="Times ZFS recorded this writer at commit">{plural(write, 'commit', 'commits')}</span>;
+	if (source === 'disk_read')
+		return <span title="Reads that missed ARC and went to the pool">{plural(read, 'read miss', 'read misses')}</span>;
+	if (source === 'txg_candidate')
+		return <span title="File-system write calls in the wake window">{plural(write, 'write call', 'write calls')}</span>;
+	if (read === 0 && write === 0) return <>—</>;
+	return (
+		<span title="Reads and writes recorded with this cause">
+			{read > 0 && `${read}r`}
+			{read > 0 && write > 0 && ' · '}
+			{write > 0 && `${write}w`}
+		</span>
 	);
 }
 
@@ -260,7 +295,6 @@ function PoolFilter({
 
 export default function Events() {
 	const { hour12 } = useTimeFormat();
-	const latestWake = useStore(s => s.latestWakeEvent);
 	const drives = useStore(s => s.drives);
 	const [events, setEvents] = useState<WakeEvent[]>([]);
 	const [loading, setLoading] = useState(true);
@@ -379,16 +413,38 @@ export default function Events() {
 		setKnownPools(prev => (prev.length === poolChoices.length ? prev : poolChoices));
 	}, [poolChoices]);
 
-	// The SSE payload lacks the process link and scheduled line, so the row is
-	// shown at once and then replaced by the full one (#528).
-	// A wake that arrived before this page mounted is in the initial fetch already.
-	const wakeAtMount = useRef(latestWake);
-	useEffect(() => {
-		if (latestWake === null || latestWake === wakeAtMount.current) return;
-		if (poolRef.current && latestWake.pool !== poolRef.current) return;
-		setEvents(prev => (prev.some(w => w.id === latestWake.id) ? prev : [latestWake, ...prev]));
-		load();
-	}, [latestWake, load]);
+	// Successive corrections re-read one wake's rows; only the newest answer may land.
+	const attrAsked = useRef(new Map<number, number>());
+	const loadAttributions = useCallback(async (id: number) => {
+		const asked = (attrAsked.current.get(id) ?? 0) + 1;
+		attrAsked.current.set(id, asked);
+		setAttrErrors(prev => ({ ...prev, [id]: false }));
+		try {
+			const rows = await api.getEventAttributions(id);
+			if (attrAsked.current.get(id) !== asked) return;
+			setAttrCache(prev => ({ ...prev, [id]: rows }));
+		} catch {
+			if (attrAsked.current.get(id) === asked) setAttrErrors(prev => ({ ...prev, [id]: true }));
+		}
+	}, []);
+
+	// Subscribe directly so two corrections in a single render both reach older pages.
+	// Refresh the first page for the process link and schedule omitted from a new wake.
+	useEffect(
+		() =>
+			useStore.subscribe((state, prev) => {
+				const wake = state.latestWakeEvent;
+				if (!wake || wake === prev.latestWakeEvent || (poolRef.current && wake.pool !== poolRef.current)) return;
+				if (wake.attribution_updated && attrAsked.current.has(wake.id)) void loadAttributions(wake.id);
+				setEvents(rows => {
+					if (!rows.some(w => w.id === wake.id)) return [wake, ...rows].sort(newestFirst);
+					if (!wake.attribution_updated) return rows;
+					return rows.map(w => (w.id === wake.id ? wake : w));
+				});
+				void load();
+			}),
+		[load, loadAttributions],
+	);
 
 	function toggle(id: number) {
 		setExpanded(prev => {
@@ -401,16 +457,6 @@ export default function Events() {
 			return next;
 		});
 		if (!expanded.has(id) && !attrCache[id]) void loadAttributions(id);
-	}
-
-	async function loadAttributions(id: number) {
-		setAttrErrors(prev => ({ ...prev, [id]: false }));
-		try {
-			const rows = await api.getEventAttributions(id);
-			setAttrCache(prev => ({ ...prev, [id]: rows }));
-		} catch {
-			setAttrErrors(prev => ({ ...prev, [id]: true }));
-		}
 	}
 
 	return (
@@ -445,17 +491,14 @@ export default function Events() {
 									<th>Waker / Container</th>
 									<th>Container ID</th>
 									<th>Pool</th>
-									{/* "File events" rather than "I/O": the cell counts fanotify events
-									    (coalesced to one per pid/path/op per second), not bytes moved. */}
-									<th>File events</th>
-									<th>Confidence</th>
+									<th>Details</th>
 								</tr>
 							</thead>
 							<tbody>
 								{events.map(e => {
 									const isOpen = expanded.has(e.id);
 									const attrs = attrCache[e.id];
-									const conf = e.attribution_confidence ?? 'unknown';
+									const cause = e.possible_cause;
 									return (
 										<Fragment key={e.id}>
 											<tr
@@ -483,6 +526,7 @@ export default function Events() {
 													)}
 												</td>
 												<td className="sw-mono" style={{ fontSize: 12 }} data-label="Waker">
+													{cause && !cause.schedule_only && <WakeContext cause={cause} />}
 													{containerIdentityLabel(containerFields(e)) ? (
 														<>
 															<ProcessLink
@@ -505,12 +549,19 @@ export default function Events() {
 														>
 															{e.waker_process}
 														</ProcessLink>
-													) : (
-														<span style={{ color: 'var(--color-muted)' }}>—</span>
+													) : cause && !cause.schedule_only ? null : (
+														<span style={{ color: 'var(--color-muted)' }}>
+															{e.attribution_status === 'unavailable'
+																? 'Attribution unavailable'
+																: e.attribution_status === 'unresolved'
+																	? 'Cause unresolved'
+																	: '—'}
+														</span>
 													)}
 													{e.attribution_source && <SourceBadge source={e.attribution_source} />}
-													<TiedLine ties={e.waker_ties} />
+													<TiedLine source={e.attribution_source} ties={e.waker_ties} />
 													<ScheduledLine m={e.scheduled} />
+													{cause?.schedule_only && !e.scheduled && <WakeContext cause={cause} />}
 												</td>
 												<td
 													className="sw-mono"
@@ -522,16 +573,14 @@ export default function Events() {
 												<td data-label="Pool">
 													<span className="sw-pool-tag">{e.pool || '—'}</span>
 												</td>
-												<td data-label="File events">—</td>
-												<td data-label="Confidence">
-													<span style={{ color: CONF_COLOR[conf] }}>{e.attribution_confidence ?? '—'}</span>{' '}
+												<td data-label="Details">
 													<span style={{ color: 'var(--color-muted)', fontSize: 11 }}>{isOpen ? '▲' : '▼'}</span>
 												</td>
 											</tr>
 											{isOpen &&
 												(attrErrors[e.id] ? (
 													<tr className="sw-attr-row">
-														<td colSpan={7}>
+														<td colSpan={6}>
 															<ActionError>Could not load event attributions.</ActionError>{' '}
 															<button
 																className="sw-btn sw-btn--ghost"
@@ -546,7 +595,7 @@ export default function Events() {
 													<tr key={`${e.id}-loading`} className="sw-attr-row">
 														<td
 															className="sw-attr-row__lead"
-															colSpan={7}
+															colSpan={6}
 															style={{ fontSize: 12, color: 'var(--color-muted)' }}
 														>
 															Loading…
@@ -556,7 +605,7 @@ export default function Events() {
 													<tr key={`${e.id}-empty`} className="sw-attr-row">
 														<td
 															className="sw-attr-row__lead"
-															colSpan={7}
+															colSpan={6}
 															style={{ fontSize: 12, color: 'var(--color-muted)' }}
 														>
 															No attributions recorded for this wake.
@@ -564,7 +613,12 @@ export default function Events() {
 													</tr>
 												) : (
 													attrs.map(a => (
-														<AttrRow key={a.id} a={a} smbWake={a.id === attrs.find(isSmbdAttribution)?.id ? e : null} />
+														<AttrRow
+															key={a.id}
+															a={a}
+															smbWake={a.id === attrs.find(isSmbdAttribution)?.id ? e : null}
+															timedFlush={attrs.some(x => x.is_primary && x.source === 'txg_candidate')}
+														/>
 													))
 												))}
 										</Fragment>

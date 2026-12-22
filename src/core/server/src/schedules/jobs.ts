@@ -63,6 +63,22 @@ export class JobMatcher {
 		return best;
 	}
 
+	// Match only the recorded run, with no sampling slack. The replication
+	// engine can inspect snapshots outside the configured datasets. Such a
+	// read needs one unambiguous job and a captured engine parent.
+	replicationAt(a: Activity, engineRead: boolean): MiddlewareJob | null {
+		let match: MiddlewareJob | null = null;
+		for (const { job, task } of this.candidates) {
+			if (job.method !== 'replication.run' || task.kind !== 'replication') continue;
+			if (job.startedAt > a.startedAt || (job.finishedAt ?? this.nowUnix) < a.startedAt) continue;
+			if (task.firstSeenAt > job.startedAt || (task.retiredAt !== null && task.retiredAt < a.startedAt)) continue;
+			if (!engineRead && !kindFits(task, a)) continue;
+			if (match) return null;
+			match = job;
+		}
+		return match;
+	}
+
 	// Null credentials are middleware's scheduler; anything else is a caller —
 	// a login, an API key or a shell midclt — and so not the schedule.
 	startedByCaller(a: Activity): boolean {

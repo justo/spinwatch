@@ -61,7 +61,7 @@ func TestStore_QueryWindowAndPool(t *testing.T) {
 
 func TestSensor_RecordsOnlyCommittedTxgsThatWroteOnce(t *testing.T) {
 	store := NewStore(10)
-	s := NewSensor(store, func() []string { return []string{"tank"} },
+	s := NewSensor(store, NewLedger(0), func() []string { return []string{"tank"} },
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	ring := `39 0 0x01 -1 0 0 0
 txg      birth                state ndirty       nread        nwritten     reads    writes
@@ -84,7 +84,7 @@ txg      birth                state ndirty       nread        nwritten     reads
 		t.Fatalf("second sample: got %d, want 2 committed txgs that wrote", len(got))
 	}
 
-	// Re-sampling the same ring records nothing new (deduped by txg number).
+	// Re-sampling the same ring records nothing new.
 	s.sample()
 	if got := window(); len(got) != 2 {
 		t.Errorf("third sample: got %d, want still 2 (no duplicates)", len(got))
@@ -94,7 +94,7 @@ txg      birth                state ndirty       nread        nwritten     reads
 func TestSensor_APoolImportedLaterRecordsItsFirstRead(t *testing.T) {
 	store := NewStore(10)
 	pools := []string{}
-	s := NewSensor(store, func() []string { return pools }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s := NewSensor(store, NewLedger(0), func() []string { return pools }, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	s.readFn = func(pool string) (string, error) { return sampleKstat, nil }
 
 	pools = []string{"tank"}
@@ -107,5 +107,22 @@ func TestSensor_APoolImportedLaterRecordsItsFirstRead(t *testing.T) {
 	}
 	if window("tank") != 0 || window("pool2") != 2 {
 		t.Fatalf("tank %d, pool2 %d; want 0 and 2", window("tank"), window("pool2"))
+	}
+}
+
+func TestTXGBirthMovesFromRawToMonotonicAge(t *testing.T) {
+	wall := time.UnixMilli(20_000)
+	if got := birthMillis(wall, 9_000_000_000, 4_000_000_000, 1_000_000_000); got != 16_000 {
+		t.Fatalf("birth wall time = %d", got)
+	}
+	if birthMillis(wall, 9, 10, 0) != 0 || birthMillis(wall, 9, 0, 0) != 0 || birthMillis(wall, 9, 5, -6) != 0 {
+		t.Fatal("invalid birth appeared to be known")
+	}
+	ledger := NewLedger(0)
+	ledger.Record("tank", []txgRow{{
+		Txg: 41, State: committed, Complete: true, Birth: 5, BirthMS: 16_000, Nwritten: 64, SyncStart: 10, SyncEnd: 20,
+	}}, wall, 0)
+	if got := ledger.Lookup("tank", []SyncStamp{{Txg: 41, Mono: 15}}).Written; len(got) != 1 || got[0].BirthMS != 16_000 {
+		t.Fatalf("outcome samples = %+v", got)
 	}
 }

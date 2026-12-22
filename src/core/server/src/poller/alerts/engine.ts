@@ -95,7 +95,7 @@ export function runAlertRules(db: Database, opts: RunAlertsOptions = {}): { rais
 			opts.clearDwellSeconds ?? Math.max(CLEAR_DWELL_INTERVALS * pollInterval(ctx.config), MIN_CLEAR_DWELL_SECONDS);
 		for (const { key, last_declared_at, disk_id, pool } of activeAlertsForRule(db, rule.id)) {
 			if (desired.has(key)) continue;
-			if (ctx.now - last_declared_at < dwell && !superseded(disk_id, pool)) continue;
+			if (!rule.clearWithoutDwell && ctx.now - last_declared_at < dwell && !superseded(disk_id, pool)) continue;
 			if (clearAlert(db, key)) {
 				cleared++;
 				if (opts.stream) {

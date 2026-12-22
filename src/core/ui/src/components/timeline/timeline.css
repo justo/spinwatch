@@ -301,3 +301,23 @@ body.dtp-dragging {
 		filter: brightness(1.25);
 	}
 }
+
+.dtp-procbar[data-unresolved]::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border: 1px dashed var(--fg-0);
+	border-radius: inherit;
+	background: color-mix(in srgb, var(--ink-1) 26%, transparent);
+	pointer-events: none;
+}
+.dtp-procbar[data-unresolved][data-tier="pending"]::after {
+	border-color: var(--fg-4);
+	background: color-mix(in srgb, var(--ink-1) 12%, transparent);
+}
+.dtp-pending-label {
+	font-size: 9px;
+	letter-spacing: 0.12em;
+	font-weight: 700;
+	color: var(--tier-pending);
+}

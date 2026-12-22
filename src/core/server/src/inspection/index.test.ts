@@ -2,6 +2,7 @@ import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk, insertState } from '../db';
 import { insertPlatterIo } from '../db/queries/platterIo';
 import { recordMarker } from '../db/queries/changeMarkers';
+import { recordCaptureDrain } from '../db/queries/captureSpans';
 import { buildSleepInspection } from '.';
 
 const NOW = Math.floor(Date.now() / 1000);
@@ -65,6 +66,7 @@ describe('buildSleepInspection', () => {
 			'pool_sleep_share',
 			'restart',
 			'io_busy',
+			'io_awake',
 			'placement',
 			'configured',
 			'unexplained',
@@ -113,6 +115,23 @@ describe('buildSleepInspection', () => {
 		expect(verdicts).toEqual(['flag', 'none', 'none']);
 	});
 
+	test('a writer identified by timing counts as an attributed wake', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		const wake = db.prepare("INSERT INTO wake_events (woken_at, pool) VALUES (?, 'tank')");
+		const id = wake.run(NOW - H).lastInsertRowid;
+		wake.run(NOW - 2 * H);
+		db.prepare(`INSERT INTO wake_attributions (wake_event_id, process_name, pool, write_count, read_count, first_event_at,
+			last_event_at, source, is_primary, confidence) VALUES (?, 'worker', 'tank', 1, 0, ?, ?, 'txg_candidate', 1, 'low')`).run(
+			id,
+			NOW - H - 2,
+			NOW - H - 1,
+		);
+		const check = find(buildSleepInspection(db, NOW).pools[0]!.checks, 'unexplained');
+		expect(check.facts.map(f => f.value)).toEqual(['2', '1', '1']);
+		expect(check.summary).toContain('1 of 2');
+	});
+
 	test('the knowledge row names the guidance each waking cause carries (#180)', () => {
 		const db = setup();
 		member(db, '/dev/sda', 'tank');
@@ -154,13 +173,13 @@ describe('buildSleepInspection', () => {
 		const report = (db: Db, facts: Fact[]) =>
 			db.prepare("INSERT INTO config (key, value) VALUES ('dataset_atime', ?)").run(JSON.stringify(facts));
 		const atime = (db: Db) => find(buildSleepInspection(db, NOW).pools[0]!.checks, 'atime');
-		function wake(db: Db, dataset: string, reads: number, writes: number, at = NOW - H) {
-			const id = db.prepare("INSERT INTO wake_events (woken_at, pool) VALUES (?, 'tank')").run(at).lastInsertRowid;
+		function wake(db: Db, source: string, at = NOW - H, pool = 'tank') {
+			const id = db.prepare('INSERT INTO wake_events (woken_at, pool) VALUES (?, ?)').run(at, pool).lastInsertRowid;
 			db.prepare(
 				`INSERT INTO wake_attributions (wake_event_id, process_name, pool, write_count, read_count, first_event_at,
-                                        last_event_at, source, dataset, is_primary)
-         VALUES (?, 'plex', 'tank', ?, ?, ?, ?, 'file', ?, 1)`,
-			).run(id, writes, reads, at - 5, at - 1, dataset);
+                                        last_event_at, source, is_primary)
+         VALUES (?, 'plex', ?, 0, 1, ?, ?, ?, 1)`,
+			).run(id, pool, at - 5, at - 1, source);
 		}
 
 		test('unknown, never a finding, before the probe reports', () => {
@@ -236,19 +255,30 @@ describe('buildSleepInspection', () => {
 			expect(c.summary).not.toContain('served from cache');
 		});
 
-		test('evidence counts only wakes that began with reads and no writes', () => {
+		test('evidence counts the pool’s wakes whose primary was a disk read miss', () => {
 			const db = setup();
 			member(db, '/dev/sda', 'tank');
-			report(db, [on('tank/media')]);
-			wake(db, 'tank/media', 12, 0);
-			wake(db, 'tank/media', 30, 0, NOW - 2 * H);
-			wake(db, 'tank/media', 40, 1);
-			wake(db, 'tank/media', 9, 0, NOW - 8 * D);
+			report(db, [on('tank/media'), on('tank/backup')]);
+			wake(db, 'disk_read');
+			wake(db, 'disk_read', NOW - 2 * H);
+			wake(db, 'txg_writer');
+			wake(db, 'disk_read', NOW - 8 * D);
+			wake(db, 'disk_read', NOW - H, 'pool2');
 			const c = atime(db);
-			expect(c.summary).toContain('2 wakes in the last 7 days began with reads only on tank/media.');
+			expect(c.summary).toContain('2 wakes of tank in the last 7 days began with a disk read.');
 			expect(c.facts).toEqual([
-				{ label: 'tank/media', value: 'on, set here · relatime off · 2 read-only wakes in 7d' },
+				{ label: 'tank/media', value: 'on, set here · relatime off' },
+				{ label: 'tank/backup', value: 'on, set here · relatime off' },
+				{ label: 'Read-miss wakes in 7d', value: '2' },
 			]);
+		});
+
+		test('read-miss evidence is never a finding on its own', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			report(db, [on('tank/media', { atime: 'off' })]);
+			wake(db, 'disk_read');
+			expect(atime(db)).toMatchObject({ verdict: 'ok', facts: [] });
 		});
 
 		test('a pool hosting the system dataset gets no finding', () => {
@@ -258,7 +288,7 @@ describe('buildSleepInspection', () => {
 				JSON.stringify([{ kind: 'system_dataset', pool: 'tank', dataset: 'tank/.system', source: 'platform' }]),
 			);
 			report(db, [on('tank/media')]);
-			wake(db, 'tank/media', 12, 0);
+			wake(db, 'disk_read');
 			const c = atime(db);
 			expect(c).toMatchObject({ verdict: 'info', facts: [] });
 			expect(c.summary).toContain('system dataset');
@@ -347,7 +377,7 @@ describe('buildSleepInspection', () => {
 			JSON.stringify([{ kind: 'system_dataset', pool: 'tank', dataset: 'tank/.system', source: 'platform' }]),
 		);
 		db.prepare(
-			"INSERT INTO io_sessions (process_name, pool, started_at, ended_at, open) VALUES ('middlewared', 'tank', ?, ?, 0)",
+			"INSERT INTO io_sessions (process_name, pool, started_at, ended_at, open, capture_kind, active_seconds) VALUES ('middlewared', 'tank', ?, ?, 0, 'ebpf_activity', 43200)",
 		).run(NOW - 12 * H, NOW);
 		const checks = buildSleepInspection(db, NOW).pools[0]!.checks;
 
@@ -483,7 +513,7 @@ describe('buildSleepInspection', () => {
 			JSON.stringify([{ kind: 'docker_root', pool: 'tank', dataset: 'tank/docker', source: 'platform' }]),
 		);
 		db.prepare(
-			"INSERT INTO io_sessions (process_name, pool, started_at, ended_at, open) VALUES ('foobar', 'tank', ?, ?, 0)",
+			"INSERT INTO io_sessions (process_name, pool, started_at, ended_at, open, capture_kind, active_seconds) VALUES ('foobar', 'tank', ?, ?, 0, 'ebpf_activity', 43200)",
 		).run(NOW - 12 * H, NOW);
 		const checks = buildSleepInspection(db, NOW).pools[0]!.checks;
 
@@ -504,6 +534,39 @@ describe('buildSleepInspection', () => {
 		expect(flagged.id).toBe('always_on');
 		expect(flagged.remedy?.text).toContain('Storage → Disks → Edit → HDD Standby');
 		expect(disks.find(d => d.disk_id !== sda)!.checks[0]!.id).toBe('sleep');
+	});
+
+	test('capture coverage for a pool starts when it was monitored, not with the collector', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'pool2');
+		registerDisk(db, { device: '/dev/sdb', pool: 'tank', serial: 'SERIAL123' }, NOW - 60);
+		recordCaptureDrain(db, ['pool2'], NOW - 12 * H, NOW - 60, []);
+		recordCaptureDrain(db, ['pool2', 'tank'], NOW - 60, NOW, []);
+		const tank = buildSleepInspection(db, NOW).pools.find(p => p.pool === 'tank')!;
+		expect(find(tank.checks, 'io_awake').facts).toEqual([
+			{ label: 'Read-miss capture', value: '1 min of 12 h' },
+			{ label: 'Writer capture', value: '1 min of 12 h' },
+		]);
+	});
+
+	test('with writer tracing off, writer capture reads 0 s and the row says writers may be missing', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		for (let t = NOW - 12 * H; t < NOW; t += 10) {
+			const inactive = {
+				from_ms: t * 1000 + 1,
+				to_ms: (t + 10) * 1000,
+				stream: 'txg_writers',
+				reason: 'inactive' as const,
+			};
+			recordCaptureDrain(db, ['tank'], t, t + 10, [inactive]);
+		}
+		const awake = find(buildSleepInspection(db, NOW).pools[0]!.checks, 'io_awake');
+		expect(awake.facts).toEqual([
+			{ label: 'Read-miss capture', value: '12 h of 12 h' },
+			{ label: 'Writer capture', value: expect.stringMatching(/^0 .* of 12 h$/) },
+		]);
+		expect(awake.summary).toContain('a writer keeping the pool awake may be missing');
 	});
 
 	test('pool_appdata placement alerts sit on the placement row, not the busy row', () => {

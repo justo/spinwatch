@@ -1,10 +1,12 @@
+import { UNNAMED_READ } from '../../poller/attribution/transport';
 import type { Database } from 'bun:sqlite';
+import { wakeContext } from './wakeContext';
 
 // Wake events with primary attribution (highest-confidence, earliest-event per
 // wake) and the set of member drives that woke together for this pool wake
 // (#23). The members are aggregated into a JSON array so each wake is one row.
 const WAKE_SELECT = `
-  SELECT we.id, we.woken_at, we.pool,
+  SELECT we.id, we.woken_at, we.pool, we.attribution_status,
     (SELECT json_group_array(json_object(
         'disk_id', wed.disk_id,
         'device',  CASE WHEN pm.joined_at <= we.woken_at THEN pm.device
@@ -35,18 +37,18 @@ const WAKE_SELECT = `
     -- panel (#171). Null on wakes recorded before identities existed, and on
     -- non-file causes, which carry no captured /proc facts to normalise.
     wa.identity_id  AS identity_id,
-    -- Causes the evidence cannot separate from the primary (#299), so a row can
-    -- say "this or that" rather than pick one by list order.
+    -- Other writers in first-write order, or simultaneous causes (#299).
+    -- IDs preserve the poller's millisecond ordering after storage in seconds.
     (SELECT json_group_array(json_object(
         'process_name', t.process_name,
         'source',       t.source,
-        'identity_id',  t.identity_id))
+        'identity_id',  t.identity_id) ORDER BY t.id)
      FROM wake_attributions t
      WHERE t.wake_event_id = we.id AND t.relation = 'tie') AS ties_json
   FROM wake_events we
   LEFT JOIN wake_attributions wa ON wa.id = (
     SELECT id FROM wake_attributions
-    WHERE wake_event_id=we.id
+    WHERE wake_event_id=we.id AND (we.attribution_status IS NULL OR is_primary = 1)
     ORDER BY is_primary DESC,
              CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
              first_event_at ASC
@@ -55,13 +57,29 @@ const WAKE_SELECT = `
   LEFT JOIN attribution_identities wi ON wi.id = wa.identity_id`;
 
 // Parse the aggregated member array into a real `disks` field on the response.
-function mapEvent(r: Record<string, unknown>) {
+function mapEvent(r: Record<string, unknown>): Record<string, unknown> {
 	const { disks_json, ties_json, ...rest } = r;
 	return {
 		...rest,
 		disks: disks_json ? JSON.parse(disks_json as string) : [],
 		waker_ties: ties_json ? JSON.parse(ties_json as string) : [],
 	};
+}
+
+function withContext(db: Database, rows: ReturnType<typeof mapEvent>[]) {
+	const ids = rows
+		.filter(
+			row =>
+				row.attribution_status === 'unresolved' ||
+				row.attribution_source === 'txg' ||
+				(row.attribution_source === 'zfs' && row.waker_process === UNNAMED_READ),
+		)
+		.map(row => Number(row.id));
+	const context = wakeContext(db, ids);
+	return rows.map(row => {
+		const match = context.get(Number(row.id));
+		return match ? { ...row, possible_cause: match.cause } : row;
+	});
 }
 
 export type WakeEventFilter = {
@@ -123,7 +141,7 @@ export function listWakeEventsPage(db: Database, opts: WakeEventFilter): { event
 	const more = rows.length > limit;
 	const events = more ? rows.slice(0, limit) : rows;
 	const last = events[events.length - 1] as { woken_at: number; id: number } | undefined;
-	return { events, next: more && last ? `${last.woken_at}:${last.id}` : null };
+	return { events: withContext(db, events), next: more && last ? `${last.woken_at}:${last.id}` : null };
 }
 
 export function listWakeEvents(db: Database, opts: WakeEventFilter): unknown[] {
@@ -133,7 +151,7 @@ export function listWakeEvents(db: Database, opts: WakeEventFilter): unknown[] {
 // A single wake event by id, or null.
 export function getWakeEvent(db: Database, id: string | number): unknown | null {
 	const event = db.prepare(WAKE_SELECT + ' WHERE we.id=?').get(id) as Record<string, unknown> | null;
-	return event ? mapEvent(event) : null;
+	return event ? withContext(db, [mapEvent(event)])[0] : null;
 }
 
 // All attribution rows for a wake: the primary, its ties, its flush, then by
@@ -152,6 +170,7 @@ export function listAttributions(db: Database, eventId: string | number): unknow
     WHERE wa.wake_event_id = ?
     ORDER BY wa.is_primary DESC,
              CASE wa.relation WHEN 'tie' THEN 0 WHEN 'flush' THEN 1 ELSE 2 END,
+             CASE WHEN wa.relation = 'tie' THEN wa.id END,
              CASE wa.confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
              wa.read_count + wa.write_count DESC
   `)

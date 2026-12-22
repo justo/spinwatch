@@ -21,6 +21,7 @@ function session(p: Partial<IoSession> = {}): IoSession {
 		sample_count: 1,
 		active_seconds: 0,
 		open: true,
+		capture_kind: 'ebpf_activity',
 		...p,
 	};
 }
@@ -79,10 +80,10 @@ describe('the rollup', () => {
 		expect(rollup(db)).toHaveLength(2);
 	});
 
-	test('outlives io_sessions retention', () => {
+	test('outlives io_sessions retention', async () => {
 		const db = openMemoryDb();
 		flushIoSessions(db, [session({ active_seconds: 30, open: false })]);
-		pruneIoSessions(db, 7, T0 + 30 * 86_400);
+		await pruneIoSessions(db, 7, T0 + 30 * 86_400);
 		expect(db.prepare('SELECT COUNT(*) AS n FROM io_sessions').get()).toEqual({ n: 0 });
 		expect(rollup(db)).toHaveLength(1);
 	});
@@ -112,6 +113,7 @@ describe('driveIo', () => {
 			woken_at: T0 + H + 5,
 			attributions: [
 				{
+					source: 'disk_read',
 					process_name: 'smbd',
 					pool: 'tank',
 					read_count: 1,
@@ -120,6 +122,18 @@ describe('driveIo', () => {
 					last_event_at: T0 + H + 4,
 					confidence: 'high',
 					is_primary: true,
+				},
+				{
+					source: 'txg_writer',
+					process_name: 'smbd',
+					pool: 'tank',
+					read_count: 0,
+					write_count: 1,
+					first_event_at: T0 + H,
+					last_event_at: T0 + H + 4,
+					confidence: 'high',
+					is_primary: false,
+					relation: 'tie',
 				},
 			],
 		});
@@ -130,6 +144,7 @@ describe('driveIo', () => {
 			['smbd', 1, 30, [0, 30]],
 			['unattributed', 1, 0, [0, 0]],
 		]);
+		expect(io.processes[0]).toMatchObject({ read_misses: 1, likely_writers: 0, txg_contributors: 0 });
 		expect(io.others).toEqual({ processes: 1, active_seconds: 600, wakes: 0 });
 	});
 

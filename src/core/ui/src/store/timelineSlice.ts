@@ -16,14 +16,16 @@ import type {
 	ScheduledMatch,
 	PlatterIoResponse,
 	ChangeMarker,
+	TimelineWake,
 } from '@spinwatch/shared';
-import { CAUSE_SOURCES, rawToTimelineState } from '@spinwatch/shared';
+import { CAUSE_SOURCES, isActorSource, rawToTimelineState } from '@spinwatch/shared';
 import type { StateSeries } from '../components/timeline/lib/stateSeries';
 import { TileCache } from './stateTiles';
 import type { TimeWindow } from '../components/timeline/lib/timeWindow';
 import type { NowMarkerStyle } from '../components/timeline/NowMarker';
 import type { CauseKey } from '../components/timeline/lib/causeMatch';
 import { toPlatterIoData, type PlatterIoData } from '../components/timeline/lib/platterIo';
+import { upsertWake, type HeldWakes } from '../components/timeline/lib/wakes';
 import { OVERSCAN } from '../components/timeline/hooks/useTimeScale';
 
 export type TrackConfig = {
@@ -89,12 +91,17 @@ function saveFollow(views: Record<string, ViewState>): void {
 
 export function toScheduledMatch(m: ScheduledMatchDTO | null | undefined): ScheduledMatch | null {
 	if (!m) return null;
-	return { kind: m.kind, taskId: m.task_id, name: m.name, schedule: m.schedule, firedAt: m.fired_at * 1000 };
+	return {
+		kind: m.kind,
+		taskId: m.task_id,
+		name: m.name,
+		schedule: m.schedule,
+		firedAt: m.fired_at * 1000,
+		...(m.running && { running: m.running }),
+	};
 }
 
-// A maintenance span as a track bar (#210). Seconds → ms, and `open` is derived
-// from a null end exactly as it is for a live IO session, so both kinds of bar
-// answer "is this still running" the same way.
+// A maintenance span as a track bar (#210). Seconds → ms. A null end is still running.
 function toTimelineMaintenanceEvent(m: MaintenanceSpanDTO): TimelineMaintenanceEvent {
 	return {
 		kind: 'maintenance',
@@ -126,21 +133,40 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 		composeService: s.compose_service || null,
 		dataset: s.dataset,
 		startedAt: s.started_at * 1000,
-		endedAt: s.open === 1 ? null : s.ended_at * 1000,
+		// The last I/O seen, even while open: an open session may already be idle.
+		endedAt: s.ended_at * 1000,
 		activeSeconds: s.active_seconds,
 		readCount: s.read_count,
 		writeCount: s.write_count,
 		open: s.open === 1,
+		wakePending: s.woke_disk ? undefined : s.wake_pending,
 		wokeDisk: s.woke_disk === 1,
+		wakeEvidence: (s.wake_evidence ?? []).flatMap(actorEvidence),
+		wakeReadMissCount: s.wake_evidence?.reduce((sum, e) => sum + (e.miss_count ?? 0), 0),
+		wakeEventIds: s.wake_event_ids,
 		scheduled: toScheduledMatch(s.scheduled),
 	};
 }
 
-const CONFIDENCES = new Set(['high', 'medium', 'low']);
+function confidence(value: string): TimelineCauseEvent['confidence'] {
+	return value === 'high' || value === 'medium' || value === 'low' ? value : 'unknown';
+}
 
-// A wake no session or span carries. File IO keeps its process, so it opens the
+function actorEvidence({
+	source,
+	confidence: level,
+	detail,
+}: {
+	source: string;
+	confidence: string;
+	detail: string | null;
+}) {
+	return isActorSource(source) ? [{ source, confidence: confidence(level), detail }] : [];
+}
+
+// A wake no session or span carries. An actor keeps its process, so it opens the
 // process panel like any session; anything else is a cause with no process.
-function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | TimelineCauseEvent {
+export function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | TimelineCauseEvent {
 	const base = {
 		id: w.id,
 		pool: w.pool,
@@ -149,15 +175,18 @@ function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | TimelineC
 		open: false,
 		wokeDisk: true,
 		scheduled: toScheduledMatch(w.scheduled),
+		wakeEventIds: w.wake_event_ids,
 	};
 	if ((CAUSE_SOURCES as readonly string[]).includes(w.source)) {
 		return {
 			...base,
 			kind: 'cause',
+			wokeDisk: !w.possible_cause || w.source === 'txg',
 			source: w.source as TimelineCauseEvent['source'],
 			name: w.process_name,
 			detail: w.detail,
-			confidence: CONFIDENCES.has(w.confidence) ? (w.confidence as TimelineCauseEvent['confidence']) : 'unknown',
+			confidence: confidence(w.confidence),
+			possibleCause: w.possible_cause,
 		};
 	}
 	return {
@@ -175,10 +204,12 @@ function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | TimelineC
 		readCount: w.read_count,
 		writeCount: w.write_count,
 		fromWake: true,
+		...(isActorSource(w.source) && { wakeSource: w.source }),
+		wakeEvidence: actorEvidence(w),
 	};
 }
 
-function toTimelineBar(item: ActivityItemDTO): TimelineBar {
+export function toTimelineBar(item: ActivityItemDTO): TimelineBar {
 	switch (item.type) {
 		case 'maintenance':
 			return toTimelineMaintenanceEvent(item);
@@ -227,6 +258,10 @@ export type TimelineSlice = {
 	platterIoByDrive: Record<string, PlatterIoData>;
 	// Every change marker in the loaded window (#428); panels pick their own.
 	changeMarkers: ChangeMarker[];
+	// Null until a load lands.
+	wakes: HeldWakes | null;
+	/** Fold a wake, or a drive joining one, from the live stream into what is held. */
+	applyLiveWake: (wake: TimelineWake) => void;
 	/**
 	 * The instant the timeline data currently in the store describes. Panels render
 	 * their now-marker here rather than at a free-running `Date.now()`.
@@ -244,6 +279,7 @@ export type TimelineSlice = {
 	timelinePending: boolean;
 	markerRefreshFailed: boolean;
 	platterRefreshFailed: boolean;
+	wakeRefreshFailed: boolean;
 	retryTimeline: () => void;
 	/**
 	 * Load every drive's history for `window` and commit it in ONE `set`, so all the
@@ -287,6 +323,9 @@ async function loadPlatter(
 	}
 }
 
+// A view ending this close to now is loaded through now: a following view's end trails the clock by up to a tick.
+const WAKES_OPEN_SLACK_MS = 60_000;
+
 // The cache's tile size (#464): a constant, part of every tile's identity.
 export const TILE_SECONDS = 6 * 3600;
 
@@ -309,6 +348,9 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 	// competing with the live one for the connection pool.
 	let seq = 0;
 	let inflight: AbortController | null = null;
+
+	// Wakes streamed since the newest load began, which its answer may predate.
+	let liveWakes: TimelineWake[] = [];
 
 	// Drive power history comes from the tile cache (#464). Tiles that land between
 	// loads are committed once per frame, every drive together (#186), and the
@@ -379,12 +421,18 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 		activityByPool: {},
 		platterIoByDrive: {},
 		changeMarkers: [],
+		wakes: null,
+		applyLiveWake: wake => {
+			liveWakes = upsertWake(liveWakes, wake);
+			set(state => (state.wakes ? { wakes: { ...state.wakes, events: upsertWake(state.wakes.events, wake) } } : state));
+		},
 		dataAsOf: Date.now(),
 		timelineError: false,
 		timelineStale: false,
 		timelinePending: false,
 		markerRefreshFailed: false,
 		platterRefreshFailed: false,
+		wakeRefreshFailed: false,
 		retryTimeline: () => cache.retryFailures(),
 
 		setView: (group, patch) =>
@@ -456,6 +504,22 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 					if (gen === seq) set({ markerRefreshFailed: true });
 				});
 
+			const wakesFrom = Math.floor((view.start - margin) / 1000);
+			const wakesTo =
+				view.end + margin + WAKES_OPEN_SLACK_MS >= now ? undefined : Math.ceil((view.end + margin) / 1000);
+			liveWakes = [];
+			const wakesDone = Promise.resolve()
+				.then(() => api.getTimelineWakes({ from: wakesFrom, ...(wakesTo !== undefined && { to: wakesTo }) }, signal))
+				.then(events => {
+					if (gen !== seq) return;
+					if (!Array.isArray(events)) throw new Error('Unexpected wakes response.');
+					const range = { start: wakesFrom * 1000, end: wakesTo === undefined ? Infinity : wakesTo * 1000 };
+					set({ wakes: { range, events: liveWakes.reduce(upsertWake, events) }, wakeRefreshFailed: false });
+				})
+				.catch(() => {
+					if (gen === seq) set({ wakeRefreshFailed: true });
+				});
+
 			let activity: ActivityItemDTO[][] | null = null;
 			let activityFailed = false;
 			await Promise.all([
@@ -469,7 +533,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			]);
 			// A newer load owns the commit; tiles this one brought are in the cache for it.
 			if (gen !== seq) {
-				await Promise.all([platterDone, markersDone]);
+				await Promise.all([platterDone, markersDone, wakesDone]);
 				return;
 			}
 			const power = cache.status(ids, view);
@@ -497,7 +561,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 				timelinePending: false,
 				dataAsOf: Math.max(state.dataAsOf, Date.now()),
 			}));
-			await Promise.all([platterDone, markersDone]);
+			await Promise.all([platterDone, markersDone, wakesDone]);
 		},
 
 		applyLiveState: (key, at, rawState, tier) => {

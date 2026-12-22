@@ -37,8 +37,9 @@ export function readAtimeFacts(raw: string | undefined): AtimeFact[] | null {
 	);
 }
 
-export type AtimeDataset = AtimeFact & { pool: string; readOnlyWakes: number };
-export type AtimeObservations = { reported: boolean; datasets: AtimeDataset[] };
+export type AtimeDataset = AtimeFact & { pool: string };
+// readWakes: per pool, wakes whose eBPF primary was a disk read miss. A read miss names no dataset.
+export type AtimeObservations = { reported: boolean; datasets: AtimeDataset[]; readWakes: Map<string, number> };
 
 const poolOf = (dataset: string) => dataset.split('/')[0]!;
 
@@ -50,28 +51,27 @@ export function observeAtime(
 	systemDataset: Set<string>,
 ): AtimeObservations {
 	const facts = readAtimeFacts(raw);
-	if (facts === null) return { reported: false, datasets: [] };
+	if (facts === null) return { reported: false, datasets: [], readWakes: new Map() };
 	const reported = facts.filter(f => monitored.has(poolOf(f.dataset)));
 	const needsEvidence = reported.some(f => f.atime === 'on' && !systemDataset.has(poolOf(f.dataset)));
-	const wakes = needsEvidence ? readOnlyWakes(db, now - EVIDENCE_WINDOW_SECONDS) : new Map<string, number>();
 	return {
 		reported: true,
-		datasets: reported.map(f => ({ ...f, pool: poolOf(f.dataset), readOnlyWakes: wakes.get(f.dataset) ?? 0 })),
+		datasets: reported.map(f => ({ ...f, pool: poolOf(f.dataset) })),
+		readWakes: needsEvidence ? readMissWakes(db, now - EVIDENCE_WINDOW_SECONDS) : new Map(),
 	};
 }
 
-function readOnlyWakes(db: Database, from: number): Map<string, number> {
+function readMissWakes(db: Database, from: number): Map<string, number> {
 	const rows = db
 		.prepare(`
-      SELECT wa.dataset AS dataset, COUNT(DISTINCT we.id) AS n
+      SELECT we.pool AS pool, COUNT(DISTINCT we.id) AS n
         FROM wake_events we
         JOIN wake_attributions wa ON wa.wake_event_id = we.id AND wa.is_primary = 1
-       WHERE we.woken_at >= ? AND wa.source = 'file' AND wa.dataset IS NOT NULL
-         AND wa.read_count > 0 AND wa.write_count = 0
-       GROUP BY wa.dataset
+       WHERE we.woken_at >= ? AND wa.source = 'disk_read' AND we.pool IS NOT NULL
+       GROUP BY we.pool
     `)
-		.all(from) as { dataset: string; n: number }[];
-	return new Map(rows.map(r => [r.dataset, r.n]));
+		.all(from) as { pool: string; n: number }[];
+	return new Map(rows.map(r => [r.pool, r.n]));
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -141,13 +141,8 @@ const MECHANISM_RELATIME =
 	"relatime is on, so each file's access time is written at most once a day. But a scan that opens every file still writes once per file per day, and can wake the pool.";
 
 function finding(f: Finding, explain: boolean): string {
-	const members = [...(f.rootFact ? [f.rootFact] : []), ...f.defaults, ...f.inheriting];
-	const woken = members.filter(d => d.readOnlyWakes > 0);
-	const n = woken.reduce((s, d) => s + d.readOnlyWakes, 0);
 	const parts = [headline(f)];
 	if (explain) parts.push(f.relatime === 'on' ? MECHANISM_RELATIME : MECHANISM_OFF);
-	if (n > 0)
-		parts.push(`${plural(n, 'wake')} in the last 7 days began with reads only on ${names(woken.map(d => d.dataset))}.`);
 	return parts.join(' ');
 }
 
@@ -194,6 +189,9 @@ export function atimeCheck(obs: AtimeObservations, pool: string, systemDataset: 
 		explained.add(f.relatime);
 		return finding(f, explain);
 	});
+	const readWakes = obs.readWakes.get(pool) ?? 0;
+	if (readWakes > 0)
+		sentences.push(`${plural(readWakes, 'wake')} of ${pool} in the last 7 days began with a disk read.`);
 	return {
 		...base,
 		verdict: findings.some(f => f.relatime !== 'on') ? 'flag' : 'info',
@@ -201,9 +199,9 @@ export function atimeCheck(obs: AtimeObservations, pool: string, systemDataset: 
 		...(findings.some(f => f.relatime !== 'on')
 			? { remedy: { text: 'Turn atime off where it is set (Datasets → Edit → Advanced Options → Enable Atime).' } }
 			: {}),
-		facts: on.map(d => ({
-			label: d.dataset,
-			value: `${sourceFact(d)} · relatime ${d.relatime} · ${plural(d.readOnlyWakes, 'read-only wake')} in 7d`,
-		})),
+		facts: [
+			...on.map(d => ({ label: d.dataset, value: `${sourceFact(d)} · relatime ${d.relatime}` })),
+			...(readWakes > 0 ? [{ label: 'Read-miss wakes in 7d', value: String(readWakes) }] : []),
+		],
 	};
 }

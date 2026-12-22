@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 type Read<T> = (signal: AbortSignal) => Promise<T>;
 
 // A refetch starts when `key`, `interval` or `revision` changes, never because `read` is a new function.
-type RequestOptions = { interval?: number; key?: unknown; revision?: number };
+type RequestOptions = { interval?: number; key?: unknown; revision?: number | string };
 
 export function useRequest<T>(read: Read<T>, { interval, key = read, revision }: RequestOptions = {}) {
 	const [attempt, setAttempt] = useState(0);

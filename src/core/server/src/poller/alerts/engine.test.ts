@@ -170,6 +170,15 @@ describe('clear dwell hysteresis (#125)', () => {
 		expect(listAlerts(db)).toHaveLength(0);
 	});
 
+	test('a rule that opts out clears on the first pass it stops declaring', () => {
+		const db = openMemoryDb();
+		const t0 = Math.floor(Date.now() / 1000);
+		const rule = (drafts: RuleDraft[]): AlertRule => ({ ...fixedRule('r1', drafts), clearWithoutDwell: true });
+		runAlertRules(db, { rules: [rule([draft('a')])], now: t0 });
+		expect(runAlertRules(db, { rules: [rule([])], now: t0 + 1 })).toEqual({ raised: 0, cleared: 1 });
+		expect(listAlerts(db)).toHaveLength(0);
+	});
+
 	test('a re-declaration inside the dwell refreshes it — no clear, no churn', () => {
 		const db = openMemoryDb();
 		const t0 = Math.floor(Date.now() / 1000);

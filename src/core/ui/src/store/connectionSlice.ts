@@ -2,20 +2,21 @@ import type { StateCreator } from 'zustand';
 
 export type ConnectionSlice = {
 	connectionStatus: 'connecting' | 'connected' | 'disconnected';
-	connectionError: string | null;
+	// The live stream has been down past its grace period, so pushed state may be out of date.
+	connectionStale: boolean;
 	setConnectionStatus: (status: ConnectionSlice['connectionStatus']) => void;
-	setConnectionError: (error: string | null) => void;
+	setConnectionStale: (stale: boolean) => void;
 };
 
 export const createConnectionSlice: StateCreator<ConnectionSlice, [], [], ConnectionSlice> = set => ({
 	connectionStatus: 'disconnected',
-	connectionError: null,
+	connectionStale: false,
 
 	setConnectionStatus: status => {
 		set({ connectionStatus: status });
 	},
 
-	setConnectionError: error => {
-		set({ connectionError: error });
+	setConnectionStale: stale => {
+		set({ connectionStale: stale });
 	},
 });

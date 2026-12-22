@@ -85,7 +85,7 @@ func TestDatasetsFromMounts_Captured(t *testing.T) {
 			t.Errorf("datasets[%q] = %q, want %q", mountpoint, got[mountpoint], dataset)
 		}
 	}
-	// boot-pool is not monitored, so its datasets must not become watch paths.
+	// boot-pool is not monitored, so its datasets must not enter the table.
 	if dataset, found := got["/"]; found {
 		t.Errorf(`datasets["/"] = %q, want absent — boot-pool is not a monitored pool`, dataset)
 	}
@@ -93,7 +93,7 @@ func TestDatasetsFromMounts_Captured(t *testing.T) {
 
 // Made on the rig for #234: two datasets on one mountpoint, a name with
 // spaces, and an automounted snapshot. `zfs mount -j` lists both stacked
-// datasets at the one path; only the top one may become its watch path.
+// datasets at the one path; only the top one may enter the table.
 func TestDatasetsFromMounts_CapturedStack(t *testing.T) {
 	mounts, err := mounttable.Parse(bytes.NewReader(capture(t, "mountinfo", "25.10.7-stacked.txt")))
 	if err != nil {
@@ -109,7 +109,7 @@ func TestDatasetsFromMounts_CapturedStack(t *testing.T) {
 	}
 	for mountpoint, dataset := range got {
 		if strings.Contains(dataset, "@") || strings.Contains(mountpoint, "/.zfs/") {
-			t.Errorf("snapshot automount %q → %q became a watch path", mountpoint, dataset)
+			t.Errorf("snapshot automount %q → %q entered the table", mountpoint, dataset)
 		}
 	}
 

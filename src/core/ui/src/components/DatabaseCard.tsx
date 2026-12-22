@@ -158,6 +158,7 @@ export function DatabaseCard() {
 							setPassword(e.target.value);
 							setError(null);
 						}}
+						onKeyDown={e => e.key === 'Enter' && password && !busy && void confirmExport()}
 					/>
 				</label>
 				{error && <ActionError className="sw-modal__error">{error}</ActionError>}

@@ -1,7 +1,7 @@
 //go:build live
 
 // Package live contains integration tests that run against a real, running probe
-// instance. They require hardware (real drives, ZFS pools, fanotify events) and
+// instance. They require hardware (real drives, ZFS pools, eBPF capture) and
 // can only be run on the NAS itself or a machine with a probe reachable via socket.
 //
 // Run with:
@@ -18,15 +18,11 @@ package live_test
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -96,15 +92,11 @@ func decodeJSON(t *testing.T, resp *http.Response, v any) {
 
 // /info response shape.
 type infoBody struct {
-	WatchPaths       []string `json:"watch_paths"`
 	MonitoredDevices []string `json:"monitored_devices"`
-}
-
-// /metrics response shape.
-type metricsBody struct {
-	EventBufferSize     int `json:"event_buffer_size"`
-	EventBufferCapacity int `json:"event_buffer_capacity"`
-	DroppedEvents       int `json:"dropped_events"`
+	Capture          struct {
+		State  string `json:"state"`
+		Reason string `json:"reason"`
+	} `json:"capture"`
 }
 
 // drive response shape.
@@ -129,15 +121,6 @@ func drivesByDevice(t *testing.T, client *http.Client) map[string]driveBody {
 		byDevice[d.Device] = d
 	}
 	return byDevice
-}
-
-// event shape (mirrors events.Event JSON output).
-type eventBody struct {
-	Process     string    `json:"process"`
-	PID         int       `json:"pid"`
-	Path        string    `json:"path"`
-	At          time.Time `json:"at"`
-	ContainerID string    `json:"container_id,omitempty"`
 }
 
 // --- GET /health ---
@@ -171,44 +154,25 @@ func TestLive_Info_ContentType(t *testing.T) {
 	}
 }
 
-// Fanotify is running iff watch_paths is non-empty.
-func TestLive_Info_WatchPaths_NonEmpty(t *testing.T) {
+// Capture starts once discovery and core's first /drives poll have landed, so
+// a freshly started probe gets a minute to attach.
+func TestLive_Info_CaptureActive(t *testing.T) {
 	client := unixClient(t)
-	resp := get(t, client, "/info")
-	var body infoBody
-	decodeJSON(t, resp, &body)
-	if len(body.WatchPaths) == 0 {
-		t.Error("watch_paths is empty — is fanotify running? Check probe logs.")
-	}
-	t.Logf("watch_paths: %v", body.WatchPaths)
-}
-
-// watch_paths must be real paths that exist on the filesystem.
-func TestLive_Info_WatchPaths_Exist(t *testing.T) {
-	client := unixClient(t)
-	resp := get(t, client, "/info")
-	var body infoBody
-	decodeJSON(t, resp, &body)
-	for _, p := range body.WatchPaths {
-		if _, err := os.Stat(p); err != nil {
-			t.Errorf("watch_path %q does not exist on filesystem: %v", p, err)
+	deadline := time.Now().Add(time.Minute)
+	for {
+		var body infoBody
+		decodeJSON(t, get(t, client, "/info"), &body)
+		switch body.Capture.State {
+		case "active":
+			return
+		case "unavailable":
+			t.Fatalf("capture unavailable: %s", body.Capture.Reason)
 		}
+		if time.Now().After(deadline) {
+			t.Fatalf("capture.state = %q after a minute (%s), want active", body.Capture.State, body.Capture.Reason)
+		}
+		time.Sleep(2 * time.Second)
 	}
-}
-
-// --- GET /metrics ---
-
-// The buffer must have a positive capacity (set by EVENT_BUFFER_CAPACITY).
-func TestLive_Metrics_BufferCapacity_Positive(t *testing.T) {
-	client := unixClient(t)
-	resp := get(t, client, "/metrics")
-	var body metricsBody
-	decodeJSON(t, resp, &body)
-	if body.EventBufferCapacity <= 0 {
-		t.Errorf("event_buffer_capacity = %d, want > 0", body.EventBufferCapacity)
-	}
-	t.Logf("buffer: %d / %d events, %d dropped",
-		body.EventBufferSize, body.EventBufferCapacity, body.DroppedEvents)
 }
 
 // --- GET /drives ---
@@ -330,129 +294,6 @@ func TestLive_Drives_ResponseTime(t *testing.T) {
 	}
 }
 
-// --- GET /events/query ---
-
-func eventsQueryURL(wokenAt int64, windowSeconds int, paths ...string) string {
-	q := url.Values{}
-	q.Set("woken_at", strconv.FormatInt(wokenAt, 10))
-	q.Set("window_seconds", strconv.Itoa(windowSeconds))
-	for _, p := range paths {
-		q.Add("paths", p)
-	}
-	return "/events/query?" + q.Encode()
-}
-
-// Must always return a JSON array, never null.
-func TestLive_EventsQuery_AlwaysReturnsArray(t *testing.T) {
-	client := unixClient(t)
-	// Query far in the future — guaranteed empty.
-	futureUnix := time.Now().Add(24 * time.Hour).Unix()
-	resp := get(t, client, eventsQueryURL(futureUnix, 30))
-	if resp.StatusCode != http.StatusOK {
-		defer resp.Body.Close()
-		t.Fatalf("status = %d, want 200", resp.StatusCode)
-	}
-	var raw json.RawMessage
-	decodeJSON(t, resp, &raw)
-	if string(raw) == "null" {
-		t.Error("events/query returned null — must be [] when empty (clients rely on array type)")
-	}
-	if !strings.HasPrefix(string(raw), "[") {
-		t.Errorf("events/query response is not a JSON array: %s", raw)
-	}
-}
-
-// Query a 60-second window ending now. Result may be empty, but must be valid.
-func TestLive_EventsQuery_RecentWindow_Valid(t *testing.T) {
-	client := unixClient(t)
-	now := time.Now()
-	resp := get(t, client, eventsQueryURL(now.Unix(), 60))
-	if resp.StatusCode != http.StatusOK {
-		defer resp.Body.Close()
-		t.Fatalf("status = %d, want 200", resp.StatusCode)
-	}
-	var evts []eventBody
-	decodeJSON(t, resp, &evts)
-	t.Logf("events in last 60s: %d", len(evts))
-	for _, e := range evts {
-		if e.Path == "" {
-			t.Error("event has empty path")
-		}
-		if e.At.IsZero() {
-			t.Error("event has zero timestamp")
-		}
-	}
-}
-
-// Touch a file on a watch path, then query for it. This is the key test that
-// proves fanotify is generating real events with real process metadata.
-func TestLive_EventsQuery_TouchFile_GeneratesEvent(t *testing.T) {
-	client := unixClient(t)
-
-	// Get watch paths from /info.
-	resp := get(t, client, "/info")
-	var info infoBody
-	decodeJSON(t, resp, &info)
-	if len(info.WatchPaths) == 0 {
-		t.Skip("no watch_paths configured — cannot generate a test event")
-	}
-
-	watchPath := info.WatchPaths[0]
-	testFile := filepath.Join(watchPath, fmt.Sprintf(".spinwatch-live-test-%d", time.Now().UnixNano()))
-
-	wokenAt := time.Now()
-
-	// Create and immediately remove a file on the watch path.
-	f, err := os.Create(testFile)
-	if err != nil {
-		t.Skipf("cannot create test file at %s (permission?): %v", testFile, err)
-	}
-	f.Close()
-	os.Remove(testFile)
-
-	// Give fanotify a moment to process the event.
-	time.Sleep(500 * time.Millisecond)
-
-	// Query for events in a 10-second window around when we touched the file.
-	resp2 := get(t, client, eventsQueryURL(wokenAt.Unix(), 10, watchPath))
-	if resp2.StatusCode != http.StatusOK {
-		defer resp2.Body.Close()
-		t.Fatalf("events/query status = %d, want 200", resp2.StatusCode)
-	}
-	var evts []eventBody
-	decodeJSON(t, resp2, &evts)
-
-	if len(evts) == 0 {
-		t.Error("no events returned after touching a file on the watch path — fanotify may not be capturing events")
-		return
-	}
-
-	// Find our specific file in the events.
-	var found bool
-	for _, e := range evts {
-		if strings.Contains(e.Path, ".spinwatch-live-test-") {
-			found = true
-			t.Logf("found event: process=%q pid=%d path=%q container=%q at=%v",
-				e.Process, e.PID, e.Path, e.ContainerID, e.At)
-			if e.PID <= 0 {
-				t.Error("event PID is 0 or negative — attribution may be broken")
-			}
-			if e.Process == "" {
-				t.Error("event process is empty — attribution may be broken")
-			}
-			break
-		}
-	}
-
-	if !found {
-		t.Logf("touch event not found among %d events (may have been filtered or the specific path wasn't matched)", len(evts))
-		// Not a hard failure — the event may have been on a sub-path. Log first event for debugging.
-		if len(evts) > 0 {
-			t.Logf("sample event: %+v", evts[0])
-		}
-	}
-}
-
 // --- Unix socket properties ---
 
 // The socket must have mode 0600 — no group or world access.
@@ -519,13 +360,13 @@ func TestLive_TCP_Health_ExemptFromAuth(t *testing.T) {
 	}
 }
 
-// /info and /metrics carry host paths, dataset names and device names, so
-// unlike /health they must sit behind the key on the TCP port (#88).
-func TestLive_TCP_InfoAndMetrics_NotExemptFromAuth(t *testing.T) {
+// /info carries host paths, dataset names and device names, so unlike /health
+// it must sit behind the key on the TCP port (#88).
+func TestLive_TCP_Info_NotExemptFromAuth(t *testing.T) {
 	if os.Getenv("PROBE_API_KEY") == "" {
 		t.Skip("PROBE_API_KEY not set — no key configured, nothing to enforce")
 	}
-	for _, path := range []string{"/info", "/metrics"} {
+	for _, path := range []string{"/info"} {
 		resp := tcpGet(t, path, "")
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusUnauthorized {
@@ -561,45 +402,5 @@ func TestLive_TCP_WrongKey_Returns401(t *testing.T) {
 	// If no API key is configured, the server returns 200 regardless — that's fine.
 	if resp2.StatusCode != http.StatusUnauthorized && resp2.StatusCode != http.StatusOK {
 		t.Errorf("TCP /drives with wrong key: status = %d, want 401 (or 200 if no key configured)", resp2.StatusCode)
-	}
-}
-
-// --- Buffer growth over time ---
-
-// After a short wait with filesystem activity, the buffer should have grown.
-// This test creates activity by touching files on a watch path.
-func TestLive_EventBuffer_AccumulatesActivity(t *testing.T) {
-	client := unixClient(t)
-
-	var info infoBody
-	decodeJSON(t, get(t, client, "/info"), &info)
-	if len(info.WatchPaths) == 0 {
-		t.Skip("no watch_paths — cannot generate activity to fill buffer")
-	}
-	watchPath := info.WatchPaths[0]
-
-	var before metricsBody
-	decodeJSON(t, get(t, client, "/metrics"), &before)
-
-	// Generate several filesystem events.
-	for i := range 5 {
-		path := filepath.Join(watchPath, fmt.Sprintf(".spinwatch-buf-test-%d-%d", time.Now().UnixNano(), i))
-		if f, err := os.Create(path); err == nil {
-			f.Close()
-			os.Remove(path)
-		}
-	}
-
-	time.Sleep(500 * time.Millisecond)
-
-	var after metricsBody
-	decodeJSON(t, get(t, client, "/metrics"), &after)
-
-	t.Logf("buffer before: %d, after: %d", before.EventBufferSize, after.EventBufferSize)
-	if after.EventBufferSize <= before.EventBufferSize {
-		// Not necessarily a failure — buffer may have been at capacity and wrapping,
-		// or another process drained events. Just log.
-		t.Logf("buffer did not grow (before=%d after=%d) — may be at capacity or events not captured",
-			before.EventBufferSize, after.EventBufferSize)
 	}
 }

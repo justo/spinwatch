@@ -1,13 +1,18 @@
 import { matchSpec } from '@spinwatch/hdddb';
-import type { PoolAccess } from '@spinwatch/shared';
 import { getDaemonStatus } from '../db/queries/daemon';
 import { upsertConfig } from '../db/queries/config';
 import { describe, test, expect, setSystemTime } from 'bun:test';
-import { openMemoryDb, registerDisk, insertState } from '../db';
+import { getConfig, openMemoryDb, registerDisk, insertState } from '../db';
+import { listAlerts } from '../db/queries/alerts';
+import { poolsWithZvols } from '../db/queries/pools';
+import { recordPowerPoll } from '../db/queries/powerPolls';
 import { EventStream } from '../stream';
-import { startPoller } from './loop';
+import { runAlertRules } from './alerts/engine';
+import { reportedPools } from './alerts/monitoredPools';
+import { poolHealthRule } from './alerts/rules/poolHealth';
+import { startPoller, type PollerHandle } from './loop';
 import { ProbeHttpError } from './probe-client';
-import type { ProbeClient } from './probe-client';
+import type { PoolHealth, ProbeClient, ZfsActivity } from './probe-client';
 import type { Logger } from '../log';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
@@ -20,10 +25,8 @@ function fakeProbe(): ProbeClient {
 		// /health is a bare 200 with no body (#88).
 		health: async () => {},
 		info: async () => ({
-			watch_paths: [],
 			monitored_devices: [],
 		}),
-		eventsQuery: async () => [],
 		sleep: async () => {},
 	} as unknown as ProbeClient;
 }
@@ -49,6 +52,95 @@ describe('poller coverage sessions', () => {
 	});
 });
 
+test('a failed pool status read preserves health, alert detail and maintenance until a valid read', async () => {
+	const db = openMemoryDb();
+	const probe = fakeProbe();
+	const leaf = { device: '/dev/sda1', state: 'FAULTED', read: 3, write: 0, cksum: 0 };
+	const degraded = {
+		name: 'tank',
+		health: 'DEGRADED',
+		status_text: 'A device is faulted.',
+		errors_text: 'No known data errors',
+		vdevs: [leaf],
+		has_zvols: true,
+	};
+	let listed: PoolHealth[] = [degraded];
+	let state = 'ACTIVE';
+	let activity: ZfsActivity[] = [];
+	probe.pools = async () => listed;
+	probe.drives = async () => [{ device: '/dev/sda', pool: 'tank', model: 'WD', serial: 'FIXTURE-A', state }];
+	probe.zfsActivity = async (_at, _window, pool) => (pool === 'tank' ? activity : []);
+
+	const spans = () => db.prepare('SELECT kind, ended_at FROM maintenance_spans ORDER BY kind').all();
+	const vdevState = () => db.prepare('SELECT vdev_state, vdev_read FROM disks').get();
+	const alerts = () => listAlerts(db).filter(alert => alert.rule === poolHealthRule.id);
+	const evaluate = () => runAlertRules(db, { rules: [poolHealthRule], clearDwellSeconds: 0 });
+	const waitFor = async (condition: () => boolean) => {
+		const deadline = performance.now() + 2_000;
+		while (!condition() && performance.now() < deadline) await Bun.sleep(5);
+		expect(condition()).toBe(true);
+	};
+	const at = new Date().toISOString();
+	const handle = startPoller({ db, stream: new EventStream(), probe, log: silent, intervalOverrideSeconds: 0.02 });
+	try {
+		await handle.started;
+		activity = [{ pool: 'tank', kind: 'resilver', at }];
+		await waitFor(() => spans().length === 1);
+		evaluate();
+		expect(alerts()).toHaveLength(1);
+		const alert = alerts()[0]!;
+		expect(alert.detail).toContain('A resilver has been running');
+		const before = getConfig(db);
+
+		listed = [
+			{ name: 'tank', health: 'UNKNOWN', unreadable: true, vdevs: [] },
+			{ name: 'pool2', health: 'UNKNOWN', unreadable: true, vdevs: [] },
+		];
+		activity = [];
+		state = 'STANDBY_Z';
+		await waitFor(() => db.query("SELECT 1 FROM disk_states WHERE raw_state = 'STANDBY_Z'").get() !== null);
+		const failed = getConfig(db);
+		expect(failed.pool_health).toBe(before.pool_health);
+		expect(failed.pool_status).toBe(before.pool_status);
+		expect(vdevState()).toEqual({ vdev_state: 'FAULTED', vdev_read: 3 });
+		expect(spans()).toEqual([{ kind: 'resilver', ended_at: null }]);
+		expect(poolsWithZvols(db)).toEqual(new Set(['tank']));
+		expect(evaluate()).toEqual({ raised: 0, cleared: 0 });
+		expect(alerts()[0]).toMatchObject({ id: alert.id, detail: alert.detail });
+
+		activity = [{ pool: 'tank', kind: 'scrub', at }];
+		await waitFor(() => spans().length === 2);
+		expect(spans()).toEqual([
+			{ kind: 'resilver', ended_at: null },
+			{ kind: 'scrub', ended_at: null },
+		]);
+
+		listed = [{ name: 'tank', health: 'ONLINE', vdevs: [{ ...leaf, state: 'ONLINE', read: 0 }], has_zvols: false }];
+		activity = [];
+		await waitFor(() => getConfig(db).pool_health === '{"tank":"ONLINE"}');
+		expect(vdevState()).toEqual({ vdev_state: 'ONLINE', vdev_read: 0 });
+		const lastSeen = Math.floor(Date.parse(at) / 1000);
+		expect(spans()).toEqual([
+			{ kind: 'resilver', ended_at: lastSeen },
+			{ kind: 'scrub', ended_at: lastSeen },
+		]);
+		expect(poolsWithZvols(db)).toEqual(new Set());
+		evaluate();
+		expect(alerts()).toEqual([]);
+
+		listed = [degraded];
+		await waitFor(() => alerts().length === 1);
+		listed = [];
+		await waitFor(() => getConfig(db).pool_status === '{}');
+		expect(getConfig(db).pool_health).toBe('{}');
+		expect(poolsWithZvols(db)).toEqual(new Set());
+		evaluate();
+		expect(alerts()).toEqual([]);
+	} finally {
+		await handle.stop();
+	}
+});
+
 describe('poller topology safety', () => {
 	// A probe whose single device reports whatever serial the test currently has
 	// set — letting the test flip it after startup to simulate a drive hot-swapped
@@ -68,10 +160,8 @@ describe('poller topology safety', () => {
 			// /health is a bare 200 with no body (#88).
 			health: async () => {},
 			info: async () => ({
-				watch_paths: [],
 				monitored_devices: [],
 			}),
-			eventsQuery: async () => [],
 			sleep: async () => {},
 		} as unknown as ProbeClient;
 	}
@@ -170,10 +260,8 @@ describe('poller per-pool wake grouping (#23)', () => {
 			// /health is a bare 200 with no body (#88).
 			health: async () => {},
 			info: async () => ({
-				watch_paths: [],
 				monitored_devices: [],
 			}),
-			eventsQuery: async () => [],
 			sleep: async () => {},
 		} as unknown as ProbeClient;
 	}
@@ -214,8 +302,7 @@ describe('poller follower wakes', () => {
 				{ device: '/dev/sdb', pool: 'tank', model, state: b.current, serial: 'S-B' },
 			],
 			health: async () => {},
-			info: async () => ({ watch_paths: [], monitored_devices: [] }),
-			eventsQuery: async () => [],
+			info: async () => ({ monitored_devices: [] }),
 			sleep: async () => {},
 		} as unknown as ProbeClient;
 	}
@@ -315,8 +402,7 @@ describe('poller drives with no power reading (#204, #356)', () => {
 				describe: () => 'fake',
 				drives: async () => [drive],
 				health: async () => {},
-				info: async () => ({ watch_paths: [], monitored_devices: [] }),
-				eventsQuery: async () => [],
+				info: async () => ({ monitored_devices: [] }),
 				sleep: async () => {},
 			} as unknown as ProbeClient,
 			log: silent,
@@ -396,8 +482,7 @@ describe('poller platter evidence (#302)', () => {
 			describe: () => 'fake',
 			drives: async () => [{ device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S-A' }],
 			health: async () => {},
-			info: async () => ({ watch_paths: [], monitored_devices: [] }),
-			eventsQuery: async () => [],
+			info: async () => ({ monitored_devices: [] }),
 			diskStats: async () => windows,
 			sleep: async () => {},
 		} as unknown as ProbeClient;
@@ -481,8 +566,7 @@ describe('poller platter evidence (#302)', () => {
 			describe: () => 'fake',
 			drives: async () => [{ device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S-A' }],
 			health: async () => {},
-			info: async () => ({ watch_paths: [], monitored_devices: [] }),
-			eventsQuery: async () => [],
+			info: async () => ({ monitored_devices: [] }),
 			diskStats: async () => {
 				throw new Error('no such route');
 			},
@@ -518,8 +602,7 @@ describe('poller continuous platter I/O (#402)', () => {
 				},
 			],
 			health: async () => {},
-			info: async () => ({ watch_paths: [], monitored_devices: [] }),
-			eventsQuery: async () => [],
+			info: async () => ({ monitored_devices: [] }),
 			diskStats: async (at: number, window: number) =>
 				['sda', 'ata-FAKEMODEL_SERIAL456'].map(device => ({
 					device,
@@ -630,6 +713,69 @@ describe('poller retention prune', () => {
 		}[];
 		expect(rows).toHaveLength(2);
 	});
+
+	function seedExpiredSessions(db: ReturnType<typeof openMemoryDb>) {
+		db.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)
+			INSERT INTO io_sessions (process_name, pool, started_at, ended_at, open, capture_kind)
+			SELECT 'worker', 'tank', i, i, 0, 'ebpf_io' FROM n`);
+		db.exec("INSERT INTO capture_spans (pool, stream, started_at, last_at) VALUES ('tank', 'reads', 1, 2)");
+	}
+	const count = (db: ReturnType<typeof openMemoryDb>, table: string) =>
+		db.query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM ${table}`).get()!.n;
+	const turns = async (n: number) => {
+		for (let i = 0; i < n; i++) await new Promise<void>(resolve => setImmediate(resolve));
+	};
+
+	test('clears a session backlog, then its coverage', async () => {
+		const db = openMemoryDb();
+		seedExpiredSessions(db);
+		const handle = startPoller({ db, stream: new EventStream(), probe: fakeProbe(), log: silent });
+		await handle.started;
+		expect(count(db, 'io_sessions')).toBeGreaterThan(0);
+		expect(count(db, 'capture_spans')).toBe(1);
+		const deadline = performance.now() + 2_000;
+		while (count(db, 'capture_spans') > 0 && performance.now() < deadline) await turns(1);
+		expect(count(db, 'capture_spans')).toBe(0);
+		expect(count(db, 'io_sessions')).toBe(0);
+		await handle.stop();
+	});
+
+	const interruptions: [string, (db: ReturnType<typeof openMemoryDb>, handle: PollerHandle) => unknown][] = [
+		['stop', (_db, handle) => handle.stop()],
+		['a replaced database', (_db, handle) => handle.renewSession()],
+		[
+			'unlimited retention',
+			db => db.prepare("UPDATE config SET value = '0' WHERE key = 'continuous_retention_days'").run(),
+		],
+	];
+	test.each(interruptions)('%s ends a session prune in progress', async (_name, interrupt) => {
+		const db = openMemoryDb();
+		seedExpiredSessions(db);
+		const handle = startPoller({ db, stream: new EventStream(), probe: fakeProbe(), log: silent });
+		await handle.started;
+		await interrupt(db, handle);
+		const left = count(db, 'io_sessions');
+		expect(left).toBeGreaterThan(0);
+		await turns(30);
+		expect(count(db, 'io_sessions')).toBe(left);
+		expect(count(db, 'capture_spans')).toBe(1);
+		await handle.stop();
+	});
+
+	test('logs a failed session prune and retains capture coverage', async () => {
+		const db = openMemoryDb();
+		seedExpiredSessions(db);
+		db.exec(`CREATE TRIGGER fail_prune BEFORE DELETE ON io_sessions WHEN OLD.id = 1100
+			BEGIN SELECT RAISE(ABORT, 'test prune failure'); END`);
+		const warnings: string[] = [];
+		const log = { ...silent, warn: (message: string) => void warnings.push(message) };
+		const handle = startPoller({ db, stream: new EventStream(), probe: fakeProbe(), log });
+		await handle.started;
+		await turns(30);
+		expect(warnings).toContain('io_sessions prune failed');
+		expect(count(db, 'capture_spans')).toBe(1);
+		await handle.stop();
+	});
 });
 
 // Placement facts (#130 part B) ride /info and are stamped into config for the
@@ -642,7 +788,6 @@ describe('poller placement facts', () => {
 			health: async () => {},
 			info: async () => info,
 			pools: async () => [],
-			eventsQuery: async () => [],
 			zfsActivity: async () => [],
 			zfsTxgs: async () => [],
 			journalEntries: async () => [],
@@ -667,13 +812,13 @@ describe('poller placement facts', () => {
 	test('stamps the placement array reported by /info', async () => {
 		const db = openMemoryDb();
 		const facts = [{ kind: 'system_dataset', pool: 'pool2', dataset: 'pool2/.system', path: '/var/db/system' }];
-		await runOneTick(db, probeWithInfo({ watch_paths: [], monitored_devices: [], mount_table: {}, placement: facts }));
+		await runOneTick(db, probeWithInfo({ monitored_devices: [], placement: facts }));
 		expect(JSON.parse(storedPlacement(db)!)).toEqual(facts);
 	});
 
 	test('an empty array is stamped as such — "looked, found nothing" is a real answer', async () => {
 		const db = openMemoryDb();
-		await runOneTick(db, probeWithInfo({ watch_paths: [], monitored_devices: [], mount_table: {}, placement: [] }));
+		await runOneTick(db, probeWithInfo({ monitored_devices: [], placement: [] }));
 		expect(storedPlacement(db)).toBe('[]');
 	});
 
@@ -682,61 +827,14 @@ describe('poller placement facts', () => {
 		db.prepare("INSERT INTO config (key, value, updated_at) VALUES ('pool_placement', ?, unixepoch())").run(
 			JSON.stringify([{ kind: 'docker_root', pool: 'pool2', dataset: 'pool2/docker', path: '/mnt/pool2/docker' }]),
 		);
-		await runOneTick(db, probeWithInfo({ watch_paths: [], monitored_devices: [], mount_table: {} }));
+		await runOneTick(db, probeWithInfo({ monitored_devices: [] }));
 		expect(storedPlacement(db)).toBeUndefined();
-	});
-});
-
-// Pool access (#249) is stamped like placement and served on /api/daemon.
-describe('poller pool access', () => {
-	const access: PoolAccess[] = [
-		{
-			pool: 'pool2',
-			status: 'not_added',
-			unwatched: [{ dataset: 'pool2', mountpoint: '/mnt/pool2', grantable: true }],
-		},
-	];
-	function probeWithInfo(info: Record<string, unknown>): ProbeClient {
-		return {
-			describe: () => 'fake',
-			drives: async () => [{ device: '/dev/sda', pool: 'pool2', model: 'WD', state: 'ACTIVE', serial: 'S1' }],
-			health: async () => {},
-			info: async () => info,
-			pools: async () => [],
-			eventsQuery: async () => [],
-			zfsActivity: async () => [],
-			zfsTxgs: async () => [],
-			journalEntries: async () => [],
-			sleep: async () => {},
-		} as unknown as ProbeClient;
-	}
-	async function runOneTick(db: ReturnType<typeof openMemoryDb>, probe: ProbeClient): Promise<void> {
-		const handle = startPoller({ db, stream: new EventStream(), probe, log: silent, intervalOverrideSeconds: 0.01 });
-		await handle.started;
-		await Bun.sleep(60);
-		await handle.stop();
-	}
-	const base = { watch_paths: [], monitored_devices: [], mount_table: {} };
-
-	test('stamps the pool access reported by /info and serves it on the daemon status', async () => {
-		const db = openMemoryDb();
-		await runOneTick(db, probeWithInfo({ ...base, pool_access: access }));
-		expect(getDaemonStatus(db).pool_access).toEqual(access);
-	});
-
-	test('a probe that cannot report pool access clears a stale stamp', async () => {
-		const db = openMemoryDb();
-		db.prepare("INSERT INTO config (key, value, updated_at) VALUES ('pool_access', ?, unixepoch())").run(
-			JSON.stringify(access),
-		);
-		await runOneTick(db, probeWithInfo(base));
-		expect(getDaemonStatus(db).pool_access).toBeUndefined();
 	});
 });
 
 test('poller replaces sensor failures on each report and removes them when omitted', async () => {
 	const db = openMemoryDb();
-	const failure = { name: 'fanotify', failures: 2, last_error: 'example read failed', last_error_at: 1_700_000_000 };
+	const failure = { name: 'diskstats', failures: 2, last_error: 'example read failed', last_error_at: 1_700_000_000 };
 	const refresh = async (sensor_failures?: Awaited<ReturnType<ProbeClient['info']>>['sensor_failures']) => {
 		const probe = fakeProbe();
 		const info = await probe.info();
@@ -767,10 +865,9 @@ describe('poller dataset attachments', () => {
 			describe: () => 'fake',
 			drives: async () => [{ device: '/dev/sda', pool: 'pool2', model: 'WD', state: 'ACTIVE', serial: 'S1' }],
 			health: async () => {},
-			info: async () => ({ watch_paths: [], monitored_devices: [], mount_table: {} }),
+			info: async () => ({ monitored_devices: [] }),
 			pools: async () => [],
 			datasetAttachments,
-			eventsQuery: async () => [],
 			zfsActivity: async () => [],
 			zfsTxgs: async () => [],
 			journalEntries: async () => [],
@@ -954,10 +1051,9 @@ describe('poller dataset atime (#77)', () => {
 			describe: () => 'fake',
 			drives: async () => [{ device: '/dev/sda', pool: 'pool2', model: 'WD', state: 'ACTIVE', serial: 'S1' }],
 			health: async () => {},
-			info: async () => ({ watch_paths: [], monitored_devices: [], mount_table: {} }),
+			info: async () => ({ monitored_devices: [] }),
 			pools: async () => [],
 			datasetAtime,
-			eventsQuery: async () => [],
 			zfsActivity: async () => [],
 			zfsTxgs: async () => [],
 			journalEntries: async () => [],
@@ -1031,12 +1127,9 @@ describe('poller wake attribution robustness', () => {
 			// /health is a bare 200 with no body (#88).
 			health: async () => {},
 			info: async () => ({
-				watch_paths: ['/mnt/tank'],
 				monitored_devices: [],
-				mount_table: {},
 			}),
 			pools: async () => [],
-			eventsQuery: async () => null,
 			zfsActivity: async () => null,
 			zfsTxgs: async () => null,
 			zfsSnapshots: async () => null,
@@ -1108,12 +1201,9 @@ describe('poller wake attribution robustness', () => {
 			// /health is a bare 200 with no body (#88).
 			health: async () => {},
 			info: async () => ({
-				watch_paths: ['/mnt/tank'],
 				monitored_devices: [],
-				mount_table: {},
 			}),
 			pools: async () => [],
-			eventsQuery: async () => [],
 			zfsActivity: async () => [],
 			// A malformed payload only costs that source, not the wake or the tick.
 			zfsTxgs: async () => [null],
@@ -1164,7 +1254,6 @@ describe('poller probe compatibility (#33)', () => {
 			// /health is a bare 200 with no body (#88).
 			health: async () => {},
 			info: async () => ({
-				watch_paths: [],
 				monitored_devices: [],
 				compat: { ok: false, warn: false },
 			}),
@@ -1183,7 +1272,6 @@ describe('poller probe compatibility (#33)', () => {
 					],
 				};
 			},
-			eventsQuery: async () => [],
 			sleep: async () => {},
 		} as unknown as ProbeClient;
 	}
@@ -1231,7 +1319,6 @@ describe('poller probe compatibility (#33)', () => {
 			// /health is a bare 200 with no body (#88).
 			health: async () => {},
 			info: async () => ({
-				watch_paths: [],
 				monitored_devices: [],
 				compat: { ok: true, warn: true },
 			}),
@@ -1247,7 +1334,6 @@ describe('poller probe compatibility (#33)', () => {
 					},
 				],
 			}),
-			eventsQuery: async () => [],
 			sleep: async () => {},
 		} as unknown as ProbeClient;
 
@@ -1278,10 +1364,8 @@ describe('poller probe compatibility (#33)', () => {
 			// /health is a bare 200 with no body (#88).
 			health: async () => {},
 			info: async () => ({
-				watch_paths: [],
 				monitored_devices: [],
 			}),
-			eventsQuery: async () => [],
 			sleep: async () => {},
 		} as unknown as ProbeClient;
 
@@ -1307,7 +1391,6 @@ describe('poller discovery pending (#231)', () => {
 			health: async () => {},
 			info: async () => info(),
 			diagnostics: async () => ({ ok: true, checks: [] }),
-			eventsQuery: async () => [],
 			zfsActivity: async () => [],
 			zfsTxgs: async () => [],
 			journalEntries: async () => [],
@@ -1321,7 +1404,6 @@ describe('poller discovery pending (#231)', () => {
 		const db = openMemoryDb();
 		const counts = { drives: 0 };
 		const info = () => ({
-			watch_paths: [],
 			monitored_devices: [],
 			compat: { ok: true, warn: false },
 			discovery: { stale: true, pending: true },
@@ -1337,39 +1419,6 @@ describe('poller discovery pending (#231)', () => {
 		expect(cfg('probe_last_contact')).toBeDefined();
 		expect(counts.drives).toBe(0);
 	});
-
-	// At a cold start core reaches the probe before it has discovered anything,
-	// so a watch-path list taken once would stay empty for core's whole life.
-	test('watch paths are taken from every tick, not only the first', async () => {
-		const db = openMemoryDb();
-		let infoCalls = 0;
-		const info = () => ({
-			watch_paths: infoCalls++ === 0 ? [] : ['/mnt/tank'],
-			monitored_devices: [],
-			mount_table: { '/mnt/tank': 'tank' },
-		});
-		const logged: unknown[] = [];
-		const log = {
-			debug() {},
-			info: (msg: string, fields?: unknown) => {
-				if (msg === 'probe watch paths') logged.push(fields);
-			},
-			warn() {},
-			error() {},
-		};
-		const handle = startPoller({
-			db,
-			stream: new EventStream(),
-			probe: probeWith(info, { drives: 0 }),
-			log,
-			intervalOverrideSeconds: 0.01,
-		});
-		await handle.started;
-		await Bun.sleep(80);
-		await handle.stop();
-
-		expect(logged).toContainEqual({ paths: ['/mnt/tank'], datasets: 1 });
-	});
 });
 
 describe('poller compat report caching (#33)', () => {
@@ -1384,7 +1433,6 @@ describe('poller compat report caching (#33)', () => {
 			// /health is a bare 200 with no body (#88).
 			health: async () => {},
 			info: async () => ({
-				watch_paths: [],
 				monitored_devices: [],
 				compat,
 			}),
@@ -1395,7 +1443,6 @@ describe('poller compat report caching (#33)', () => {
 					checks: [{ name: 'zfs', required: '>=2.3.0', found: '2.3.2', status: 'ok', detail: '' }],
 				};
 			},
-			eventsQuery: async () => [],
 			sleep: async () => {},
 		} as unknown as ProbeClient;
 	}
@@ -1451,9 +1498,8 @@ describe('poller maintenance spans', () => {
 			describe: () => 'fake',
 			drives: async () => [{ device: '/dev/sda', pool: 'pool2', model: 'WD', state: 'ACTIVE', serial: 'S1' }],
 			health: async () => {},
-			info: async () => ({ watch_paths: [], monitored_devices: [], mount_table: {} }),
+			info: async () => ({ monitored_devices: [] }),
 			pools: async () => [{ name: 'pool2', health: 'ONLINE' }],
-			eventsQuery: async () => [],
 			zfsActivity: async () => [
 				{ pool: 'pool2', kind: 'scrub', at: '2023-11-14T22:13:50Z' },
 				{ pool: 'pool2', kind: 'scrub', at: '2023-11-14T22:13:20Z' },
@@ -1515,9 +1561,8 @@ describe('poller power-poll coverage', () => {
 				return [{ device: '/dev/sda', pool: 'pool2', model: 'WD', state: 'ACTIVE', serial: 'S1' }];
 			},
 			health: async () => {},
-			info: async () => ({ watch_paths: [], monitored_devices: [], mount_table: {}, ...info }),
+			info: async () => ({ monitored_devices: [], ...info }),
 			pools: async () => [],
-			eventsQuery: async () => [],
 			zfsActivity: async () => [],
 			zfsTxgs: async () => [],
 			journalEntries: async () => [],
@@ -1551,6 +1596,30 @@ describe('poller power-poll coverage', () => {
 		const db = openMemoryDb();
 		await run(db, probe({ power_poll: 'check_power_mode' }, true));
 		expect(spans(db)).toBe(0);
+	});
+
+	test('an outage or a failing /drives never makes a pool look gone', async () => {
+		const db = openMemoryDb();
+		const before = Math.floor(Date.now() / 1000) - 600;
+		registerDisk(db, { device: '/dev/sda', pool: 'pool2', model: 'WD', serial: 'S1' }, before);
+		registerDisk(db, { device: '/dev/sdb', pool: 'tank', model: 'WD', serial: 'S2' }, before - 600);
+		recordPowerPoll(db, before, 60);
+
+		await run(db, probe({}, true));
+		expect([...reportedPools(db)]).toEqual(['pool2']);
+
+		// Mid-tick: /drives has answered, but its drives are not registered yet.
+		const midTick: string[][] = [];
+		const recovering = {
+			...probe({}),
+			pools: async () => {
+				midTick.push([...reportedPools(db)]);
+				return [];
+			},
+		} as unknown as ProbeClient;
+		await run(db, recovering);
+		expect(midTick[0]).toEqual(['pool2']);
+		expect([...reportedPools(db)]).toEqual(['pool2']);
 	});
 
 	test('coverage, disk state and membership use the same observation time', async () => {
@@ -1599,7 +1668,6 @@ describe('poll loop logging (#34, #400)', () => {
 		const base: Record<string, (...args: unknown[]) => Promise<unknown>> = {
 			health: async () => {},
 			info: async () => ({
-				watch_paths: [],
 				monitored_devices: [],
 				compat: { ok: true, warn: false },
 				platform: { state: 'disabled', key_configured: false, capabilities: [] },
@@ -1612,8 +1680,6 @@ describe('poll loop logging (#34, #400)', () => {
 			middlewareJobs: notReady('/platform/jobs', 'jobs not read yet'),
 			datasetAtime: notReady('/zfs/atime', 'atime not read yet'),
 			diskStats: async () => [],
-			eventsQuery: async () => [],
-			eventsDrain: async () => ({ events: [], next_seq: 0, dropped: 0 }),
 			zfsActivity: async () => [],
 			zfsTxgs: async () => [],
 			zfsSnapshots: async () => [],
@@ -1672,7 +1738,6 @@ describe('poll loop logging (#34, #400)', () => {
 		db.prepare("INSERT INTO log_levels (service, level) VALUES ('probe', 'debug')").run();
 		const calls: string[] = [];
 		const info = async () => ({
-			watch_paths: [],
 			monitored_devices: [],
 			compat: { ok: false, warn: false },
 			log_level: 'info',

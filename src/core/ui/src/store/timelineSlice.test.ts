@@ -2,7 +2,7 @@ import { describe, test, expect, beforeEach } from 'vitest';
 import { create } from 'zustand';
 import { createDrivesSlice, type DrivesSlice } from './drivesSlice';
 import { createConnectionSlice, type ConnectionSlice } from './connectionSlice';
-import { createTimelineSlice, type TimelineSlice } from './timelineSlice';
+import { createTimelineSlice, toTimelineWakeBar, type TimelineSlice } from './timelineSlice';
 
 type TestState = DrivesSlice & ConnectionSlice & TimelineSlice;
 
@@ -46,6 +46,46 @@ describe('timelineSlice', () => {
 		const { tracks } = store.getState();
 		expect(tracks.showSparkline).toBe(false);
 		expect(tracks.showProcessEvents).toBe(false);
+	});
+});
+
+describe('toTimelineWakeBar', () => {
+	test('keeps a confirmed flush and its detail separate from a possible explanation', () => {
+		const bar = toTimelineWakeBar({
+			type: 'wake',
+			id: 8,
+			source: 'txg',
+			process_name: 'ZFS txg sync',
+			raw_process_name: null,
+			identity_id: null,
+			container_id: null,
+			container_name: null,
+			pool: 'tank',
+			dataset: null,
+			first_event_at: 100,
+			last_event_at: 101,
+			read_count: 0,
+			write_count: 0,
+			confidence: 'medium',
+			detail: 'txg 14',
+			known_cause: null,
+			container_image: null,
+			compose_project: null,
+			compose_service: null,
+			possible_cause: {
+				source: 'journal',
+				name: 'SMART test',
+				detail: 'SMART long test · cron job',
+				confidence: 'medium',
+			},
+		});
+		expect(bar).toMatchObject({
+			kind: 'cause',
+			source: 'txg',
+			name: 'ZFS txg sync',
+			detail: 'txg 14',
+			possibleCause: { detail: 'SMART long test · cron job', confidence: 'medium' },
+		});
 	});
 });
 

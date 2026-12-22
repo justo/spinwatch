@@ -35,14 +35,14 @@ export function buildSnapshotAttributions(
 	pool: string | null,
 ): WakeAttribution[] {
 	if (!batches || batches.length === 0) return [];
-	const wakeUnix = Math.floor(wakeAt.getTime() / 1000);
 
 	type Agg = { first: number; last: number; count: number; dataset: string; names: string[]; truncated: boolean };
 	const byOp = new Map<ZfsSnapshotBatch['op'], Agg>();
 	for (const b of batches) {
+		if (pool && b.pool !== pool) continue;
 		if (!(b.op in SNAPSHOT_OP_LABEL)) continue;
-		const first = Math.floor(new Date(b.start).getTime() / 1000);
-		const last = Math.floor(new Date(b.end).getTime() / 1000);
+		const first = Date.parse(b.start);
+		const last = Date.parse(b.end);
 		const truncated = b.names.length >= PROBE_NAME_CAP && b.count > b.names.length;
 		const g = byOp.get(b.op);
 		if (!g) {
@@ -66,9 +66,9 @@ export function buildSnapshotAttributions(
 		source: 'zfs' as const,
 		read_count: 0,
 		write_count: 0,
-		first_event_at: g.first,
-		last_event_at: g.last,
-		confidence: g.first <= wakeUnix ? ('high' as const) : ('low' as const),
+		first_event_at: Math.floor(g.first / 1000),
+		last_event_at: Math.floor(g.last / 1000),
+		confidence: g.first <= wakeAt.getTime() ? ('high' as const) : ('low' as const),
 		dataset: g.dataset || null,
 		detail: snapshotDetail(g.count, g.dataset, g.names, g.truncated),
 	}));

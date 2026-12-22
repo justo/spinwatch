@@ -1,5 +1,5 @@
 import type { ProbeClient } from '../probe-client';
-import type { WakeAttribution } from '../../db';
+import type { WakeAttribution, WakeAttributionStatus } from '../../db';
 import { errString, type Logger } from '../../log';
 
 export function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -51,8 +51,8 @@ export async function waitForProbe(probe: ProbeClient, signal: AbortSignal, log:
 	}
 }
 
-// The primary cause was already chosen across all sources by selectPrimary, so
-// this just surfaces it. `disks` carries every drive that woke for this pool
+// The primary cause was already chosen from the power bracket, so this just
+// surfaces it. `disks` carries every drive that woke for this pool
 // wake (#23).
 export function wakeStreamPayload(
 	id: number,
@@ -60,12 +60,14 @@ export function wakeStreamPayload(
 	wokenAt: number,
 	disks: Array<{ disk_id: number; device: string; label: string | null }>,
 	attrs: WakeAttribution[],
+	status?: WakeAttributionStatus,
 ) {
 	const primary = attrs.find(a => a.is_primary) ?? null;
 	return {
 		id,
 		pool,
 		woken_at: wokenAt,
+		attribution_status: status ?? null,
 		disks,
 		waker_process: primary?.process_name ?? null,
 		waker_pid: primary?.pid ?? null,
@@ -76,6 +78,6 @@ export function wakeStreamPayload(
 		// Same shape as the events list, so a live row renders like a fetched one.
 		waker_ties: attrs
 			.filter(a => a.relation === 'tie')
-			.map(a => ({ process_name: a.process_name, source: a.source ?? 'file', identity_id: null })),
+			.map(a => ({ process_name: a.process_name, source: a.source, identity_id: null })),
 	};
 }

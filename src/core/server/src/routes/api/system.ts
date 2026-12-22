@@ -2,8 +2,11 @@ import { Hono } from 'hono';
 import { readFileSync } from 'fs';
 import os from 'os';
 import type { Database } from 'bun:sqlite';
+import { getConfig } from '../../db';
 import { getDaemonStatus } from '../../db/queries/daemon';
 import { getProbeCompat } from '../../db/queries/compat';
+import { getCaptureCoverage } from '../../db/queries/captureCoverage';
+import { probeContactIsFreshAt } from '../../presence';
 
 // Host identity, read from the mounted host filesystem when available, falling
 // back to the container's own view.
@@ -39,7 +42,12 @@ function systemInfo() {
 export function systemRoutes(db: Database) {
 	const app = new Hono();
 
-	app.get('/system', c => c.json(systemInfo()));
+	app.get('/system', c => {
+		const config = getConfig(db);
+		const now = Math.floor(Date.now() / 1000);
+		const truenas_version = probeContactIsFreshAt(config, now) ? config.truenas_version : undefined;
+		return c.json({ ...systemInfo(), truenas_version });
+	});
 
 	app.get('/daemon', c => c.json(getDaemonStatus(db)));
 
@@ -47,6 +55,8 @@ export function systemRoutes(db: Database) {
 	// answers "is the poll loop alive", this answers "can the probe do its job",
 	// and in diagnostic mode the first is yes while the second is no.
 	app.get('/compat', c => c.json(getProbeCompat(db)));
+
+	app.get('/capture', c => c.json(getCaptureCoverage(db, Math.floor(Date.now() / 1000))));
 
 	return app;
 }

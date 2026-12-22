@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/justo/spinwatch/src/probe/internal/events/attribution"
+	"github.com/justo/spinwatch/src/probe/internal/attribution"
 )
 
 // Mirrors platform.AppContainer so this package tests with no transport.

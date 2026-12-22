@@ -1,4 +1,4 @@
-import type { CauseSource, DriveProfile, PoolAccess, ProbeSensorFailure } from '@spinwatch/shared';
+import type { ActorSource, CauseSource, PossibleCause, DriveProfile, ProbeSensorFailure } from '@spinwatch/shared';
 
 // Wire types for the browser API. Mirrors what src/core/server/src/routes/api
 // serves; the request layer that fetches them is in ./index.ts.
@@ -8,10 +8,9 @@ import type { CauseSource, DriveProfile, PoolAccess, ProbeSensorFailure } from '
 // Record<Tier, …> lookup table typecheck while a real tier fell through it.
 export type Tier = 'spinning' | 'low_power' | 'sleep' | 'unreadable' | 'unsupported';
 
-// Which sensor produced a wake attribution. 'file' is a userspace file op
-// (fanotify); the rest are non-file causes — ZFS maintenance, a ZFS txg flush,
-// or host-daemon activity from the journal.
-export type AttributionSource = 'file' | 'zfs' | 'txg' | 'journal';
+// Which sensor produced a wake attribution: a process (`ActorSource`) or a cause
+// with no process behind it — ZFS maintenance, a ZFS txg flush, or the journal.
+export type AttributionSource = ActorSource | CauseSource;
 
 export type Disk = {
 	id: number;
@@ -72,6 +71,7 @@ export type ScheduledMatchDTO = {
 	name: string;
 	schedule: string;
 	fired_at: number;
+	running?: true;
 };
 
 // Wake event with the primary attribution inlined (highest-confidence waker).
@@ -92,11 +92,14 @@ export type WakeEvent = {
 	compose_project: string | null;
 	compose_service: string | null;
 	attribution_source: AttributionSource | null;
+	attribution_status?: 'confirmed' | 'unavailable' | 'unresolved' | null;
+	attribution_updated?: true;
 	attribution_confidence: 'high' | 'medium' | 'low' | 'unknown' | null;
+	possible_cause?: PossibleCause | null;
 	// Identity behind the primary attribution (#171). Null on pre-identity wakes
 	// and on non-file causes, which capture no /proc facts to normalise.
 	identity_id: number | null;
-	// Causes the evidence cannot separate from the primary (#299).
+	// Other writers in first-write order, or simultaneous causes (#299).
 	waker_ties?: WakeTie[];
 	scheduled?: ScheduledMatchDTO | null;
 };
@@ -155,6 +158,7 @@ export type MaintenanceSpanDTO = {
 };
 
 export type ActivitySession = {
+	wake_pending?: 'power' | 'evidence';
 	type: 'session';
 	id: number;
 	process_name: string;
@@ -173,6 +177,8 @@ export type ActivitySession = {
 	// spun the pool up. Derived server-side by joining the session to the wake's
 	// primary attribution; absent on responses from an older web build.
 	woke_disk?: number;
+	wake_event_ids?: number[];
+	wake_evidence?: { source: string; confidence: string; detail: string | null; miss_count?: number }[];
 	// Joined from the session's attribution identity (#78). `process_name` is the
 	// enriched display name; `raw_process` is the comm as captured.
 	raw_process: string | null;
@@ -190,9 +196,10 @@ export type ActivitySession = {
 // A wake's primary cause that no session or span carries (a txg flush, a
 // journal line, file IO with continuous attribution off), from /activity.
 export type WakeActivityDTO = {
+	wake_event_ids?: number[];
 	type: 'wake';
 	id: number;
-	source: string; // file | zfs | txg | journal
+	source: string; // an ActorSource or a CauseSource
 	process_name: string;
 	raw_process_name: string | null;
 	identity_id: number | null;
@@ -211,6 +218,7 @@ export type WakeActivityDTO = {
 	compose_project: string | null;
 	compose_service: string | null;
 	scheduled?: ScheduledMatchDTO | null;
+	possible_cause?: PossibleCause | null;
 };
 
 export type ActivityItemDTO = ActivitySession | (MaintenanceSpanDTO & { type: 'maintenance' }) | WakeActivityDTO;
@@ -221,18 +229,14 @@ export type DaemonStatus = {
 	online: boolean;
 	last_seen_at: number | null;
 	seconds_ago: number | null;
-	// undefined = poll loop hasn't reported yet; null = fatrace disabled; string[] = enabled
-	fatrace_paths: string[] | null | undefined;
-	// undefined = the probe has not reported which datasets it was given
-	pool_access: PoolAccess[] | undefined;
 	sensor_failures?: ProbeSensorFailure[];
 };
 
 // One host-dependency check from the probe's startup preflight (#33).
 export type CompatCheck = {
-	name: string; // "zfs", "fanotify", "capabilities", "mount /dev", …
-	required: string; // ">=2.3.0", "present", "CAP_SYS_ADMIN + CAP_SYS_RAWIO"
-	found: string; // "2.2.2", "" (not found), "denied"
+	name: string;
+	required: string;
+	found: string;
 	status: 'ok' | 'warn' | 'fail';
 	detail: string; // operator-facing message, already carries the remediation
 };
@@ -367,8 +371,11 @@ export type Stats = {
 // One aggregated wake cause for the dashboard's Wake Causes card.
 export type WakeCause = {
 	process: string;
-	source: AttributionSource;
+	source: CauseSource | 'process';
 	wakes: number;
+	read_misses: number;
+	likely_writers: number;
+	txg_contributors: number;
 	last_wake_at: number;
 	last_wake_pool: string;
 	// The identity behind most of this cause's wakes, and how many distinct ones
@@ -482,7 +489,6 @@ export type Identity = {
 	cgroup_path: string;
 	runtime: string;
 	user_id: number | null;
-	sample_path: string; // representative, not exhaustive
 	known_cause: string | null; // KB program id
 	kb_fingerprint: string | null;
 	first_seen: number;
@@ -562,14 +568,14 @@ export type IdentityActivity = {
 	lastActivityAt: number | null;
 };
 
-// One continuous run of IO — what a timeline bar is. Epoch seconds, as
-// everywhere here; `endedAt` is null while it is still going.
+// Times in epoch seconds. Open sessions carry the last observation separately.
 export type IdentityEvent = {
 	id: number;
 	pool: string;
 	dataset: string | null;
 	startedAt: number;
 	endedAt: number | null;
+	lastActivityAt?: number;
 	activeSeconds: number;
 	readCount: number;
 	writeCount: number;
@@ -609,6 +615,7 @@ export type CauseDetail = {
 };
 
 export type IdentityDetail = {
+	session_power?: { id: number; state: 'already_awake' | 'no_disk_reads' };
 	identity: Identity;
 	// Resolved from the knowledge base at request time, never stored. Null both
 	// when nothing matched and when the stored id has left the registry.
@@ -617,6 +624,8 @@ export type IdentityDetail = {
 	stale_cause: string | null;
 	// Identities listed under this one's name, itself included (#573).
 	group_size?: number;
+	// Datasets its retained sessions and wake causes touched, most recent first, at most 10.
+	datasets?: string[];
 	audit: IdentityAuditEntry[];
 	activity: IdentityActivity;
 };
@@ -624,6 +633,7 @@ export type IdentityDetail = {
 export type SystemInfo = {
 	hostname: string;
 	os_version: string | null;
+	truenas_version?: string;
 	app_version: string;
 	app_commit: string;
 };

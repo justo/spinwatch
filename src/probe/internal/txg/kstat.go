@@ -12,12 +12,24 @@ const committed = "C"
 
 type txgRow struct {
 	Txg      uint64
+	BirthNS  uint64
 	State    string
 	Ndirty   uint64
 	Nwritten uint64
+	Birth    uint64
+	BirthMS  int64 // wall-clock birth, filled by the sensor when the clocks are readable
+	// Complete is a row with exactly the header's columns and every needed one
+	// parsed. Only a complete row may prove a txg idle, since a missing nwritten reads as 0.
+	Complete bool
+	// SyncStart and SyncEnd bound the txg's sync on the kstat's hrtime clock; zero when unknown.
+	SyncStart, SyncEnd uint64
 }
 
 var requiredColumns = []string{"txg", "state", "ndirty", "nwritten"}
+
+// In the captured ring, birth+otime is the next txg's birth: these phases chain from birth to the
+// start of sync, and stime is the sync itself.
+var syncPhases = []string{"otime", "qtime", "wtime"}
 
 // parseTxgs parses /proc/spl/kstat/zfs/<pool>/txgs, a kstat dump:
 //
@@ -37,6 +49,7 @@ func parseTxgs(data string) []txgRow {
 	var (
 		rows        []txgRow
 		columnIndex map[string]int
+		columns     int
 	)
 	for _, line := range strings.Split(data, "\n") {
 		fields := strings.Fields(line)
@@ -44,7 +57,7 @@ func parseTxgs(data string) []txgRow {
 			continue
 		}
 		if fields[0] == "txg" {
-			columnIndex = headerIndex(fields)
+			columnIndex, columns = headerIndex(fields), len(fields)
 			continue
 		}
 		if columnIndex == nil {
@@ -58,11 +71,35 @@ func parseTxgs(data string) []txgRow {
 		if !present {
 			continue
 		}
-		ndirty, _ := uintColumn(fields, columnIndex, "ndirty")
-		nwritten, _ := uintColumn(fields, columnIndex, "nwritten")
-		rows = append(rows, txgRow{Txg: txg, State: state, Ndirty: ndirty, Nwritten: nwritten})
+		ndirty, hasNdirty := uintColumn(fields, columnIndex, "ndirty")
+		nwritten, hasNwritten := uintColumn(fields, columnIndex, "nwritten")
+		birth, hasBirth := uintColumn(fields, columnIndex, "birth")
+		row := txgRow{
+			Txg: txg, State: state, Ndirty: ndirty, Nwritten: nwritten, Birth: birth,
+			Complete: len(fields) == columns && hasNdirty && hasNwritten && hasBirth && birth > 0,
+		}
+		if row.Complete {
+			row.SyncStart, row.SyncEnd = syncWindow(fields, columnIndex, birth)
+		}
+		rows = append(rows, row)
 	}
 	return rows
+}
+
+func syncWindow(fields []string, columnIndex map[string]int, birth uint64) (start, end uint64) {
+	start = birth
+	for _, name := range syncPhases {
+		phase, ok := uintColumn(fields, columnIndex, name)
+		if !ok {
+			return 0, 0
+		}
+		start += phase
+	}
+	stime, ok := uintColumn(fields, columnIndex, "stime")
+	if !ok || stime == 0 {
+		return 0, 0
+	}
+	return start, start + stime
 }
 
 // headerIndex returns nil when a required column is absent: a format we do not

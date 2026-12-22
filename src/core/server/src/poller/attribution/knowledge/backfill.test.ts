@@ -22,7 +22,6 @@ function fields(p: Partial<IdentityFields> = {}): IdentityFields {
 		runtime: '',
 		userId: 0,
 		process: 'asyncio_loop',
-		samplePath: '/mnt/tank/x',
 		// Deliberately unjudged: the state a migrated legacy row is in.
 		knownCause: null,
 		kbFingerprint: '',
@@ -120,16 +119,16 @@ describe('rematchIdentities', () => {
 		expect(entry!.new_cause).toBeNull();
 	});
 
-	test('blast radius counts the rows a change relabels', () => {
+	test('blast radius counts the logical sessions a change relabels, not their physical runs', () => {
 		const db = openMemoryDb();
 		const id = seedUnjudged(db, fields());
-		for (let i = 0; i < 3; i++) {
+		for (const kind of ['ebpf_activity', 'ebpf_activity', 'ebpf_activity', 'ebpf_io']) {
 			db.prepare(
 				`INSERT INTO io_sessions
            (process_name, pool, dataset, started_at, ended_at, read_count, write_count,
-            sample_count, active_seconds, open, identity_id)
-         VALUES ('asyncio_loop', 'tank', 'tank/x', 100, 200, 1, 0, 1, 100, 0, ?)`,
-			).run(id);
+            sample_count, active_seconds, open, identity_id, capture_kind)
+         VALUES ('asyncio_loop', 'tank', NULL, 100, 200, 1, 0, 1, 100, 0, ?, ?)`,
+			).run(id, kind);
 		}
 
 		rematchIdentities(db, { trigger: 'manual', now: 2000 });
@@ -160,7 +159,7 @@ describe('rematchIdentities', () => {
 	test('chunking does not change the outcome', () => {
 		const db = openMemoryDb();
 		for (let i = 0; i < 7; i++) {
-			seedUnjudged(db, fields({ commandLine: `/usr/bin/python3 /usr/local/bin/middlewared --n=${i}` }));
+			seedUnjudged(db, fields({ containerId: `ctr${i}` }));
 		}
 		const result = rematchIdentities(db, { trigger: 'manual', now: 2000, chunkSize: 2 });
 		expect(result.evaluated).toBe(7);
@@ -175,7 +174,7 @@ describe('rematchIdentities', () => {
 	test('an interrupted run resumes rather than restarting', () => {
 		const db = openMemoryDb();
 		for (let i = 0; i < 4; i++) {
-			seedUnjudged(db, fields({ commandLine: `/usr/bin/python3 /usr/local/bin/middlewared --n=${i}` }));
+			seedUnjudged(db, fields({ containerId: `ctr${i}` }));
 		}
 		// First pass handles everything; simulate a crash having left two rows stale.
 		rematchIdentities(db, { trigger: 'boot', now: 2000 });

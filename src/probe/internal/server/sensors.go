@@ -1,8 +1,12 @@
 package server
 
 import (
+	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/justo/spinwatch/src/probe/internal/diskstats"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
@@ -58,6 +62,37 @@ func (s *Server) handleZFSTxgs(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("zfs txgs query", "pool", query.Get("pool"),
 		"window_seconds", windowSeconds, "found", len(samples))
 	writeJSON(w, samples)
+}
+
+// handleZFSTxgOutcomes lets core tell a sync that wrote nothing from one not
+// read yet, by the sync's own txg and monotonic stamp rather than by time window.
+func (s *Server) handleZFSTxgOutcomes(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	pool := query.Get("pool")
+	if pool == "" {
+		http.Error(w, "missing pool", http.StatusBadRequest)
+		return
+	}
+	var syncs []txg.SyncStamp
+	for _, raw := range strings.Split(query.Get("syncs"), ",") {
+		txgText, monoText, _ := strings.Cut(raw, ":")
+		txgN, txgErr := strconv.ParseUint(txgText, 10, 64)
+		monoUS, monoErr := strconv.ParseUint(monoText, 10, 64)
+		if txgErr != nil || monoErr != nil || txgN == 0 || monoUS == 0 || monoUS > math.MaxInt64/1000 {
+			http.Error(w, "syncs must be txg:mono_us pairs of positive integers", http.StatusBadRequest)
+			return
+		}
+		syncs = append(syncs, txg.SyncStamp{Txg: txgN, Mono: monoUS * 1000})
+	}
+	if len(syncs) > txg.MaxOutcomeTxgs {
+		http.Error(w, fmt.Sprintf("at most %d syncs", txg.MaxOutcomeTxgs), http.StatusBadRequest)
+		return
+	}
+	outcomes := txg.Outcomes{Pool: pool, Written: []txg.Sample{}, Idle: []uint64{}}
+	if s.txgOutcomesFn != nil {
+		outcomes = s.txgOutcomesFn(pool, syncs)
+	}
+	writeJSON(w, outcomes)
 }
 
 // handleDiskStats reports completed I/O per device across the wake window — the

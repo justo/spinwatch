@@ -125,7 +125,7 @@ const EVENTS = [
 		container_id: null,
 		pool: 'mypool',
 		attribution_confidence: 'high',
-		attribution_source: 'file',
+		attribution_source: 'disk_read',
 		identity_id: null,
 	},
 ];
@@ -172,7 +172,7 @@ async function stubData(page: Page) {
 				rows: [
 					{
 						process: 'a-process-name-long-enough-to-crowd-a-phone-row',
-						source: 'file',
+						source: 'process',
 						wakes: 1234,
 						last_wake_at: 1_700_000_000,
 						last_wake_pool: 'mypool',
@@ -290,6 +290,15 @@ test('a dashboard card can be dragged down across several rows', async ({ page }
 	const list = page.getByRole('list', { name: 'Stat cards' });
 	const rows = list.getByRole('listitem');
 	const handle = list.getByRole('button', { name: 'Reorder Live power', exact: true });
+	// The drawer slides in; measure the rows once it has stopped moving.
+	await expect
+		.poll(async () => {
+			const a = await list.boundingBox();
+			await page.waitForTimeout(50);
+			const b = await list.boundingBox();
+			return a !== null && b !== null && a.x === b.x && a.y === b.y;
+		})
+		.toBe(true);
 	await handle.hover();
 	const start = (await handle.boundingBox())!;
 	const target = (await rows.nth(4).boundingBox())!;

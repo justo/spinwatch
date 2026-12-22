@@ -1,5 +1,8 @@
+import { UNNAMED_READ } from '../../poller/attribution/transport';
 import type { Database } from 'bun:sqlite';
-import type { SessionRow, IoSessionRow } from '../index';
+import type { PossibleCause, TimelineWake } from '@spinwatch/shared';
+import { wakeContext } from './wakeContext';
+import type { IoSessionRow, SessionRow } from '../index';
 
 // getSessions returns daemon coverage sessions whose interval overlaps
 // [from, to], each annotated with effective_end (ended_at ?? last_seen_at).
@@ -15,28 +18,53 @@ export function getSessions(db: Database, from: number, to: number): SessionRow[
 		.all(to, from) as SessionRow[];
 }
 
-// woke_disk: did this session spin the pool up? The two capture paths are
-// independent — the poll loop records a wake and its attributions when it sees a
-// STANDBY→ACTIVE transition, while the sampler sessionizes the probe's event
-// stream with no idea what the drives are doing — so nothing links them at write
-// time. They do observe the same events, though, through the same
-// normalize→enrich→group core, which makes the join exact rather than a guess:
-// an attribution's [first_event_at, last_event_at] is the very run of IO the
-// sampler folded into a session, so the two spans overlap for the session that
-// caused the wake and for no other.
-//
-// Only the primary attribution counts. A wake window catches every process that
-// happened to be writing; `is_primary` is the one selectPrimary judged the cause,
-// and is what the events view reports as the waker — so orange means the same
-// thing in both places.
+// Recorded wakes in [from, to], oldest first, without their attributions.
+export function queryWakes(db: Database, from: number, to: number): TimelineWake[] {
+	const rows = db
+		.prepare(`
+    SELECT we.id, we.woken_at, NULLIF(we.pool, '') AS pool,
+           (SELECT json_group_array(wed.disk_id) FROM wake_event_disks wed WHERE wed.wake_event_id = we.id) AS disk_ids
+      FROM wake_events we
+     WHERE we.woken_at >= ? AND we.woken_at <= ?
+     ORDER BY we.woken_at, we.id
+  `)
+		.all(from, to) as (Omit<TimelineWake, 'disk_ids'> & { disk_ids: string })[];
+	return rows.map(r => ({ ...r, disk_ids: JSON.parse(r.disk_ids) as number[] }));
+}
+
+// Match rules are in the `src/timeline/activity.ts` row of AGENTS.md.
+// `<> 'ebpf_io'` is the partial index predicate, which SQLite matches by text.
+const matchesSession = (a: string, s: string) => `
+      ${a}.identity_id = ${s}.identity_id
+      AND ${a}.pool = ${s}.pool
+      AND ${s}.capture_kind <> 'ebpf_io'
+      AND (${a}.last_event_at >= ${s}.started_at OR (
+        ${a}.source = 'disk_read' AND ${a}.dataset IS NULL
+        AND ${a}.first_event_at = ${a}.last_event_at
+        AND ${s}.started_at = ${a}.last_event_at + 1 AND ${s}.read_count > 0
+      ))
+      AND ${a}.first_event_at <= ${s}.ended_at
+      AND ((${a}.source = 'disk_read' AND ${a}.dataset IS NULL)
+        OR ${a}.dataset IS ${s}.dataset OR EXISTS (
+        SELECT 1 FROM io_session_datasets d
+        WHERE d.session_id = ${s}.id AND d.dataset = ${a}.dataset
+      ) OR (
+        ${a}.source = 'txg_candidate' AND ${s}.dataset IS NULL
+        AND ${a}.first_event_at >= ${s}.started_at AND ${a}.last_event_at <= ${s}.ended_at
+        AND ${a}.write_count > 0 AND ${s}.write_count >= ${a}.write_count
+        AND NOT EXISTS (SELECT 1 FROM io_session_datasets d WHERE d.session_id = ${s}.id)
+      ))`;
+
+// A pool miss and its logical read can straddle a second: prefer overlap, then one next-second read session.
+// UNVALIDATED(#649): adjacent calls from one identity could be separate operations, misattributing the wake.
 export const sessionCarries = (a: string, s: string) => `
       ${a}.is_primary = 1
-      AND ${a}.process_name = ${s}.process_name
-      AND ${a}.pool = ${s}.pool
-      AND COALESCE(${a}.dataset, '') = COALESCE(${s}.dataset, '')
-      AND COALESCE(${a}.container_id, '') = ${s}.container_id
-      AND ${a}.last_event_at >= ${s}.started_at
-      AND ${a}.first_event_at <= ${s}.ended_at`;
+      AND ${a}.source IN ('disk_read', 'txg_candidate', 'txg_writer')
+      AND ${matchesSession(a, s)}
+      AND NOT EXISTS (
+        SELECT 1 FROM io_sessions other WHERE other.id <> ${s}.id AND ${matchesSession(a, 'other')}
+        AND (other.started_at <= ${a}.last_event_at OR ${s}.started_at > ${a}.last_event_at)
+      )`;
 
 // The maintenance twin; see MAINTENANCE_WOKE_SQL.
 export const spanCarries = (a: string, m: string) => `
@@ -49,6 +77,32 @@ export const spanCarries = (a: string, m: string) => `
 
 export const WOKE_DISK_SQL = `
   EXISTS (SELECT 1 FROM wake_attributions a WHERE ${sessionCarries('a', 's')}) AS woke_disk`;
+
+// A shared flush still draws one wake. Keep the other writers in the selected
+// bar's detail even when continuous recording is off and they have no sessions.
+const WAKE_DETAIL_SQL = `
+  CASE WHEN a.source IN ('txg_candidate', 'txg_writer') THEN
+    a.detail || COALESCE((
+      SELECT ' · Also wrote · ' || group_concat(t.process_name, ', ' ORDER BY t.id)
+      FROM wake_attributions t
+      WHERE t.wake_event_id = a.wake_event_id AND t.relation = 'tie'
+        AND t.source IN ('txg_candidate', 'txg_writer')
+    ), '')
+  ELSE a.detail END`;
+
+// Show identical explanations once, but count each wake's physical misses.
+// Session read_count and write_count always measure logical calls.
+const SESSION_WAKE_EVIDENCE_SQL = `
+  (SELECT json_group_array(json_object('source', source, 'confidence', confidence,
+                                      'detail', explanation, 'miss_count', misses, 'ids', json(wake_ids)))
+     FROM (
+       SELECT a.source, a.confidence, ${WAKE_DETAIL_SQL} AS explanation,
+              json_group_array(a.wake_event_id ORDER BY a.id) AS wake_ids,
+              SUM(CASE WHEN a.source = 'disk_read' THEN a.read_count ELSE 0 END) AS misses
+         FROM wake_attributions a WHERE ${sessionCarries('a', 's')}
+        GROUP BY a.source, a.confidence, explanation
+        ORDER BY MIN(a.first_event_at), MIN(a.id)
+     )) AS wake_evidence`;
 
 // queryIoSessions returns IO activity sessions whose [started_at, ended_at]
 // interval overlaps [from, to], optionally restricted to one pool, oldest-first.
@@ -64,22 +118,36 @@ export function queryIoSessions(
 	// back to the `asyncio_loop` they actually saw in `ps`. LEFT so sessions that
 	// predate identities still return, with both columns null.
 	let q = `SELECT s.*, i.raw_process, i.known_cause,
-                    i.container_image, i.compose_project, i.compose_service, ${WOKE_DISK_SQL}
+                    i.container_image, i.compose_project, i.compose_service, ${SESSION_WAKE_EVIDENCE_SQL}
              FROM io_sessions s
              LEFT JOIN attribution_identities i ON i.id = s.identity_id
-            WHERE s.started_at <= ? AND s.ended_at >= ?`;
+            WHERE s.started_at <= ? AND s.ended_at >= ? AND s.capture_kind <> 'ebpf_io'`;
 	const params: (number | string)[] = [opts.to, opts.from];
 	if (opts.pool) {
 		q += ' AND s.pool = ?';
 		params.push(opts.pool);
 	}
 	q += ' ORDER BY s.started_at ASC';
-	return db.prepare(q).all(...params) as IoSessionRow[];
+	const rows = db.prepare(q).all(...params) as (Omit<IoSessionRow, 'wake_evidence'> & { wake_evidence: string })[];
+	return rows.map(row => {
+		if (row.wake_evidence === '[]') return { ...row, woke_disk: 0, wake_evidence: [] };
+		// Attribution IDs change on retry. Keep the wake IDs even when identical explanations collapse.
+		type Evidence = NonNullable<IoSessionRow['wake_evidence']>[number];
+		const groups = JSON.parse(row.wake_evidence) as (Evidence & { ids: number[] })[];
+		const wake_event_ids: number[] = [];
+		const wake_evidence = groups.map(({ ids, ...evidence }) => {
+			wake_event_ids.push(...ids);
+			return evidence;
+		});
+		return { ...row, woke_disk: 1, wake_event_ids, wake_evidence };
+	});
 }
 
 // A primary wake attribution that no session or span already carries as its
 // `woke_disk`, so the timeline draws it as a bar of its own.
 export type WakeOnlyRow = {
+	wake_event_ids: number[];
+	possible_cause?: PossibleCause;
 	id: number;
 	source: string;
 	process_name: string;
@@ -107,28 +175,72 @@ export function queryWakeOnlyAttributions(
 	db: Database,
 	opts: { pool?: string | null; from: number; to: number },
 ): WakeOnlyRow[] {
-	let q = `SELECT a.id, a.source, a.process_name, a.raw_process_name, a.identity_id,
+	const inWindow = (a: string) =>
+		`${a}.first_event_at <= $to AND ${a}.last_event_at >= $from${opts.pool ? ` AND ${a}.pool = $pool` : ''}`;
+	const q = `SELECT a.wake_event_id, a.id, a.source, a.process_name, a.raw_process_name, a.identity_id,
                     a.container_id, a.container_name, a.pool, a.dataset,
                     a.first_event_at, a.last_event_at, a.read_count, a.write_count,
-                    a.confidence, a.detail,
+                    a.confidence, ${WAKE_DETAIL_SQL} AS detail,
                     i.known_cause, i.container_image, i.compose_project, i.compose_service
              FROM wake_attributions a
              LEFT JOIN attribution_identities i ON i.id = a.identity_id
             WHERE a.is_primary = 1
-              AND a.first_event_at <= $to AND a.last_event_at >= $from
+              AND ${inWindow('a')}
               AND a.id NOT IN (
                 SELECT c.id FROM io_sessions s JOIN wake_attributions c ON ${sessionCarries('c', 's')}
-                 WHERE s.started_at < $to AND s.ended_at > $from)
+                 WHERE s.started_at < $to AND s.ended_at > $from AND ${inWindow('c')})
               AND NOT EXISTS (
                 SELECT 1 FROM maintenance_spans m
-                 WHERE m.started_at < $to AND COALESCE(m.ended_at, $to) > $from AND ${spanCarries('a', 'm')})`;
+                 WHERE m.started_at < $to AND COALESCE(m.ended_at, $to) > $from AND ${spanCarries('a', 'm')})
+            ORDER BY a.first_event_at ASC`;
 	const params: Record<string, number | string> = { $from: opts.from, $to: opts.to };
-	if (opts.pool) {
-		q += ' AND a.pool = $pool';
-		params.$pool = opts.pool;
+	if (opts.pool) params.$pool = opts.pool;
+	const rows = db.prepare(q).all(params) as (Omit<WakeOnlyRow, 'wake_event_ids'> & { wake_event_id: number })[];
+	const unresolved = db
+		.prepare(`SELECT id FROM wake_events WHERE attribution_status='unresolved'
+		AND woken_at BETWEEN $from AND $to ${opts.pool ? 'AND pool=$pool' : ''}`)
+		.all(params) as { id: number }[];
+	const context = wakeContext(db, [
+		...unresolved.map(w => w.id),
+		...rows
+			.filter(r => r.source === 'txg' || (r.source === 'zfs' && r.process_name === UNNAMED_READ))
+			.map(r => r.wake_event_id),
+	]);
+	const result: WakeOnlyRow[] = rows.map(({ wake_event_id, ...row }) => {
+		const match = context.get(wake_event_id);
+		return { ...row, wake_event_ids: [wake_event_id], ...(match && { possible_cause: match.cause }) };
+	});
+	// With no primary there is no existing bar to carry the association.
+	// Place it at the wake, not across the whole maintenance interval.
+	for (const { id } of unresolved) {
+		const match = context.get(id);
+		if (!match) continue;
+		const { observation: a, cause } = match;
+		result.push({
+			id: a.id,
+			wake_event_ids: [id],
+			source: a.source,
+			process_name: a.process_name,
+			raw_process_name: a.raw_process_name,
+			pool: a.pool,
+			dataset: a.dataset,
+			first_event_at: a.woken_at,
+			last_event_at: a.woken_at,
+			read_count: 0,
+			write_count: 0,
+			confidence: cause.confidence,
+			detail: null,
+			possible_cause: cause,
+			identity_id: null,
+			container_id: null,
+			container_name: null,
+			container_image: null,
+			compose_project: null,
+			compose_service: null,
+			known_cause: null,
+		});
 	}
-	q += ' ORDER BY a.first_event_at ASC';
-	return db.prepare(q).all(params) as WakeOnlyRow[];
+	return result;
 }
 
 // Pool membership intervals overlapping [from, to]. The timeline uses these to

@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'bun:test';
 import type { Database } from 'bun:sqlite';
-import { openMemoryDb } from '../../db';
+import { insertState, openMemoryDb, registerDisk } from '../../db';
 import { EventStream } from '../../stream';
 import { apiRoutes } from './index';
 
@@ -24,12 +24,37 @@ function identity(db: Database): number {
 function event(db: Database, id: number, startedAt: number, o: Partial<{ open: number; reads: number }> = {}) {
 	db.prepare(
 		`INSERT INTO io_sessions
-       (process_name, pool, dataset, started_at, ended_at, read_count, write_count, active_seconds, open, identity_id)
-     VALUES ('restic', 'tank', 'tank/backups', ?, ?, ?, 1, 60, ?, ?)`,
+       (process_name, pool, dataset, started_at, ended_at, read_count, write_count, active_seconds, open, identity_id,
+        capture_kind)
+     VALUES ('restic', 'tank', 'tank/backups', ?, ?, ?, 1, 60, ?, ?, 'ebpf_activity')`,
 	).run(startedAt, startedAt + 60, o.reads ?? 5, o.open ?? 0, id);
 }
 
-type EventRow = { id: number; startedAt: number; endedAt: number | null; readCount: number; wokeDisk: boolean };
+type EventRow = {
+	id: number;
+	startedAt: number;
+	endedAt: number | null;
+	lastActivityAt?: number;
+	readCount: number;
+	wokeDisk: boolean;
+};
+
+test('identity detail only explains the requested session of this identity', async () => {
+	const a = app();
+	const id = identity(a.db);
+	event(a.db, id, T);
+	registerDisk(a.db, { device: '/dev/sda', serial: 'disk-a', pool: 'tank' }, T - 120);
+	insertState(a.db, '/dev/sda', 'ACTIVE', 'spinning', T - 60, (T - 60) * 1000);
+	a.db.run('UPDATE disks SET last_seen_at=?', [T + 120]);
+	a.db.run('INSERT INTO power_poll_spans(started_at,last_at) VALUES (?,?)', [T - 120, T + 120]);
+	const path = `/identities/${id}`;
+	expect(await (await get(a, path + '?session=1')).json()).toMatchObject({
+		session_power: { id: 1, state: 'already_awake' },
+	});
+	for (const query of ['', '?session=abc', '?session=2']) {
+		expect(await (await get(a, path + query)).json()).not.toHaveProperty('session_power');
+	}
+});
 
 describe('GET /identities/:id/events', () => {
 	test('serves the detected events newest first', async () => {
@@ -45,7 +70,7 @@ describe('GET /identities/:id/events', () => {
 		expect(body[0]!.wokeDisk).toBe(false);
 	});
 
-	test('an event still running has no end rather than a stale one', async () => {
+	test('an open event includes its latest observation and keeps a null end', async () => {
 		// `ended_at` on an open row is the last sample, not an ending.
 		const a = app();
 		const id = identity(a.db);
@@ -53,6 +78,7 @@ describe('GET /identities/:id/events', () => {
 
 		const body = (await (await get(a, `/identities/${id}/events`)).json()) as EventRow[];
 		expect(body[0]!.endedAt).toBeNull();
+		expect(body[0]!.lastActivityAt).toBe(T + 60);
 	});
 
 	test('limit is honoured and clamped', async () => {
@@ -122,5 +148,19 @@ describe('GET /process-groups (#573)', () => {
 			.run(T, T);
 		const res = await get(a, `/process-groups/${encodeURIComponent('Plex Media Server')}`);
 		expect(res.status).toBe(200);
+	});
+});
+
+describe('datasets', () => {
+	test('an identity names the datasets it touched; group members do not', async () => {
+		const a = app();
+		const id = identity(a.db);
+		event(a.db, id, T);
+
+		const detail = (await (await get(a, `/identities/${id}`)).json()) as Record<string, unknown>;
+		expect(detail.datasets).toEqual(['tank/backups']);
+		expect(detail).not.toHaveProperty('captured_by');
+		const group = (await (await get(a, '/process-groups/restic')).json()) as { members: Record<string, unknown>[] };
+		expect(group.members[0]).not.toHaveProperty('captured_by');
 	});
 });

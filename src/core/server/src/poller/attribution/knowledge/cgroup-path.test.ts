@@ -1,17 +1,19 @@
 // End-to-end coverage for the cgroup-path anchor (#176).
 //
-// The field is captured by the probe and was discarded in `normalize()`, so the
-// thing worth proving is not any one function but that it survives the whole
+// The field is captured by the probe and was once discarded in `normalize()`, so
+// the thing worth proving is not any one function but that it survives the whole
 // way: normalize → enrich → group → persistence → backfill. Each hop used to be
 // a place it could be dropped silently, with the only symptom a unit-anchored
 // entry that never fires.
 
 import { describe, test, expect } from 'bun:test';
-import { openMemoryDb, insertWake, registerDisk } from '../../../db';
-import { getIdentity, upsertIdentity, _resetIdentityCache, type IdentityFields } from '../../../db/identities';
-import { buildAttributions } from '../index';
+import { openMemoryDb, insertWake, registerDisk, type WakeAttribution } from '../../../db';
+import { getIdentity, upsertIdentity, forgetIdentityIds, type IdentityFields } from '../../../db/identities';
+import type { PipelineContext, RawEvent } from '../pipeline';
+import { normalize } from '../stages/normalize';
+import { enrich } from '../stages/enrich';
+import { group } from '../stages/group';
 import { rematchIdentities } from './backfill';
-import type { ProbeEvent } from '../../probe-client';
 
 const WAKE = new Date('2026-08-09T12:00:00Z');
 const WAKE_UNIX = Math.floor(WAKE.getTime() / 1000);
@@ -19,11 +21,26 @@ const WAKE_UNIX = Math.floor(WAKE.getTime() / 1000);
 // The unit middlewared ships, as read at TS-25.10.5, TS-26.0.0-BETA.2 and TS-27.0.0-RC.1.
 const MIDDLEWARED_CGROUP = '/system.slice/middlewared.service';
 
-function ev(p: Partial<ProbeEvent> = {}): ProbeEvent {
+const CTX: PipelineContext = { wakeAt: WAKE, windowSeconds: 30, pool: 'tank' };
+
+function attribute(events: RawEvent[]): WakeAttribution[] {
+	return group(enrich(normalize(events, CTX), CTX), CTX).map(g => ({
+		process_name: g.process_name,
+		pool: 'tank',
+		source: 'disk_read',
+		read_count: g.readCount,
+		write_count: g.writeCount,
+		first_event_at: g.firstUnix,
+		last_event_at: g.lastUnix,
+		confidence: 'high',
+		identity: g.identity,
+	}));
+}
+
+function ev(p: Partial<RawEvent> = {}): RawEvent {
 	return {
 		process: 'asyncio_loop',
 		pid: 100,
-		path: '/mnt/tank/x',
 		op: 'read',
 		at: WAKE.toISOString(),
 		...p,
@@ -44,7 +61,6 @@ function fields(p: Partial<IdentityFields> = {}): IdentityFields {
 		runtime: '',
 		userId: 0,
 		process: 'asyncio_loop',
-		samplePath: '/mnt/tank/x',
 		knownCause: null,
 		kbFingerprint: '',
 		...p,
@@ -55,7 +71,7 @@ describe('the cgroup path reaches the knowledge base', () => {
 	test('a bare worker is recognised by its unit alone', () => {
 		// No usable argv and no lineage — the shape neither 25.x signature can
 		// reach. Before #176 this was simply unattributable.
-		const [attr] = buildAttributions([ev({ cgroup_path: MIDDLEWARED_CGROUP })], WAKE, 30, 'tank');
+		const [attr] = attribute([ev({ cgroup_path: MIDDLEWARED_CGROUP })]);
 
 		expect(attr!.identity!.knownCause).toBe('truenas-middlewared');
 		// displayName settles the identity, so the rename lands too.
@@ -66,14 +82,14 @@ describe('the cgroup path reaches the knowledge base', () => {
 		// What the probe actually reads on a default Docker deployment. If
 		// canonicalisation were skipped, this would miss while the test above
 		// passed — and the miss would only ever show up on a real box.
-		const [attr] = buildAttributions([ev({ cgroup_path: `/../..${MIDDLEWARED_CGROUP}` })], WAKE, 30, 'tank');
+		const [attr] = attribute([ev({ cgroup_path: `/../..${MIDDLEWARED_CGROUP}` })]);
 
 		expect(attr!.identity!.knownCause).toBe('truenas-middlewared');
 		expect(attr!.identity!.cgroupPath).toBe(MIDDLEWARED_CGROUP);
 	});
 
 	test('an unrelated unit is not claimed', () => {
-		const [attr] = buildAttributions([ev({ cgroup_path: '/system.slice/postgresql.service' })], WAKE, 30, 'tank');
+		const [attr] = attribute([ev({ cgroup_path: '/system.slice/postgresql.service' })]);
 		expect(attr!.identity!.knownCause).toBeNull();
 	});
 });
@@ -86,12 +102,7 @@ describe('the cgroup path reaches the knowledge base', () => {
 // program id. These lock the boundary in place.
 describe('a cgroup claims a tree, not a program', () => {
 	const inTree = (process: string, commandLine = '') =>
-		buildAttributions(
-			[ev({ process, command_line: commandLine, cgroup_path: '/system.slice/middlewared.service' })],
-			WAKE,
-			30,
-			'tank',
-		)[0];
+		attribute([ev({ process, command_line: commandLine, cgroup_path: '/system.slice/middlewared.service' })])[0];
 
 	test('software middlewared spawns keeps its own identity', () => {
 		expect(inTree('rsync', 'rsync -a /mnt/tank/a /mnt/tank/b')!.identity!.knownCause).toBe('rsync');
@@ -117,15 +128,10 @@ describe('a cgroup claims a tree, not a program', () => {
 	});
 
 	test('two units in one window stay separate groups, each naming its own launcher', () => {
-		const attributions = buildAttributions(
-			[
-				ev({ process: 'ffmpeg', pid: 200, cgroup_path: '/system.slice/middlewared.service' }),
-				ev({ process: 'ffmpeg', pid: 201, cgroup_path: '/system.slice/jellyfin.service' }),
-			],
-			WAKE,
-			30,
-			'tank',
-		);
+		const attributions = attribute([
+			ev({ process: 'ffmpeg', pid: 200, cgroup_path: '/system.slice/middlewared.service' }),
+			ev({ process: 'ffmpeg', pid: 201, cgroup_path: '/system.slice/jellyfin.service' }),
+		]);
 
 		const units = attributions.map(a => a.identity!.cgroupPath).sort();
 		expect(units).toEqual(['/system.slice/jellyfin.service', '/system.slice/middlewared.service']);
@@ -145,7 +151,7 @@ describe('persistence', () => {
 		const db = openMemoryDb();
 		registerDisk(db, { device: 'sda', serial: 'SERIAL123', model: 'MODEL', pool: 'tank' });
 
-		const attributions = buildAttributions([ev({ cgroup_path: `/..${MIDDLEWARED_CGROUP}` })], WAKE, 30, 'tank');
+		const attributions = attribute([ev({ cgroup_path: `/..${MIDDLEWARED_CGROUP}` })]);
 		insertWake(db, { device: 'sda', woken_at: WAKE_UNIX, attributions });
 
 		const row = db.prepare('SELECT identity_id FROM wake_attributions ORDER BY id LIMIT 1').get() as
@@ -179,7 +185,7 @@ describe('persistence', () => {
 
 		// Models the restart that accompanies the upgrade — on a cache hit
 		// upsertIdentity does no SQL at all.
-		_resetIdentityCache(db);
+		forgetIdentityIds(db);
 
 		const after = upsertIdentity(db, fields({ cgroupPath: MIDDLEWARED_CGROUP }), 2000);
 

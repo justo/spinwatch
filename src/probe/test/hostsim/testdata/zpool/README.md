@@ -36,6 +36,7 @@ four spare vdev files so the real topology was never touched.
 | `status-rebuild.txt` | A sequential rebuild: `resilver (mirror-0) in progress`. OpenZFS 2.3 prints no `rebuild in progress` line at all |
 | `status-rebuild-finished.txt` | **Two `scan:` lines at once** — a finished scrub and a finished rebuild, tracked separately |
 | `status-initializing.txt` | `(initializing)` per leaf, with no scan line of its own |
+| `status-trim-active.txt`, `status-trim-suspended.txt`, `status-trim-completed.txt` | `zpool status -LP -t pool2` on the 27.0.0 GA rig (zfs-2.4.4-1), 2026-12-12 (#620). Both virtual mirror members supported discard. Captured five seconds after `zpool trim -r 1M pool2`, after `zpool trim -s pool2`, and after resuming with `zpool trim -r 1G pool2` and waiting with `zpool wait -t trim pool2`. Each state is printed per leaf. |
 | `status-faulted.txt` | `zpool offline -f`, and ZED activating the spare by itself. The faulted leaf carries **unparenthesised** note text before the trim column: `FAULTED  0  0  0  external device fault  (untrimmed)` |
 | `status-checksum-errors.txt` | Injected corruption, scrubbed three times: the only non-zero counter in the tree, printed abbreviated as `3.66K`, beside a `see:` line whose URL colons must read as continuation text |
 | `status-expanding.txt` | Raidz expansion — its own `expand:` key, `expansion of raidz1-0 in progress`, and **whole-disk leaves** with no partition suffix |

@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk, insertState } from '../../../db';
 import type { AlertContext } from '../types';
-import { driveNeverSleepsRule, standbyLossReason } from './driveNeverSleeps';
+import { driveNeverSleepsRule, sleepCount, standbyLossReason } from './driveNeverSleeps';
 
 const NOW = Math.floor(Date.now() / 1000);
 const H = 3600;
@@ -147,6 +147,47 @@ describe('driveNeverSleepsRule', () => {
 		lostStandby(db, '/dev/sda', 'tank');
 		const stale = { db, config: { probe_last_contact: String(NOW - 3600) }, now: NOW };
 		expect(driveNeverSleepsRule.evaluate(stale)).toEqual([]);
+	});
+});
+
+describe('sleepCount', () => {
+	function drive(db: Db, device: string, states: [number, 'sleep' | 'spinning' | 'unreadable'][]): number {
+		const id = registerDisk(db, { device, pool: 'tank', serial: device });
+		for (const [at, tier] of states) insertState(db, device, tier, tier, at);
+		return id;
+	}
+
+	test.each([
+		['the whole history', 0, 1000, 4],
+		['from the first reading, with none before it', 100, 1000, 4],
+		['from a window the drive entered asleep', 150, 1000, 3],
+		['from a repeated sleep reading, still the earlier nap', 200, 1000, 3],
+		['from a window the drive entered awake', 350, 1000, 3],
+		['a nap starting exactly at the window start', 400, 500, 1],
+		['a nap starting exactly at the window end', 450, 600, 0],
+		['a nap that began before the window and ended in it', 410, 590, 0],
+		['a nap after an unreadable reading', 650, 1000, 1],
+		['a window after the last reading', 900, 1000, 0],
+		['an empty window', 400, 400, 0],
+	])('%s', (_, from, to, naps) => {
+		const db = openMemoryDb();
+		const id = drive(db, '/dev/sda', [
+			[100, 'sleep'],
+			[200, 'sleep'],
+			[300, 'spinning'],
+			[400, 'sleep'],
+			[500, 'spinning'],
+			[600, 'sleep'],
+			[700, 'unreadable'],
+			[800, 'sleep'],
+		]);
+		drive(db, '/dev/sdb', [
+			[90, 'spinning'],
+			[190, 'spinning'],
+			[390, 'sleep'],
+			[590, 'sleep'],
+		]);
+		expect(sleepCount(db, id, from, to)).toBe(naps);
 	});
 });
 

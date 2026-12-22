@@ -7,9 +7,10 @@ Two containers, one shared Unix socket volume:
 ```
 ┌─────────────────────────────────────────────────┐
 │  probe  (privileged)                            │
-│  CAP_SYS_ADMIN + CAP_SYS_RAWIO + /dev access   │
+│  CAP_SYS_ADMIN, CAP_SYS_RAWIO, CAP_SYS_PTRACE     │
+│  Host PID namespace and /dev access             │
 │                                                 │
-│  • fanotify listener → sliding event window     │
+│  • eBPF → retained activity and wake evidence   │
 │  • smartctl / zfs / disk.query discovery        │
 │  • HTTP over Unix socket                        │
 │    /run/spinwatch/probe.sock                    │
@@ -27,7 +28,10 @@ Two containers, one shared Unix socket volume:
 
 ### Delivery
 
-SpinWatch is built to ship as a **TrueNAS community catalog app**. The Custom App install stays supported for development and local deploys, but it is the secondary path: a change that would prevent catalog submission is not viable, and an alternative has to be found. Catalog apps render through `truenas/apps`' template library, which validates mounts, capabilities, devices, PID mode and network mode. `/mnt` and `/` cannot be mounted at all — only paths beneath them — which is why watch paths are per-pool rather than one `/mnt` bind mount (#249).
+SpinWatch currently installs as a TrueNAS Custom App. Catalog submission is tracked
+in [#44](https://github.com/justo/spinwatch/issues/44). eBPF capture uses the host's
+mount table to scope activity, so neither install needs pool storage mounted into
+the probe. See [the catalog notes](../infra/catalog/README.md).
 
 ---
 
@@ -36,35 +40,47 @@ SpinWatch is built to ship as a **TrueNAS community catalog app**. The Custom Ap
 ### Drive power state monitoring
 
 - The poll loop queries all known drives on a configurable interval (default 30s).
-- A STANDBY → ACTIVE transition is a **wake event**. Attribution is pool-scoped (a file event maps path → dataset → pool, never to a specific drive), so wakes are grouped per pool: drives on the same pool that wake in the same poll tick share one **pool wake event**, whose members — the drives that actually woke, one or many — are recorded in `wake_event_disks`, rather than emitting one near-identical event per drive.
-- On wake detection, the loop retrospectively queries the probe's event window to attribute the cause.
-- Attribution window must cover at least `2 × poll_interval` seconds of history.
+- A transition out of standby is a **wake event**. I/O attribution is pool-scoped.
+  Drives on the same pool that wake in the same poll tick share one **pool wake
+  event**. `wake_event_disks` records which drives actually woke.
+- On wake detection, the loop queries retained eBPF evidence for the pool across the
+  last sleeping and first awake observations. Capture coverage can leave the I/O
+  cause unavailable. ZFS maintenance, scheduled tasks and journal evidence can
+  supply other context.
 
-### Sliding event window
+### Activity capture
 
-The probe continuously captures all file read and write events on watched paths in a fixed-capacity circular buffer:
+eBPF counts logical read and write activity by process and ZFS dataset. It also
+observes reads and transaction group (TXG) syncs at pool level for wake attribution.
+Logical activity counts and time are evidence of what the process was doing. The
+drive's own I/O counters show what the disk did. Core reads the retained feed via
+`/io/drain` for continuous activity and `/io/query` for wake evidence.
 
-- **Always recording** — not on demand; no events are missed between polls.
-- **Retrospective lookup** — the access that caused a spinup predates the detected wake; it's already in the buffer by the time the poller sees the transition.
-- **Eviction by count** — oldest event evicted when full. Capacity must retain ≥ `2 × poll_interval` seconds of history at typical access rates. Consecutive duplicate events (same process, path, and op within 1s) are coalesced at capture time so sequential streaming reads don't flood the buffer.
+**Enhanced tracing** defaults to off. The Settings switch requests the TXG writer
+stream at runtime and shows its effective state separately. Verified writers
+count transaction commits in the matching TXG. With tracing off, a flush can still
+list likely writers based on nearby logical write calls. I/O samples omit the
+paths of accessed files and per-process byte totals. See the [eBPF sensor reference](../src/probe/internal/ebpf/README.md#streams).
 
-### Watch path auto-discovery
+### Capture scope
 
-Watch paths are derived automatically — not user-configurable:
-1. middlewared's `disk.query` (with `extra.pools`) maps each disk to its ZFS pool name.
-2. The host's mount table (`/proc/1/mountinfo`, the table `zfs mount` lists) gives every mounted dataset; those on a discovered pool are kept. Of two datasets mounted at one path only the one on top counts, and snapshot automounts are skipped.
-3. The probe watches all discovered mount points with fanotify.
+The probe reads `/proc/1/mountinfo` and filters eBPF activity to ZFS datasets
+and pools on monitored rotational storage. Pool selection in Settings supplies the
+exclusions, and the collector refreshes its filters as host topology changes.
+Dataset identifiers come from the mount table, so selecting a pool is sufficient
+to capture its dataset activity without watch grants or a `/mnt` bind mount.
 
 Pool membership is re-read on an interval (60 s, `UNVALIDATED(#284)`), so a disk that joins or leaves a pool while the app runs is picked up without a restart. `disk.query`'s pool extra walks every pool's topology, so its result is cached for the interval rather than read per poll tick. A failed refresh — middlewared restarts on every system update — keeps the last good layout and marks it `stale` on `/info`; it never empties discovery. (`blkid`, the previous source, raw-probes every block device and so could only run once at startup; #241 removed it, with no fallback.)
 
-Dataset mounts are re-derived on demand instead: the probe watches the ZFS lines of the host's `/proc/1/mountinfo` and re-reads them when they change, so a dataset mounted or unmounted while the app runs moves its fanotify mark without a restart. Detection is usually immediate (the kernel reports the change) and guaranteed within 30 s; a mount of any other filesystem — a container overlay, an NFS client — is ignored entirely. The cost of a late mark is bounded: accesses to a dataset in the gap go unattributed, so a wake in that window is recorded without attributions, which is already the fallback everywhere else.
+### Capture status
 
-### Wake attribution
-
-On wake detection at time T:
-1. Query the probe's event window for events in `[T − window, T + window]`, filtered to the woken drive's pool mount points.
-2. Store results as `wake_attributions` rows — one per unique process/container.
-3. Best-effort: if the probe is unreachable, the wake is recorded without attributions rather than dropped.
+`/info` reports `capture.state` as `starting` while waiting for discovery,
+core's pool exclusions and initial attachment, `active` while collecting, or
+`unavailable` with a reason. A known attachment or runtime failure raises
+**Activity capture unavailable**. `starting` raises the same warning if it
+persists past the startup grace period. There is no alternate activity backend.
+Power-state monitoring can continue independently. A failed collector needs a
+restart after the cause is resolved.
 
 ### Drive discovery
 
@@ -100,11 +116,13 @@ Since the probe runs the **host's** `zpool`, `hdparm`, `journalctl` and `openSea
 | `journalctl` | host | present | warn | Loses host-daemon wake attribution only |
 | `hdparm` | host | present | warn | Loses manual force-sleep only |
 | `openSeaChest_PowerControl` | host | present | warn | Loses real EPC power-timer readings only (#238) — stock Debian package, not a TrueNAS fork, so it could disappear |
-| `fanotify` | host kernel | supported | fail | No fanotify means no wake events at all |
 
 There is no version floor. OpenZFS ≥ 2.3.0 was required while dataset discovery ran `zfs mount -j`, which below it returns nothing instead of failing; discovery reads the mount table directly since #234, so no tool left has a silent-when-old failure. The version a tool reports is still shown, as `found`.
 
-**What is deliberately not checked.** Preflight covers what the *host* supplies and we do not control. The container's capabilities (`CAP_SYS_ADMIN`, `CAP_SYS_RAWIO`) and its `/dev` + `/mnt` bind mounts are ours — `infra/docker-compose.yml` sets them — so verifying them at runtime would only re-read our own deploy manifest, and an operator who edits it has opted out. Nor is this a blind spot: without `CAP_SYS_ADMIN`, `nsenter` cannot enter PID 1's mount namespace and every host tool above fails with a message naming `pid: host` — the fault is diagnosed through the thing that actually breaks. The bundled `smartctl` is likewise ours, pinned in the Dockerfile, so it is not version-checked either.
+The supplied [Compose file](../infra/docker-compose.yml) sets the probe's
+capabilities, host PID namespace and `/dev` access. Preflight checks access to
+the host tools above. eBPF attachment and hook coverage are reported separately
+in [capture status](#capture-status).
 
 ---
 
@@ -147,7 +165,6 @@ Base path `/api/`. Exposed on host port (default 7070).
 | Variable | Default | Used by |
 |---|---|---|
 | `SOCKET_PATH` | `/run/spinwatch/probe.sock` | probe |
-| `EVENT_BUFFER_CAPACITY` | `10000` | probe |
 | `DEBUG_PORT` | — | probe — serve full API on this TCP port; ignored without `API_KEY` |
 | `API_KEY` | — | probe — the key the TCP port requires; `/health` exempt |
 | `PROBE_SOCKET` | `/run/spinwatch/probe.sock` | core — Unix socket path; if unset, poll loop is disabled |

@@ -17,10 +17,18 @@ export interface ScheduledMatch {
 	name: string;
 	schedule: string; // human phrase, e.g. "Sundays 00:00"
 	firedAt: number; // epoch ms
+	/** Middleware recorded the task running at the time of the activity. */
+	running?: true;
+}
+
+export function scheduledLabel(task: Pick<ScheduledMatch, 'kind' | 'name' | 'running'>): string {
+	return task.running && task.kind === 'replication' ? `During TrueNAS Replication · ${task.name}` : task.name;
 }
 
 // A continuous IO-attribution session (#84) as a process-track bar. Pool-grained.
 export interface TimelineProcessEvent {
+	wakePending?: 'power' | 'evidence';
+	wakeEventIds?: number[];
 	id: number;
 	pool: string;
 	process: string;
@@ -42,7 +50,7 @@ export interface TimelineProcessEvent {
 	composeService: string | null;
 	dataset: string | null; // resolved ZFS dataset the session touched
 	startedAt: number; // epoch ms
-	endedAt: number | null; // epoch ms; null = live (open)
+	endedAt: number; // Last observed I/O in epoch ms, even when the session can still grow.
 	activeSeconds: number;
 	readCount: number;
 	writeCount: number;
@@ -50,7 +58,7 @@ export interface TimelineProcessEvent {
 	/**
 	 * This session is what spun the pool up: the wake's primary attribution shares
 	 * its identity and overlaps its span. Served by the API (`woke_disk`), which
-	 * derives it in the read model — the two capture paths write independently, so
+	 * derives it in the read model — wakes and sessions are written independently, so
 	 * nothing links them at write time. Optional: absent on responses from an older
 	 * web build, and false is the honest answer when continuous attribution is off.
 	 */
@@ -58,6 +66,11 @@ export interface TimelineProcessEvent {
 	scheduled?: ScheduledMatch | null;
 	/** Drawn from the wake's attribution, as no session carried it — `id` is then an attribution id. */
 	fromWake?: boolean;
+	wakeSource?: ActorSource;
+	/** Physical read misses from wakes carried by a logical session. */
+	wakeReadMissCount?: number;
+	/** Primary wake evidence on a standalone wake or a session. Session counts always remain calls. */
+	wakeEvidence?: { source: ActorSource; confidence: 'high' | 'medium' | 'low' | 'unknown'; detail: string | null }[];
 }
 
 // What every bar on the process track has in common, whatever produced it.
@@ -84,16 +97,43 @@ export interface TimelineMaintenanceEvent extends TimelineBarBase {
 
 // Wake causes with no process behind them, as `wake_attributions.source` names them.
 export const CAUSE_SOURCES = ['zfs', 'txg', 'journal'] as const;
+export type PossibleCause = {
+	source: 'journal' | 'zfs';
+	name: string;
+	detail: string;
+	confidence: 'medium' | 'low';
+	// A schedule match alone has no observed cause record to link to.
+	schedule_only?: true;
+};
+
 export type CauseSource = (typeof CAUSE_SOURCES)[number];
+
+// Wake causes that name a process: an eBPF read miss, a writer the probe verified in the
+// flushing TXG, and a writer matched by activity timing on the pool.
+// The flush itself stays a `txg` cause.
+export const ACTOR_SOURCES = ['disk_read', 'txg_writer', 'txg_candidate'] as const;
+export type ActorSource = (typeof ACTOR_SOURCES)[number];
+export const isActorSource = (source: string | null | undefined): source is ActorSource =>
+	(ACTOR_SOURCES as readonly string[]).includes(source ?? '');
+export const isTxgWriterSource = (source: string | null | undefined): boolean =>
+	source === 'txg_writer' || source === 'txg_candidate';
+
+// Whether a wake could have hidden this actor: its capture was unavailable, a writer stood behind
+// a generic flush, or the wake named the other kind of writer (tracing on or off).
+export const hidesActor = (wake: { status?: string | null; source: string | null }, actor: string): boolean =>
+	wake.status === 'unavailable' ||
+	(isTxgWriterSource(actor) && wake.source !== actor && (wake.source === 'txg' || isTxgWriterSource(wake.source)));
 
 // A wake cause with no process behind it (a txg flush, a journal line, ZFS work
 // a probe saw no span for), drawn from the wake's primary attribution.
 export interface TimelineCauseEvent extends TimelineBarBase {
+	wakeEventIds?: number[];
 	kind: 'cause';
 	source: CauseSource;
 	name: string; // as recorded, e.g. "ZFS txg sync"; with `source`, the cause page's key
 	detail: string | null;
 	confidence: 'high' | 'medium' | 'low' | 'unknown';
+	possibleCause?: PossibleCause | null;
 }
 
 // A bar on the activity lane. Discriminated on `kind`; a process bar carries none.
@@ -109,6 +149,20 @@ export function isCauseBar(bar: TimelineBar): bar is TimelineCauseEvent {
 
 export function isProcessBar(bar: TimelineBar): bar is TimelineProcessEvent {
 	return !isMaintenanceBar(bar) && !isCauseBar(bar);
+}
+
+// A verified writer's write_count is TXG commit-hook hits, not file writes.
+const isTxgCommitBar = (bar: TimelineProcessEvent) => !!bar.fromWake && bar.wakeSource === 'txg_writer';
+export const fileWrites = (bar: TimelineProcessEvent): number => (isTxgCommitBar(bar) ? 0 : bar.writeCount);
+export const txgCommits = (bar: TimelineProcessEvent): number => (isTxgCommitBar(bar) ? bar.writeCount : 0);
+
+// What a process bar's read and write counts are: ZFS file-system calls, a likely writer's write calls
+// (reads uncounted), reads that missed ARC, or a verified writer's TXG commits.
+export type BarCountUnit = 'calls' | 'write_calls' | 'read_misses' | 'txg_commits';
+export function barCountUnit(bar: TimelineProcessEvent): BarCountUnit {
+	if (!bar.fromWake) return 'calls';
+	if (bar.wakeSource === 'disk_read') return 'read_misses';
+	return bar.wakeSource === 'txg_writer' ? 'txg_commits' : 'write_calls';
 }
 
 // Human label for a maintenance operation. Falls back to the raw string so an
@@ -145,6 +199,14 @@ export interface StatesTile {
 	from: number;
 	coverage: [number, number][];
 	disks: Record<string, StatesTileDisk>;
+}
+
+// One recorded wake: the drives of a pool that spun up together.
+export interface TimelineWake {
+	id: number;
+	woken_at: number;
+	pool: string | null;
+	disk_ids: number[];
 }
 
 export interface TimelineStatesResponse {

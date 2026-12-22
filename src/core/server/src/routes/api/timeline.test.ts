@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'bun:test';
-import type { PlatterIoResponse, TimelineStatesResponse } from '@spinwatch/shared';
-import { openMemoryDb, registerDisk } from '../../db';
+import type { DrivePower, PlatterIoResponse, TimelineStatesResponse, TimelineWake } from '@spinwatch/shared';
+import { insertWake, openMemoryDb, registerDisk } from '../../db';
 import { insertPlatterIo } from '../../db/queries/platterIo';
 import { EventStream } from '../../stream';
 import { apiRoutes } from './index';
@@ -17,6 +17,30 @@ function app() {
 }
 
 const get = (a: ReturnType<typeof app>, path: string) => a.api.request(`http://x${path}`);
+
+describe('GET /timeline/wakes', () => {
+	test('serves recorded wakes in the window, attributed or not, agreeing with Power', async () => {
+		const a = app();
+		const [d1, d2] = ['/dev/sda', '/dev/sdb'].map((device, i) =>
+			registerDisk(a.db, { device, pool: 'tank', model: 'M', serial: `SERIAL${i}`, spec_id: null }, T - 5000),
+		);
+		const wake = (woken_at: number, devices: string[], pool: string | null = 'tank') =>
+			insertWake(a.db, { pool, woken_at, disks: devices.map(device => ({ device })) });
+		wake(T - 1, ['/dev/sda']);
+		wake(T, ['/dev/sda', '/dev/sdb']);
+		wake(T + 50, ['/dev/sda'], null);
+		wake(T + 101, ['/dev/sda']);
+
+		const res = await get(a, `/timeline/wakes?from=${T}&to=${T + 100}`);
+		const body = (await res.json()) as TimelineWake[];
+		expect(body.map(w => ({ ...w, id: 0 }))).toEqual([
+			{ id: 0, woken_at: T, pool: 'tank', disk_ids: [d1!, d2!] },
+			{ id: 0, woken_at: T + 50, pool: null, disk_ids: [d1!] },
+		]);
+		const power = (await (await get(a, `/disks/${d1}/power?from=${T}&to=${T + 100}`)).json()) as DrivePower;
+		expect(body.filter(w => w.disk_ids.includes(d1!))).toHaveLength(power.totals.wakes);
+	});
+});
 
 describe('GET /zfs/maintenance', () => {
 	test('serves spans overlapping the window', async () => {

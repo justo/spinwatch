@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { WakeSmbClients, WakeSmbSession } from '@spinwatch/shared';
+import { isActorSource } from '@spinwatch/shared';
 import { api, type WakeAttribution } from '../api';
 
 // The sample attaches after the wake row is stored, so a just-detected wake has none yet.
@@ -9,16 +10,15 @@ export const SAMPLE_RETRY_MS = 3_000;
 // Bounds polling by count too, since the age test reads the browser clock against the NAS's.
 export const SAMPLE_RETRIES = Math.ceil((SAMPLE_GRACE_SECONDS * 1000) / SAMPLE_RETRY_MS);
 
-const EVIDENCE_NOTE =
-	'Clients Samba held when the wake was detected. A connected client is not proof it caused the wake, ' +
-	'and one that disconnected before the sample is missing.';
+const EVIDENCE_NOTE = 'Clients connected to Samba when SpinWatch sampled the wake.';
+const CONTEXT_NOTE = 'ZFS traced the write to smbd. These clients were connected when SpinWatch sampled the wake.';
 
 // Matches the collapsed `smbd` identity and per-client comms recorded before it (`smbd[192.0.2.`).
 // A containerised smbd is excluded: the probe samples the host's Samba, which knows none of its clients.
 export function isSmbdAttribution(
 	a: Pick<WakeAttribution, 'source' | 'process_name' | 'raw_process_name' | 'container_id' | 'container_name'>,
 ): boolean {
-	if (a.source !== 'file' || a.container_id != null || a.container_name != null) return false;
+	if (!isActorSource(a.source) || a.container_id || a.container_name) return false;
 	return [a.process_name, a.raw_process_name].some(n => n != null && /^smbd(\[|$)/.test(n));
 }
 
@@ -99,13 +99,22 @@ function summary(state: State): { text: string; title?: string } | null {
 	return null;
 }
 
-export function SmbClients({ eventId, wokenAt }: { eventId: number; wokenAt: number }) {
+// `verifiedWriter`: smbd is the proven actor, so the sample only says who was connected.
+export function SmbClients({
+	eventId,
+	wokenAt,
+	verifiedWriter = false,
+}: {
+	eventId: number;
+	wokenAt: number;
+	verifiedWriter?: boolean;
+}) {
 	const state = useWakeSmbClients(eventId, wokenAt);
 	const line = summary(state);
 	return (
 		<div
 			data-testid="smb-clients"
-			title={EVIDENCE_NOTE}
+			title={verifiedWriter ? CONTEXT_NOTE : EVIDENCE_NOTE}
 			style={{
 				color: 'var(--color-muted)',
 				fontSize: 11,
@@ -114,7 +123,7 @@ export function SmbClients({ eventId, wokenAt }: { eventId: number; wokenAt: num
 				overflowWrap: 'anywhere',
 			}}
 		>
-			<span>SMB clients at wake</span>
+			<span>{verifiedWriter ? 'SMB connection context' : 'SMB clients at wake'}</span>
 			{line ? (
 				<span title={line.title} data-testid="smb-clients-status">
 					{' '}

@@ -1,9 +1,7 @@
 import type { ProbeClient } from '../probe-client';
 import type { WakeAttribution } from '../../db';
 import type { AttributionHealth } from '../attribution-health';
-import { buildAttributions } from '../attribution';
 import { buildZfsAttributions } from '../attribution/causes/zfs';
-import { buildTxgAttributions } from '../attribution/causes/txg';
 import { buildJournalAttributions } from '../attribution/causes/journal';
 import { buildSnapshotAttributions } from '../attribution/causes/snapshot';
 import { errString, type Logger } from '../../log';
@@ -48,40 +46,7 @@ export type SourceContext = {
 	health: AttributionHealth;
 };
 
-// Watch paths belonging to `pool`, per the probe's mountpoint → dataset table.
-// Falls back to every path when the table cannot place any of them, so a stale
-// table costs precision rather than the whole attribution.
-export function poolWatchPaths(
-	watchPaths: string[],
-	pool: string | null,
-	mountTable: Record<string, string>,
-): string[] {
-	if (!pool) return watchPaths;
-	const scoped = watchPaths.filter(p => {
-		const dataset = mountTable[p];
-		return dataset ? dataset.split('/')[0] === pool : false;
-	});
-	return scoped.length > 0 ? scoped : watchPaths;
-}
-
-export function fetchFileAttributions(
-	ctx: SourceContext,
-	watchPaths: string[],
-	opts: { highThresholdSeconds: number; mountTable: Record<string, string> },
-): Promise<WakeAttribution[]> {
-	if (watchPaths.length === 0) return Promise.resolve([]);
-	const paths = poolWatchPaths(watchPaths, ctx.pool, opts.mountTable);
-	return fromSource(
-		'file',
-		'/events/query',
-		() => ctx.probe.eventsQuery(unixSeconds(ctx.wakeAt), ctx.windowSeconds, paths, ctx.signal),
-		events => buildAttributions(events, ctx.wakeAt, ctx.windowSeconds, ctx.pool, opts),
-		ctx,
-	);
-}
-
-// ZFS maintenance and txg syncs are pool-scoped, so a pool-less drive has
-// nothing to ask about.
+// ZFS maintenance is pool-scoped, so a pool-less drive has nothing to ask about.
 export function fetchZfsAttributions(ctx: SourceContext): Promise<WakeAttribution[]> {
 	if (!ctx.pool) return Promise.resolve([]);
 	const pool = ctx.pool;
@@ -90,18 +55,6 @@ export function fetchZfsAttributions(ctx: SourceContext): Promise<WakeAttributio
 		'/zfs/activity',
 		() => ctx.probe.zfsActivity(unixSeconds(ctx.wakeAt), ctx.windowSeconds, pool, ctx.signal),
 		activities => buildZfsAttributions(activities, ctx.wakeAt, pool),
-		ctx,
-	);
-}
-
-export function fetchTxgAttributions(ctx: SourceContext): Promise<WakeAttribution[]> {
-	if (!ctx.pool) return Promise.resolve([]);
-	const pool = ctx.pool;
-	return fromSource(
-		'txg',
-		'/zfs/txgs',
-		() => ctx.probe.zfsTxgs(unixSeconds(ctx.wakeAt), ctx.windowSeconds, pool, ctx.signal),
-		samples => buildTxgAttributions(samples, ctx.wakeAt, pool),
 		ctx,
 	);
 }
@@ -122,12 +75,12 @@ export async function fetchSnapshotAttributions(ctx: SourceContext): Promise<Wak
 
 // Host-wide rather than pool-scoped — journald has no notion of a pool — but
 // tagged with the wake's pool for grouping.
-export function fetchJournalAttributions(ctx: SourceContext): Promise<WakeAttribution[]> {
+export function fetchJournalAttributions(ctx: SourceContext, devices?: string[]): Promise<WakeAttribution[]> {
 	return fromSource(
 		'journal',
 		'/journal/query',
 		() => ctx.probe.journalEntries(unixSeconds(ctx.wakeAt), ctx.windowSeconds, ctx.signal),
-		entries => buildJournalAttributions(entries, ctx.wakeAt, ctx.pool),
+		entries => buildJournalAttributions(entries, ctx.wakeAt, ctx.pool, devices),
 		ctx,
 	);
 }

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/drives"
 	"github.com/justo/spinwatch/src/probe/internal/platform"
@@ -75,8 +76,8 @@ func TestHandleDrives_UnreadableDriveIsListedWithoutRegisters(t *testing.T) {
 	}, sn001)
 	var list []Drive
 	w := doGet(t, buildServer(opts).Handler(), "/drives")
-	if strings.Contains(w.Body.String(), "ata_status") {
-		t.Errorf("body = %s, want no ata_status for an unreadable drive", w.Body.String())
+	if strings.Contains(w.Body.String(), "ata_status") || strings.Contains(w.Body.String(), "checked_at") {
+		t.Errorf("body = %s, want no registers or timestamp for an unreadable drive", w.Body.String())
 	}
 	mustDecodeJSON(t, w, &list)
 	if len(list) != 1 || list[0].State != drives.Unreadable || list[0].Serial != "" {
@@ -122,5 +123,26 @@ func TestHandleDrives_EvictsDrivesMissingFromATick(t *testing.T) {
 	}
 	if got := counts.identify["/dev/sda"].Load(); got != 1 {
 		t.Errorf("sda identity read %d times, want 1", got)
+	}
+}
+
+func TestHandleDrives_CheckedAtRequiresRecognizedPowerObservation(t *testing.T) {
+	opts, _ := countingOpts(func(device string) byte {
+		if device == "/dev/sda" {
+			return 0x00
+		}
+		return 0x42
+	}, "/dev/sda", "/dev/sdb")
+	before := time.Now().UnixMilli()
+	var list []Drive
+	mustDecodeJSON(t, doGet(t, buildServer(opts).Handler(), "/drives"), &list)
+	byDevice := make(map[string]Drive, len(list))
+	for _, drive := range list {
+		byDevice[drive.Device] = drive
+	}
+	standby, unknown := byDevice["/dev/sda"], byDevice["/dev/sdb"]
+	if len(list) != 2 || standby.CheckedAt < before || standby.CheckedAt > time.Now().UnixMilli() ||
+		unknown.ATAStatus == nil || unknown.CheckedAt != 0 {
+		t.Fatalf("power observations = %+v", list)
 	}
 }
