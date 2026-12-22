@@ -6,7 +6,7 @@
 # smartctl must be >= 7.5 (power_mode.name), which every stable Alpine
 # since 3.22 ships, so the image no longer needs edge. The build fails if the
 # version moves, so a release can cite it: smartmontools 7.5.
-FROM --platform=linux/amd64 alpine:3.24 AS smctl-builder
+FROM --platform=linux/amd64 alpine:3.25 AS smctl-builder
 RUN apk add --no-cache 'smartmontools~7.5' && smartctl --version | head -1 | grep -q '^smartctl 7\.5 '
 
 FROM --platform=linux/amd64 golang:1.26-alpine3.24 AS builder
@@ -17,7 +17,7 @@ COPY src/probe/ .
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -trimpath -ldflags="-s -w" -o /probe ./cmd
 
-FROM --platform=linux/amd64 alpine:3.24
+FROM --platform=linux/amd64 alpine:3.25
 LABEL org.opencontainers.image.description="SpinWatch probe; bundles smartmontools 7.5"
 # util-linux provides nsenter — the bridge to host binaries. zfs/zpool/hdparm/
 # journalctl are NOT installed, and are run as the HOST's binaries via
