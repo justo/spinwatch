@@ -187,6 +187,16 @@ More in [`SECURITY.md`](SECURITY.md) and
 
 Everything else is in the [issue tracker](https://github.com/justo/spinwatch/issues).
 
+## Troubleshooting
+
+- **The app stops at startup and `core` logs "this CPU is not x86-64-v2 capable".** The CPU
+  is too old to run SpinWatch.
+- **SpinWatch asks for a TrueNAS API key again.** The old key expired, was revoked or lost its
+  role. [Create a new one](docs/AUTH.md#first-run) and enter it there. History is kept.
+- **Forgotten password.** Set `AUTH_RESET: "1"` on `core` in the app's YAML and save. Set up the
+  administrator and API key again, then remove it. History is kept.
+  [Details](docs/AUTH.md#recovering-a-lost-password)
+
 ## Report a problem
 
 **System → Capture** shows `Starting` while the probe discovers pools and attaches
