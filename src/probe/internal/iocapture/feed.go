@@ -196,15 +196,6 @@ func (b *feedBuffer) settleWriters(ms int64) {
 	b.writersSettled = ms
 }
 
-func (b *feedBuffer) markServed(cursor uint64) {
-	if b == nil {
-		return
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.served = cursor
-}
-
 func (b *feedBuffer) unserved() int {
 	rows := 0
 	for _, r := range []*feedRows{&b.baseline, &b.writers} {
@@ -260,13 +251,29 @@ func retainGaps(gaps []Gap, from int64) ([]Gap, int64) {
 }
 
 func (b *feedBuffer) read(since uint64, bounds *Gap, cutoff int64, excluded map[string]bool, writerBounds ...Gap) Feed {
-	out := Feed{Rows: []Row{}, Gaps: []Gap{}}
 	if b == nil {
-		return out
+		return Feed{Rows: []Row{}, Gaps: []Gap{}}
 	}
 	b.mu.RLock()
 	defer b.mu.RUnlock()
+	return b.readLocked(since, bounds, cutoff, excluded, writerBounds...)
+}
 
+// drain is read plus the served cursor, under one lock: a row recorded in between would evict rows already
+// in the response and count them as dropped.
+func (b *feedBuffer) drain(since uint64, cutoff int64, excluded map[string]bool) Feed {
+	if b == nil {
+		return Feed{Rows: []Row{}, Gaps: []Gap{}}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := b.readLocked(since, nil, cutoff, excluded)
+	b.served = out.NextSeq
+	return out
+}
+
+func (b *feedBuffer) readLocked(since uint64, bounds *Gap, cutoff int64, excluded map[string]bool, writerBounds ...Gap) Feed {
+	out := Feed{Rows: []Row{}, Gaps: []Gap{}}
 	out.NextSeq, out.Dropped, out.WritersSettledMS = b.next, b.dropped, b.writersSettled
 	out.Generation = b.generation
 	from := max(b.from, cutoff)

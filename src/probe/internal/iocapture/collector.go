@@ -123,9 +123,7 @@ func (c *Collector) Query(from, to int64, writerBounds ...Gap) Feed {
 }
 
 func (c *Collector) Drain(since uint64) Feed {
-	feed := c.feed.read(since, nil, c.now().Add(-feedAge).UnixMilli(), c.exclusions())
-	c.feed.markServed(feed.NextSeq)
-	return feed
+	return c.feed.drain(since, c.now().Add(-feedAge).UnixMilli(), c.exclusions())
 }
 
 func (c *Collector) Run(ctx context.Context) {

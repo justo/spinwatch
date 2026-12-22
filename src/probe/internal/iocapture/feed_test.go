@@ -54,9 +54,8 @@ func TestFeedCursorAndOverlap(t *testing.T) {
 
 func TestFeedEvictionAdvancesCoveragePastAggregateEnd(t *testing.T) {
 	b := newFeed(2, time.UnixMilli(1000))
-	primed := b.read(0, nil, 0, nil)
+	primed := b.drain(0, 0, nil)
 	seed := primed.NextSeq
-	b.markServed(seed)
 	rows := []Row{
 		{FirstMS: 1010, LastMS: 1030},
 		{FirstMS: 1020, LastMS: 1020},
@@ -198,18 +197,48 @@ func TestFeedEvictionCountsOnlyRowsNeverServed(t *testing.T) {
 	}
 	for at := int64(1010); at < 1020; at++ {
 		add(at)
-		got := b.read(cursor, nil, 0, nil)
+		got := b.drain(cursor, 0, nil)
 		if len(got.Rows) != 1 || got.CursorReset || got.Dropped != 0 {
 			t.Fatalf("drain at %d = %+v, want one row and no loss", at, got)
 		}
 		cursor = got.NextSeq
-		b.markServed(cursor)
 	}
 	for at := int64(1020); at < 1023; at++ {
 		add(at)
 	}
 	if got := b.read(cursor, nil, 0, nil); got.Dropped != 1 || !got.CursorReset {
 		t.Fatalf("after core fell behind = %+v, want one lost row", got)
+	}
+}
+
+func TestConcurrentDrainAccountsForEveryRowOnce(t *testing.T) {
+	const total = 200_000
+	b := newFeed(4, time.UnixMilli(1000))
+	cursor := b.drain(0, 0, nil).NextSeq
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range total {
+			b.record([]Row{{Kind: "activity", FirstMS: 1010, LastMS: 1010}}, 1005, 1010, 0, nil, 0, false)
+		}
+	}()
+	served := 0
+	drain := func() uint64 {
+		got := b.drain(cursor, 0, nil)
+		cursor = got.NextSeq
+		served += len(got.Rows)
+		return got.Dropped
+	}
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		default:
+			drain()
+		}
+	}
+	if dropped := drain(); served+int(dropped) != total {
+		t.Fatalf("served %d + dropped %d = %d, want %d", served, dropped, served+int(dropped), total)
 	}
 }
 
@@ -220,8 +249,7 @@ func TestWriterEvictionKeepsBaselineCoverageAndCursor(t *testing.T) {
 		{Kind: "disk_read", Pool: "tank", FirstMS: 1010, LastMS: 1010},
 		{Kind: "txg_writer", Pool: "tank", Txg: 41, FirstMS: 1020, LastMS: 1020},
 	}, 1005, 1025, 0, nil, 0, false)
-	cursor := b.read(0, nil, 0, nil).NextSeq
-	b.markServed(cursor)
+	cursor := b.drain(0, 0, nil).NextSeq
 	b.record([]Row{
 		{Kind: "txg_writer", Pool: "tank", Txg: 42, FirstMS: 1030, LastMS: 1030},
 		{Kind: "txg_writer", Pool: "pool2", Txg: 7, FirstMS: 1040, LastMS: 1040},
