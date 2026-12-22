@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 describe('isSmbdAttribution', () => {
-	const a = (process_name: string, raw_process_name: string | null = null, source = 'file' as const) => ({
+	const a = (process_name: string, raw_process_name: string | null = null, source = 'disk_read' as const) => ({
 		process_name,
 		raw_process_name,
 		source,
@@ -47,10 +47,16 @@ describe('isSmbdAttribution', () => {
 		expect(isSmbdAttribution(a('smbd', 'smbd[192.0.2.'))).toBe(true);
 	});
 
-	test('not a lookalike or a non-file cause', () => {
+	test('a verified Samba writer in the flush that woke the pool, stored with empty container fields', () => {
+		expect(isSmbdAttribution({ ...a('smbd'), source: 'txg_writer' })).toBe(true);
+		expect(isSmbdAttribution({ ...a('smbd'), source: 'txg_writer', container_id: '', container_name: '' })).toBe(true);
+	});
+
+	test('not a lookalike or a cause with no process', () => {
 		expect(isSmbdAttribution(a('smbdiagnose'))).toBe(false);
 		expect(isSmbdAttribution(a('nfsd'))).toBe(false);
 		expect(isSmbdAttribution({ ...a('smbd'), source: 'journal' })).toBe(false);
+		expect(isSmbdAttribution({ ...a('smbd'), source: 'txg' })).toBe(false);
 	});
 
 	test('not a containerised smbd, whose clients the host sample cannot see', () => {
@@ -94,7 +100,7 @@ describe('SmbClients', () => {
 		vi.spyOn(api, 'getEventSmb').mockResolvedValue(clients());
 		render(<SmbClients eventId={1} wokenAt={NOW - 3600} />);
 
-		expect(await screen.findByTestId('smb-clients-status')).toHaveTextContent('none connected');
+		await waitFor(() => expect(screen.getByTestId('smb-clients-status')).toHaveTextContent('none connected'));
 	});
 
 	test('a failed sample reads as unknown, not as nobody connected', async () => {

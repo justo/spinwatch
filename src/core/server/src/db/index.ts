@@ -1,10 +1,12 @@
+import { READ_EVIDENCE, UNNAMED_READ } from '../poller/attribution/transport';
 import { Database } from 'bun:sqlite';
 import type { Tier } from '@spinwatch/hdddb';
 import type { AlertSeverity, AlertSurface } from '@spinwatch/shared';
 import { runMigrations } from './migrations';
 import { prepareMigration, type MigrationBackup } from './premigrate';
 import { prepareDatabaseFile, restrictBackupDirectory } from './files';
-import { upsertIdentity, type IdentityFields } from './identities';
+import { forgetIdentityIds, upsertIdentity, type IdentityFields } from './identities';
+import { BUSY_WINDOW_SECONDS, recordActivitySeconds } from './queries/activitySeconds';
 import { recordStandbyChange } from './queries/changeMarkers';
 import { addGrowth, addSession, pruneRollup, storedSession } from '../ioRollup/rollup';
 
@@ -16,13 +18,15 @@ const pick = (s: IoSession) => ({
 });
 
 // One process observed touching the pool around a wake event.
+export type WakeAttributionStatus = 'confirmed' | 'unavailable' | 'unresolved';
+
 export type WakeAttribution = {
 	process_name: string;
 	pid?: number | null;
 	container_id?: string | null;
 	container_name?: string | null;
 	pool?: string | null;
-	source?: 'file' | 'zfs' | 'txg' | 'journal'; // which sensor produced it; defaults to 'file'
+	source: 'zfs' | 'txg' | 'journal' | 'disk_read' | 'txg_writer' | 'txg_candidate'; // which sensor produced it
 	read_count: number;
 	write_count: number;
 	first_event_at: number;
@@ -41,7 +45,7 @@ export type WakeAttribution = {
 	// Knowledge base (#78). The captured facts behind this attribution, so
 	// insertWake can resolve it to a row in attribution_identities — which is
 	// where the recognised cause lives, so a re-match updates one row instead of
-	// every attribution referencing it. Non-file causes (zfs, txg, journal) have
+	// every attribution referencing it. Causes with no process (zfs, txg, journal) have
 	// no process identity and leave this unset.
 	identity?: IdentityFields;
 };
@@ -215,14 +219,22 @@ export function getDiskIdByDevice(db: Database, device: string): number | null {
 	return row ? row.disk_id : null;
 }
 
-export function insertState(db: Database, device: string, rawState: string, tier: Tier, ts: number): number {
+export function insertState(
+	db: Database,
+	device: string,
+	rawState: string,
+	tier: Tier,
+	ts: number,
+	checkedAt?: number,
+): number {
 	const diskId = getDiskIdByDevice(db, device);
 	if (diskId === null) throw new Error(`unknown device: ${device}`);
-	db.prepare('INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at) VALUES (?, ?, ?, ?)').run(
+	db.prepare('INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at, checked_at) VALUES (?, ?, ?, ?, ?)').run(
 		diskId,
 		rawState,
 		tier,
 		ts,
+		checkedAt ?? null,
 	);
 	return diskId;
 }
@@ -317,6 +329,7 @@ export function insertWake(
 		woken_at?: number;
 		disks?: WakeMember[];
 		attributions?: WakeAttribution[];
+		attributionStatus?: WakeAttributionStatus;
 		// Single-drive convenience form (equivalent to disks: [{ device }]).
 		device?: string;
 	},
@@ -328,14 +341,20 @@ export function insertWake(
 	return db.transaction(() => {
 		const wokenAt = payload.woken_at ?? Math.floor(Date.now() / 1000);
 		const result = db
-			.prepare('INSERT INTO wake_events (woken_at, pool) VALUES (?, ?)')
-			.run(wokenAt, payload.pool ?? '');
+			.prepare('INSERT INTO wake_events (woken_at, pool, attribution_status) VALUES (?, ?, ?)')
+			.run(wokenAt, payload.pool ?? '', payload.attributionStatus ?? null);
 		const wakeEventId = Number(result.lastInsertRowid);
 
 		insertMembers(db, wakeEventId, resolved);
 
-		if (payload.attributions && payload.attributions.length > 0) {
-			const stmt = db.prepare(`
+		insertWakeAttributions(db, wakeEventId, wokenAt, payload.attributions ?? []);
+		return { diskIds: resolved.map(m => m.diskId), wokenAt, wakeEventId };
+	})();
+}
+
+function insertWakeAttributions(db: Database, wakeEventId: number, wokenAt: number, attrs: WakeAttribution[]): void {
+	if (attrs.length === 0) return;
+	const stmt = db.prepare(`
         INSERT INTO wake_attributions
           (wake_event_id, process_name, pid, container_id, container_name, pool, source,
            read_count, write_count, first_event_at, last_event_at, confidence,
@@ -343,35 +362,53 @@ export function insertWake(
            relation, identity_id)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
-			for (const a of payload.attributions) {
-				// File-derived attributions carry captured process facts; zfs/txg/journal
-				// causes do not, and stay identity-less.
-				const identityId = a.identity ? upsertIdentity(db, a.identity, wokenAt) : null;
-				stmt.run(
-					wakeEventId,
-					a.process_name,
-					a.pid ?? null,
-					a.container_id ?? null,
-					a.container_name ?? null,
-					a.pool ?? null,
-					a.source ?? 'file',
-					a.read_count,
-					a.write_count,
-					a.first_event_at,
-					a.last_event_at,
-					a.confidence,
-					a.raw_process_name ?? null,
-					a.enrichment_source ?? null,
-					a.dataset ?? null,
-					a.detail ?? null,
-					a.score ?? null,
-					a.is_primary ? 1 : 0,
-					a.relation ?? null,
-					identityId,
-				);
-			}
+	for (const a of attrs) {
+		const identityId = a.identity ? upsertIdentity(db, a.identity, wokenAt) : null;
+		stmt.run(
+			wakeEventId,
+			a.process_name,
+			a.pid ?? null,
+			a.container_id ?? null,
+			a.container_name ?? null,
+			a.pool ?? null,
+			a.source,
+			a.read_count,
+			a.write_count,
+			a.first_event_at,
+			a.last_event_at,
+			a.confidence,
+			a.raw_process_name ?? null,
+			a.enrichment_source ?? null,
+			a.dataset ?? null,
+			a.detail ?? null,
+			a.score ?? null,
+			a.is_primary ? 1 : 0,
+			a.relation ?? null,
+			identityId,
+		);
+	}
+}
+
+export function finishWakeAttribution(
+	db: Database,
+	wakeEventId: number,
+	wokenAt: number,
+	status: WakeAttributionStatus,
+	attrs: WakeAttribution[],
+	expectedStatus: 'unavailable' | 'confirmed' = 'unavailable',
+): boolean {
+	return db.transaction(() => {
+		const updated = db
+			.prepare('UPDATE wake_events SET attribution_status = ? WHERE id = ? AND woken_at = ? AND attribution_status = ?')
+			.run(status, wakeEventId, wokenAt, expectedStatus);
+		if (updated.changes === 0) return false;
+		if (expectedStatus === 'confirmed') {
+			db.prepare(
+				"DELETE FROM wake_attributions WHERE wake_event_id = ? AND (source IN ('disk_read', 'txg', 'txg_writer', 'txg_candidate') OR (source='zfs' AND process_name IN (?,?)))",
+			).run(wakeEventId, UNNAMED_READ, READ_EVIDENCE);
 		}
-		return { diskIds: resolved.map(m => m.diskId), wokenAt, wakeEventId };
+		insertWakeAttributions(db, wakeEventId, wokenAt, attrs);
+		return true;
 	})();
 }
 
@@ -452,13 +489,18 @@ export type IoSession = {
 	container_name: string;
 	pool: string;
 	dataset: string | null;
+	// Dataset observations waiting for this session's next successful flush.
+	pendingDatasets?: Map<string, number>;
 	started_at: number;
 	ended_at: number;
 	read_count: number;
 	write_count: number;
 	sample_count: number;
 	active_seconds: number;
+	// Logical seconds awaiting a successful flush, including any previous failed batch.
+	pendingSeconds?: Set<number>;
 	open: boolean;
+	capture_kind: 'ebpf_activity' | 'ebpf_io';
 	// Captured process facts behind this session, resolved to a row in
 	// attribution_identities on flush (#78).
 	identity?: IdentityFields;
@@ -469,10 +511,12 @@ export type IoSession = {
 // joining the session to the wake attributions that overlap it, and joins
 // attribution_identities for the captured comm and recognised program (#78), so
 // the timeline gets both without working either out from unrelated lists.
-export type IoSessionRow = Omit<IoSession, 'id' | 'open' | 'identity'> & {
+export type IoSessionRow = Omit<IoSession, 'id' | 'open' | 'identity' | 'pendingDatasets' | 'pendingSeconds'> & {
 	id: number;
 	open: number;
 	woke_disk?: number;
+	wake_event_ids?: number[];
+	wake_evidence?: { source: string; confidence: string; detail: string | null; miss_count?: number }[];
 	identity_id: number | null;
 	// Null for sessions written before identities existed, or when the join misses.
 	raw_process: string | null;
@@ -484,21 +528,20 @@ export type IoSessionRow = Omit<IoSession, 'id' | 'open' | 'identity'> & {
 	compose_service: string | null;
 };
 
-// flushIoSessions persists the given sessions in a single transaction: new
-// sessions (id === null) are INSERTed and their assigned id written back onto
-// the passed object; existing sessions are UPDATEd in place. Callers pass only
-// the sessions that changed this tick — an empty list does zero DB work, which
-// is the common idle case. Returns the number of rows written.
-export function flushIoSessions(db: Database, sessions: IoSession[]): number {
-	if (sessions.length === 0) return 0;
+// Assign inserted session IDs only after sessions and any capture coverage commit together.
+export function flushIoSessions(db: Database, sessions: IoSession[], writeCoverage?: () => void): number {
+	if (sessions.length === 0) {
+		writeCoverage?.();
+		return 0;
+	}
 	const createdIds = new Map<IoSession, number>();
-	db.transaction(() => {
+	const writeSessions = db.transaction(() => {
 		const insert = db.prepare(`
       INSERT INTO io_sessions
         (process_name, container_id, container_name, pool, dataset,
          started_at, ended_at, read_count, write_count, sample_count, active_seconds, open,
-         identity_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         identity_id, capture_kind, exact_activity)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 		const update = db.prepare(`
       UPDATE io_sessions SET
@@ -506,8 +549,19 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
         sample_count = ?, active_seconds = ?, open = ?
       WHERE id = ?
     `);
+		const recordDataset = db.prepare(`
+      INSERT INTO io_session_datasets (session_id, dataset, last_at)
+      VALUES (?, ?, ?) ON CONFLICT(session_id, dataset) DO UPDATE
+      SET last_at = MAX(io_session_datasets.last_at, excluded.last_at)
+    `);
+		const updateSingleDataset = db.prepare(`
+      UPDATE io_sessions SET dataset = (
+        SELECT CASE WHEN COUNT(*) = 1 THEN MIN(dataset) END
+        FROM (SELECT dataset FROM io_session_datasets WHERE session_id = ?1 LIMIT 2)
+      ) WHERE id = ?1
+    `);
 		for (const s of sessions) {
-			const id = s.id ?? createdIds.get(s);
+			let id = s.id ?? createdIds.get(s);
 			if (id === undefined) {
 				const identityId = s.identity ? upsertIdentity(db, s.identity, s.started_at) : null;
 				const r = insert.run(
@@ -524,17 +578,37 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
 					s.active_seconds,
 					s.open ? 1 : 0,
 					identityId,
+					s.capture_kind,
+					s.pendingSeconds ? 1 : 0,
 				);
-				createdIds.set(s, Number(r.lastInsertRowid));
-				addSession(db, { ...s, identity_id: identityId });
+				id = Number(r.lastInsertRowid);
+				createdIds.set(s, id);
+				if (s.capture_kind !== 'ebpf_io') addSession(db, { ...s, identity_id: identityId });
 			} else {
-				const before = storedSession(db, id);
+				const before = s.capture_kind === 'ebpf_io' ? null : storedSession(db, id);
 				update.run(s.ended_at, s.read_count, s.write_count, s.sample_count, s.active_seconds, s.open ? 1 : 0, id);
 				if (before) addGrowth(db, before, { ...before, ...pick(s) });
 			}
+			if (s.pendingDatasets?.size) {
+				for (const [dataset, at] of s.pendingDatasets) recordDataset.run(id, dataset, at);
+				updateSingleDataset.run(id);
+			}
 		}
-	})();
+		recordActivitySeconds(db, sessions);
+		writeCoverage?.();
+	});
+	try {
+		writeSessions();
+	} catch (error) {
+		// The failed transaction may have cached identities whose inserts were rolled back.
+		forgetIdentityIds(db);
+		throw error;
+	}
 	for (const [session, id] of createdIds) session.id = id;
+	for (const session of sessions) {
+		session.pendingDatasets?.clear();
+		session.pendingSeconds?.clear();
+	}
 	return sessions.length;
 }
 
@@ -545,17 +619,36 @@ export function reconcileOpenIoSessions(db: Database): number {
 	return Number(db.prepare('UPDATE io_sessions SET open = 0 WHERE open = 1').run().changes);
 }
 
-// pruneIoSessions drops sessions whose activity ended before the continuous
-// retention cutoff. Independent of wake retention — this data is dense and
-// short-lived. retentionDays <= 0 means keep forever. Returns rows deleted.
-export function pruneIoSessions(
+// Bound the rows per commit so a large backlog leaves time for polling and API requests.
+const IO_SESSION_PRUNE_BATCH = 500;
+
+// Delete expired, closed sessions one batch per turn. If the caller cancels
+// between commits, the next sweep can continue from the oldest remaining row.
+// A live session can have an idle gap longer than retention and still be extended.
+export async function pruneIoSessions(
 	db: Database,
 	retentionDays: number,
 	now: number = Math.floor(Date.now() / 1000),
-): number {
+	current: () => boolean = () => true,
+): Promise<number> {
+	// Alert evidence has its own rolling window even with unlimited session retention.
+	db.prepare('DELETE FROM io_activity_seconds WHERE hour_start <= ? - 3600').run(now - BUSY_WINDOW_SECONDS);
 	if (!Number.isFinite(retentionDays) || retentionDays <= 0) return 0;
 	const cutoff = now - retentionDays * 86_400;
-	return Number(db.prepare('DELETE FROM io_sessions WHERE ended_at < ?').run(cutoff).changes);
+	let total = 0;
+	while (true) {
+		db.query(
+			`DELETE FROM io_sessions WHERE id IN (
+				SELECT id FROM io_sessions WHERE ended_at < ? AND open = 0 ORDER BY ended_at LIMIT ?
+			)`,
+		).run(cutoff, IO_SESSION_PRUNE_BATCH);
+		// Count the sessions themselves, excluding their cascading dataset rows.
+		const { n } = db.query<{ n: number }, []>('SELECT changes() AS n').get()!;
+		total += n;
+		if (n < IO_SESSION_PRUNE_BATCH) return total;
+		await new Promise<void>(resolve => setImmediate(resolve));
+		if (!current()) return total;
+	}
 }
 
 // ── Alerts (issue #116) ──────────────────────────────────────────────────────

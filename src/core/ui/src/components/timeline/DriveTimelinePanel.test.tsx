@@ -24,7 +24,15 @@ describe('DriveTimelinePanel', () => {
 		useStore.setState({ stateSeries: {}, views: {}, activityByPool: {} });
 	});
 
-	const props = { dev: '/dev/sda', pool: 'tank', model: 'WDC WD4003FFBX', size: '3.6T', now: NOW, activePreset: '24h' };
+	const props = {
+		diskId: 1,
+		dev: '/dev/sda',
+		pool: 'tank',
+		model: 'WDC WD4003FFBX',
+		size: '3.6T',
+		now: NOW,
+		activePreset: '24h',
+	};
 
 	it('renders header, power bands and the axis for a drive with history', () => {
 		seed('SDA-1', [seg(NOW - 24 * HOUR, NOW - 2 * HOUR, 'sleep'), seg(NOW - 2 * HOUR, null, 'active')]);

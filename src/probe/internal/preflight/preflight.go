@@ -16,21 +16,14 @@ type Deps struct {
 	HdparmVersion       func() ([]byte, error)
 	JournalctlVersion   func() ([]byte, error)
 	OpenSeaChestVersion func() ([]byte, error)
-
-	// FanotifySupported attempts a real fanotify_init and returns the raw
-	// errno. This is the host's *kernel*, not our container profile — an old
-	// kernel or a seccomp policy can refuse fanotify regardless of what we
-	// grant ourselves, and only an attempt distinguishes the cases.
-	FanotifySupported func() error
 }
 
-func HostDeps(fanotifySupported func() error) Deps {
+func HostDeps() Deps {
 	return Deps{
 		ZpoolVersion:        hostcmd.ZpoolVersion,
 		HdparmVersion:       hostcmd.HdparmVersion,
 		JournalctlVersion:   hostcmd.JournalctlVersion,
 		OpenSeaChestVersion: hostcmd.OpenSeaChestVersion,
-		FanotifySupported:   fanotifySupported,
 	}
 }
 
@@ -42,7 +35,6 @@ func HostDeps(fanotifySupported func() error) Deps {
 // pool they're in, and when they wake — is impossible without it. The rest warn:
 //
 //	zpool         fail  pool health and maintenance state are built on it
-//	fanotify      fail  no fanotify means no wake events at all
 //	journalctl    warn  loses daemon-wake attribution only
 //	hdparm        warn  loses manual force-sleep only
 //	openseachest  warn  loses real EPC power-timer readings only (#238)
@@ -72,7 +64,6 @@ func Run(deps Deps) Report {
 			parse: parseOpenSeaChestVersion,
 			needs: "reading a drive's real EPC power-timer configuration (#238); without it timers show as unknown",
 		}),
-		fanotifyCheck(deps),
 	}
 
 	report := Report{OK: true, Checks: checks}

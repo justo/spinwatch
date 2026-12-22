@@ -1,5 +1,11 @@
-import { isCauseBar, isMaintenanceBar, isProcessBar } from '@spinwatch/shared';
-import type { ScheduledMatch, TimelineBar, TimelineCauseEvent, TimelineMaintenanceEvent } from '@spinwatch/shared';
+import { type BarCountUnit, barCountUnit, isCauseBar, isMaintenanceBar, isProcessBar } from '@spinwatch/shared';
+import type {
+	ScheduledMatch,
+	TimelineBar,
+	TimelineCauseEvent,
+	TimelineMaintenanceEvent,
+	TimelineProcessEvent,
+} from '@spinwatch/shared';
 
 // The maintenance span a click refers to, or null when it was not one.
 //
@@ -29,8 +35,11 @@ export interface CauseSpan {
 	/** Only for a single bar — a cluster's are many. */
 	detail: string | null;
 	confidence: TimelineCauseEvent['confidence'] | null;
+	contextOnly?: boolean;
+	possibleCause?: TimelineCauseEvent['possibleCause'];
 	/** Only when every bar in it started on the same scheduled task (#236). */
 	scheduled?: ScheduledMatch;
+	wakeEventIds?: number[];
 }
 
 export function causeFromDatum(datum: unknown): CauseSpan | null {
@@ -51,7 +60,10 @@ export function causeFromDatum(datum: unknown): CauseSpan | null {
 		endedAt: Math.max(...causes.map(c => c.endedAt ?? c.startedAt)),
 		detail: single ? first.detail : null,
 		confidence: single ? first.confidence : null,
+		contextOnly: causes.every(c => c.possibleCause && c.source !== 'txg') || undefined,
+		possibleCause: single ? first.possibleCause : null,
 		scheduled,
+		wakeEventIds: wakeEventIds(causes),
 	};
 }
 
@@ -78,42 +90,126 @@ export function identityFromDatum(datum: unknown): number | null {
 	return bar.identityId ?? null;
 }
 
-// What a click on a process bar knows about the run itself: every figure is on
-// the bar already, so the panel needs no round trip.
+// Counts are on the bar. The panel can request power history for one real session.
 export interface SessionSpan {
+	scheduled?: ScheduledMatch;
+	sessionId?: number;
+	/** Actual session bars in a cluster. Standalone wake bars use wakeEventIds. */
+	clusterSessionIds?: number[];
 	/** Sessions folded into the bar: 1 for a plain one, more for a cluster. */
 	count: number;
 	startedAt: number;
-	/** null = at least one session in the bar is still open. */
-	endedAt: number | null;
+	/** The last I/O seen in the bar. */
+	endedAt: number;
+	/** At least one session in the bar can still grow. */
+	open: boolean;
 	/** Sum of per-session estimates; simultaneous activity on different datasets overlaps. */
 	activeSeconds: number;
+	/** What readCount and writeCount count; null when no bar in the span has calls. */
+	countUnit: 'calls' | null;
+	/** False when only likely-writer bars supplied the counts: they count write calls and never reads. */
+	readsCounted: boolean;
 	readCount: number;
 	writeCount: number;
+	/** eBPF reads that missed ARC, kept apart from logical reads. */
+	missCount: number;
+	/** A verified writer's TXG commit-hook hits, kept apart from file writes. */
+	commitCount: number;
 	wokeDisk: boolean;
+	wakePending?: TimelineProcessEvent['wakePending'];
 	pool: string;
 	/** Null when a cluster spans datasets — there is no one answer to give. */
 	dataset: string | null;
+	/** The wakes this bar carries: how a live correction finds it again. */
+	wakeEventIds?: number[];
+	/** Evidence from both standalone wakes and sessions in the selected bar. */
+	wakeEvidence?: { via: string; detail: string | null; confidence: string; likely: boolean }[];
 }
+
+const WAKE_VIA: Partial<Record<string, string>> = {
+	txg_writer: 'write',
+	txg_candidate: 'write',
+	disk_read: 'read',
+};
 
 // Null wherever identityFromDatum is: a bar that opens no panel has no run to
 // show.
 export function sessionFromDatum(datum: unknown): SessionSpan | null {
 	if (identityFromDatum(datum) === null) return null;
 	const bars = (Array.isArray(datum) ? datum : [datum]) as TimelineBar[];
-	const sessions = bars.filter(isProcessBar);
-	if (sessions.length === 0) return null;
+	return spanOf(bars.filter(isProcessBar));
+}
 
+// One name can cover several identities, such as an app's container before and after an update.
+export function groupFromDatum(datum: unknown): { name: string; session: SessionSpan } | null {
+	if (!Array.isArray(datum) || identityFromDatum(datum) !== null) return null;
+	const sessions = (datum as TimelineBar[]).filter(isProcessBar);
+	const name = sessions[0]?.process;
+	if (!name || sessions.length !== datum.length || sessions.some(s => s.process !== name)) return null;
+	return sessions.some(s => s.identityId !== null) ? { name, session: spanOf(sessions) } : null;
+}
+
+/** Whether a click on this datum has a detail view to open. */
+export const opensDetail = (datum: unknown): boolean =>
+	!!(maintenanceFromDatum(datum) || causeFromDatum(datum) || groupFromDatum(datum)) ||
+	identityFromDatum(datum) !== null;
+
+function spanOf(sessions: TimelineProcessEvent[]): SessionSpan {
 	const datasets = new Set(sessions.map(s => s.dataset));
+	const wokeDisk = sessions.some(s => s.wokeDisk);
 	return {
+		sessionId: sessions.length === 1 && !sessions[0].fromWake ? sessions[0].id : undefined,
+		clusterSessionIds: sessions.length > 1 ? sessions.filter(s => !s.fromWake).map(s => s.id) : undefined,
 		count: sessions.length,
 		startedAt: Math.min(...sessions.map(s => s.startedAt)),
-		endedAt: sessions.some(s => s.endedAt === null) ? null : Math.max(...sessions.map(s => s.endedAt as number)),
+		endedAt: Math.max(...sessions.map(s => s.endedAt)),
+		open: sessions.some(s => s.open),
 		activeSeconds: sessions.reduce((n, s) => n + s.activeSeconds, 0),
-		readCount: sessions.reduce((n, s) => n + s.readCount, 0),
-		writeCount: sessions.reduce((n, s) => n + s.writeCount, 0),
-		wokeDisk: sessions.some(s => !!s.wokeDisk),
+		...spanCounts(sessions),
+		wokeDisk,
+		wakePending: wokeDisk ? undefined : sessions.find(s => s.wakePending)?.wakePending,
 		pool: sessions[0].pool,
 		dataset: datasets.size === 1 ? sessions[0].dataset : null,
+		wakeEvidence: wakeEvidence(sessions),
+		wakeEventIds: wakeEventIds(sessions),
+		scheduled: sessions.length === 1 ? (sessions[0].scheduled ?? undefined) : undefined,
 	};
+}
+
+function wakeEventIds(bars: { wakeEventIds?: number[] }[]): number[] | undefined {
+	const ids = [...new Set(bars.flatMap(b => b.wakeEventIds ?? []))];
+	return ids.length > 0 ? ids : undefined;
+}
+
+function spanCounts(sessions: TimelineProcessEvent[]) {
+	const units = new Set<BarCountUnit>();
+	const counts = { readCount: 0, writeCount: 0, missCount: 0, commitCount: 0 };
+	for (const s of sessions) {
+		const unit = barCountUnit(s);
+		units.add(unit);
+		if (unit === 'read_misses') counts.missCount += s.readCount;
+		else if (unit === 'txg_commits') counts.commitCount += s.writeCount;
+		else {
+			counts.missCount += s.wakeReadMissCount ?? 0;
+			counts.readCount += s.readCount;
+			counts.writeCount += s.writeCount;
+		}
+	}
+	const calls = units.has('calls') || units.has('write_calls');
+	return { countUnit: calls ? ('calls' as const) : null, readsCounted: units.has('calls'), ...counts };
+}
+
+function wakeEvidence(sessions: TimelineProcessEvent[]): SessionSpan['wakeEvidence'] {
+	const seen = new Set<string>();
+	const result: NonNullable<SessionSpan['wakeEvidence']> = [];
+	for (const session of sessions) {
+		for (const { source, detail, confidence } of session.wakeEvidence ?? []) {
+			const via = WAKE_VIA[source];
+			const key = JSON.stringify([source, detail, confidence]);
+			if (!via || seen.has(key)) continue;
+			seen.add(key);
+			result.push({ via, detail, confidence, likely: source === 'txg_candidate' });
+		}
+	}
+	return result;
 }

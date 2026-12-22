@@ -1,14 +1,17 @@
-import { describe, test, expect } from 'bun:test';
-import { openMemoryDb, registerDisk, insertState, insertWake } from './index';
+import { describe, expect, test } from 'bun:test';
 import {
+	endSession,
+	flushIoSessions,
+	type IoSession,
+	insertState,
+	insertWake,
+	openMemoryDb,
+	pruneIoSessions,
+	pruneRetention,
+	reconcileOpenIoSessions,
+	registerDisk,
 	startSession,
 	touchSession,
-	endSession,
-	pruneRetention,
-	flushIoSessions,
-	reconcileOpenIoSessions,
-	pruneIoSessions,
-	type IoSession,
 	type WakeAttribution,
 } from './index';
 import { getSessions, queryIoSessions } from './queries/timeline';
@@ -205,6 +208,7 @@ describe('pruneRetention', () => {
 			woken_at: NOW - 100 * DAY,
 			attributions: [
 				{
+					source: 'disk_read',
 					process_name: 'smbd',
 					pool: 'tank',
 					read_count: 0,
@@ -254,6 +258,7 @@ describe('io_sessions helpers (#84)', () => {
 			sample_count: 1,
 			active_seconds: 1,
 			open: true,
+			capture_kind: 'ebpf_activity',
 			...p,
 		};
 	}
@@ -290,6 +295,42 @@ describe('io_sessions helpers (#84)', () => {
 		expect(row.ended_at).toBe(1060);
 		expect(row.read_count).toBe(5);
 		expect(row.open).toBe(0);
+	});
+
+	test('failed bitmap flush retains pending evidence for an idempotent retry', () => {
+		const db = openMemoryDb();
+		const pending = new Set([3600, 3601, 3602]);
+		const s = session({
+			started_at: 3600,
+			ended_at: 3602,
+			pendingSeconds: pending,
+		});
+		expect(() =>
+			flushIoSessions(db, [s], () => {
+				throw new Error('rollback');
+			}),
+		).toThrow('rollback');
+		expect(pending.size).toBe(3);
+		expect(db.query('SELECT 1 FROM io_activity_seconds').get()).toBeNull();
+		flushIoSessions(db, [s]);
+		flushIoSessions(db, [s]);
+		const row = db.query<{ seconds: Uint8Array }, []>('SELECT seconds FROM io_activity_seconds').get()!;
+		expect(pending.size).toBe(0);
+		expect(row.seconds[0]).toBe(0b111);
+	});
+
+	test('a failed coverage write rolls back new session rows before assigning their IDs', () => {
+		const db = openMemoryDb();
+		const s = session({ started_at: 1000, ended_at: 1000 });
+		expect(() =>
+			flushIoSessions(db, [s], () => {
+				throw new Error('coverage write failed');
+			}),
+		).toThrow('coverage write failed');
+		expect(s.id).toBeNull();
+		expect(db.query('SELECT id FROM io_sessions').all()).toEqual([]);
+		expect(flushIoSessions(db, [s])).toBe(1);
+		expect(s.id).not.toBeNull();
 	});
 
 	test('empty flush does no DB work', () => {
@@ -346,7 +387,6 @@ describe('io_sessions helpers (#84)', () => {
 					runtime: '',
 					userId: 0,
 					process: 'middlewared',
-					samplePath: '/mnt/tank/x',
 					knownCause: 'truenas-middlewared',
 					kbFingerprint: 'fp',
 				},
@@ -372,6 +412,22 @@ describe('io_sessions helpers (#84)', () => {
 	// each other, so this is where the link is made — and it has to be the primary
 	// attribution, on the same identity, whose events fall inside the session.
 	describe('queryIoSessions woke_disk', () => {
+		const identity = {
+			rawProcess: 'jellyfin',
+			commandLine: '',
+			parentProcess: '',
+			containerId: '',
+			containerName: '',
+			runtime: '',
+			userId: null,
+			cgroupPath: '/system.slice/jellyfin.service',
+			process: 'jellyfin',
+			containerImage: '',
+			composeProject: '',
+			composeService: '',
+			knownCause: null,
+			kbFingerprint: '',
+		};
 		function wake(db: ReturnType<typeof openMemoryDb>, at: number, attr: Partial<WakeAttribution> = {}) {
 			registerDisk(db, { device: '/dev/sda', serial: 'W1', pool: 'tank' });
 			insertWake(db, {
@@ -383,7 +439,8 @@ describe('io_sessions helpers (#84)', () => {
 						process_name: 'jellyfin',
 						pool: 'tank',
 						dataset: 'tank/shared',
-						source: 'file',
+						identity,
+						source: 'txg_writer',
 						read_count: 1,
 						write_count: 1,
 						first_event_at: at - 5,
@@ -399,7 +456,13 @@ describe('io_sessions helpers (#84)', () => {
 		test('flags the session whose span contains the attributed IO', () => {
 			const db = openMemoryDb();
 			wake(db, 1200);
-			flushIoSessions(db, [session({ started_at: 1100, ended_at: 1400 })]);
+			flushIoSessions(db, [
+				session({
+					identity,
+					started_at: 1100,
+					ended_at: 1400,
+				}),
+			]);
 			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(1);
 		});
 
@@ -407,8 +470,12 @@ describe('io_sessions helpers (#84)', () => {
 			const db = openMemoryDb();
 			wake(db, 1200);
 			flushIoSessions(db, [
-				session({ started_at: 1100, ended_at: 1400 }),
-				session({ dataset: 'tank', started_at: 1100, ended_at: 1400 }),
+				session({
+					identity,
+					started_at: 1100,
+					ended_at: 1400,
+				}),
+				session({ identity, dataset: 'tank', started_at: 1100, ended_at: 1400 }),
 			]);
 			const rows = queryIoSessions(db, { from: 1000, to: 2000 });
 			expect(rows.map(r => [r.dataset, r.woke_disk])).toEqual([
@@ -420,30 +487,102 @@ describe('io_sessions helpers (#84)', () => {
 		test('leaves a same-identity session at an unrelated time alone', () => {
 			const db = openMemoryDb();
 			wake(db, 1200);
-			flushIoSessions(db, [session({ started_at: 8000, ended_at: 8400 })]);
+			flushIoSessions(db, [session({ identity, started_at: 8000, ended_at: 8400 })]);
 			expect(queryIoSessions(db, { from: 7000, to: 9000 })[0]!.woke_disk).toBe(0);
 		});
 
 		test('does not flag a different process running across the same wake', () => {
 			const db = openMemoryDb();
 			wake(db, 1200);
-			flushIoSessions(db, [session({ process_name: 'smbd', started_at: 1100, ended_at: 1400 })]);
+			flushIoSessions(db, [
+				session({
+					identity: { ...identity, rawProcess: 'smbd' },
+					process_name: 'smbd',
+					started_at: 1100,
+					ended_at: 1400,
+				}),
+			]);
 			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(0);
 		});
 
 		test('does not flag a same-name process in a different container', () => {
 			const db = openMemoryDb();
-			wake(db, 1200, { container_id: 'abc123' });
-			flushIoSessions(db, [session({ container_id: 'other', started_at: 1100, ended_at: 1400 })]);
+			wake(db, 1200, { identity: { ...identity, containerId: 'abc123' }, container_id: 'abc123' });
+			flushIoSessions(db, [
+				session({
+					identity: { ...identity, containerId: 'other' },
+					container_id: 'other',
+					started_at: 1100,
+					ended_at: 1400,
+				}),
+			]);
+			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(0);
+		});
+
+		test('a writer with no stored session dataset needs one run covering its write times and count', () => {
+			const db = openMemoryDb();
+			wake(db, 1200, { source: 'txg_candidate', write_count: 3 });
+			const run = { identity, dataset: null, started_at: 1195, ended_at: 1248, write_count: 3 };
+			const marks = () => queryIoSessions(db, { from: 1100, to: 1300 }).map(r => r.woke_disk);
+			flushIoSessions(db, [session({ ...run, write_count: 2 }), session({ ...run, started_at: 1196 })]);
+			expect(marks()).toEqual([0, 0]);
+			flushIoSessions(db, [session(run)]);
+			expect(marks().filter(Boolean)).toHaveLength(1);
+			flushIoSessions(db, [session({ ...run, started_at: 1194 })]);
+			expect(marks()).toEqual([0, 0, 0, 0]);
+		});
+
+		test('matches a secondary dataset observed by the persisted session', () => {
+			const db = openMemoryDb();
+			wake(db, 1200);
+			const sample = session({
+				identity,
+				dataset: null,
+				pendingDatasets: new Map([
+					['tank/shared', 1199],
+					['tank/media', 1198],
+				]),
+				started_at: 1100,
+				ended_at: 1400,
+			});
+			flushIoSessions(db, [sample]);
+			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(1);
+		});
+
+		test('does not match a secondary dataset absent from persisted session observations', () => {
+			const db = openMemoryDb();
+			wake(db, 1200, { source: 'txg_candidate' });
+			const sample = session({
+				identity,
+				dataset: null,
+				pendingDatasets: new Map([['tank/media', 1198]]),
+				started_at: 1100,
+				ended_at: 1400,
+			});
+			flushIoSessions(db, [sample]);
+			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(0);
+		});
+
+		test('does not guess a session identity from its name', () => {
+			const db = openMemoryDb();
+			wake(db, 1200);
+			flushIoSessions(db, [session({ started_at: 1100, ended_at: 1400 })]);
+			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(0);
+		});
+
+		test('leaves a wake with no stored identity separate', () => {
+			const db = openMemoryDb();
+			wake(db, 1200, { identity: undefined });
+			flushIoSessions(db, [session({ identity, started_at: 1100, ended_at: 1400 })]);
 			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(0);
 		});
 
 		// A wake window catches every process that happened to be writing; only the
-		// one selectPrimary judged the cause turns orange.
+		// one attribution judged the cause turns orange.
 		test('ignores a non-primary attribution', () => {
 			const db = openMemoryDb();
 			wake(db, 1200, { is_primary: false });
-			flushIoSessions(db, [session({ started_at: 1100, ended_at: 1400 })]);
+			flushIoSessions(db, [session({ identity, started_at: 1100, ended_at: 1400 })]);
 			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(0);
 		});
 
@@ -454,21 +593,78 @@ describe('io_sessions helpers (#84)', () => {
 		});
 	});
 
-	test('pruneIoSessions drops sessions ended before the cutoff', () => {
+	test('pruneIoSessions drops only closed sessions ended before the cutoff', async () => {
 		const db = openMemoryDb();
 		const now = 1_000_000;
 		flushIoSessions(db, [
-			session({ started_at: now - 10 * 86400, ended_at: now - 10 * 86400 }), // old
-			session({ started_at: now - 1 * 86400, ended_at: now - 1 * 86400 }), // recent
+			session({ started_at: now - 10 * 86400, ended_at: now - 10 * 86400, open: false }),
+			session({ started_at: now - 1 * 86400, ended_at: now - 1 * 86400, open: false }),
+			session({ started_at: now - 10 * 86400, ended_at: now - 10 * 86400, open: true }),
 		]);
-		const deleted = pruneIoSessions(db, 7, now);
+		const deleted = await pruneIoSessions(db, 7, now);
 		expect(deleted).toBe(1);
-		expect((db.prepare('SELECT COUNT(*) AS n FROM io_sessions').get() as { n: number }).n).toBe(1);
+		expect((db.prepare('SELECT COUNT(*) AS n FROM io_sessions').get() as { n: number }).n).toBe(2);
 	});
 
-	test('pruneIoSessions with retentionDays <= 0 keeps everything', () => {
+	function seedExpired(db: ReturnType<typeof openMemoryDb>, count: number) {
+		db.prepare(
+			`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+			 INSERT INTO io_sessions (process_name, pool, started_at, ended_at, open, capture_kind)
+			 SELECT 'worker', 'tank', i, i, 0, 'ebpf_io' FROM n`,
+		).run(count);
+	}
+	const countRows = (db: ReturnType<typeof openMemoryDb>, table: string) =>
+		db.query<{ n: number }, []>(`SELECT COUNT(*) AS n FROM ${table}`).get()!.n;
+
+	test('a pruning backlog lets other work run between batches', async () => {
+		const db = openMemoryDb();
+		seedExpired(db, 2_600);
+		db.exec("INSERT INTO io_session_datasets SELECT id, 'tank/a', 1 FROM io_sessions");
+		db.exec("INSERT INTO io_session_datasets SELECT id, 'tank/b', 1 FROM io_sessions");
+		// Queue a read before pruning starts so it runs on the first yield.
+		const request = new Promise<number>(resolve => setImmediate(() => resolve(countRows(db, 'io_sessions'))));
+		const pruned = pruneIoSessions(db, 1, 1_000_000);
+		const seen = await request;
+		expect(seen).toBeGreaterThan(0);
+		expect(seen).toBeLessThan(2_600);
+		expect(await pruned).toBe(2_600);
+		expect(countRows(db, 'io_sessions')).toBe(0);
+		expect(countRows(db, 'io_session_datasets')).toBe(0);
+	});
+
+	test('pruning ends between batches once its owner is gone', async () => {
+		const db = openMemoryDb();
+		seedExpired(db, 1_200);
+		let live = true;
+		const pruned = pruneIoSessions(db, 1, 1_000_000, () => live);
+		live = false;
+		const left = countRows(db, 'io_sessions');
+		expect(left).toBeGreaterThan(0);
+		expect(await pruned).toBe(1_200 - left);
+		expect(countRows(db, 'io_sessions')).toBe(left);
+	});
+
+	test('a failed batch rejects and keeps the batches already committed', async () => {
+		const db = openMemoryDb();
+		seedExpired(db, 1_200);
+		db.exec(`CREATE TRIGGER fail_prune BEFORE DELETE ON io_sessions WHEN OLD.id = 1100
+			BEGIN SELECT RAISE(ABORT, 'test prune failure'); END`);
+		await expect(pruneIoSessions(db, 1, 1_000_000)).rejects.toThrow('test prune failure');
+		const left = countRows(db, 'io_sessions');
+		expect(left).toBeGreaterThan(100);
+		expect(left).toBeLessThan(1_200);
+		db.exec('DROP TRIGGER fail_prune');
+		expect(await pruneIoSessions(db, 1, 1_000_000)).toBe(left);
+	});
+
+	test('unlimited session retention still expires old busy evidence', async () => {
 		const db = openMemoryDb();
 		flushIoSessions(db, [session({ started_at: 1, ended_at: 1 })]);
-		expect(pruneIoSessions(db, 0)).toBe(0);
+		db.prepare(
+			"INSERT INTO io_activity_seconds (pool, hour_start, workload, is_container, seconds) VALUES ('tank', 0, 'worker', 0, zeroblob(450))",
+		).run();
+		expect(await pruneIoSessions(db, 0, 100_000)).toBe(0);
+		expect((db.prepare('SELECT COUNT(*) AS n FROM io_activity_seconds').get() as { n: number }).n).toBe(0);
+		expect((db.prepare('SELECT COUNT(*) AS n FROM io_sessions').get() as { n: number }).n).toBe(1);
 	});
 });

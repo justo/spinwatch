@@ -301,3 +301,69 @@ body.dtp-dragging {
 		filter: brightness(1.25);
 	}
 }
+
+.dtp-procbar[data-unresolved]::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border: 1px dashed var(--fg-0);
+	border-radius: inherit;
+	background: color-mix(in srgb, var(--ink-1) 26%, transparent);
+	pointer-events: none;
+}
+.dtp-procbar[data-unresolved][data-tier="pending"]::after {
+	border-color: var(--fg-4);
+	background: color-mix(in srgb, var(--ink-1) 12%, transparent);
+}
+.dtp-pending-label {
+	font-size: 9px;
+	letter-spacing: 0.12em;
+	font-weight: 700;
+	color: var(--tier-pending);
+}
+
+/* Rows of a merged bar's tooltip, each opening its own detail. */
+.dtp-tiplist {
+	display: flex;
+	flex-direction: column;
+	margin: 0 -5px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.dtp-tiprow {
+	display: flex;
+	flex: none;
+	gap: 8px;
+	padding: 1px 5px;
+	font: inherit;
+	color: var(--fg-2);
+	text-align: left;
+	background: none;
+	border: none;
+	border-radius: var(--r-sm);
+	cursor: pointer;
+}
+.dtp-tiprow--more {
+	color: var(--fg-3);
+}
+.dtp-tiprow:disabled {
+	cursor: default;
+}
+.dtp-tiprow:enabled .dtp-tiprow-name {
+	text-decoration: underline dotted var(--fg-4);
+	text-underline-offset: 2px;
+}
+@media (hover: hover) {
+	.dtp-tiprow:enabled:hover {
+		background: var(--ink-3);
+	}
+}
+.dtp-tiprow:focus-visible {
+	outline: 1px solid var(--accent);
+	outline-offset: -1px;
+}
+@media (pointer: coarse) {
+	.dtp-tiprow {
+		padding-block: 8px;
+	}
+}

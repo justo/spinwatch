@@ -1,6 +1,7 @@
+import { WakeEvidence } from './WakeEvidence';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import type { WakeCauses, AttributionSource } from '../api';
+import type { WakeCauses } from '../api';
 import { Link } from 'react-router';
 import { Card } from './ui/Card';
 import { causePath, processGroupPath, processPath } from './identity/route';
@@ -8,14 +9,6 @@ import { useStore, selectView } from '../store';
 import { fmtTimestamp, useTimeFormat } from '../hooks/useTimeFormat';
 import { fmtDur } from './timeline/lib/format';
 import { RequestError } from './ui/RequestError';
-
-// Tooltip text for the badge shown beside non-file wake causes.
-const SOURCE_TITLE: Record<AttributionSource, string> = {
-	file: 'Userspace file access',
-	zfs: 'Detected from ZFS pool maintenance (scrub/resilver/trim)',
-	txg: 'Detected from a ZFS transaction-group flush (file writes or a ZFS operation)',
-	journal: 'Detected from host-daemon activity in the system journal',
-};
 
 // A wheel-zoom commits a window per step; wait for it to settle before asking.
 const FETCH_DEBOUNCE_MS = 250;
@@ -34,6 +27,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 	const viewStart = useStore(s => selectView(group)(s)?.start ?? 0);
 	const viewEnd = useStore(s => selectView(group)(s)?.end ?? 0);
 	const follow = useStore(s => selectView(group)(s)?.follow ?? false);
+	const latestWake = useStore(s => s.latestWakeEvent);
 	const setCauseHighlight = useStore(s => s.setCauseHighlight);
 	// Until a timeline seeds the group (none renders with no drives), the last 24h.
 	const [clock, setClock] = useState(() => Date.now());
@@ -73,7 +67,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 			clearTimeout(timer);
 			ctrl.abort();
 		};
-	}, [from, to, label, attempt]);
+	}, [from, to, label, attempt, latestWake]);
 
 	// A refetch can drop the hovered row without the pointer ever leaving it.
 	useEffect(() => {
@@ -144,7 +138,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 										    A non-file cause has no identity but has a page of its own
 										    (#210); only a pre-#78 wake, which has neither, stays text. */}
 										{row.identity_id === null ? (
-											row.source === 'file' ? (
+											row.source === 'process' ? (
 												<span className="sw-mono" style={{ fontSize: 11, color: 'var(--fg-1)' }}>
 													{row.process}
 												</span>
@@ -168,17 +162,12 @@ export function WakeCausesCard({ group }: { group: string }) {
 												{row.process}
 											</Link>
 										)}
-										{row.source !== 'file' && (
-											<span title={SOURCE_TITLE[row.source]} className="sw-wake-src">
-												{row.source.toUpperCase()}
-											</span>
-										)}
 									</td>
 									<td
 										className={'sw-tnum' + (hiWake ? ' sw-num--warn' : '')}
 										style={{ textAlign: 'right', fontSize: 12 }}
 									>
-										{row.wakes.toLocaleString()}
+										<WakeEvidence name={row.process} counts={row} />
 									</td>
 									<td>
 										<div className="sw-wake-share">

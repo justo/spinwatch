@@ -28,9 +28,12 @@ export async function attachSmbSample(
 	wakeEventId: number,
 	sample: Promise<SmbSample>,
 	log: Logger,
+	sameDb: () => boolean = () => true,
 ): Promise<void> {
 	try {
-		insertWakeSmbSample(db, wakeEventId, await sample);
+		const resolved = await sample;
+		// After a restore the id may name an unrelated restored wake.
+		if (sameDb()) insertWakeSmbSample(db, wakeEventId, resolved);
 	} catch (e) {
 		log.warn('storing SMB clients failed', { wakeEventId, err: errString(e) });
 	}

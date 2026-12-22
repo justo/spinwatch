@@ -70,7 +70,7 @@ describe('JobMatcher', () => {
 			dataset: 'pool2',
 			process: 'dd',
 			rawProcess: 'dd',
-			source: 'file',
+			source: 'activity',
 		};
 		expect(new JobMatcher([run], [cronTask], T + 600).startedByCaller(dd)).toBe(true);
 		expect(new JobMatcher([run], [], T + 600).match(dd)).toBeNull();

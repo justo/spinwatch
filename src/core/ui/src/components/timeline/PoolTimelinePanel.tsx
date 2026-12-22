@@ -10,6 +10,7 @@ import { PoolCaret, StatusStat, TrackRow } from './panelChrome';
 import { makeScale, overscanWindow } from './lib/timeWindow';
 import { fmtDateTime, spanLabel } from './lib/format';
 import { EMPTY_SERIES, foldPool, stateAt, windowStats } from './lib/stateSeries';
+import { countWakes } from './lib/wakes';
 import { paletteFor, isAwake } from './tracks/powerStatePalette';
 import { PowerStateTrack, POWER_TRACK_HEIGHT } from './tracks/PowerStateTrack';
 import { ActivitySparklineTrack, SPARKLINE_HEIGHT } from './tracks/ActivitySparklineTrack';
@@ -196,6 +197,8 @@ export function PoolTimelinePanel({
 	const attachedCount = drives.length - missingCount;
 
 	const stats = useMemo(() => windowStats(aggSeries, window, now), [aggSeries, window, now]);
+	const held = useStore(s => s.wakes);
+	const poolWakes = useMemo(() => countWakes(held, window, w => w.pool === pool), [held, window, pool]);
 	const curState = useMemo(() => stateAt(aggSeries, now, now) ?? UNKNOWN_STATE, [aggSeries, now]);
 	const isLive = follow || isAtLive(window, now);
 	const diskIds = useMemo(() => drives.map(d => d.id), [drives]);
@@ -365,8 +368,8 @@ export function PoolTimelinePanel({
 							</span>
 							<span style={{ fontSize: 10, color: 'var(--fg-3)' }} title="Spin-ups from sleep in the visible window">
 								wakes{' '}
-								<b style={{ color: stats.wakes > 10 ? 'var(--warn)' : 'var(--fg-1)', fontWeight: 600 }}>
-									{stats.wakes}
+								<b style={{ color: (poolWakes ?? 0) > 10 ? 'var(--warn)' : 'var(--fg-1)', fontWeight: 600 }}>
+									{poolWakes ?? '—'}
 								</b>
 							</span>
 							<StatusStat state={curState} />
@@ -477,6 +480,7 @@ export function PoolTimelinePanel({
 									>
 										{members.map((m, i) => {
 											const dStat = windowStats(m.series, window, now);
+											const dWakes = countWakes(held, window, w => w.disk_ids.includes(m.drive.id));
 											const dState = stateAt(m.series, now, now) ?? UNKNOWN_STATE;
 											return (
 												<div
@@ -560,8 +564,10 @@ export function PoolTimelinePanel({
 																title="Spin-ups from sleep in the visible window"
 															>
 																wakes{' '}
-																<b style={{ color: dStat.wakes > 10 ? 'var(--warn)' : 'var(--fg-1)', fontWeight: 600 }}>
-																	{dStat.wakes}
+																<b
+																	style={{ color: (dWakes ?? 0) > 10 ? 'var(--warn)' : 'var(--fg-1)', fontWeight: 600 }}
+																>
+																	{dWakes ?? '—'}
 																</b>
 															</span>
 															<StatusStat state={dState} />

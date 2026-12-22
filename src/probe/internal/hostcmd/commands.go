@@ -114,9 +114,9 @@ func ZpoolStatus(pool string) ([]byte, error) {
 	if err := validatePool(pool); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeoutZpool)
-	defer cancel()
-	return runHostCombined(ctx, "zpool", zpoolStatusCmd(ctx, pool))
+	return zpoolStatusRuns.read(pool, func(ctx context.Context) ([]byte, error) {
+		return zpoolStatusCmd(ctx, pool).CombinedOutput()
+	})
 }
 
 // ZpoolEventsFollow streams the kernel zevent ring to onLine, replaying its

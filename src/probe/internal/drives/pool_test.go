@@ -2,12 +2,15 @@ package drives
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/mounttable"
 )
@@ -101,7 +104,7 @@ func TestDatasetsFromMounts_DuplicateMountpoint(t *testing.T) {
 	}
 }
 
-// `zfs mount` leaves out automounted snapshots, so watch paths must too.
+// `zfs mount` leaves out automounted snapshots, so the dataset table must too.
 func TestDatasetsFromMounts_SnapshotSkipped(t *testing.T) {
 	got := datasetsFromMounts(mounts(t, ""+
 		"63 35 0:54 / /mnt/tank rw - zfs tank rw\n"+
@@ -193,5 +196,102 @@ func TestPoolNames(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDatasetTableCachesAndKeepsLastGood(t *testing.T) {
+	now := time.Unix(1000, 0)
+	pools := map[string]string{}
+	var reads int
+	var fail bool
+	d := NewDatasetTable(func() map[string]string { return pools }, nil)
+	d.now = func() time.Time { return now }
+	d.read = func(map[string]string) (map[string]string, error) {
+		reads++
+		if fail {
+			return nil, errors.New("unreadable")
+		}
+		return map[string]string{"/mnt/tank": fmt.Sprintf("tank%d", reads)}, nil
+	}
+
+	if got := d.Table(); got != nil || reads != 0 {
+		t.Fatalf("no pools: table = %v after %d reads, want nil and no read", got, reads)
+	}
+	pools["/dev/sda"] = "tank"
+	if got := d.Table(); got["/mnt/tank"] != "tank1" {
+		t.Fatalf("first read = %v", got)
+	}
+	now = now.Add(DatasetTableTTL - time.Second)
+	if got := d.Table(); got["/mnt/tank"] != "tank1" || reads != 1 {
+		t.Fatalf("within TTL: table = %v after %d reads, want the cached one", got, reads)
+	}
+	now = now.Add(2 * time.Second)
+	fail = true
+	if got := d.Table(); got["/mnt/tank"] != "tank1" || reads != 2 {
+		t.Fatalf("failed refresh: table = %v after %d reads, want the last good one", got, reads)
+	}
+	now = now.Add(DatasetTableTTL)
+	fail = false
+	if got := d.Table(); got["/mnt/tank"] != "tank3" {
+		t.Fatalf("refresh after TTL = %v", got)
+	}
+}
+
+func TestDatasetTableRereadsWhenThePoolSetChanges(t *testing.T) {
+	now := time.Unix(1000, 0)
+	pools := map[string]string{"/dev/sda": "tank"}
+	var reads int
+	d := NewDatasetTable(func() map[string]string { return pools }, nil)
+	d.now = func() time.Time { return now }
+	d.read = func(p map[string]string) (map[string]string, error) {
+		reads++
+		table := map[string]string{}
+		for _, pool := range p {
+			table["/mnt/"+pool] = pool
+		}
+		return table, nil
+	}
+	d.Table()
+	pools["/dev/sdb"] = "tank"
+	if d.Table(); reads != 1 {
+		t.Fatalf("a new member of a known pool read the table again (%d reads)", reads)
+	}
+	pools["/dev/sdc"] = "pool2"
+	if got := d.Table(); got["/mnt/pool2"] != "pool2" || reads != 2 {
+		t.Fatalf("after an import: table = %v after %d reads, want pool2 read at once", got, reads)
+	}
+	pools = map[string]string{}
+	if got := d.Table(); got != nil {
+		t.Fatalf("after every pool left: table = %v, want nil", got)
+	}
+}
+
+func TestDatasetTableRetriesAFailedReadAfterAPoolSetChange(t *testing.T) {
+	now := time.Unix(1000, 0)
+	pools := map[string]string{"/dev/sda": "tank"}
+	fail := false
+	var reads int
+	d := NewDatasetTable(func() map[string]string { return pools }, nil)
+	d.now = func() time.Time { return now }
+	d.read = func(p map[string]string) (map[string]string, error) {
+		reads++
+		if fail {
+			return nil, errors.New("unreadable")
+		}
+		table := map[string]string{}
+		for _, pool := range p {
+			table["/mnt/"+pool] = pool
+		}
+		return table, nil
+	}
+	d.Table()
+	pools["/dev/sdb"] = "pool2"
+	fail = true
+	if got := d.Table(); got["/mnt/tank"] != "tank" || got["/mnt/pool2"] != "" {
+		t.Fatalf("failed read after an import = %v, want the last good table", got)
+	}
+	fail = false
+	if got := d.Table(); got["/mnt/pool2"] != "pool2" || reads != 3 {
+		t.Fatalf("next call = %v after %d reads, want an immediate retry for the new pool set", got, reads)
 	}
 }

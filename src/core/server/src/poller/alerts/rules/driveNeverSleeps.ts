@@ -137,14 +137,17 @@ export function standbyLossReason(db: Database, diskId: number, now: number): St
 }
 
 // Transitions into the sleep tier in [from, to); repeated sleep rows (a raw-state
-// change while parked, a restart's first observation) are one nap.
+// change while parked, a restart's first observation) are one nap. The scan starts
+// at the reading before `from`, which says whether the drive was already asleep.
 export function sleepCount(db: Database, diskId: number, from: number, to: number): number {
 	const row = db
 		.prepare(
 			`SELECT COUNT(*) AS n FROM (
          SELECT tier, recorded_at, LAG(tier) OVER (ORDER BY recorded_at) AS prev
-           FROM disk_states WHERE disk_id = ?)
-        WHERE tier = 'sleep' AND (prev IS NULL OR prev <> 'sleep') AND recorded_at >= ? AND recorded_at < ?`,
+           FROM disk_states
+          WHERE disk_id = ?1 AND recorded_at < ?3 AND recorded_at >= COALESCE(
+                (SELECT MAX(recorded_at) FROM disk_states WHERE disk_id = ?1 AND recorded_at < ?2), ?2))
+        WHERE tier = 'sleep' AND (prev IS NULL OR prev <> 'sleep') AND recorded_at >= ?2`,
 		)
 		.get(diskId, from, to) as { n: number };
 	return row.n;

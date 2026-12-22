@@ -5,7 +5,7 @@ import type { DrivePower, FleetPower, PowerBin } from '@spinwatch/shared';
 import { useStore } from '../store';
 import Drives, { LegacyPowerRedirect } from './Drives';
 import { api } from '../api';
-import type { ActivityItemDTO, Disk } from '../api';
+import type { ActivityItemDTO, Disk, WakeEvent } from '../api';
 import { GENERIC_PROFILE } from '../test/profileFixture';
 import { IoAttribution } from '../components/drives/IoAttribution';
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -130,6 +130,9 @@ function mockApi(disks: Disk[], f?: FleetPower) {
 				writes: 0,
 				sessions: 2,
 				wakes: 1,
+				read_misses: 1,
+				likely_writers: 0,
+				txg_contributors: 0,
 				last_seen: NOW - 100,
 				bins: [0, 600],
 			},
@@ -175,6 +178,7 @@ const summary = () => within(screen.getByRole('group', { name: 'All drives summa
 beforeEach(() => {
 	vi.restoreAllMocks();
 	useStore.getState().setDrives([]);
+	useStore.setState({ latestWakeEvent: null });
 });
 
 describe('the fleet strip', () => {
@@ -485,6 +489,55 @@ describe('selecting a drive', () => {
 		expect(timeline.querySelector('.sw-dd__trace')).not.toHaveClass('is-estimated');
 	});
 
+	test('a corrected shared write refreshes the selected day and links to the first writer', async () => {
+		const from = new Date(2025, 5, 4).getTime() / 1000;
+		const to = new Date(2025, 5, 5).getTime() / 1000;
+		const { power } = mockApi([disk()]);
+		power.mockResolvedValue(drivePower(1, { from, to, bins: [bin(from, to)] }));
+		renderAt('/power/drives/1?from=2025-06-04&to=2025-06-05');
+		expect(await screen.findByText('No wakes in this range.')).toBeInTheDocument();
+		await waitFor(() => expect(api.getActivity).toHaveBeenCalled());
+		for (const fetch of [api.getEvents, api.getActivity, api.getDriveIo]) vi.mocked(fetch).mockClear();
+
+		const wake: WakeEvent = {
+			id: 1,
+			pool: 'tank',
+			woken_at: from + 100,
+			disks: [{ disk_id: 1, device: '/dev/sda', label: 'tank-1' }],
+			waker_pid: 5,
+			waker_process: 'smbd',
+			container_id: null,
+			container_name: null,
+			container_image: null,
+			compose_project: null,
+			compose_service: null,
+			attribution_source: 'txg_writer',
+			attribution_confidence: 'high',
+			identity_id: 3,
+			waker_ties: [{ process_name: 'restic', identity_id: 4, source: 'txg_writer' }],
+		};
+		vi.mocked(api.getEvents).mockResolvedValue([wake]);
+		act(() => useStore.getState().setLatestWakeEvent({ ...wake, attribution_updated: true }));
+		expect(await screen.findByRole('link', { name: /smbd · write \(with restic\)/ })).toHaveAttribute(
+			'href',
+			'/processes/3',
+		);
+		expect(api.getEvents).toHaveBeenCalledWith({ disk_id: 1, from, to: to - 1, limit: 500 }, expect.anything());
+		expect(api.getDriveIo).toHaveBeenCalledWith(
+			1,
+			{ from: String(from), to: String(to), bin: '3600' },
+			expect.anything(),
+		);
+		await waitFor(() => expect(api.getActivity).toHaveBeenCalledWith({ pool: 'tank', from, to }, expect.anything()));
+
+		// A second correction of the same wake reads everything again.
+		vi.mocked(api.getEvents).mockResolvedValue([{ ...wake, waker_process: 'late-writer', waker_ties: [] }]);
+		act(() => useStore.getState().setLatestWakeEvent({ ...wake, attribution_updated: true }));
+		expect(await screen.findByRole('link', { name: /late-writer · write/ })).toBeInTheDocument();
+		await waitFor(() => expect(api.getDriveIo).toHaveBeenCalledTimes(2));
+		await waitFor(() => expect(api.getActivity).toHaveBeenCalledTimes(2));
+	});
+
 	test('the timeline shows standby share, wakes and only the power levels used', async () => {
 		mockApi([disk()]);
 		renderAt();
@@ -573,12 +626,16 @@ describe('below the timeline', () => {
 	});
 });
 
-test('IO attribution follows the range and lists processes with wakes caused', async () => {
+test('pool activity follows the range and labels activity estimates and wake counts', async () => {
 	mockApi([disk()]);
 	const io = vi.mocked(api.getDriveIo);
 	renderAt('/power?range=all');
 	expect(await screen.findByRole('link', { name: 'rsync' })).toHaveAttribute('href', '/processes/3');
 	expect(screen.getByText('4 more processes:', { exact: false })).toBeInTheDocument();
+	expect(screen.getByRole('columnheader', { name: 'Est. activity' })).toBeInTheDocument();
+	expect(screen.getByRole('columnheader', { name: 'Wakes' })).toBeInTheDocument();
+	fireEvent.click(screen.getByRole('button', { name: 'Wake evidence for rsync, 1 wake' }));
+	expect(screen.getByRole('dialog', { name: 'Wake evidence' })).toHaveTextContent('1 read wake');
 	expect(io).toHaveBeenLastCalledWith(1, expect.objectContaining({ from: 'all', bin: 'week' }), expect.anything());
 });
 
@@ -644,10 +701,10 @@ test('shows a failed drive list with retry before showing an empty fleet', async
 describe('request failures on the drive detail', () => {
 	afterEach(() => useStore.setState({ drivesError: null }));
 
-	test('a drive with no pool says it has no attributed IO instead of loading forever', async () => {
+	test('a drive with no pool shows the empty pool activity state instead of loading forever', async () => {
 		mockApi([disk({ pool: null })]);
 		renderAt('/power/drives/1');
-		expect(await screen.findByText('no attributed IO')).toBeInTheDocument();
+		expect(await screen.findByText('no pool activity recorded')).toBeInTheDocument();
 		expect(screen.queryByText('loading…')).toBeNull();
 	});
 

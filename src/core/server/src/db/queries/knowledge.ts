@@ -85,7 +85,7 @@ export function getKbDigest(db: Database): KbDigest {
 				`SELECT
            (SELECT COUNT(*) FROM io_sessions s
               JOIN attribution_identities i ON i.id = s.identity_id
-             WHERE i.known_cause IN (${placeholders}))
+             WHERE s.capture_kind <> 'ebpf_io' AND i.known_cause IN (${placeholders}))
          + (SELECT COUNT(*) FROM wake_attributions w
               JOIN attribution_identities i ON i.id = w.identity_id
              WHERE i.known_cause IN (${placeholders})) AS n`,

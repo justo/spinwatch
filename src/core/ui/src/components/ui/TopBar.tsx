@@ -21,7 +21,7 @@ const SCREENS: Record<string, ScreenMeta> = {
 	'/events': { title: 'Events', subtitle: 'Wake events' },
 	'/processes': { title: 'Processes', subtitle: 'Every process seen' },
 	'/markers': { title: 'Change markers', subtitle: 'Before and after each change' },
-	'/debug': { title: 'Debug', subtitle: 'Raw inspector', group: 'Dev' },
+	'/debug': { title: 'Debug', subtitle: 'eBPF capture health', group: 'Dev' },
 };
 
 // A detail route carries an id, which the exact map cannot hold — and which

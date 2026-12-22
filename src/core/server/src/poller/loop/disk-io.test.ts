@@ -1,5 +1,12 @@
 import { describe, test, expect } from 'bun:test';
-import { classifyPlatter, fetchWakeDiskIo, kernelName, type WakeDiskIo } from './disk-io';
+import {
+	classifyPlatter,
+	fetchWakeDiskIo,
+	kernelName,
+	readDiskStatsWindow,
+	type WakeDiskIo,
+	zeroReadWindow,
+} from './disk-io';
 import type { DiskStatsWindow, ProbeClient } from '../probe-client';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
@@ -40,6 +47,7 @@ function io(partial: Partial<WakeDiskIo>): WakeDiskIo {
 		reset: false,
 		from: 1_789_700_400,
 		to: 1_789_700_460,
+		sampleWindow: { from: 1_789_700_400_000, to: 1_789_700_460_000 },
 		...partial,
 	};
 }
@@ -53,6 +61,16 @@ describe('kernelName', () => {
 	test('resolves nothing for a by-id path', () => {
 		expect(kernelName('/dev/disk/by-id/ata-FAKEMODEL_SERIAL123')).toBe('');
 	});
+});
+
+test('the zero-read window keeps milliseconds and requires every member to be sampled', () => {
+	const from = '2026-09-18T03:00:00.250Z';
+	const to = '2026-09-18T03:00:03.600Z';
+	const measured = readDiskStatsWindow({ ...window('sda', {}), from, to });
+	expect(zeroReadWindow([measured, io({})])).toEqual({ from: Date.parse(from), to: Date.parse(to) });
+	for (const missing of [null, io({ reset: true }), io({ reads: 1 }), io({ sectors_read: 1 })]) {
+		expect(zeroReadWindow([measured, missing])).toBeUndefined();
+	}
 });
 
 describe('fetchWakeDiskIo', () => {

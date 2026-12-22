@@ -110,9 +110,11 @@ does. Intended.
 
 ### System → Services recognition
 
-Checked on the 25.10.7 and 27.0.0-RC.1 rigs on 2026-11-27, with each service started.
-A service gets a knowledge-base entry only if its process can reach the KB: a file
-operation on a watched pool, or a journal line the probe's daemon filter admits.
+The knowledge base matches processes observed in eBPF activity on monitored ZFS
+datasets or in journal lines admitted by the probe's daemon filter.
+
+The table records file-event results from the 25.10.7 and 27.0.0-RC.1 rigs on
+2026-11-27, with each service started.
 
 | Services | Recognised as |
 |---|---|
@@ -120,7 +122,7 @@ operation on a watched pool, or a journal line the probe's daemon filter admits.
 | FTP | `proftpd` |
 | SSH | `sshd` on 25.x; `sshd-session` on 27, where OpenSSH 10 moved logins and SFTP out of `sshd` |
 | S3, WebShare (27) | TrueNAS S3 and WebShare process identities |
-| iSCSI, NVMe-oF, SNMP, UPS | Not recognised: their processes touch no watched pool, and their journal lines are not admitted. iSCSI on 27.0.0-RC.1 still runs SCST, not LIO |
+| iSCSI, NVMe-oF, SNMP, UPS | The rig checks yielded no captured file activity or admitted journal lines. iSCSI on 27.0.0-RC.1 still runs SCST, not LIO |
 | S.M.A.R.T. (25.04 only) | Not recognised: `smartd` is a 25.04-only service and the probe's journal filter does not admit it |
 
 ## Per-release re-verification

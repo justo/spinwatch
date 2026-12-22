@@ -1,6 +1,6 @@
 import { type ReactNode, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import type { DrivePower, PowerBin } from '@spinwatch/shared';
+import { scheduledLabel, isTxgWriterSource, type DrivePower, type PowerBin } from '@spinwatch/shared';
 import type { WakeEvent } from '../../api';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { fmtClock, fmtDay, fmtDur } from '../timeline/lib/format';
@@ -23,6 +23,35 @@ import {
 } from './geometry';
 import { type DriveRange, fmtPct, rangeLabel } from './range';
 import { InfoPopover } from '../ui/InfoPopover';
+
+function wakeLabel(w: WakeEvent) {
+	const observed = wakeEvidenceLabel(w);
+	return w.scheduled?.running ? `${observed} · ${scheduledLabel(w.scheduled)}` : observed;
+}
+
+function wakeEvidenceLabel(w: WakeEvent) {
+	const cause = w.possible_cause;
+	if (cause && !cause.schedule_only) return cause.name;
+	const name = w.waker_process ?? (w.attribution_status === 'unavailable' ? 'Capture unavailable' : 'Unknown cause');
+	if (
+		isTxgWriterSource(w.attribution_source) &&
+		w.waker_ties?.length &&
+		w.waker_ties.every(t => isTxgWriterSource(t.source))
+	) {
+		return `${name} · write (with ${w.waker_ties.map(t => t.process_name).join(', ')})`;
+	}
+	const names = [name, ...(w.waker_ties ?? []).map(t => t.process_name)].join(' or ');
+	if (w.waker_ties?.some(t => t.source !== w.attribution_source)) return names;
+	switch (w.attribution_source) {
+		case 'disk_read':
+			return names + ' · read';
+		case 'txg_candidate':
+		case 'txg_writer':
+			return names + ' · write';
+		default:
+			return names;
+	}
+}
 
 const POWER_H = 22;
 const ACTIVITY_H = 22;
@@ -62,7 +91,7 @@ function Readout({
 		s.standby > 0 && b.no_standby_avg_w !== null ? `${b.no_standby_avg_w.toFixed(2)} W without standby` : null,
 		`standby ${fmtPct(s.standby / span)}`,
 		s.low_power > 0 ? `low power ${fmtPct(s.low_power / span)}` : null,
-		`busy ${fmtDur(s.busy * 1000)}`,
+		`disk busy ${fmtDur(s.busy * 1000)}`,
 		s.unobserved > 0 ? `unobserved ${fmtPct(s.unobserved / span)}` : null,
 		b.wakes ? `${b.wakes} wake${b.wakes === 1 ? '' : 's'}` : null,
 	].filter(Boolean);
@@ -202,7 +231,7 @@ export function DriveTimeline({
 									key={w.id}
 									className="sw-dd__wake"
 									style={{ left: pct(w.woken_at) }}
-									title={`${fmtClock(w.woken_at * 1000, hour12)} · ${w.waker_process ?? 'unattributed'}`}
+									title={`${fmtClock(w.woken_at * 1000, hour12)} · ${wakeLabel(w)}`}
 								/>
 							))
 						: bins
@@ -361,7 +390,7 @@ export function DriveTimeline({
 					</span>
 				</div>
 
-				<span className="sw-dd__label">ACTIVITY</span>
+				<span className="sw-dd__label">DISK I/O</span>
 				<svg
 					className="sw-dd__track"
 					viewBox={`0 0 ${span} ${ACTIVITY_H}`}
@@ -377,10 +406,10 @@ export function DriveTimeline({
 
 				{day && (
 					<>
-						<span className="sw-dd__label sw-dd__label--top">PROCESS</span>
+						<span className="sw-dd__label sw-dd__label--top">POOL</span>
 						<div className="sw-dd__lanes">
 							{lanes.length === 0 ? (
-								<span className="sw-dd__none">{activity === null ? 'loading…' : 'no attributed IO'}</span>
+								<span className="sw-dd__none">{activity === null ? 'loading…' : 'no pool activity recorded'}</span>
 							) : (
 								lanes.map((l, i) => (
 									<div key={l.name} className="sw-dd__lane" style={{ height: LANE_H }}>
@@ -399,7 +428,7 @@ export function DriveTimeline({
 								))
 							)}
 						</div>
-						<span className="sw-dd__note sw-dd__label--top">pool IO</span>
+						<span className="sw-dd__note sw-dd__label--top">activity / causes</span>
 					</>
 				)}
 
@@ -475,9 +504,14 @@ export function DriveTimeline({
 						<span className="sw-fg-3">{windowLabel ? 'No wakes in this range.' : 'No wakes in the last 24 h.'}</span>
 					)}
 					{wakes.slice(0, 8).map(w => (
-						<Link key={w.id} to={w.identity_id ? `/processes/${w.identity_id}` : '/events'} className="sw-dd__wakechip">
+						<Link
+							key={w.id}
+							to={w.identity_id ? `/processes/${w.identity_id}` : '/events'}
+							className="sw-dd__wakechip"
+							title={wakeLabel(w)}
+						>
 							<span className="sw-dd__waketime">{fmtClock(w.woken_at * 1000, hour12)}</span>
-							{w.waker_process ?? 'unattributed'}
+							{wakeLabel(w)}
 						</Link>
 					))}
 					{wakes.length > 8 && (

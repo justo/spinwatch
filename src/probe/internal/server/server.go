@@ -9,10 +9,10 @@
 //
 // /health is the only route exempt from authentication, and is exactly a
 // liveness ping: an unauthenticated caller learns that the process is up and
-// nothing else. Everything the old combined /health disclosed — host paths in
-// watch_paths, dataset names in mount_table, device names — now sits behind
-// auth on /info, and the preflight report's binary names, versions and command
-// stderr stay on /diagnostics (#88).
+// nothing else. Everything the old combined /health disclosed — host paths,
+// dataset names, device names — now sits behind auth on /info, and the
+// preflight report's binary names, versions and command stderr stay on
+// /diagnostics (#88).
 //
 // Diagnostic mode: when a core dependency fails preflight, functional routes
 // return 503 rather than an empty-but-well-formed result the caller cannot
@@ -22,17 +22,18 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"net"
 	"net/http"
-	"os"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/attachments"
 	"github.com/justo/spinwatch/src/probe/internal/diskstats"
 	"github.com/justo/spinwatch/src/probe/internal/drives"
-	"github.com/justo/spinwatch/src/probe/internal/events"
-	"github.com/justo/spinwatch/src/probe/internal/events/capture"
+	"github.com/justo/spinwatch/src/probe/internal/iocapture"
 	"github.com/justo/spinwatch/src/probe/internal/jobs"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
 	"github.com/justo/spinwatch/src/probe/internal/placement"
@@ -47,14 +48,11 @@ import (
 // Config carries everything New needs. Several fields have interchangeable
 // function types, so they are named rather than positional.
 type Config struct {
-	Buffer     *events.Buffer
-	WatchPaths func() []string
-	MountTable func() map[string]string
-	// PoolAccess reports which host datasets the container was not given (#249).
-	PoolAccess func() []capture.PoolAccess
+	IOCapture *iocapture.Collector
 
 	ZFSActivity func(pool string, from, to time.Time) []zfs.Activity
 	TxgActivity func(pool string, from, to time.Time) []txg.Sample
+	TxgOutcomes func(pool string, syncs []txg.SyncStamp) txg.Outcomes
 	// DiskStats reports completed platter I/O per device in a window (#240).
 	DiskStats func(from, to time.Time) []diskstats.Window
 	Journal   func(from, to time.Time) ([]journal.Entry, error)
@@ -77,7 +75,9 @@ type Config struct {
 	// Identity is disk.query's model and serial, used where smartctl gives none.
 	Identity   func() map[string]platform.DiskIdentity
 	PoolNames  func() []string
-	PoolStatus func(pool string) (zfs.PoolStatus, error)
+	PoolStatus func(context.Context, string) (zfs.PoolStatus, error)
+	// Zvols reports whether a pool holds zvols, served on /pools; nil leaves it out.
+	Zvols func(pool string) (bool, error)
 	// CachedIdleSpares is the AVAIL spares in the last zpool status read, never a new one.
 	CachedIdleSpares func(pool string) ([]string, time.Time, bool)
 
@@ -86,8 +86,8 @@ type Config struct {
 	Rotational func(string) bool
 	Transport  func(string) drives.Transport
 
-	// ExcludedPools receives each /drives request's exclude_pools, so the
-	// watch paths follow core's switched-off set without a push (#390).
+	// ExcludedPools receives each /drives request's exclude_pools, so capture
+	// follows core's switched-off set without a push (#390).
 	ExcludedPools func(map[string]bool)
 
 	// DebugPort empty disables the TCP port; so does an empty APIKey, since the
@@ -102,10 +102,7 @@ type Config struct {
 }
 
 type Server struct {
-	buf           *events.Buffer
-	watchPathsFn  func() []string
-	mountTableFn  func() map[string]string
-	poolAccessFn  func() []capture.PoolAccess
+	ioCapture     *iocapture.Collector
 	placementFn   func() []placement.Fact
 	discoveryFn   func() DiscoveryStatus
 	attachmentsFn func() (attachments.Sweep, error)
@@ -120,6 +117,7 @@ type Server struct {
 	validateCred  func(context.Context, platform.Config) platform.Verdict
 	zfsActivityFn func(pool string, from, to time.Time) []zfs.Activity
 	txgActivityFn func(pool string, from, to time.Time) []txg.Sample
+	txgOutcomesFn func(pool string, syncs []txg.SyncStamp) txg.Outcomes
 	snapshotsFn   func(pool string, from, to time.Time) []zfs.SnapshotBatch
 	atimeFn       func() ([]zfs.DatasetAtime, bool)
 	diskStatsFn   func(from, to time.Time) []diskstats.Window
@@ -134,7 +132,8 @@ type Server struct {
 	advPowerFn    func() map[string]string
 	identityFn    func() map[string]platform.DiskIdentity
 	poolNamesFn   func() []string
-	poolStatusFn  func(pool string) (zfs.PoolStatus, error)
+	poolStatusFn  func(context.Context, string) (zfs.PoolStatus, error)
+	zvolsFn       func(pool string) (bool, error)
 	cachedSpares  func(pool string) ([]string, time.Time, bool)
 	spares        spareMemory
 	rotationalFn  func(string) bool
@@ -177,12 +176,10 @@ func New(cfg Config) *Server {
 		logLevelBoot = cfg.LogLevel.Level()
 	}
 	return &Server{
-		buf:           cfg.Buffer,
-		watchPathsFn:  cfg.WatchPaths,
-		mountTableFn:  cfg.MountTable,
-		poolAccessFn:  cfg.PoolAccess,
+		ioCapture:     cfg.IOCapture,
 		zfsActivityFn: cfg.ZFSActivity,
 		txgActivityFn: cfg.TxgActivity,
+		txgOutcomesFn: cfg.TxgOutcomes,
 		diskStatsFn:   cfg.DiskStats,
 		journalFn:     cfg.Journal,
 		smbFn:         cfg.SMB,
@@ -196,6 +193,7 @@ func New(cfg Config) *Server {
 		identityFn:    cfg.Identity,
 		poolNamesFn:   cfg.PoolNames,
 		poolStatusFn:  cfg.PoolStatus,
+		zvolsFn:       cfg.Zvols,
 		cachedSpares:  cfg.CachedIdleSpares,
 		rotationalFn:  rotational,
 		transportFn:   transport,
@@ -309,10 +307,12 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) registerRoutes(register func(string, func(http.ResponseWriter, *http.Request))) {
 	register("GET /drives", s.gated(s.handleDrives))
 	register("GET /pools", s.gated(s.handlePools))
-	register("GET /events/query", s.gated(s.handleEventsQuery))
-	register("GET /events/drain", s.gated(s.handleEventsDrain))
+	register("GET /io/query", s.gated(s.handleIOQuery))
+	register("GET /io/drain", s.gated(s.handleIODrain))
+	register("GET /io/health", s.handleIOHealth)
 	register("GET /zfs/activity", s.gated(s.handleZFSActivity))
 	register("GET /zfs/txgs", s.gated(s.handleZFSTxgs))
+	register("GET /zfs/txgs/outcomes", s.gated(s.handleZFSTxgOutcomes))
 	register("GET /zfs/snapshots", s.gated(s.handleZFSSnapshots))
 	register("GET /zfs/atime", s.gated(s.handleZFSAtime))
 	register("GET /diskstats/query", s.gated(s.handleDiskStats))
@@ -320,6 +320,7 @@ func (s *Server) registerRoutes(register func(string, func(http.ResponseWriter, 
 	register("GET /smb/sessions", s.gated(s.handleSMB))
 	register("POST /sleep", s.gated(s.handleSleep))
 	register("POST /loglevel", s.handleLogLevel)
+	register("POST /enhanced-tracing", s.handleEnhancedTracing)
 	register("GET /platform/attachments", s.gated(s.handleAttachments))
 	register("GET /platform/schedules", s.gated(s.handleSchedules))
 	register("GET /platform/jobs", s.gated(s.handleJobs))
@@ -330,7 +331,6 @@ func (s *Server) registerRoutes(register func(string, func(http.ResponseWriter, 
 	register("POST /platform/credential/validate", s.handlePlatformValidate)
 	register("GET /health", s.handleHealth)
 	register("GET /info", s.handleInfo)
-	register("GET /metrics", s.handleMetrics)
 	register("GET /diagnostics", s.handleDiagnostics)
 }
 
@@ -339,33 +339,77 @@ const (
 	readHeaderTimeout = 10 * time.Second
 )
 
-// ListenAndServe listens on socketPath and serves until ctx is cancelled.
+// ListenAndServe serves the probe until cancellation or a socket listener failure.
 func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
-	_ = os.Remove(socketPath)
-
 	listener, err := listenPrivate(socketPath)
 	if err != nil {
 		return err
 	}
+	defer listener.Close()
 
 	socketServer := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: readHeaderTimeout}
+	listeners := []httpListener{{socketServer, listener}}
 	if debugServer := s.newDebugServer(); debugServer != nil {
-		go func() {
+		debugListener, err := net.Listen("tcp", debugServer.Addr)
+		if err != nil {
+			s.log.Warn("debug server error", "err", err)
+		} else {
+			listeners = append(listeners, httpListener{debugServer, debugListener})
 			s.log.Info("debug server listening", "port", s.debugPort)
-			if err := debugServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				s.log.Warn("debug server error", "err", err)
-			}
-		}()
-		go shutdownOnCancel(ctx, debugServer)
+		}
 	}
-	go shutdownOnCancel(ctx, socketServer)
 
 	s.log.Info("probe listening", "socket", socketPath)
-	if err := socketServer.Serve(listener); err != nil && err != http.ErrServerClosed {
-		return err
+	return serveUntilDone(ctx, listeners, s.log)
+}
+
+type httpListener struct {
+	server   *http.Server
+	listener net.Listener
+}
+
+func serveUntilDone(ctx context.Context, listeners []httpListener, log *slog.Logger) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	serveResults := make(chan error, len(listeners))
+	for i, l := range listeners {
+		go func() {
+			err := l.server.Serve(l.listener)
+			if i == 0 {
+				cancel()
+			} else {
+				if !errors.Is(err, http.ErrServerClosed) {
+					log.Warn("debug server error", "err", err)
+				}
+				err = nil
+			}
+			serveResults <- err
+		}()
 	}
-	_ = os.Remove(socketPath)
-	return nil
+	<-ctx.Done()
+
+	// Serve returns as soon as Shutdown closes its listener. Wait for both
+	// Shutdown calls so in-flight requests have the full shared grace (#619).
+	shutdownCtx, stop := context.WithTimeout(context.Background(), shutdownGrace)
+	defer stop()
+	var draining sync.WaitGroup
+	for _, l := range listeners {
+		draining.Go(func() {
+			if err := l.server.Shutdown(shutdownCtx); err != nil {
+				_ = l.server.Close()
+			}
+		})
+	}
+	draining.Wait()
+
+	var serveErr error
+	for range listeners {
+		if err := <-serveResults; !errors.Is(err, http.ErrServerClosed) {
+			serveErr = errors.Join(serveErr, err)
+		}
+	}
+	return serveErr
 }
 
 // newDebugServer is nil unless both DEBUG_PORT and API_KEY are set. A port with
@@ -384,13 +428,6 @@ func (s *Server) newDebugServer() *http.Server {
 		Handler:           s.authMiddleware(s.Handler()),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
-}
-
-func shutdownOnCancel(ctx context.Context, srv *http.Server) {
-	<-ctx.Done()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
-	defer cancel()
-	srv.Shutdown(shutdownCtx) //nolint:errcheck
 }
 
 // resolveDevices returns the devices this probe manages — the rotational pool

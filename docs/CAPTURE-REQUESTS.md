@@ -198,54 +198,13 @@ now anchors on `PowerControl Version:` and the marker is gone.
 
 ## 8. zpool events — #283
 
-| | |
-|---|---|
-| Source | Either — and on the rig the interesting lines can be induced rather than waited for |
-| Wakes drives | **No** — kernel ring |
-| Run as | root |
+The probe's `zeventParser` uses
+[`events-v.txt`](../src/probe/test/hostsim/testdata/zpool/events-v.txt), captured on 2026-09-20.
 
-```sh
-zpool events -v | head -200
-```
-
-**Answered 2026-09-20** for the line shape —
-`test/hostsim/testdata/zpool/events-v.txt`, read by the probe's `zeventParser`.
-
-**Open — a write and the flush that commits it** (`stages/explain.ts`). A txg
-flush is credited to a writer seen on the pool by the flush's first sample. That
-claims the probe sees both halves of one write, and in that order. **The array
-only**, since a rig disk never parks, and it **wakes a drive on purpose**: park
-one pool, then write one file to it from a share or a shell and nothing else.
-
-```sh
-date +%s; echo test > /mnt/<pool>/<dataset>/spinwatch-flush-test; date +%s
-```
-
-The wake's attributions should hold the file write at or before the first
-`ZFS txg sync` sample, the txg marked `flush` and the writer primary. A txg
-whose first sample precedes the write means the rule misses the common case.
-
-**Rig half answered 2026-11-18** (25.10.7, idle `pool2`, 21 single-file writes).
-The flush carrying a write was always sampled after it, 2.2–9.3s later, so the
-ordering holds. In half the trials the previous trial's `rm` flushed 1–1.5s
-before the write: a delete is no fanotify write, so an unseen writer, and the
-rule declined to credit the write, which is right on a pool that was asleep.
-A `zfs snapshot` commits with `ndirty` 0; since #542 the probe records it as a `ZFS metadata sync`, which the snapshot explains. What is
-left is the array's: that the first flush in the window is the one that woke it.
-
-**Open — the tie band** (`stages/selectPrimary.ts`). A tie is an exact second.
-This one wakes nothing: read the live database after a few weeks of wakes and
-count how often a non-file runner-up sits 1–5s from the primary, against exact
-ties. Many near-ties and few ties means the band is narrower than the sampling.
-
-```sh
-sqlite3 /path/to/spinwatch.db "SELECT p.source, r.source,
-  abs(p.last_event_at - r.last_event_at) AS gap, count(*)
-  FROM wake_attributions p JOIN wake_attributions r
-    ON r.wake_event_id = p.wake_event_id AND r.id <> p.id
-  WHERE p.is_primary = 1 AND r.confidence <> 'low'
-  GROUP BY 1, 2, 3 HAVING gap <= 5 ORDER BY gap"
-```
+**File-event validation retired by #687.** The cutover removed the flush-scoring
+and tie-break rules along with their markers. The November rig results are
+recorded in [#283](https://github.com/justo/spinwatch/issues/283#issuecomment-6969213336).
+See [§19](#19-ebpf-pool-wake-evidence--649) for current wake and writer validation.
 
 ## 9. Timings — #284
 
@@ -408,6 +367,56 @@ loaded driver.
 - While `alert.block_source SMART` holds, confirm the 90-minute `smartctl -x` stops:
   the wake count, or a hand-run `scsi_dispatch_cmd_start` trace. Middleware can't
   show its locks.
+
+## 19. eBPF pool wake evidence — #649
+
+With an eBPF-only build on a sleeping HDD, read a file from a disposable
+dataset (`cat <test-file> >/dev/null`), repeat while warm, then test a buffered
+write after the drive returns to standby. Keep the probe's power observations,
+I/O feed, TXG samples and core wake rows for each trial. The cold read and write
+flush can wake the test drive. Compare the recorded cause with the known
+operation.
+
+In the same trials, record how far each `txg_sync` row's `mono_us` falls from
+its txg's kstat sync window before the ±1 s slack, including idle txgs, and
+check that a stamp moved outside the slack gets no outcome. That settles whether
+idle syncs can stop deferring the read that woke the pool. Free, wakes nothing:
+compare `/io/query` with `/proc/spl/kstat/zfs/<pool>/txgs`.
+
+The busy alert's eBPF bar (`MIN_ACTIVITY_SHARE` in `poolAppData.ts`) also needs
+a controlled workload on that dataset: a continuous writer
+(`while :; do date >> <test-file>; sleep 1; done`), an intermittent one (the
+same loop for 20 minutes in every 2 hours), and a writer every 5 s. Run each for
+12 hours with continuous attribution on, then compare the logical active seconds
+with the drive's standby observations. These writers keep the drive awake.
+
+| Validation | What to capture | Wakes a drive? |
+|---|---|---|
+| Read during spin-up (#649) | Read uncached data from a named process on a sleeping mirror near a power poll. Save each drive’s `checked_at` and the pool’s `disk_read` rows, including the 10s before the last standby check. Compare the first reader with any completion worker. Repeat with a peer awake. | The read can wake a drive. |
+| First read after probe restart (#649) | With the pool asleep and the probe freshly restarted, make one uncached read from an identifiable process near a poll boundary. Record the ordered `/drives` states, `checked_at` and whether each serial is present through the next two polls. Compare wake members and the logical read and pool miss times with the Timeline bar. Repeat with two independent reads a second apart. | The reads can wake the pool. |
+| Runtime enhanced tracing (#649) | Toggle off → on → off on the 25.04, 25.10 and 27 rigs during cached and cold reads, buffered writes and a TXG opened before the toggle. Save the authenticated `/info` status, `/io/drain` rows and gaps, raw `txgs` kstats and `/zfs/txgs/outcomes` birth times. Compare baseline continuity, writer rows after disable, stale/duplicate writer rows and off/on workload cost. Repeat the write-wake case on the physical NAS. | The cold read and write flush can wake the test drive. |
+| Likely TXG writers (#649) | With enhanced tracing off, then on, run a buffered write from a named process and a second writer on another dataset of the same pool, then a writer on another pool. Save `/io/drain` activity and `txg_writer` rows, `txg_sync` rows and `/zfs/txgs/outcomes` with `birth_ms`. Record each write-bearing TXG's sync start minus `birth_ms`, and compare the activity writers inside that window with the verified writers of the same TXG. That settles `LIKELY_WRITER_LOOKBACK_MS` in `attribution/ebpf.ts`. | The write flush can wake the test drive. |
+| Writer order and activity during spin-up (#649) | Write from two named processes in one TXG and reverse their order on the next trial. Also test a cached read in the second before sync followed by a write from that process within 10s, before the first awake check. Compare the inferred writer with traced TXG membership, including a control where a separate task forced the flush. | Writes can wake the test drive. |
+| Late TXG writers (#649) | During a buffered write and a large single `write(2)` spanning a TXG sync, save `/io/drain` rows, `writers_settled_ms` and gaps with the matching `txg_sync` rows. Check that no `txg_writer` row for a TXG arrives once `writers_settled_ms` passes that TXG's sync start, and that each `birth_ms` precedes its TXG's first writer commit. | The write flush can wake the test drive. |
+
+## 20. Zvol links in the probe's `/dev` — #677
+
+| | |
+|---|---|
+| Source | Either: a rig with one zvol on a monitored pool |
+| Wakes drives | **No** — a readdir on devtmpfs |
+| Run as | root, inside the probe container |
+
+```sh
+zfs list -H -t volume -o name,volmode            # on the host, for comparison
+ls -lR /dev/zvol                                 # in the probe container
+```
+
+`zfs.HasZvols` assumes every zvol a host process can write is linked under
+`/dev/zvol/<pool>/` by OpenZFS's udev rule, and that the probe sees the host's
+links through its `/dev` bind mount. Check that each listed zvol (other than
+`volmode=none`) has a link, on 25.04, 25.10 and 27. If one is missing, its pool
+reads as having no zvols and flushes there keep naming file writers.
 
 ## What happens to a sample
 

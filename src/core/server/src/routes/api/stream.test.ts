@@ -56,6 +56,23 @@ async function endsWithin(res: Response, ms: number): Promise<boolean> {
 	return false;
 }
 
+test('a quiet stream sends its headers and a ping at once', async () => {
+	const app = new Hono();
+	app.route('/api', streamRoutes(new EventStream()));
+	const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: app.fetch });
+	try {
+		// The periodic ping is 30 s away, so only the opening one can answer within this.
+		const res = await fetch(`http://127.0.0.1:${server.port}/api/stream`, { signal: AbortSignal.timeout(2_000) });
+		expect(res.headers.get('content-type')).toContain('text/event-stream');
+		const reader = res.body!.getReader();
+		const { value } = await reader.read();
+		expect(new TextDecoder().decode(value)).toMatch(/^event: ping\ndata: \{"ts":\d+\}\n\n$/);
+		await reader.cancel();
+	} finally {
+		await server.stop(true);
+	}
+});
+
 describe('GET /api/stream re-checks auth on each ping (#528)', () => {
 	test('stays open while the session lives', async () => {
 		const { app } = await makeApp();
@@ -71,6 +88,7 @@ describe('GET /api/stream re-checks auth on each ping (#528)', () => {
 		const request = new AbortController();
 		const res = await app.fetch(req('/api/stream', { headers: { Cookie: cookie }, signal: request.signal }));
 		const reader = res.body!.getReader();
+		await reader.read(); // the opening ping
 		const read = reader.read();
 		request.abort();
 		expect(await read).toMatchObject({ done: true });

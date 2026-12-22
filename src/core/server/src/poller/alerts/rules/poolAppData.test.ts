@@ -23,14 +23,16 @@ function monitor(db: ReturnType<typeof openMemoryDb>, pool: string, device = `/d
 	registerDisk(db, { device, pool, serial: `${pool}-serial` });
 }
 
+// An eBPF activity session active in every second it spans.
 function session(
 	db: ReturnType<typeof openMemoryDb>,
 	o: { pool: string; process: string; container?: string; from: number; to: number },
 ): void {
 	db.prepare(`
-    INSERT INTO io_sessions (process_name, container_id, container_name, pool, started_at, ended_at, open)
-    VALUES (?, ?, ?, ?, ?, ?, 0)
-  `).run(o.process, o.container ? 'cid' : '', o.container ?? '', o.pool, o.from, o.to);
+    INSERT INTO io_sessions (process_name, container_id, container_name, pool, started_at, ended_at, open,
+                             capture_kind, active_seconds)
+    VALUES (?, ?, ?, ?, ?, ?, 0, 'ebpf_activity', ?)
+  `).run(o.process, o.container ? 'cid' : '', o.container ?? '', o.pool, o.from, o.to, o.to - o.from + 1);
 }
 
 describe('poolAppDataRule', () => {
@@ -42,7 +44,7 @@ describe('poolAppDataRule', () => {
 		const drafts = poolAppDataRule.evaluate(ctx(db));
 		expect(drafts).toHaveLength(1);
 		expect(drafts[0]!.key).toBe('tank:myapp');
-		expect(drafts[0]!.title).toBe('myapp is keeping tank awake');
+		expect(drafts[0]!.title).toBe('myapp has frequent file activity on tank');
 		expect(drafts[0]!.severity).toBe('warn');
 	});
 
@@ -54,11 +56,11 @@ describe('poolAppDataRule', () => {
 		expect(poolAppDataRule.evaluate(ctx(db))).toEqual([]);
 	});
 
-	test('unions split sessions rather than double-counting overlap', () => {
+	test('adds an identity’s split sessions together', () => {
 		const db = openMemoryDb();
 		monitor(db, 'tank');
 		session(db, { pool: 'tank', process: 'node', container: 'myapp', from: NOW - 12 * H, to: NOW - 6 * H });
-		session(db, { pool: 'tank', process: 'node', container: 'myapp', from: NOW - 6 * H - 600, to: NOW - H });
+		session(db, { pool: 'tank', process: 'node', container: 'myapp', from: NOW - 6 * H + 1, to: NOW - H });
 		expect(poolAppDataRule.evaluate(ctx(db))).toHaveLength(1);
 	});
 

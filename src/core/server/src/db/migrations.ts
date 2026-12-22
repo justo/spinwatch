@@ -1,3 +1,4 @@
+import { repairWorkerWakes } from './repairWorkerWakes';
 import { Database } from 'bun:sqlite';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
@@ -5,6 +6,7 @@ import { matchSpec, resolveTier } from '@spinwatch/hdddb';
 import { recordMarker, standbyMarkerLabel } from './queries/changeMarkers';
 import { backfillRollup } from '../ioRollup/rollup';
 import { maskStoredSecrets } from './maskStoredSecrets';
+import { clearAlertsForRule } from './index';
 
 // Ordered, idempotent migrations applied on boot, each id recorded in
 // `schema_migrations` so it never runs twice.
@@ -546,6 +548,187 @@ export const migrations: Migration[] = [
 	},
 	{
 		id: 30,
+		name: 'eBPF wake and activity provenance',
+		up(db) {
+			const wakes = db.query('PRAGMA table_info(wake_events)').all() as { name: string }[];
+			if (!wakes.some(c => c.name === 'attribution_status')) {
+				db.exec(
+					"ALTER TABLE wake_events ADD COLUMN attribution_status TEXT CHECK(attribution_status IN ('confirmed', 'unavailable', 'unresolved'))",
+				);
+			}
+			const states = db.query('PRAGMA table_info(disk_states)').all() as { name: string }[];
+			if (!states.some(c => c.name === 'checked_at')) {
+				db.exec('ALTER TABLE disk_states ADD COLUMN checked_at INTEGER');
+			}
+			const sessions = db.query('PRAGMA table_info(io_sessions)').all() as { name: string }[];
+			if (!sessions.some(c => c.name === 'capture_kind')) {
+				db.exec(
+					"ALTER TABLE io_sessions ADD COLUMN capture_kind TEXT NOT NULL DEFAULT 'fanotify' CHECK(capture_kind IN ('fanotify', 'ebpf_activity', 'ebpf_io'))",
+				);
+			}
+		},
+	},
+	{
+		id: 31,
+		name: 'requested enhanced tracing (#654)',
+		up(db) {
+			db.exec(`CREATE TABLE IF NOT EXISTS enhanced_tracing (
+				id INTEGER PRIMARY KEY CHECK (id = 1),
+				enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+			)`);
+		},
+	},
+	{
+		id: 32,
+		name: 'eBPF capture coverage by stream and pool, legacy activity in the hourly rollup',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS capture_spans (
+          id         INTEGER PRIMARY KEY,
+          pool       TEXT NOT NULL,
+          stream     TEXT NOT NULL CHECK(stream IN ('activity', 'reads', 'writers')),
+          started_at INTEGER NOT NULL,
+          last_at    INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_capture_spans_pool_last ON capture_spans(pool, stream, last_at);
+      `);
+			const rollup = db.query('PRAGMA table_info(io_rollup_hourly)').all() as { name: string }[];
+			if (!rollup.some(c => c.name === 'legacy_seconds')) {
+				// Every rollup row so far came from file events: released builds had no other capture.
+				db.exec('ALTER TABLE io_rollup_hourly ADD COLUMN legacy_seconds REAL NOT NULL DEFAULT 0');
+				db.exec('UPDATE io_rollup_hourly SET legacy_seconds = active_seconds');
+			}
+		},
+	},
+	{
+		id: 33,
+		name: 'eBPF-only capture: retire the watch-path rule and fanotify config (#687)',
+		up(db) {
+			// A rule leaving the registry orphans its active alerts unless swept (#125).
+			clearAlertsForRule(db, 'attribution_no_paths');
+			db.exec("DELETE FROM config WHERE key IN ('daemon_fatrace_paths', 'attribution_high_threshold_seconds')");
+		},
+	},
+	{
+		id: 34,
+		name: 'eBPF-only capture: drop the fatrace toggle and pool-access snapshot (#687)',
+		up(db) {
+			db.exec("DELETE FROM config WHERE key IN ('fatrace_enabled', 'pool_access')");
+		},
+	},
+	{
+		id: 35,
+		name: 'purge fanotify-era history (#687)',
+		up(db) {
+			// Purged, not migrated: file-event causes and span estimates do not compare with eBPF's.
+			// A wake from before eBPF keeps its power history and loses every cause.
+			db.exec(`
+        DELETE FROM wake_attributions
+         WHERE source = 'file'
+            OR wake_event_id IN (SELECT id FROM wake_events WHERE attribution_status IS NULL);
+        UPDATE wake_events SET attribution_status = 'unavailable' WHERE attribution_status IS NULL;
+        DELETE FROM io_sessions WHERE capture_kind = 'fanotify';
+        DELETE FROM change_markers WHERE kind = 'capture_changed';
+        DELETE FROM config WHERE key = 'capture_backend';
+      `);
+			const rollup = db.query('PRAGMA table_info(io_rollup_hourly)').all() as { name: string }[];
+			if (rollup.some(c => c.name === 'legacy_seconds')) {
+				// An hour holding any pre-eBPF time goes whole, eBPF share and all: it cannot be split.
+				db.exec('DELETE FROM io_rollup_hourly WHERE legacy_seconds > 0');
+				db.exec('ALTER TABLE io_rollup_hourly DROP COLUMN legacy_seconds');
+			}
+			db.exec(`
+        DELETE FROM attribution_identities
+         WHERE id NOT IN (SELECT identity_id FROM wake_attributions WHERE identity_id IS NOT NULL)
+           AND id NOT IN (SELECT identity_id FROM io_sessions WHERE identity_id IS NOT NULL)
+           AND id NOT IN (SELECT identity_id FROM io_rollup_hourly WHERE identity_id IS NOT NULL);
+        DELETE FROM attribution_audit WHERE identity_id NOT IN (SELECT id FROM attribution_identities);
+      `);
+			const identities = db.query('PRAGMA table_info(attribution_identities)').all() as { name: string }[];
+			if (identities.some(c => c.name === 'sample_path')) {
+				db.exec('ALTER TABLE attribution_identities DROP COLUMN sample_path');
+			}
+		},
+	},
+	{
+		id: 36,
+		name: 'record capture loss separately from watched time',
+		up(db) {
+			const spans = db.query('PRAGMA table_info(capture_spans)').all() as { name: string }[];
+			if (!spans.some(c => c.name === 'generation')) {
+				db.exec('ALTER TABLE capture_spans ADD COLUMN generation TEXT');
+			}
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS capture_loss_spans (
+          pool       TEXT NOT NULL,
+          stream     TEXT NOT NULL CHECK(stream IN ('activity', 'reads', 'writers')),
+          started_at INTEGER NOT NULL,
+          last_at    INTEGER NOT NULL,
+          PRIMARY KEY (pool, stream, started_at, last_at)
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS capture_pool_resumes (
+          pool       TEXT PRIMARY KEY,
+          resumed_at INTEGER NOT NULL
+        ) WITHOUT ROWID;
+      `);
+		},
+	},
+	{
+		id: 37,
+		name: 'retain observed datasets on continuous activity sessions',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS io_session_datasets (
+          session_id INTEGER NOT NULL REFERENCES io_sessions(id) ON DELETE CASCADE,
+          dataset    TEXT NOT NULL,
+          last_at    INTEGER NOT NULL,
+          PRIMARY KEY (session_id, dataset)
+        ) WITHOUT ROWID;
+      `);
+		},
+	},
+	{
+		id: 38,
+		name: 'exact observed seconds for busy workload share (#704)',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS io_activity_seconds (
+          pool       TEXT NOT NULL,
+          hour_start INTEGER NOT NULL,
+          workload   TEXT NOT NULL,
+          is_container INTEGER NOT NULL DEFAULT 0,
+          seconds    BLOB NOT NULL CHECK(length(seconds) = 450),
+          PRIMARY KEY (hour_start, pool, workload)
+        ) WITHOUT ROWID;
+      `);
+			const columns = (db.query('PRAGMA table_info(io_sessions)').all() as { name: string }[]).map(c => c.name);
+			if (!columns.includes('exact_activity')) {
+				db.exec('ALTER TABLE io_sessions ADD COLUMN exact_activity INTEGER NOT NULL DEFAULT 0');
+			}
+			db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_legacy_activity ON io_sessions(ended_at)
+				WHERE capture_kind = 'ebpf_activity' AND exact_activity = 0`);
+		},
+	},
+	{ id: 39, name: 'separate internal I/O workers from wake issuers', up: repairWorkerWakes },
+	{
+		id: 40,
+		name: 'index logical sessions apart from physical runs',
+		up(db) {
+			// Physical runs outnumber logical sessions over 100 to 1, and no read finds them by identity.
+			db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_io_sessions_logical_identity
+          ON io_sessions(identity_id, pool, started_at) WHERE capture_kind <> 'ebpf_io';
+        CREATE INDEX IF NOT EXISTS idx_io_sessions_logical_pool
+          ON io_sessions(pool, started_at) WHERE capture_kind <> 'ebpf_io';
+        DROP INDEX IF EXISTS idx_io_sessions_identity;
+        DROP INDEX IF EXISTS idx_io_sessions_pool_started;
+        CREATE INDEX IF NOT EXISTS idx_io_sessions_physical_pool_end
+          ON io_sessions(pool, ended_at) WHERE capture_kind = 'ebpf_io';
+      `);
+		},
+	},
+	{
+		id: 41,
 		name: 'app version tracking',
 		up(db) {
 			db.exec(`
@@ -577,11 +760,12 @@ export function runMigrations(db: Database, defs: Migration[] = migrations): voi
       applied_at INTEGER NOT NULL DEFAULT (unixepoch())
     )
   `);
-	const applied = new Set((db.prepare('SELECT id FROM schema_migrations').all() as { id: number }[]).map(r => r.id));
-	const pending = defs.filter(m => !applied.has(m.id)).sort((a, b) => a.id - b.id);
-	if (pending.length === 0) return;
-	const record = db.prepare('INSERT INTO schema_migrations (id, name) VALUES (?, ?)');
 	db.transaction(() => {
+		// Builds of develop before the eBPF merge recorded version tracking as 30, which would skip the eBPF 30.
+		db.exec("UPDATE schema_migrations SET id = 41 WHERE id = 30 AND name = 'app version tracking'");
+		const applied = new Set((db.prepare('SELECT id FROM schema_migrations').all() as { id: number }[]).map(r => r.id));
+		const pending = defs.filter(m => !applied.has(m.id)).sort((a, b) => a.id - b.id);
+		const record = db.prepare('INSERT INTO schema_migrations (id, name) VALUES (?, ?)');
 		for (const m of pending) {
 			m.up(db);
 			record.run(m.id, m.name);

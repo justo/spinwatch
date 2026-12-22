@@ -45,8 +45,12 @@ export type IdentityActivity = {
 	lastActivityAt: number | null;
 };
 
+export const MAX_IDENTITY_DATASETS = 10;
+
 export type IdentityDetail = {
 	identity: IdentityRow;
+	// Most recent first, at most MAX_IDENTITY_DATASETS; empty once the evidence is pruned.
+	datasets: string[];
 	// How many identities share this one's name, itself included (#573).
 	groupSize: number;
 	audit: IdentityAuditEntry[];
@@ -107,7 +111,7 @@ const namedGroup = (name: string): Scope => ({
 
 // Two queries rather than one joined aggregate on purpose: joining io_sessions to
 // wake_attributions through the identity multiplies the rows, and every count comes back wrong.
-// Wakes are distinct wake events, so two members attributed to one wake count it once.
+// Only the primary cause is credited with a wake; co-writers still count toward pools and activity bounds.
 function activityOf(db: Database, scope: Scope): IdentityActivity {
 	const s = db
 		.prepare(
@@ -116,13 +120,13 @@ function activityOf(db: Database, scope: Scope): IdentityActivity {
               COALESCE(SUM(write_count), 0) AS writes,
               MIN(started_at) AS first_at,
               MAX(ended_at)   AS last_at
-         FROM io_sessions WHERE ${scope.where}`,
+         FROM io_sessions WHERE ${scope.where} AND capture_kind <> 'ebpf_io'`,
 		)
 		.get(scope.arg) as Record<string, number | null>;
 
 	const w = db
 		.prepare(
-			`SELECT COUNT(DISTINCT wake_event_id) AS wakes,
+			`SELECT COUNT(DISTINCT CASE WHEN is_primary = 1 THEN wake_event_id END) AS wakes,
               MIN(first_event_at) AS first_at,
               MAX(last_event_at)  AS last_at
          FROM wake_attributions WHERE ${scope.where}`,
@@ -133,7 +137,7 @@ function activityOf(db: Database, scope: Scope): IdentityActivity {
 		db
 			.prepare(
 				`SELECT DISTINCT pool FROM (
-           SELECT pool FROM io_sessions       WHERE ${scope.where}
+           SELECT pool FROM io_sessions       WHERE ${scope.where} AND capture_kind <> 'ebpf_io'
            UNION
            SELECT pool FROM wake_attributions WHERE ${scope.where}
          ) WHERE pool IS NOT NULL AND pool <> '' ORDER BY pool`,
@@ -172,19 +176,42 @@ export function getIdentityDetail(db: Database, id: number): IdentityDetail | nu
 		.get(id) as { n: number };
 	return {
 		identity,
+		datasets: datasetsOf(db, id),
 		groupSize: n,
 		audit: getIdentityAudit(db, id),
 		activity: getIdentityActivity(db, id),
 	};
 }
 
-// One continuous run of IO. `endedAt` is null while it is still going.
+// Physical runs never carry a dataset, and no index finds them by identity.
+function datasetsOf(db: Database, id: number): string[] {
+	return (
+		db
+			.prepare(
+				`SELECT dataset FROM (
+           SELECT dataset, MAX(ended_at) AS at FROM io_sessions
+            WHERE identity_id = ?1 AND capture_kind <> 'ebpf_io' AND dataset <> '' GROUP BY dataset
+           UNION ALL
+           SELECT d.dataset, MAX(d.last_at) AS at FROM io_sessions s
+            JOIN io_session_datasets d ON d.session_id = s.id
+            WHERE s.identity_id = ?1 AND s.capture_kind <> 'ebpf_io' GROUP BY d.dataset
+           UNION ALL
+           SELECT dataset, MAX(last_event_at) AS at FROM wake_attributions
+            WHERE identity_id = ?1 AND dataset <> '' GROUP BY dataset
+         ) GROUP BY dataset ORDER BY MAX(at) DESC, dataset LIMIT ?2`,
+			)
+			.all(id, MAX_IDENTITY_DATASETS) as { dataset: string }[]
+	).map(r => r.dataset);
+}
+
+// An open session can collect more I/O after its last observation.
 export type IdentityEvent = {
 	id: number;
 	pool: string;
 	dataset: string | null;
 	startedAt: number;
 	endedAt: number | null;
+	lastActivityAt?: number;
 	activeSeconds: number;
 	readCount: number;
 	writeCount: number;
@@ -199,8 +226,8 @@ function eventsOf(db: Database, scope: Scope, limit: number): IdentityEvent[] {
 			`SELECT s.id, s.identity_id, s.pool, s.dataset, s.started_at, s.ended_at, s.open,
               s.active_seconds, s.read_count, s.write_count, ${WOKE_DISK_SQL}
          FROM io_sessions s
-        WHERE s.${scope.where}
-        ORDER BY s.started_at DESC
+        WHERE s.${scope.where} AND s.capture_kind <> 'ebpf_io'
+        ORDER BY s.started_at DESC, s.identity_id, s.id
         LIMIT ?2`,
 		)
 		.all(scope.arg, limit) as Record<string, number | string | null>[];
@@ -212,6 +239,7 @@ function eventsOf(db: Database, scope: Scope, limit: number): IdentityEvent[] {
 		dataset: (r.dataset as string | null) || null,
 		startedAt: Number(r.started_at),
 		endedAt: r.open === 1 ? null : Number(r.ended_at),
+		...(r.open === 1 && { lastActivityAt: Number(r.ended_at) }),
 		activeSeconds: Number(r.active_seconds ?? 0),
 		readCount: Number(r.read_count ?? 0),
 		writeCount: Number(r.write_count ?? 0),
@@ -263,9 +291,9 @@ export function listIdentities(db: Database, name?: string): IdentityListRow[] {
          FROM attribution_identities i
          LEFT JOIN (SELECT identity_id, COUNT(*) AS sessions,
                            SUM(read_count) AS reads, SUM(write_count) AS writes
-                      FROM io_sessions WHERE ${historyFilter} GROUP BY identity_id) s
+                      FROM io_sessions WHERE ${historyFilter} AND capture_kind <> 'ebpf_io' GROUP BY identity_id) s
                 ON s.identity_id = i.id
-         LEFT JOIN (SELECT identity_id, COUNT(DISTINCT wake_event_id) AS wakes
+         LEFT JOIN (SELECT identity_id, COUNT(DISTINCT CASE WHEN is_primary = 1 THEN wake_event_id END) AS wakes
                       FROM wake_attributions WHERE ${historyFilter} GROUP BY identity_id) w
                 ON w.identity_id = i.id
         ${identityFilter}
@@ -277,7 +305,7 @@ export function listIdentities(db: Database, name?: string): IdentityListRow[] {
 	for (const r of db
 		.prepare(
 			`SELECT identity_id, pool FROM (
-           SELECT identity_id, pool FROM io_sessions       WHERE ${historyFilter}
+           SELECT identity_id, pool FROM io_sessions       WHERE ${historyFilter} AND capture_kind <> 'ebpf_io'
            UNION
            SELECT identity_id, pool FROM wake_attributions WHERE ${historyFilter}
          ) WHERE pool IS NOT NULL AND pool <> '' ORDER BY identity_id, pool`,
@@ -315,7 +343,7 @@ export function listProcessGroups(db: Database): ProcessGroupRow[] {
 			db
 				.prepare(
 					`SELECT ${I_NAME_SQL} AS name,
-                  COUNT(DISTINCT wa.wake_event_id) AS wakes
+                  COUNT(DISTINCT CASE WHEN wa.is_primary = 1 THEN wa.wake_event_id END) AS wakes
              FROM wake_attributions wa
              JOIN attribution_identities i ON i.id = wa.identity_id
             GROUP BY name`,

@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import type { TimelineCauseEvent, TimelineProcessEvent } from '@spinwatch/shared';
-import { causeFromDatum, identityFromDatum, sessionFromDatum } from './processSelection';
+import { causeFromDatum, groupFromDatum, identityFromDatum, sessionFromDatum } from './processSelection';
 
 function txg(id: number, at: number, over: Partial<TimelineCauseEvent> = {}): TimelineCauseEvent {
 	return {
@@ -79,14 +79,120 @@ describe('identityFromDatum', () => {
 	});
 });
 
+describe('groupFromDatum', () => {
+	test('sums one name across its identities', () => {
+		expect(groupFromDatum([ev(1, 7), ev(2, 8), ev(3, null)])).toMatchObject({
+			name: ev(1, 7).process,
+			session: { count: 3 },
+		});
+	});
+
+	test('is null for one identity, several names, a cause, or no identity at all', () => {
+		expect(groupFromDatum([ev(1, 7), ev(2, 7)])).toBeNull();
+		expect(groupFromDatum([ev(1, 7), { ...ev(2, 8), process: 'other' }])).toBeNull();
+		expect(groupFromDatum([ev(1, 7), txg(2, 5)])).toBeNull();
+		expect(groupFromDatum([ev(1, null), ev(2, null)])).toBeNull();
+	});
+});
+
 describe('sessionFromDatum', () => {
 	function run(id: number, p: Partial<TimelineProcessEvent> = {}): TimelineProcessEvent {
 		return { ...ev(id, 7), ...p };
 	}
 
+	test('only a single logical run carries a session id', () => {
+		expect(sessionFromDatum(run(1))?.sessionId).toBe(1);
+		expect(sessionFromDatum(run(1, { fromWake: true }))?.sessionId).toBeUndefined();
+		expect(sessionFromDatum([run(1), run(2)])?.sessionId).toBeUndefined();
+	});
+
 	test('carries one session verbatim', () => {
 		const span = sessionFromDatum(run(1, { startedAt: 1000, endedAt: 5000, readCount: 12, writeCount: 3 }));
-		expect(span).toMatchObject({ count: 1, startedAt: 1000, endedAt: 5000, readCount: 12, writeCount: 3 });
+		expect(span).toMatchObject({
+			count: 1,
+			startedAt: 1000,
+			endedAt: 5000,
+			countUnit: 'calls',
+			readCount: 12,
+			writeCount: 3,
+		});
+	});
+
+	test('a verified writer keeps its flush evidence in a cluster', () => {
+		const writer = run(1, {
+			fromWake: true,
+			wokeDisk: true,
+			wakeSource: 'txg_writer',
+			wakeEvidence: [{ source: 'txg_writer', detail: 'Verified writer in TXG 41', confidence: 'high' }],
+		});
+		expect(sessionFromDatum(writer)).toMatchObject({
+			wakeEvidence: [{ via: 'write', detail: 'Verified writer in TXG 41', confidence: 'high', likely: false }],
+		});
+		expect(sessionFromDatum(run(2))).toMatchObject({ wakeEvidence: [] });
+		expect(sessionFromDatum([writer, run(2)])).toMatchObject({ wakeEvidence: [{ via: 'write' }] });
+	});
+
+	test('absorbed flushes retain both confidence levels without adding TXG counts to calls', () => {
+		const verified = { source: 'txg_writer', detail: 'Verified writer in TXG 41', confidence: 'high' } as const;
+		const likely = { source: 'txg_candidate', detail: 'Wrote before TXG 42', confidence: 'low' } as const;
+		const grouped = sessionFromDatum([
+			run(1, { wokeDisk: true, writeCount: 8, wakeEvidence: [verified, likely] }),
+			run(2, { wokeDisk: true, writeCount: 9, wakeEvidence: [verified] }),
+		]);
+		expect(grouped).toMatchObject({
+			writeCount: 17,
+			commitCount: 0,
+			countUnit: 'calls',
+			wakeEvidence: [
+				{ confidence: 'high', likely: false },
+				{ confidence: 'low', likely: true },
+			],
+		});
+	});
+
+	test('a likely writer wake reads as likely, and its writes stay file writes', () => {
+		const writer = run(1, {
+			fromWake: true,
+			wokeDisk: true,
+			wakeSource: 'txg_candidate',
+			wakeEvidence: [
+				{
+					source: 'txg_candidate',
+					detail: 'Wrote to tank/share before TXG 41 flushed · membership not verified',
+					confidence: 'low',
+				},
+			],
+			writeCount: 4,
+		});
+		expect(sessionFromDatum(writer)).toMatchObject({
+			countUnit: 'calls',
+			readsCounted: false,
+			writeCount: 4,
+			commitCount: 0,
+			wakeEvidence: [{ via: 'write', confidence: 'low', likely: true }],
+		});
+	});
+
+	test("a verified writer's count is TXG commits, never added to file writes", () => {
+		const writer = run(1, { fromWake: true, wakeSource: 'txg_writer', writeCount: 2 });
+		expect(sessionFromDatum(writer)).toMatchObject({ countUnit: null, writeCount: 0, commitCount: 2 });
+		expect(sessionFromDatum([writer, run(2, { writeCount: 10 })])).toMatchObject({ writeCount: 10, commitCount: 2 });
+	});
+
+	test('a read miss is counted apart from logical reads', () => {
+		const miss = run(1, { fromWake: true, wakeSource: 'disk_read', readCount: 3 });
+		expect(sessionFromDatum(miss)).toMatchObject({ countUnit: null, readCount: 0, missCount: 3 });
+		expect(sessionFromDatum([miss, run(2, { readCount: 5 })])).toMatchObject({
+			countUnit: 'calls',
+			readCount: 5,
+			missCount: 3,
+		});
+	});
+
+	test('activity sessions count calls; a likely writer counts write calls only', () => {
+		expect(sessionFromDatum(run(1, { readCount: 40 }))).toMatchObject({ countUnit: 'calls', readsCounted: true });
+		const likely = run(2, { fromWake: true, wakeSource: 'txg_candidate', writeCount: 4 });
+		expect(sessionFromDatum(likely)).toMatchObject({ countUnit: 'calls', readsCounted: false, writeCount: 4 });
 	});
 
 	test('a cluster sums its runs and spans their extent', () => {
@@ -112,9 +218,9 @@ describe('sessionFromDatum', () => {
 		expect(span).toMatchObject({ count: 2, dataset: null, activeSeconds: 18, startedAt: 1000, endedAt: 10000 });
 	});
 
-	test('an open run leaves the cluster open-ended', () => {
-		const span = sessionFromDatum([run(1, { endedAt: 2000 }), run(2, { endedAt: null, open: true })]);
-		expect(span?.endedAt).toBeNull();
+	test('an open run leaves the cluster open, ending at the last I/O', () => {
+		const span = sessionFromDatum([run(1, { endedAt: 2000 }), run(2, { endedAt: 3000, open: true })]);
+		expect(span).toMatchObject({ endedAt: 3000, open: true });
 	});
 
 	test('a wake anywhere in the cluster marks the whole bar', () => {
@@ -147,6 +253,22 @@ describe('causeFromDatum', () => {
 			count: 1,
 			detail: 'txg 1',
 			confidence: 'high',
+		});
+	});
+
+	test('keeps possible-cause evidence on the selected cause span', () => {
+		const possibleCause = {
+			source: 'journal' as const,
+			name: 'SMART test',
+			detail: 'SMART long test · cron job',
+			confidence: 'medium' as const,
+		};
+		expect(
+			causeFromDatum(txg(4, 70, { source: 'journal', name: 'SMART test', detail: null, possibleCause })),
+		).toMatchObject({
+			name: 'SMART test',
+			detail: null,
+			possibleCause,
 		});
 	});
 

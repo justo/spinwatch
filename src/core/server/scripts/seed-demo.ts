@@ -32,7 +32,10 @@ import { setKbState, KB_SIGNATURE_FINGERPRINT, KB_CONTENT_FINGERPRINT } from '..
 import { runAlertRules } from '../src/poller/alerts/engine';
 import { recordRemedyStatuses } from '../src/poller/loop/remedy-status';
 import { upsertIdentity } from '../src/db/identities';
-import { selectPrimary } from '../src/poller/attribution/stages/selectPrimary';
+import { buildCaptureAttribution, captureActor } from '../src/poller/attribution/ebpf';
+import type { IoCaptureProcess, IoCaptureRow } from '../src/poller/probe-client';
+import { stampCaptureStatus } from '../src/db/queries/captureCoverage';
+import { recordCaptureDrain } from '../src/db/queries/captureSpans';
 import {
 	signatureFingerprint,
 	contentFingerprint,
@@ -220,8 +223,132 @@ st('/dev/sdd', 'sleep', 'STANDBY', 5);
 st('/dev/sdd', 'spinning', 'IDLE', 3);
 st('/dev/sdd', 'sleep', 'STANDBY', 2);
 
+// eBPF capture is the only activity source (#687). Every waker and session below is built by the
+// real capture join from a probe-shaped process, so the demo stores what the poll loop would.
+type Attribution = NonNullable<Parameters<typeof insertWake>[1]['attributions']>[number];
+type Capture = { attrs: Attribution[]; status: 'confirmed' | 'unavailable' | 'unresolved' };
+let nextPid = 4100;
+const proc = (comm: string, extra: Partial<IoCaptureProcess> = {}): IoCaptureProcess => ({
+	pid: nextPid++,
+	start: '7731',
+	comm,
+	...extra,
+});
+const actorOf = (p: IoCaptureProcess, pool: string, dataset: string | null) =>
+	captureActor(
+		{ kind: 'activity', pool, ...(dataset ? { dataset } : {}), first_ms: now * 1000, last_ms: now * 1000, proc: p },
+		'read',
+	)!;
+const feedAround = (at: number, rows: IoCaptureRow[]) => ({
+	rows,
+	next_seq: 1,
+	dropped: 0,
+	from_ms: (at - 30) * 1000,
+	through_ms: at * 1000,
+	gaps: [],
+});
+const bracketOf = (at: number) => ({ from: (at - 20) * 1000, to: at * 1000 });
+const captured = (r: { attrs: Attribution[]; status: Capture['status'] }): Capture => ({
+	attrs: r.attrs,
+	status: r.status,
+});
+// The first ARC miss on the pool in the power bracket names the reader. Two in the same
+// millisecond are a tie the evidence cannot separate.
+const readMiss =
+	(pool: string, dataset: string, readers: IoCaptureProcess[], count = 4) =>
+	(at: number): Capture =>
+		captured(
+			buildCaptureAttribution(
+				feedAround(
+					at,
+					readers.map(p => ({
+						kind: 'disk_read' as const,
+						pool,
+						dataset,
+						first_ms: (at - 2) * 1000,
+						last_ms: (at - 1) * 1000,
+						count,
+						proc: p,
+					})),
+				),
+				pool,
+				bracketOf(at),
+				null,
+				true,
+				false,
+			),
+		);
+// A write-bearing TXG sync with no writer behind it: the flush itself is the cause, and with
+// nothing dirty it is a metadata sync (a property set, a snapshot).
+const flushOnly =
+	(pool: string, txg: number, nwritten: number, ndirty: number) =>
+	(at: number): Capture =>
+		captured(
+			buildCaptureAttribution(
+				feedAround(at, [
+					{ kind: 'txg_sync', pool, txg, first_ms: (at - 3) * 1000, last_ms: (at - 3) * 1000, mono_us: 5_000_000 },
+				]),
+				pool,
+				bracketOf(at),
+				{ pool, written: [{ pool, txg, nwritten, ndirty, at: new Date((at + 2) * 1000).toISOString() }], idle: [] },
+				true,
+				false,
+				{ final: true },
+			),
+		);
+// A writer the probe verified in the TXG whose flush woke the pool.
+const verifiedWrite =
+	(pool: string, dataset: string, writer: IoCaptureProcess, txg: number) =>
+	(at: number): Capture =>
+		captured(
+			buildCaptureAttribution(
+				feedAround(at, [
+					{ kind: 'txg_sync', pool, txg, first_ms: (at - 3) * 1000, last_ms: (at - 3) * 1000, mono_us: 5_000_000 },
+					{
+						kind: 'txg_writer',
+						pool,
+						dataset,
+						txg,
+						verified: true,
+						count: 3,
+						first_ms: (at - 6) * 1000,
+						last_ms: (at - 5) * 1000,
+						proc: writer,
+					},
+				]),
+				pool,
+				bracketOf(at),
+				{
+					pool,
+					written: [{ pool, txg, nwritten: 196_608, ndirty: 131_072, at: new Date((at + 2) * 1000).toISOString() }],
+					idle: [],
+				},
+				true,
+				false,
+			),
+		);
+const unresolved = (): Capture => ({ attrs: [], status: 'unresolved' });
+
+const SMBD_PROC = proc('smbd', { cmdline: '/usr/sbin/smbd --foreground', cgroup_path: '/system.slice/smbd.service' });
+const MIDDLEWARED_PROC = proc('asyncio_loop', {
+	cmdline: '/usr/bin/python3 /usr/local/bin/middlewared',
+	cgroup_path: '/system.slice/middlewared.service',
+});
+const NETDATA_PROC = proc('netdata', {
+	cmdline: '/usr/sbin/netdata -D',
+	container_id: 'c_netdata',
+	container: 'ix-netdata-netdata-1',
+	container_image: 'netdata/netdata:v2.8.4',
+	compose_project: 'ix-netdata',
+	compose_service: 'netdata',
+});
+const RESTIC_PROC = proc('restic', {
+	cmdline: 'restic backup --one-file-system /mnt/backup/snapshots',
+	cgroup_path: '/system.slice/middlewared.service',
+});
+
 // Before/after (#428): two weeks of backup-1 around two changes. Up to 7 days ago it
-// woke ~12 times a day to temperature reads; after the operator's marker, ~3 times
+// woke ~12 times a day to a metrics agent's reads; after the operator's marker, ~3 times
 // for its nightly backup. HDD Standby changed 10 days ago, which caps the operator
 // marker's "before" at 3 days, and power polling stopped for ~10h eight days ago,
 // a gap the comparison must exclude rather than count as awake.
@@ -231,24 +358,10 @@ const WORKAROUND_AT = now - 7 * DAY;
 db.prepare("UPDATE pool_memberships SET joined_at = ? WHERE pool = 'backup'").run(now - 15 * DAY);
 db.prepare('INSERT INTO power_poll_spans (started_at, last_at) VALUES (?, ?)').run(now - 14 * DAY, now - 8.6 * DAY);
 db.prepare('INSERT INTO power_poll_spans (started_at, last_at) VALUES (?, ?)').run(now - 8.2 * DAY, now - 25 * H);
-const backupWake = (at: number, process: string) =>
-	insertWake(db, {
-		device: '/dev/sdd',
-		pool: 'backup',
-		woken_at: at,
-		attributions: [
-			{
-				process_name: process,
-				pool: 'backup',
-				read_count: 4,
-				write_count: 0,
-				first_event_at: at - 3,
-				last_event_at: at - 1,
-				confidence: 'high',
-				is_primary: true,
-			},
-		],
-	});
+const backupWake = (at: number, reader: IoCaptureProcess) => {
+	const { attrs, status } = readMiss('backup', 'backup/snapshots', [reader])(at);
+	insertWake(db, { device: '/dev/sdd', pool: 'backup', woken_at: at, attributions: attrs, attributionStatus: status });
+};
 for (let t = minuteOf(now - 14 * DAY); t < now - 25 * H; t += 2 * H) {
 	const before = t < WORKAROUND_AT;
 	const slot = Math.round((t - (now - 14 * DAY)) / (2 * H));
@@ -256,7 +369,10 @@ for (let t = minuteOf(now - 14 * DAY); t < now - 25 * H; t += 2 * H) {
 	const at = t + (slot % 5) * 7 * 60;
 	insertState(db, '/dev/sdd', 'IDLE', 'spinning', at);
 	insertState(db, '/dev/sdd', 'STANDBY', 'sleep', at + (before ? 85 : 35) * 60);
-	backupWake(at, before ? (slot % 3 === 0 ? 'smartctl' : 'middlewared') : slot % 12 === 0 ? 'restic' : 'smbd');
+	backupWake(
+		at,
+		before ? (slot % 3 === 0 ? NETDATA_PROC : MIDDLEWARED_PROC) : slot % 12 === 0 ? RESTIC_PROC : SMBD_PROC,
+	);
 }
 recordMarker(db, {
 	at: now - 10 * DAY,
@@ -270,7 +386,7 @@ recordMarker(db, {
 	kind: 'operator',
 	source: 'operator',
 	scope: { type: 'pool', pool: 'backup' },
-	label: 'Stopped drive temperature polling',
+	label: 'Stopped the metrics agent scanning backup',
 });
 // Six hours old: a short comparison, and a marker line inside the timeline's 24h view.
 recordMarker(db, {
@@ -288,28 +404,6 @@ st('/dev/sde', 'sleep', 'STANDBY_Z', 21);
 st('/dev/sde', 'spinning', 'IDLE_B', 9);
 st('/dev/sde', 'sleep', 'STANDBY_Z', 7.5);
 
-// An attribution carrying these resolves to an attribution_identities row (#78),
-// which is what lets the Events table and Wake Causes card open the detail panel
-// (#171). Without them both surfaces render, but every waker is an inert label.
-const wakerIdentity = (over: Partial<IdentityFields>): IdentityFields => ({
-	rawProcess: '',
-	commandLine: '',
-	parentProcess: 'init',
-	containerId: '',
-	containerName: '',
-	containerImage: '',
-	composeProject: '',
-	composeService: '',
-	cgroupPath: '',
-	runtime: '',
-	userId: 0,
-	process: '',
-	samplePath: '/mnt/tank',
-	knownCause: null,
-	kbFingerprint: signatureFingerprint,
-	...over,
-});
-
 // Unrecognised on purpose: the demo needs one waker the knowledge base cannot
 // name, since "what is this thing" is the case the panel's raw facts exist for.
 //
@@ -319,77 +413,30 @@ const wakerIdentity = (over: Partial<IdentityFields>): IdentityFields => ({
 const NEXTCLOUD_CONTAINER = 'ix-nextcloud-nextcloud-1';
 
 // TrueNAS's Nextcloud app runs the Apache image, so its file access is apache2, not php-fpm.
-const NEXTCLOUD_IDENTITY = wakerIdentity({
-	rawProcess: 'apache2',
-	process: 'apache2',
-	commandLine: 'apache2 -DFOREGROUND',
-	parentProcess: 'apache2',
-	containerId: 'c_nextcloud',
-	containerName: NEXTCLOUD_CONTAINER,
-	containerImage: 'nextcloud:34.0.2',
-	composeProject: 'ix-nextcloud',
-	composeService: 'nextcloud',
-	runtime: 'docker',
-	userId: 33,
-	samplePath: '/mnt/tank/nextcloud/data/appdata/preview',
-});
-
-// Recognised, so the panel's label/expected/advice block has something to show.
-// The command line matches the one the re-match trail below was seeded against,
-// so this is one identity carrying wakes, sessions *and* a provenance history
-// rather than three lookalikes — which is what a real deployment produces.
-const SMBD_IDENTITY = wakerIdentity({
-	rawProcess: 'smbd',
-	process: 'smbd',
-	commandLine: '/usr/sbin/smbd --foreground',
-	cgroupPath: '/system.slice/smbd.service',
-	samplePath: '/mnt/tank/shared/projects',
-	knownCause: 'samba-smbd',
+const NEXTCLOUD_PROC = proc('apache2', {
+	cmdline: 'apache2 -DFOREGROUND',
+	container_id: 'c_nextcloud',
+	container: NEXTCLOUD_CONTAINER,
+	container_image: 'nextcloud:34.0.2',
+	compose_project: 'ix-nextcloud',
+	compose_service: 'nextcloud',
 });
 
 // Unrecognised but running under a unit (#176) — the case the panel's `unit`
-// field exists for: the only lead on a stranger in middlewared's tree.
-const UNKNOWN_TOOL_IDENTITY = wakerIdentity({
-	rawProcess: 'ffmpeg',
-	process: 'ffmpeg',
-	commandLine: '',
-	parentProcess: 'init',
-	cgroupPath: '/system.slice/middlewared.service',
-	samplePath: '/mnt/tank/shared/projects',
-	knownCause: null,
+// field exists for: the only lead on a stranger in middlewared's tree. It exited
+// before its exec event was read, so it has no command line.
+const UNKNOWN_TOOL_PROC = proc('ffmpeg', { cgroup_path: '/system.slice/middlewared.service' });
+
+// The opposite end: a kernel daemon in the root cgroup, canonicalised to ''.
+const NFSD_PROC = proc('nfsd');
+
+const RCLONE_PROC = proc('rclone', {
+	cmdline: 'rclone sync /mnt/tank/shared remote:shared',
+	cgroup_path: '/system.slice/middlewared.service',
 });
 
-// The opposite end: a kernel thread in the root cgroup, canonicalised to ''.
-const NFSD_IDENTITY = wakerIdentity({
-	rawProcess: 'nfsd',
-	process: 'nfsd',
-	commandLine: '',
-	parentProcess: '',
-	cgroupPath: '',
-	samplePath: '/mnt/tank/shared/archive',
-	knownCause: 'nfsd',
-});
-
-// tank parks member by member and spins up as a pool; each wake is recorded at
-// that spin-up, on the members whose transition was observable, with one cause.
-type Attribution = NonNullable<Parameters<typeof insertWake>[1]['attributions']>[number];
-const fileCause = (process_name: string, identity: IdentityFields, at: number, dataset: string | null = null) =>
-	({
-		process_name,
-		container_id: identity.containerId || null,
-		container_name: identity.containerName || null,
-		pool: 'tank',
-		dataset,
-		read_count: 2,
-		write_count: 3,
-		first_event_at: at - 4,
-		last_event_at: at - 1,
-		confidence: 'high',
-		source: 'file',
-		is_primary: true,
-		identity,
-	}) satisfies Attribution;
-const sourceCause = (
+// Context the probe's other sensors add beside the capture verdict; never the primary.
+const context = (
 	source: 'txg' | 'journal' | 'zfs',
 	process_name: string,
 	at: number,
@@ -406,24 +453,60 @@ const sourceCause = (
 		confidence,
 		source,
 		detail,
-		is_primary: true,
 	}) satisfies Attribution;
-const RCLONE_IDENTITY: IdentityFields = {
-	rawProcess: 'rclone',
-	commandLine: 'rclone sync /mnt/tank/shared remote:shared',
-	parentProcess: 'middlewared',
-	containerId: '',
-	containerName: '',
-	containerImage: '',
-	composeProject: '',
-	composeService: '',
-	cgroupPath: '/system.slice/middlewared.service',
-	runtime: '',
-	userId: 0,
-	process: 'rclone',
-	samplePath: '/mnt/tank/shared',
-	knownCause: null,
-	kbFingerprint: signatureFingerprint,
+// smbd verified writing in the TXG whose flush woke tank.
+const verifiedSambaWrite = verifiedWrite('tank', 'tank/shared', SMBD_PROC, 48455);
+// The same write with enhanced tracing off: smbd and rsync wrote to tank before its flush, so both are likely writers.
+const likelySambaWrite = (at: number): Capture => {
+	const ms = (s: number) => (at + s) * 1000;
+	const write = (p: IoCaptureProcess, dataset: string, s: number) =>
+		({
+			kind: 'activity',
+			op: 'write',
+			pool: 'tank',
+			dataset,
+			count: 4,
+			first_ms: ms(s),
+			last_ms: ms(s + 1),
+			proc: p,
+		}) as const;
+	return captured(
+		buildCaptureAttribution(
+			{
+				...feedAround(at, [
+					{ kind: 'txg_sync', pool: 'tank', txg: 48710, first_ms: ms(-3), last_ms: ms(-3), mono_us: 5_000_000 },
+					write(SMBD_PROC, 'tank/shared', -6),
+					write(
+						proc('rsync', {
+							cmdline: 'rsync -a /mnt/tank/shared/ /mnt/tank/archive/',
+							cgroup_path: '/system.slice/rsync.service',
+						}),
+						'tank/archive',
+						-7,
+					),
+				]),
+				gaps: [{ from_ms: ms(-30), to_ms: ms(0), stream: 'txg_writers', reason: 'inactive' }],
+			},
+			'tank',
+			bracketOf(at),
+			{
+				pool: 'tank',
+				written: [
+					{
+						pool: 'tank',
+						txg: 48710,
+						nwritten: 98_304,
+						ndirty: 65_536,
+						birth_ms: ms(-8),
+						at: new Date(ms(2)).toISOString(),
+					},
+				],
+				idle: [],
+			},
+			true,
+			false,
+		),
+	);
 };
 
 // Hours ago. tank-4 leaves at 8h; tank-2 is UNREADABLE from 9h to 5h, so neither
@@ -433,74 +516,94 @@ const WAKE_PHP_1 = hoursAgo(7);
 const WAKE_PHP_2 = hoursAgo(4.2);
 const WAKE_SMBD = hoursAgo(9);
 const WAKE_SMART_TEST = hoursAgo(10.8);
-// `also` rows go through the real selectPrimary, so the demo shows its flush and tie marks.
+// Builder output carries its own flush and tie marks; `context` rows are the other sensors.
 const cycles: {
 	sleep: number;
 	wake: number;
-	cause: (at: number) => Attribution;
-	also?: (at: number) => Attribution[];
+	capture: (at: number) => Capture;
+	context?: (at: number) => Attribution[];
+	smb?: boolean;
 }[] = [
-	{ sleep: 23.5, wake: 21.5, cause: at => sourceCause('txg', 'ZFS txg sync', at, 'txg 48190 · 12 KiB flushed') },
-	{ sleep: 21, wake: 20, cause: at => sourceCause('zfs', 'ZFS resilver', at, null) },
+	{ sleep: 23.5, wake: 21.5, capture: flushOnly('tank', 48190, 12_288, 8_192) },
+	// A resilver's reads bypass the ARC, so capture saw nothing to name.
+	{ sleep: 21, wake: 20, capture: unresolved, context: at => [context('zfs', 'ZFS resilver', at, null)] },
 	{
 		sleep: 19.5,
 		wake: (now - SNAPSHOT_FIRED - 30) / H,
-		cause: at => ({
-			...sourceCause('zfs', 'ZFS snapshot', at, '1 snapshot of tank/shared · @auto-hourly'),
-			dataset: 'tank/shared',
-			last_event_at: at - 1,
-		}),
+		capture: flushOnly('tank', 48211, 4_096, 0),
+		context: at => [
+			{
+				...context('zfs', 'ZFS snapshot', at, '1 snapshot of tank/shared · @auto-hourly'),
+				dataset: 'tank/shared',
+				last_event_at: at - 1,
+			},
+		],
 	},
 	{
 		sleep: 16.8,
 		wake: (now - SNAPSHOT_FIRED - 2 * H - 30) / H,
+		capture: flushOnly('tank', 48262, 36_864, 24_576),
 		// 25.x middlewared logs as asyncio_loop; the KB names it from its unit (#180).
-		cause: at => ({
-			...sourceCause(
-				'journal',
-				'middlewared',
-				at,
-				'middlewared.service · pam_unix(middleware-unix:session): session opened for user root',
-				'medium',
-			),
-			raw_process_name: 'asyncio_loop',
-			enrichment_source: 'knowledge',
-		}),
+		context: at => [
+			{
+				...context(
+					'journal',
+					'middlewared',
+					at,
+					'middlewared.service · pam_unix(middleware-unix:session): session opened for user root',
+					'medium',
+				),
+				raw_process_name: 'asyncio_loop',
+				enrichment_source: 'knowledge',
+			},
+		],
 	},
-	{ sleep: 13.8, wake: 13.2, cause: at => fileCause(UNKNOWN_TOOL_IDENTITY.process, UNKNOWN_TOOL_IDENTITY, at) },
-	{
-		sleep: 12.9,
-		wake: (now - CLOUDSYNC_FIRED - 30) / H,
-		cause: at => fileCause('rclone', RCLONE_IDENTITY, at, 'tank/shared'),
-	},
+	{ sleep: 13.8, wake: 13.2, capture: readMiss('tank', 'tank/shared', [UNKNOWN_TOOL_PROC]) },
+	{ sleep: 12.9, wake: (now - CLOUDSYNC_FIRED - 30) / H, capture: readMiss('tank', 'tank/shared', [RCLONE_PROC]) },
+	// A SMART test spins the drives with a passthrough command, which no ZFS hook sees.
 	{
 		sleep: 11.6,
 		wake: (now - SMART_FIRED - 30) / H,
-		cause: at => ({
-			...sourceCause('journal', SMART_TEST_PROCESS, at, 'SMART short test · middlewared.service', 'medium'),
-			raw_process_name: 'disk.smart_test SHORT',
-		}),
+		capture: unresolved,
+		context: at => [
+			{
+				...context('journal', SMART_TEST_PROCESS, at, 'SMART short test · middlewared.service', 'medium'),
+				raw_process_name: 'disk.smart_test SHORT',
+			},
+		],
 	},
-	{
-		sleep: 10.6,
-		wake: 10,
-		cause: at => fileCause(NFSD_IDENTITY.process, NFSD_IDENTITY, at, 'tank/shared'),
-		also: at => [sourceCause('txg', 'ZFS txg sync', at, 'txg 48302 · 2.1 MiB flushed')],
-	},
-	{ sleep: 9.8, wake: 9, cause: at => fileCause('smbd', SMBD_IDENTITY, at, 'tank/shared') },
-	{ sleep: 8.5, wake: 7, cause: at => fileCause('apache2', NEXTCLOUD_IDENTITY, at, 'tank/nextcloud') },
+	{ sleep: 10.6, wake: 10, capture: verifiedWrite('tank', 'tank/shared', NFSD_PROC, 48302) },
+	// All reads: atime is on for tank/shared (#77).
+	{ sleep: 9.8, wake: 9, capture: readMiss('tank', 'tank/shared', [SMBD_PROC], 48), smb: true },
+	{ sleep: 8.5, wake: 7, capture: verifiedWrite('tank', 'tank/nextcloud', NEXTCLOUD_PROC, 48360) },
 	{
 		sleep: 6.7,
 		wake: 6.1,
-		cause: at => sourceCause('txg', 'ZFS txg sync', at, 'txg 48377 · 36 KiB flushed (3 syncs)'),
-		also: at => [sourceCause('journal', 'cron', at, 'cron.service · (root) CMD (/usr/local/bin/backup.sh)', 'medium')],
+		capture: readMiss('tank', 'tank/media', [
+			proc('Plex Media Serv', {
+				container_id: 'c_plex',
+				container: 'ix-plex-plex-1',
+				container_image: 'plexinc/pms-docker:1.43.3.10828-00f62d37d',
+				compose_project: 'ix-plex',
+				compose_service: 'plex',
+			}),
+			proc('jellyfin', {
+				container_id: 'c_jellyfin',
+				container: 'jellyfin',
+				container_image: 'jellyfin/jellyfin:10.11.4',
+			}),
+		]),
+		context: at => [context('journal', 'cron', at, 'cron.service · (root) CMD (/usr/local/bin/backup.sh)', 'medium')],
 	},
-	{ sleep: 5, wake: 4.2, cause: at => fileCause('apache2', NEXTCLOUD_IDENTITY, at, 'tank/nextcloud') },
+	{ sleep: 5, wake: 4.2, capture: readMiss('tank', 'tank/nextcloud', [NEXTCLOUD_PROC]) },
 	{
 		sleep: 3.9,
 		wake: (now - SCRUB_FIRED - 40) / H,
-		cause: at => sourceCause('zfs', 'ZFS scrub', at, null),
+		capture: unresolved,
+		context: at => [context('zfs', 'ZFS scrub', at, null)],
 	},
+	{ sleep: 2.6, wake: 2.2, capture: likelySambaWrite, smb: true },
+	{ sleep: 1.6, wake: 1.1, capture: verifiedSambaWrite, smb: true },
 ];
 
 // How long before the pool parks each member does: tank-3 is always last.
@@ -519,14 +622,16 @@ for (const [i, c] of cycles.entries()) {
 	}
 	const woken = Object.keys(parkLead).filter(d => present(d, c.sleep) && present(d, c.wake));
 	for (const d of woken) insertState(db, d, d === '/dev/sdf' ? 'ACTIVE' : 'IDLE_B', 'spinning', at);
+	const { attrs, status } = c.capture(at);
 	const { wakeEventId } = insertWake(db, {
 		pool: 'tank',
 		woken_at: at,
 		disks: woken.map(device => ({ device })),
-		attributions: c.also ? selectPrimary([c.cause(at), ...c.also(at)], { wakeAt: new Date(at * 1000) }) : [c.cause(at)],
+		attributions: [...attrs, ...(c.context?.(at) ?? [])],
+		attributionStatus: status,
 	});
-	// The smbd wake carries the clients Samba held at detection (#239).
-	if (c.wake === 9) {
+	// The smbd wakes carry the clients Samba held at detection (#239).
+	if (c.smb) {
 		insertWakeSmbSample(db, wakeEventId, {
 			sampledAt: at,
 			sessions: [
@@ -638,41 +743,7 @@ db.prepare('UPDATE disks SET last_seen_at = ? WHERE serial = ?').run(hoursAgo(8)
 // card has something to render for screenshots and manual QA. Mirrors what a
 // real upgrade produces: previously-unknown identities recognised, one matched
 // more specifically, and one program whose guidance was reworded.
-const kbIdentity = (
-	rawProcess: string,
-	commandLine: string,
-	cause: string | null,
-	displayName?: string,
-	// Seeded on the TrueNAS daemons so the demo exercises the unit anchor (#176).
-	cgroupPath = '',
-) =>
-	upsertIdentity(
-		db,
-		{
-			rawProcess,
-			commandLine,
-			parentProcess: 'init',
-			containerId: '',
-			containerName: '',
-			containerImage: '',
-			composeProject: '',
-			composeService: '',
-			cgroupPath,
-			runtime: '',
-			userId: 0,
-			// The knowledge base renames some identities for display (asyncio_loop →
-			// middlewared). upsertIdentity memoises by hash, so whichever seeding
-			// step reaches an identity first decides this — state it here rather
-			// than depending on the order these blocks happen to run in.
-			process: displayName ?? rawProcess,
-			samplePath: '/mnt/tank/demo',
-			knownCause: cause,
-			// The real fingerprint, so the boot re-match treats these as already
-			// judged and leaves the seeded digest intact.
-			kbFingerprint: signatureFingerprint,
-		},
-		now - 2 * H,
-	);
+const kbIdentity = (p: IoCaptureProcess) => upsertIdentity(db, actorOf(p, 'tank', null).identity, now - 2 * H);
 
 const kbRunId = Number(
 	db
@@ -693,13 +764,7 @@ const kbAudit = db.prepare(
 
 kbAudit.run(
 	kbRunId,
-	kbIdentity(
-		'asyncio_loop',
-		'/usr/bin/python3 /usr/local/bin/middlewared',
-		'truenas-middlewared',
-		'middlewared',
-		'/system.slice/middlewared.service',
-	),
+	kbIdentity(MIDDLEWARED_PROC),
 	now - 2 * H,
 	signatureFingerprint,
 	null,
@@ -708,28 +773,17 @@ kbAudit.run(
 	null,
 	834,
 );
-kbAudit.run(
-	kbRunId,
-	kbIdentity('smbd', '/usr/sbin/smbd --foreground', 'samba-smbd', undefined, '/system.slice/smbd.service'),
-	now - 2 * H,
-	signatureFingerprint,
-	null,
-	'samba-smbd',
-	'daemon',
-	null,
-	413,
-);
+kbAudit.run(kbRunId, kbIdentity(SMBD_PROC), now - 2 * H, signatureFingerprint, null, 'samba-smbd', 'daemon', null, 413);
 // A broad match giving way to a specific one. `old_cause` is a retired id: the
 // digest only counts old causes, and prose is always rendered from the current
 // registry by the *new* id.
 kbAudit.run(
 	kbRunId,
 	kbIdentity(
-		'python3',
-		'/usr/bin/python3 /usr/local/bin/middlewared --debug',
-		'truenas-middlewared',
-		undefined,
-		'/system.slice/middlewared.service',
+		proc('python3', {
+			cmdline: '/usr/bin/python3 /usr/local/bin/middlewared --debug',
+			cgroup_path: '/system.slice/middlewared.service',
+		}),
 	),
 	now - 2 * H,
 	signatureFingerprint,
@@ -760,139 +814,136 @@ setKbState(db, {
 	[KB_CONTENT_FINGERPRINT]: contentFingerprint,
 });
 
-// Continuous IO sessions (#84) for the timeline's PROCESS track. Some are timed
-// to straddle a wake instant above and carry the same identity the wake was
-// attributed to (apache2, smbd) — those are the runs that spun the pool up, and
-// the track paints them as such. The rest are ordinary activity on a pool that
-// was already awake, so the track has both to tell apart.
-// Sessions resolve to an attribution identity (#78) so the process track can
-// show the captured comm alongside the display name. `rawProcess` defaults to
-// the process name — only middlewared actually presents under a different comm.
-const sesIdentity = (
-	process_name: string,
-	container_name: string,
-	dataset: string | null,
-	identity?: Partial<IdentityFields>,
-): IdentityFields => ({
-	rawProcess: process_name,
-	commandLine: '',
-	parentProcess: 'init',
-	containerId: container_name ? `c_${container_name}` : '',
-	containerName: container_name,
-	containerImage: '',
-	composeProject: '',
-	composeService: '',
-	cgroupPath: '',
-	runtime: container_name ? 'docker' : '',
-	userId: 0,
-	process: process_name,
-	samplePath: dataset ? `/mnt/${dataset}` : '/mnt/tank',
-	knownCause: null,
-	kbFingerprint: signatureFingerprint,
-	...identity,
-});
-// container_id comes from the identity, as on a wake attribution: WOKE_DISK_SQL
-// joins the two on it.
+// eBPF IO sessions (#84) for the PROCESS track. The apache2 writer straddles its wake so the track
+// paints that run as the waker; read-miss wakes stand as their own bars.
 const ses = (
-	process_name: string,
-	container_name: string,
+	p: IoCaptureProcess,
 	pool: string,
 	dataset: string | null,
 	started_at: number,
 	ended_at: number | null,
-	identity?: Partial<IdentityFields>,
 ): IoSession => {
-	const ident = sesIdentity(process_name, container_name, dataset, identity);
+	const actor = actorOf(p, pool, dataset);
+	const end = ended_at ?? now;
 	return {
 		id: null,
-		process_name,
-		container_id: ident.containerId,
-		container_name,
+		process_name: actor.process_name,
+		container_id: actor.container_id,
+		container_name: actor.container_name,
 		pool,
 		dataset,
 		started_at,
-		ended_at: ended_at ?? now,
-		read_count: 12,
-		write_count: 4,
-		sample_count: 6,
-		active_seconds: Math.round(((ended_at ?? now) - started_at) * 0.4),
+		ended_at: end,
+		read_count: 340,
+		write_count: 96,
+		sample_count: Math.max(1, Math.round((end - started_at) / 10)),
+		active_seconds: Math.round((end - started_at) * 0.4),
 		open: ended_at === null,
-		identity: ident,
+		capture_kind: 'ebpf_activity',
+		identity: actor.identity,
 	};
 };
 
 flushIoSessions(db, [
-	// Wakers: the attributed identity, running across the instant its wake was
-	// recorded at (the access precedes the detected spin-up).
-	// The captured facts are repeated from the wake attributions above so both
-	// resolve to one identity row: a process that woke a pool and then kept
-	// working is one thing, and the detail panel's totals only read correctly
-	// (#171) if its sessions and its wakes hang off the same identity.
-	ses('apache2', NEXTCLOUD_CONTAINER, 'tank', 'tank/nextcloud', WAKE_PHP_1 - 20, WAKE_PHP_1 + 300, NEXTCLOUD_IDENTITY),
-	ses('apache2', NEXTCLOUD_CONTAINER, 'tank', 'tank/nextcloud', WAKE_PHP_2 - 15, WAKE_PHP_2 + 120, NEXTCLOUD_IDENTITY),
-	ses('smbd', '', 'tank', 'tank/shared', WAKE_SMBD - 40, WAKE_SMBD + 600, SMBD_IDENTITY),
-	// Ordinary activity on an already-awake pool — no wake attributed to these.
-	ses('plexmediaserver', 'ix-plex-plex-1', 'tank', 'tank/shared', now - 20 * H, now - 20 * H + 2400, {
-		containerImage: 'plexinc/pms-docker:1.43.3.10828-00f62d37d',
-		composeProject: 'ix-plex',
-		composeService: 'plex',
-	}),
+	ses(NEXTCLOUD_PROC, 'tank', 'tank/nextcloud', WAKE_PHP_1 - 20, WAKE_PHP_1 + 300),
+	ses(NEXTCLOUD_PROC, 'tank', 'tank/nextcloud', WAKE_PHP_2 + 5, WAKE_PHP_2 + 120),
+	ses(SMBD_PROC, 'tank', 'tank/shared', WAKE_SMBD + 10, WAKE_SMBD + 600),
+	ses(
+		proc('Plex Media Serv', {
+			container_id: 'c_plex',
+			container: 'ix-plex-plex-1',
+			container_image: 'plexinc/pms-docker:1.43.3.10828-00f62d37d',
+			compose_project: 'ix-plex',
+			compose_service: 'plex',
+		}),
+		'tank',
+		'tank/media',
+		now - 20 * H,
+		now - 20 * H + 2400,
+	),
 	// A sidecar: the process name says "postgres" and nothing else, so the app
 	// it belongs to is the only thing that makes the row legible.
-	ses('postgres', 'ix-immich-pgvecto-1', 'tank', 'tank/db', WAKE_SMART_TEST + 120, WAKE_SMART_TEST + 600, {
-		containerImage: 'ghcr.io/immich-app/postgres:18-vectorchord0.5.3',
-		composeProject: 'ix-immich',
-		composeService: 'pgvecto',
-	}),
-	ses('restic', 'backup', 'backup', 'backup/snapshots', BACKUP_FIRED + 20, BACKUP_FIRED + 5400),
-	// A scheduled cloud sync that spun the pool up: violet bar, orange rim.
-	ses('rclone', '', 'tank', 'tank/shared', CLOUDSYNC_FIRED + 20, CLOUDSYNC_FIRED + 2400, RCLONE_IDENTITY),
-	ses('rclone', '', 'tank', 'tank/shared', CLOUDSYNC_BY_HAND + 3, CLOUDSYNC_BY_HAND + 900),
+	ses(
+		proc('postgres', {
+			container_id: 'c_pgvecto',
+			container: 'ix-immich-pgvecto-1',
+			container_image: 'ghcr.io/immich-app/postgres:18-vectorchord0.5.3',
+			compose_project: 'ix-immich',
+			compose_service: 'pgvecto',
+		}),
+		'tank',
+		'tank/db',
+		WAKE_SMART_TEST + 120,
+		WAKE_SMART_TEST + 600,
+	),
+	ses(RESTIC_PROC, 'backup', 'backup/snapshots', BACKUP_FIRED + 20, BACKUP_FIRED + 5400),
+	ses(RCLONE_PROC, 'tank', 'tank/shared', CLOUDSYNC_FIRED + 20, CLOUDSYNC_FIRED + 2400),
+	ses(RCLONE_PROC, 'tank', 'tank/shared', CLOUDSYNC_BY_HAND + 3, CLOUDSYNC_BY_HAND + 900),
+	// The same rclone reading a second dataset, so its process page lists more than one.
+	ses(RCLONE_PROC, 'tank', 'tank/sync', CLOUDSYNC_FIRED + 2500, CLOUDSYNC_FIRED + 2900),
 	// A container started outside compose: name and image resolve, compose
 	// identity does not, and the UI falls back to the container name.
-	ses('syncthing', 'syncthing', 'tank', 'tank/sync', now - 900, null, {
-		containerImage: 'syncthing/syncthing:2.1.2',
-	}), // live
-	// A run of middlewared polls, seeded under its real comm so the process
-	// tooltip shows "middlewared (asyncio_loop)" (#78). Tightly spaced so they
-	// merge into a cluster bar at 24h zoom — the shape the original report showed.
+	ses(
+		proc('syncthing', {
+			container_id: 'c_syncthing',
+			container: 'syncthing',
+			container_image: 'syncthing/syncthing:2.1.2',
+		}),
+		'tank',
+		'tank/sync',
+		now - 900,
+		null,
+	), // live
+	// A run of middlewared polls under its real comm, so the process tooltip shows
+	// "middlewared (asyncio_loop)" (#78). Tightly spaced so they merge into a cluster
+	// bar at 24h zoom — the shape the original report showed.
 	...Array.from({ length: 8 }, (_, i) =>
 		ses(
-			'middlewared',
-			'',
+			MIDDLEWARED_PROC,
 			'tank',
 			'tank/demo',
 			now - Math.round((6 - i * 0.12) * H),
 			now - Math.round((6 - i * 0.12) * H) + 120,
-			{
-				rawProcess: 'asyncio_loop',
-				commandLine: '/usr/bin/python3 /usr/local/bin/middlewared',
-				cgroupPath: '/system.slice/middlewared.service',
-				knownCause: 'truenas-middlewared',
-			},
 		),
 	),
 ]);
 
-// backup-1 (single member): the scheduled restic run woke it; the later wake
-// recorded nothing, the "No attributions recorded" state of the Events table.
+// backup-1 (single member): the scheduled restic run woke it; the later wake fell in a
+// capture gap, so it has no cause — the "No attributions recorded" state of the Events table.
+{
+	const { attrs, status } = readMiss('backup', 'backup/snapshots', [RESTIC_PROC])(BACKUP_FIRED + 25);
+	insertWake(db, {
+		device: '/dev/sdd',
+		pool: 'backup',
+		woken_at: BACKUP_FIRED + 25,
+		attributions: attrs,
+		attributionStatus: status,
+	});
+}
 insertWake(db, {
 	device: '/dev/sdd',
 	pool: 'backup',
-	woken_at: BACKUP_FIRED + 25,
-	attributions: [
-		{
-			...fileCause(
-				'restic',
-				sesIdentity('restic', 'backup', 'backup/snapshots'),
-				BACKUP_FIRED + 25,
-				'backup/snapshots',
-			),
-			pool: 'backup',
-		},
-	],
+	woken_at: now - 3 * H,
+	attributions: [],
+	attributionStatus: 'unavailable',
 });
-insertWake(db, { device: '/dev/sdd', pool: 'backup', woken_at: now - 3 * H, attributions: [] });
+
+// Preserve the last reported status and coverage history. The unreachable-probe
+// demo below makes that status stale, so System shows “Not reported”.
+db.run("UPDATE config SET updated_at = ? WHERE key = 'continuous_attribution_enabled'", [now - 15 * DAY]);
+stampCaptureStatus(
+	db,
+	{
+		capture: { state: 'active', since_ms: (now - 15 * DAY) * 1000, txg_writers: true, verdict: 'ok' },
+		enhanced_tracing: { requested: true, state: 'on', since_ms: (now - 15 * DAY) * 1000 },
+	},
+	now,
+);
+recordCaptureDrain(db, ['tank'], now - 25 * H, hoursAgo(15.5), []);
+recordCaptureDrain(db, ['tank'], hoursAgo(15.2), now, []);
+recordCaptureDrain(db, ['backup'], now - 15 * DAY, now, [
+	{ from_ms: (now - 3 * H - 120) * 1000, to_ms: (now - 3 * H + 60) * 1000, pool: 'backup' },
+]);
 
 const utcCron = (t: number, dow = '*') => {
 	const d = new Date(t * 1000);
@@ -996,9 +1047,6 @@ upsertJobs(
 );
 
 // atime (#77): on for tank/shared and inherited by tank/shared/scans; the smbd wake there was all reads.
-db.prepare(
-	"UPDATE wake_attributions SET read_count = 48, write_count = 0 WHERE process_name = 'smbd' AND dataset = 'tank/shared'",
-).run();
 upsertConfig(db, {
 	dataset_atime: JSON.stringify([
 		{ dataset: 'tank', atime: 'off', atime_source: 'local', relatime: 'on', relatime_source: 'default' },

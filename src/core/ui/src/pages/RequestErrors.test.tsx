@@ -6,7 +6,6 @@ import { AuthProvider, useAuth } from '../hooks/useAuth';
 import { api, auth, AUTH_EXPIRED_EVENT } from '../api';
 import { useStore } from '../store';
 import Dashboard from './Dashboard';
-import Debug from './Debug';
 import Timeline from './Timeline';
 
 const initial = useStore.getState();
@@ -66,15 +65,6 @@ test('a failed dashboard poll reports the action and retains the last statistics
 	expect(screen.getByText('5', { exact: true })).toBeInTheDocument();
 });
 
-test('debug offers retry after the tables fail to load', async () => {
-	vi.spyOn(api, 'getDebug').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({});
-	render(<Debug />);
-	expect(await screen.findByRole('alert')).toHaveTextContent('Could not load debug data');
-	expect(screen.queryByText('Raw tables')).toBeNull();
-	fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-	expect(await screen.findByText('Raw tables')).toBeInTheDocument();
-});
-
 test('401 uses the existing session-expiry event', async () => {
 	const expired = vi.fn();
 	window.addEventListener(AUTH_EXPIRED_EVENT, expired);
@@ -84,7 +74,7 @@ test('401 uses the existing session-expiry event', async () => {
 		await expect(auth.logout()).rejects.toThrow('500');
 		expect(expired).not.toHaveBeenCalled();
 		fetch.mockResolvedValueOnce(new Response(null, { status: 401 }));
-		await expect(api.getDebug()).rejects.toThrow('Your session expired');
+		await expect(api.getDisks()).rejects.toThrow('Your session expired');
 		expect(expired).toHaveBeenCalledOnce();
 	} finally {
 		window.removeEventListener(AUTH_EXPIRED_EVENT, expired);

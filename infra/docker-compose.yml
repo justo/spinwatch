@@ -20,7 +20,6 @@ services:
       - 'b *:* rwm'
       - 'c *:* rw'
     volumes:
-      - /mnt:/mnt:ro
       - /dev:/dev
       - spinwatch-sockets:/run/spinwatch
       - spinwatch-logs:/var/log/spinwatch

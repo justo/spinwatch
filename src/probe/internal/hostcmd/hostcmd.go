@@ -2,9 +2,9 @@
 // binaries; boundary_test.go fails the build if any other imports os/exec, so
 // the privileged probe's whole command surface is auditable from one place —
 // commands.go lists every command, version.go every version probe, and each
-// runs a fixed argv template pinned by TestArgvContract. The two exceptions,
-// fanotify and the SG_IO CHECK POWER MODE in drives/sgio_linux.go, are syscalls
-// rather than binaries; boundary_test.go pins the second to its one file.
+// runs a fixed argv template pinned by TestArgvContract. The one exception, the
+// SG_IO CHECK POWER MODE in drives/sgio_linux.go, is a syscall rather than a
+// binary; boundary_test.go pins it to its one file.
 //
 // Why each binary comes from the host or the image, and how the two deployment
 // faults are classified, is in the `internal/hostcmd` row of
@@ -27,9 +27,8 @@ func hostCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
 
 // Killing the process is not enough: Output and CombinedOutput wait for
 // stdout/stderr to close, and a grandchild holding those pipes open extends the
-// hang for its full original duration. Note the ceiling — a process in
-// uninterruptible sleep (D state, what a drive retrying a bad sector produces)
-// survives even SIGKILL, so this bounds our waiting, not the process.
+// hang for its full original duration. Wait reaps the child before WaitDelay
+// applies, so a child in uninterruptible sleep can still block Wait (#614).
 const waitDelay = 2 * time.Second
 
 func withWaitLimit(cmd *exec.Cmd) *exec.Cmd {

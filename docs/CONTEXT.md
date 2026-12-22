@@ -28,7 +28,6 @@ identifiers (`nas.example.lan`, `pool1`/`pool2`/`tank`) — no real deployment d
   must use `smartctl -n standby` to skip tests on sleeping drives.
 - A system dataset on a spinning pool, or short write intervals, can keep drives awake —
   move the system dataset to the boot pool / SSD.
-- `fatrace` requires `CAP_SYS_ADMIN` (or `--privileged`) for fanotify.
 
 ## HDD power-state detection
 

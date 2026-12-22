@@ -13,7 +13,7 @@ import {
 const win = { start: 0, end: 1000 };
 const scale = makeScale(win, 1000); // 1 time unit = 1px, so pixels read as times
 
-const ev = (id: number, startedAt: number, endedAt: number | null, over: Partial<TimelineProcessEvent> = {}) =>
+const ev = (id: number, startedAt: number, endedAt: number, over: Partial<TimelineProcessEvent> = {}) =>
 	({
 		id,
 		pool: 'tank',
@@ -31,7 +31,7 @@ const ev = (id: number, startedAt: number, endedAt: number | null, over: Partial
 		activeSeconds: 0,
 		readCount: 10,
 		writeCount: 2,
-		open: endedAt === null,
+		open: false,
 		...over,
 	}) satisfies TimelineProcessEvent;
 
@@ -65,10 +65,31 @@ describe('layoutProcessBars', () => {
 		expect(bars.every(b => b.items.length === 1)).toBe(true);
 	});
 
-	it('inflates a sub-pixel session to a hittable dot centred on its instant', () => {
+	it('starts a minimum-width mark at the timestamp of an instant', () => {
 		const [bar] = layoutProcessBars([ev(1, 500, 500)], win, scale, 1000).bars;
 		expect(bar.w).toBe(MIN_BAR_PX);
-		expect(bar.x + bar.w / 2).toBeCloseTo(500, 6);
+		expect(bar.x).toBeCloseTo(500, 6);
+	});
+
+	it('keeps the same left edge as a 53-second session grows or zooms past the minimum width', () => {
+		const window = { start: 0, end: 2_730_000 };
+		const at = 1_175_000;
+		for (const width of [388, 600, 1200]) {
+			const zoom = makeScale(window, width);
+			for (const end of [at + 53_000, at + 57_000]) {
+				const now = at + 60_000;
+				const { bars } = layoutProcessBars([ev(1, at, end, { open: true }), txg(2, at)], window, zoom, now);
+				expect(bars).toHaveLength(2);
+				expect(bars[0].x).toBeCloseTo(zoom.xOf(at), 6);
+				expect(bars[1].x).toBeCloseTo(zoom.xOf(at), 6);
+				expect(bars[0].w).toBeCloseTo(Math.max(10, zoom.xOf(end) - zoom.xOf(at)), 6);
+			}
+		}
+	});
+
+	it('anchors short wake marks inside a cluster to their own start', () => {
+		const [bar] = layoutProcessBars([ev(1, 100, 101), ev(2, 105, 106, { wokeDisk: true })], win, scale, 1000).bars;
+		expect(bar).toMatchObject({ x: 100, w: 15, wakeMarks: [{ x: 105, w: 10 }] });
 	});
 
 	it('merges pixel-adjacent sessions into one cluster', () => {
@@ -106,10 +127,9 @@ describe('layoutProcessBars', () => {
 		]);
 	});
 
-	it('keeps a cluster open when any member session is still running', () => {
-		const [bar] = layoutProcessBars([ev(1, 500, 501), ev(2, 504, null)], win, scale, 1000).bars;
-		expect(bar.endedAt).toBeNull();
-		expect(bar.open).toBe(true);
+	it('ends a cluster at its last I/O while a member session is open', () => {
+		const [bar] = layoutProcessBars([ev(1, 500, 501), ev(2, 504, 520, { open: true })], win, scale, 1000).bars;
+		expect(bar).toMatchObject({ x: 500, w: 20, endedAt: 520, open: true });
 	});
 
 	it('never exceeds the lane budget, however deep the concurrency', () => {
@@ -160,7 +180,7 @@ describe('summarizeCluster', () => {
 			ev(3, 4, 5, { process: 'smbd' }),
 		]);
 		expect(s.count).toBe(3);
-		expect(s.processes).toEqual([
+		expect(s.processes).toMatchObject([
 			{ name: 'smbd', rawName: null, count: 2, woke: false },
 			{ name: 'restic', rawName: null, count: 1, woke: false },
 		]);
@@ -173,7 +193,12 @@ describe('summarizeCluster', () => {
 			ev(1, 0, 1, { process: 'middlewared', rawProcess: 'asyncio_loop' }),
 			ev(2, 2, 3, { process: 'middlewared', rawProcess: 'asyncio_loop' }),
 		]);
-		expect(s.processes).toEqual([{ name: 'middlewared', rawName: 'asyncio_loop', count: 2, woke: false }]);
+		expect(s.processes).toMatchObject([{ name: 'middlewared', rawName: 'asyncio_loop', count: 2, woke: false }]);
+	});
+
+	it('keeps a cause apart from a process of the same name', () => {
+		const s = summarizeCluster([ev(1, 0, 4), { ...txg(2, 5), source: 'journal', name: 'rsync' }]);
+		expect(s.processes.map(p => p.items.map(i => i.id))).toEqual([[2], [1]]);
 	});
 
 	it('drops the comm when identities sharing a display name disagree', () => {
@@ -183,7 +208,7 @@ describe('summarizeCluster', () => {
 			ev(1, 0, 1, { process: 'middlewared', rawProcess: 'asyncio_loop' }),
 			ev(2, 2, 3, { process: 'middlewared', rawProcess: null }),
 		]);
-		expect(s.processes).toEqual([{ name: 'middlewared', rawName: null, count: 2, woke: false }]);
+		expect(s.processes).toMatchObject([{ name: 'middlewared', rawName: null, count: 2, woke: false }]);
 	});
 });
 

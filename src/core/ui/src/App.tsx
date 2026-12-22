@@ -33,6 +33,7 @@ import { IdentityPanel } from './components/IdentityPanel';
 import { TimelineInteractionProvider, type TimelineEvent } from './components/timeline/hooks/useTimelineInteractions';
 import {
 	causeFromDatum,
+	groupFromDatum,
 	identityFromDatum,
 	maintenanceFromDatum,
 	sessionFromDatum,
@@ -49,12 +50,12 @@ const LIVE_ROUTES = ['/', '/power', '/timeline', '/events'];
 
 export function LiveInterruptedBanner() {
 	const { pathname } = useLocation();
-	const interrupted = useStore(s => s.connectionError !== null);
+	const stale = useStore(s => s.connectionStale);
 	const live = LIVE_ROUTES.some(r => pathname === r || (r !== '/' && pathname.startsWith(r + '/')));
-	if (!interrupted || !live) return null;
+	if (!stale || !live) return null;
 	return (
 		<div className="sw-request-error" role="status">
-			Live updates are interrupted. Showing last loaded data.
+			Reconnecting… drive states, wakes and alerts may be out of date.
 		</div>
 	);
 }
@@ -160,6 +161,11 @@ function AuthenticatedApp({ platform, platformError }: { platform: PlatformStatu
 		const cause = causeFromDatum(ev.datum);
 		if (cause) {
 			useStore.getState().openCause(cause);
+			return;
+		}
+		const group = groupFromDatum(ev.datum);
+		if (group) {
+			useStore.getState().openGroup(group);
 			return;
 		}
 		const identityId = identityFromDatum(ev.datum);

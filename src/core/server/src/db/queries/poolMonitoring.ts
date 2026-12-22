@@ -1,7 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type { PoolMonitoring } from '@spinwatch/shared';
 import { listPoolStatus } from './pools';
-import { readPoolAccess } from './daemon';
 
 // Stamped on each member when its pool is switched off. The timeline knows no such
 // state, so the span draws as NO DATA rather than the last real state stretched over it.
@@ -10,6 +9,17 @@ export const UNMONITORED_STATE = 'UNMONITORED';
 export function disabledPools(db: Database): Set<string> {
 	const rows = db.prepare('SELECT pool FROM disabled_pools').all() as { pool: string }[];
 	return new Set(rows.map(r => r.pool));
+}
+
+export function poolCaptureStart(db: Database, pool: string): number {
+	return db
+		.query<{ start: number }, [string]>(
+			`SELECT MAX(
+		       COALESCE((SELECT MIN(joined_at) FROM pool_memberships WHERE pool = ?1 AND left_at IS NULL), 0),
+		       COALESCE((SELECT resumed_at FROM capture_pool_resumes WHERE pool = ?1), 0)
+		     ) AS start`,
+		)
+		.get(pool)!.start;
 }
 
 function memberCounts(db: Database): Map<string, number> {
@@ -24,15 +34,14 @@ function memberCounts(db: Database): Map<string, number> {
 export function listPoolMonitoring(db: Database): PoolMonitoring[] {
 	const members = memberCounts(db);
 	const disabled = disabledPools(db);
-	const access = new Map((readPoolAccess(db) ?? []).map(a => [a.pool, a.status]));
 	const health = new Map(listPoolStatus(db).map(p => [p.name, p.health || null]));
-	const names = new Set([...members.keys(), ...disabled, ...health.keys(), ...access.keys()]);
+	const names = new Set([...members.keys(), ...disabled, ...health.keys()]);
 	return [...names]
 		.sort((a, b) => a.localeCompare(b))
 		.map(pool => {
 			const drives = members.get(pool) ?? 0;
 			const state = disabled.has(pool) ? 'disabled' : drives > 0 ? 'monitored' : 'flash_only';
-			return { pool, state, drives, health: health.get(pool) ?? null, access: access.get(pool) ?? null };
+			return { pool, state, drives, health: health.get(pool) ?? null };
 		});
 }
 
@@ -43,6 +52,9 @@ export function setPoolMonitored(db: Database, pool: string, monitored: boolean,
 		if (monitored) {
 			const deleted = db.prepare('DELETE FROM disabled_pools WHERE pool = ?').run(pool);
 			if (deleted.changes > 0) {
+				db.prepare(
+					'INSERT INTO capture_pool_resumes (pool, resumed_at) VALUES (?, ?) ON CONFLICT (pool) DO UPDATE SET resumed_at = excluded.resumed_at',
+				).run(pool, now);
 				db.prepare(
 					'UPDATE disks SET last_seen_at = ? WHERE id IN (SELECT disk_id FROM pool_memberships WHERE pool = ? AND left_at IS NULL)',
 				).run(now, pool);

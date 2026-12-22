@@ -6,9 +6,9 @@ import { PoolsCard, poolHelp } from './PoolsCard';
 import { api } from '../api';
 
 const pools: PoolMonitoring[] = [
-	{ pool: 'boot-pool', state: 'flash_only', drives: 0, health: 'ONLINE', access: 'unavailable' },
-	{ pool: 'pool2', state: 'monitored', drives: 1, health: 'ONLINE', access: 'not_added' },
-	{ pool: 'tank', state: 'monitored', drives: 2, health: 'ONLINE', access: 'watched' },
+	{ pool: 'boot-pool', state: 'flash_only', drives: 0, health: 'ONLINE' },
+	{ pool: 'pool2', state: 'monitored', drives: 1, health: 'ONLINE' },
+	{ pool: 'tank', state: 'monitored', drives: 2, health: 'ONLINE' },
 ];
 
 beforeEach(() => {
@@ -48,9 +48,7 @@ describe('PoolsCard', () => {
 });
 
 describe('poolHelp', () => {
-	test('an unmounted pool is still monitored, only unattributed', () => {
-		expect(poolHelp(pools[1]!)).toBe(
-			'1 drive · ONLINE · wakes cannot be attributed until it is added to the app (see System)',
-		);
+	test('a monitored pool shows its drive count and health', () => {
+		expect(poolHelp(pools[1]!)).toBe('1 drive · ONLINE');
 	});
 });

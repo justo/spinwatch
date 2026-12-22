@@ -19,7 +19,12 @@ const SETTLE_SECONDS = 15;
 // The probe keeps 500 samples per device at 5s, ~41 minutes; older is gone.
 export const PLATTER_BACKFILL_BUCKETS = 40;
 
-export type PlatterRecorder = (devices: Map<string, number>, nowUnix: number) => Promise<number>;
+// `sameDb` turns false once a restore has replaced the rows `devices` points at.
+export type PlatterRecorder = (
+	devices: Map<string, number>,
+	nowUnix: number,
+	sameDb?: () => boolean,
+) => Promise<number>;
 
 // `devices` maps kernel names to disk ids for this tick's monitored drives. One
 // probe query per completed bucket, in order; a failed query leaves the cursor
@@ -36,7 +41,7 @@ export function createPlatterRecorder(ctx: {
 		recovered: 'probe /diskstats/query answering again',
 	});
 
-	return async (devices, nowUnix) => {
+	return async (devices, nowUnix, sameDb = () => true) => {
 		// Asked with nothing to map, every bucket would be skipped for good.
 		if (devices.size === 0) return 0;
 		const end = Math.floor((nowUnix - SETTLE_SECONDS) / BUCKET) * BUCKET;
@@ -57,6 +62,7 @@ export function createPlatterRecorder(ctx: {
 				break;
 			}
 			diskStatsFetch.ok();
+			if (!sameDb()) break;
 			written += insertPlatterIo(ctx.db, toBuckets(cursor, windows, devices));
 			cursor += BUCKET;
 		}
@@ -72,7 +78,7 @@ export function toBuckets(bucketStart: number, windows: DiskStatsWindow[], devic
 		const diskId = devices.get(w.device);
 		const io = diskId === undefined ? null : readDiskStatsWindow(w);
 		if (diskId === undefined || !io) continue;
-		const { from, to, ...counts } = io;
+		const { from, to, sampleWindow: _, ...counts } = io;
 		out.push({ bucket_start: bucketStart, disk_id: diskId, ...counts, sampled_from: from, sampled_to: to });
 	}
 	return out;

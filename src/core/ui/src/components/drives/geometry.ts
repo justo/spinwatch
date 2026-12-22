@@ -38,7 +38,7 @@ export function columnPaths(bins: PowerBin[], origin: number, height: number): R
 	return out;
 }
 
-// The ACTIVITY track: busy share of each bin as one path of bars from the bottom.
+// The disk I/O track: busy share of each bin as one path of bars from the bottom.
 export function busyPath(bins: PowerBin[], origin: number, height: number): string {
 	let d = '';
 	for (const b of bins) {

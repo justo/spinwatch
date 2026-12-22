@@ -9,11 +9,8 @@ afterEach(() => {
 
 function stubApi(
 	compat: Awaited<ReturnType<typeof api.getProbeCompat>>,
-	pool_access?: Awaited<ReturnType<typeof api.getDaemonStatus>>['pool_access'],
-	monitoring: Awaited<ReturnType<typeof api.getPoolMonitoring>> = [],
 	sensor_failures?: Awaited<ReturnType<typeof api.getDaemonStatus>>['sensor_failures'],
 ) {
-	vi.spyOn(api, 'getPoolMonitoring').mockResolvedValue(monitoring);
 	vi.spyOn(api, 'getSystemInfo').mockResolvedValue({
 		hostname: 'nas-01',
 		os_version: 'TrueNAS SCALE 24.10',
@@ -24,11 +21,15 @@ function stubApi(
 		online: true,
 		last_seen_at: 1_700_000_000,
 		seconds_ago: 4,
-		fatrace_paths: ['/mnt/tank'],
-		pool_access,
 		sensor_failures,
 	});
 	vi.spyOn(api, 'getProbeCompat').mockResolvedValue(compat);
+	vi.spyOn(api, 'getCaptureCoverage').mockResolvedValue({
+		status: { state: 'active', verdict: 'ok', missing_hooks: [], writer_tracing: 'off' },
+		recording: true,
+		window_seconds: 86_400,
+		pools: [],
+	});
 	vi.spyOn(api, 'getConfig').mockResolvedValue({ poll_interval_seconds: '45', ping_interval_seconds: '5' });
 }
 
@@ -43,18 +44,13 @@ describe('System poll loop', () => {
 describe('System page', () => {
 	test('shows stopped and recovered probe sensors with their latest error', async () => {
 		const failure = { failures: 2, last_error_at: 1_700_000_000 };
-		stubApi(
-			{ ok: true, checks: [] },
-			undefined,
-			[],
-			[
-				{ ...failure, name: 'fanotify', last_error: 'example read failed', running: false },
-				{ ...failure, name: 'txg', last_error: 'example temporary error', running: true },
-			],
-		);
+		stubApi({ ok: true, checks: [] }, [
+			{ ...failure, name: 'diskstats', last_error: 'example read failed', running: false },
+			{ ...failure, name: 'txg', last_error: 'example temporary error', running: true },
+		]);
 		render(<System />);
 
-		expect(await screen.findByText('fanotify')).toBeInTheDocument();
+		expect(await screen.findByText('diskstats')).toBeInTheDocument();
 		expect(screen.getByText('Stopped')).toBeInTheDocument();
 		expect(screen.getByText('example read failed')).toBeInTheDocument();
 		expect(screen.getByText('txg')).toBeInTheDocument();
@@ -65,73 +61,9 @@ describe('System page', () => {
 		[[], 'No sensor failures reported.'],
 		[undefined, 'Sensor status unavailable.'],
 	])('shows the status of an empty or missing report', async (report, message) => {
-		stubApi({ ok: true, checks: [] }, undefined, [], report);
+		stubApi({ ok: true, checks: [] }, report);
 		render(<System />);
 		expect(await screen.findByText(message)).toBeInTheDocument();
-	});
-
-	test('lists every pool with what SpinWatch was given', async () => {
-		stubApi({ ok: true, checks: [] }, [
-			{
-				pool: 'boot-pool',
-				status: 'unavailable',
-				unwatched: [{ dataset: 'boot-pool/ROOT', mountpoint: '/', grantable: false }],
-			},
-			{
-				pool: 'pool2',
-				status: 'not_added',
-				unwatched: [{ dataset: 'pool2', mountpoint: '/mnt/pool2', grantable: true }],
-			},
-			{
-				pool: 'tank',
-				status: 'partial',
-				unwatched: [
-					{ dataset: 'tank/new', mountpoint: '/mnt/tank/new', grantable: true },
-					{ dataset: 'tank/.system', mountpoint: '/var/db/system', grantable: false },
-					{ dataset: 'tank/.system/nfs', mountpoint: '/var/db/system/nfs', grantable: false },
-				],
-			},
-		]);
-		render(<System />);
-
-		await waitFor(() => expect(screen.getByText('2 need attention')).toBeTruthy());
-		expect(screen.getByText('Not added')).toBeTruthy();
-		expect(screen.getByText(/Add \/mnt\/pool2 to SpinWatch's storage/)).toBeTruthy();
-		expect(screen.getByText('Partly watched')).toBeTruthy();
-		expect(screen.getByText('tank/new')).toBeTruthy();
-		expect(screen.getByText('+1 inside')).toBeTruthy();
-		expect(screen.queryByText('tank/.system/nfs')).toBeNull();
-		expect(screen.getByText('Cannot be watched')).toBeTruthy();
-		expect(screen.queryByText('boot-pool/ROOT')).toBeNull();
-	});
-
-	test('does not call an unmonitored pool watched', async () => {
-		stubApi(
-			{ ok: true, checks: [] },
-			[
-				{ pool: 'flash', status: 'watched', unwatched: [] },
-				{ pool: 'pool2', status: 'not_added', unwatched: [] },
-				{ pool: 'tank', status: 'watched', unwatched: [] },
-			],
-			[
-				{ pool: 'flash', state: 'flash_only', drives: 0, health: 'ONLINE', access: 'watched' },
-				{ pool: 'pool2', state: 'disabled', drives: 2, health: 'ONLINE', access: 'not_added' },
-				{ pool: 'tank', state: 'monitored', drives: 2, health: 'ONLINE', access: 'watched' },
-			],
-		);
-		render(<System />);
-
-		await waitFor(() => expect(screen.getAllByText('Not monitored')).toHaveLength(2));
-		expect(screen.getByText(/SSD pools are never monitored/)).toBeTruthy();
-		expect(screen.getByText(/switched off for this pool/)).toBeTruthy();
-		expect(screen.getAllByText('Watched')).toHaveLength(1);
-		expect(screen.getByText('All watched')).toBeTruthy();
-	});
-
-	test('says so when the probe has not reported pool access', async () => {
-		stubApi({ ok: true, checks: [] });
-		render(<System />);
-		await waitFor(() => expect(screen.getByText(/Waiting for the probe to report which pools/)).toBeTruthy());
 	});
 
 	test('shows host identity and poll-loop state', async () => {
@@ -214,3 +146,50 @@ test('shows a failed host read and retries it', async () => {
 	fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 	expect(await screen.findByText('nas-01')).toBeInTheDocument();
 });
+
+describe('System capture', () => {
+	test('shows the capture state on its card', async () => {
+		stubApi({ ok: true, checks: [] });
+		render(<System />);
+		expect(await screen.findByText('Capture')).toBeInTheDocument();
+		expect(await screen.findByText('eBPF')).toBeInTheDocument();
+	});
+});
+
+test.each([
+	{ osVersion: 'TrueNAS 25.10.7', missingHooks: ['mmap_write'], warnAbout: null },
+	{ osVersion: 'TS-25.10.7', missingHooks: ['mmap_write', 'symlink'], warnAbout: 'symlink' },
+	{ osVersion: 'TrueNAS 27.0.0', missingHooks: ['mmap_write'], warnAbout: 'mmap_write' },
+	{ osVersion: null, missingHooks: ['mmap_write', 'symlink'], warnAbout: 'mmap_write, symlink' },
+	{ osVersion: 'TrueNAS', truenasVersion: '25.10.8', missingHooks: ['mmap_write'], warnAbout: null },
+	{ osVersion: 'TrueNAS 27.0.0', truenasVersion: '25.10.8', missingHooks: ['mmap_write'], warnAbout: 'mmap_write' },
+])(
+	'uses host version $osVersion and probe version $truenasVersion in Capture when $missingHooks are missing',
+	async ({ osVersion, truenasVersion, missingHooks, warnAbout }) => {
+		stubApi({ ok: true, checks: [] });
+		vi.mocked(api.getSystemInfo).mockResolvedValue({
+			hostname: 'nas-01',
+			os_version: osVersion,
+			truenas_version: truenasVersion,
+			app_version: '0.0.1',
+			app_commit: 'abc1234',
+		});
+		vi.mocked(api.getCaptureCoverage).mockResolvedValue({
+			status: { state: 'active', verdict: 'partial', missing_hooks: missingHooks },
+			recording: true,
+			window_seconds: 86_400,
+			pools: [],
+		});
+		render(<System />);
+
+		if (warnAbout) {
+			expect(await screen.findByText('eBPF · limited hooks')).toHaveClass('sw-badge--warn');
+			expect(
+				screen.getByText(`Some kernel hooks did not attach (${warnAbout}). Those file operations are not counted.`),
+			).toBeInTheDocument();
+		} else {
+			expect(await screen.findByText('eBPF')).toHaveClass('sw-badge--ok');
+			expect(screen.queryByText(/Some kernel hooks did not attach/)).toBeNull();
+		}
+	},
+);

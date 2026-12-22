@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { insertWake, openMemoryDb, registerDisk } from './index';
-import { _resetIdentityCache, type IdentityFields, identityHash, upsertIdentity } from './identities';
+import { forgetIdentityIds, type IdentityFields, identityHash, upsertIdentity } from './identities';
 import { maskStoredSecrets } from './maskStoredSecrets';
 import { migrations, runMigrations } from './migrations';
 import { readRegistry, reconcileScheduledTasks } from './queries/scheduledTasks';
 
-const fields = (commandLine: string): IdentityFields => ({
-	rawProcess: 'fictional-sync',
+const fields = (commandLine: string, rawProcess = 'fictional-sync'): IdentityFields => ({
+	rawProcess,
 	commandLine,
 	parentProcess: 'cron',
 	containerId: '',
@@ -16,7 +16,6 @@ const fields = (commandLine: string): IdentityFields => ({
 	userId: 0,
 	cgroupPath: '',
 	process: 'fictional-sync',
-	samplePath: '',
 	containerImage: '',
 	composeProject: '',
 	composeService: '',
@@ -31,9 +30,10 @@ test('migration 28 merges identities that differed only by a secret, keeping the
 		db,
 		migrations.filter(migration => migration.id < 28),
 	);
-	const first = upsertIdentity(db, fields('fictional-sync --password=one /mnt/a'), 100);
-	const second = upsertIdentity(db, fields('fictional-sync --password=two /mnt/a'), 300);
-	const plain = upsertIdentity(db, fields('fictional-sync /mnt/a'), 200);
+	// Only an interpreter's script is hashed, so the secret has to sit where the script name is read.
+	const first = upsertIdentity(db, fields('sh -c PGPASSWORD=one fictional-sync /mnt/a', 'sh'), 100);
+	const second = upsertIdentity(db, fields('sh -c PGPASSWORD=two fictional-sync /mnt/a', 'sh'), 300);
+	const plain = upsertIdentity(db, fields('sh -c fictional-sync /mnt/a', 'sh'), 200);
 	registerDisk(db, { device: '/dev/sdb', pool: 'pool2', serial: 'SERIAL123' }, 100);
 	const { wakeEventId } = insertWake(db, {
 		device: '/dev/sdb',
@@ -43,7 +43,7 @@ test('migration 28 merges identities that differed only by a secret, keeping the
 			{
 				process_name: 'fictional-sync',
 				pool: 'pool2',
-				source: 'file',
+				source: 'disk_read',
 				is_primary: true,
 				confidence: 'high',
 				read_count: 0,
@@ -55,7 +55,7 @@ test('migration 28 merges identities that differed only by a secret, keeping the
 	});
 	db.run('UPDATE wake_attributions SET identity_id = ? WHERE wake_event_id = ?', [second, wakeEventId]);
 	db.run(
-		`INSERT INTO io_sessions (process_name, pool, identity_id, started_at, ended_at) VALUES ('fictional-sync', 'pool2', ?, 0, 10)`,
+		`INSERT INTO io_sessions (process_name, pool, identity_id, started_at, ended_at, capture_kind) VALUES ('fictional-sync', 'pool2', ?, 0, 10, 'ebpf_activity')`,
 		[first],
 	);
 	db.run('INSERT INTO attribution_audit (identity_id, at, kb_fingerprint) VALUES (?, 300, ?)', [second, 'example']);
@@ -66,7 +66,10 @@ test('migration 28 merges identities that differed only by a secret, keeping the
 	rollup.run(`i:${first}`, first, 5, 10);
 	rollup.run(`i:${second}`, second, 7, 20);
 
-	runMigrations(db);
+	runMigrations(
+		db,
+		migrations.filter(migration => migration.id <= 28),
+	);
 	expect(db.prepare('SELECT name FROM schema_migrations WHERE id = 28').get()).toEqual({
 		name: 'mask credentials in stored command lines (#608)',
 	});
@@ -75,8 +78,8 @@ test('migration 28 merges identities that differed only by a secret, keeping the
 		.prepare('SELECT id, command_line, first_seen, last_seen FROM attribution_identities ORDER BY id')
 		.all();
 	expect(rows).toEqual([
-		{ id: first, command_line: 'fictional-sync --password=[redacted] /mnt/a', first_seen: 100, last_seen: 300 },
-		{ id: plain, command_line: 'fictional-sync /mnt/a', first_seen: 200, last_seen: 200 },
+		{ id: first, command_line: 'sh -c PGPASSWORD=[redacted] fictional-sync /mnt/a', first_seen: 100, last_seen: 300 },
+		{ id: plain, command_line: 'sh -c fictional-sync /mnt/a', first_seen: 200, last_seen: 200 },
 	]);
 	expect(db.prepare('SELECT identity_id FROM wake_attributions').get()).toEqual({ identity_id: first });
 	expect(db.prepare('SELECT identity_id FROM io_sessions').get()).toEqual({ identity_id: first });
@@ -87,8 +90,8 @@ test('migration 28 merges identities that differed only by a secret, keeping the
 		{ proc_key: `i:${first}`, active_seconds: 12, sessions: 2, last_at: 20 },
 	]);
 
-	_resetIdentityCache(db);
-	expect(upsertIdentity(db, fields('fictional-sync --password=[redacted] /mnt/a'), 400)).toBe(first);
+	forgetIdentityIds(db);
+	expect(upsertIdentity(db, fields('sh -c PGPASSWORD=[redacted] fictional-sync /mnt/a', 'sh'), 400)).toBe(first);
 	expect(JSON.stringify(db.prepare('SELECT * FROM attribution_identities').all())).not.toMatch(/one|two/);
 	db.close();
 });

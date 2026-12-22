@@ -98,6 +98,21 @@ describe('RemedyCard', () => {
 		expect(screen.getByRole('tab', { name: 'SpinWatch managed' })).toHaveAttribute('aria-selected', 'true');
 	});
 
+	test('drives still flagged are listed only while the fix is not in place', () => {
+		const status = {
+			state: 'applied_by_spinwatch',
+			summary: 's',
+			facts: [],
+			in_effect: true,
+			confirmed: true,
+		} as const;
+		const { unmount } = show(remedyFixture({ status: { ...status, facts: [] } }));
+		expect(screen.queryByText('Seen on')).toBeNull();
+		unmount();
+		show(remedyFixture({ status: { ...status, state: 'lapsed', facts: [], in_effect: false } }));
+		expect(screen.getByText('Seen on')).toBeInTheDocument();
+	});
+
 	test('the managed path shows, disabled, with its reason', async () => {
 		const { container } = show(remedyFixture());
 		await userEvent.click(screen.getByRole('tab', { name: 'SpinWatch managed' }));

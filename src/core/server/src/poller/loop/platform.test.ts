@@ -29,7 +29,7 @@ function recordingProbe(): Recorder {
 }
 
 function info(platform?: Partial<ProbePlatformSummary> | null): ProbeInfo {
-	const base: ProbeInfo = { watch_paths: [], monitored_devices: [], log_level: 'info', log_level_boot: 'info' };
+	const base: ProbeInfo = { monitored_devices: [], log_level: 'info', log_level_boot: 'info' };
 	if (platform === null) return base;
 	return {
 		...base,

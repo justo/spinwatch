@@ -1,6 +1,6 @@
 // Package zfs detects ZFS pool maintenance activity (scrub, resilver, trim):
 // the tasks that spin drives up without any corresponding userspace file write,
-// and so are invisible to the fanotify sensor.
+// and so are invisible to file-activity capture.
 package zfs
 
 import (

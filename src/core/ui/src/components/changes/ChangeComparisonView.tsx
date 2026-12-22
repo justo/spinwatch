@@ -75,6 +75,25 @@ function SubjectRow({ s, selected, onSelect }: { s: ComparisonSubject; selected:
 	);
 }
 
+const causeSource: Record<string, string> = {
+	disk_read: 'Reader',
+	txg_candidate: 'Writer · timing',
+	txg_writer: 'Writer · traced',
+	txg: 'ZFS flush',
+	zfs: 'ZFS',
+	journal: 'System journal',
+};
+
+function CauseCount({ n }: { n: number | null }) {
+	return n === null ? (
+		<td className="sw-table__num sw-fg-3" title="Incomplete wake data">
+			—
+		</td>
+	) : (
+		<td className="sw-table__num">{n}</td>
+	);
+}
+
 function Causes({ s }: { s: ComparisonSubject }) {
 	const unattributed = s.before.unattributed + s.after.unattributed;
 	if (s.causes.length === 0 && unattributed === 0) {
@@ -95,9 +114,9 @@ function Causes({ s }: { s: ComparisonSubject }) {
 					{s.causes.map(c => (
 						<tr key={`${c.source}:${c.process}`}>
 							<td className="sw-mono">{c.process}</td>
-							<td className="sw-fg-3">{c.source}</td>
-							<td className="sw-table__num">{c.before}</td>
-							<td className="sw-table__num">{c.after}</td>
+							<td className="sw-fg-3">{causeSource[c.source] ?? c.source}</td>
+							<CauseCount n={c.before} />
+							<CauseCount n={c.after} />
 						</tr>
 					))}
 					{unattributed > 0 && (
@@ -110,6 +129,9 @@ function Causes({ s }: { s: ComparisonSubject }) {
 					)}
 				</tbody>
 			</table>
+			{s.causes.some(c => c.before === null || c.after === null) && (
+				<p className="sw-cmp__none">— Incomplete wake data for this cause.</p>
+			)}
 		</div>
 	);
 }

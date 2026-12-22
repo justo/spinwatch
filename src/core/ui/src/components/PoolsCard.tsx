@@ -11,8 +11,6 @@ export function poolHelp(p: PoolMonitoring): string {
 	if (p.state === 'disabled') return 'Not monitored: no power states, wakes or alerts are recorded';
 	const parts = [`${p.drives} drive${p.drives === 1 ? '' : 's'}`];
 	if (p.health) parts.push(p.health);
-	// Mounting decides attribution, not monitoring: the drive list comes from TrueNAS either way.
-	if (p.access === 'not_added') parts.push('wakes cannot be attributed until it is added to the app (see System)');
 	return parts.join(' · ');
 }
 

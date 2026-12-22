@@ -2,17 +2,20 @@ import { describe, test, expect, beforeEach, vi } from 'vitest';
 import { create } from 'zustand';
 import type { TimelineStatesResponse } from '@spinwatch/shared';
 import { createTimelineSlice, TILE_SECONDS, type TimelineSlice, type TimelineDriveRef } from './timelineSlice';
+import { sessionFromDatum } from '../components/timeline/lib/processSelection';
 import { seriesToSegments, stateAt } from '../components/timeline/lib/stateSeries';
 
 const getActivity = vi.fn();
 const getStateTiles = vi.fn();
 const getPlatterIo = vi.fn();
+const getTimelineWakes = vi.fn();
 
 vi.mock('../api', () => ({
 	api: {
 		getActivity: (...a: unknown[]) => getActivity(...a),
 		getStateTiles: (...a: unknown[]) => getStateTiles(...a),
 		getPlatterIo: (...a: unknown[]) => getPlatterIo(...a),
+		getTimelineWakes: (...a: unknown[]) => getTimelineWakes(...a),
 	},
 }));
 
@@ -60,6 +63,7 @@ beforeEach(() => {
 	getActivity.mockResolvedValue([]);
 	getStateTiles.mockImplementation(async q => tilesFor(q));
 	getPlatterIo.mockResolvedValue({ bucket_seconds: 60, step_seconds: 60, recorded_to: null, disks: [] });
+	getTimelineWakes.mockResolvedValue([]);
 });
 
 describe('loadTimelineWindow', () => {
@@ -231,13 +235,38 @@ describe('loadTimelineWindow', () => {
 					: [
 							{ type: 'maintenance', id: 1, pool: 'tank', kind: 'scrub', started_at: 10, ended_at: 20, woke_disk: 0 },
 							{ ...wake, source: 'txg', process_name: 'ZFS txg sync', detail: 'txg 9 · 4 KiB flushed' },
-							{ ...wake, id: 8, source: 'file', process_name: 'jellyfin', identity_id: 3, detail: null },
+							{ ...wake, id: 8, source: 'disk_read', process_name: 'jellyfin', identity_id: 3, detail: null },
+							{
+								...wake,
+								id: 9,
+								source: 'txg_writer',
+								process_name: 'smbd',
+								identity_id: 4,
+								write_count: 2,
+								detail: 'Verified writer in TXG 41',
+							},
+							{
+								type: 'session',
+								id: 10,
+								pool: 'tank',
+								process_name: 'smbd',
+								identity_id: 4,
+								started_at: 90,
+								ended_at: 110,
+								woke_disk: 1,
+								read_count: 42,
+								write_count: 17,
+								wake_evidence: [
+									{ source: 'disk_read', confidence: 'high', detail: 'Read missed the cache', miss_count: 2 },
+									{ source: 'txg_candidate', confidence: 'low', detail: 'Wrote before TXG 42' },
+								],
+							},
 						],
 			),
 		);
 		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
 
-		const [span, txg, file] = store.getState().activityByPool.tank!;
+		const [span, txg, reader, writer, matched] = store.getState().activityByPool.tank!;
 		expect(span).toMatchObject({ kind: 'maintenance', operation: 'scrub', startedAt: 10_000 });
 		expect(txg).toMatchObject({
 			kind: 'cause',
@@ -247,8 +276,42 @@ describe('loadTimelineWindow', () => {
 			wokeDisk: true,
 			startedAt: 100_000,
 		});
-		expect(file).toMatchObject({ process: 'jellyfin', identityId: 3, wokeDisk: true, fromWake: true });
-		expect(file).not.toHaveProperty('kind');
+		expect(reader).toMatchObject({
+			process: 'jellyfin',
+			identityId: 3,
+			wokeDisk: true,
+			fromWake: true,
+			wakeSource: 'disk_read',
+		});
+		expect(reader).not.toHaveProperty('kind');
+		expect(writer).toMatchObject({
+			process: 'smbd',
+			identityId: 4,
+			wokeDisk: true,
+			fromWake: true,
+			wakeSource: 'txg_writer',
+			wakeEvidence: [{ source: 'txg_writer', confidence: 'high', detail: 'Verified writer in TXG 41' }],
+		});
+		expect(writer).not.toHaveProperty('kind');
+		expect(matched).toMatchObject({
+			wokeDisk: true,
+			readCount: 42,
+			writeCount: 17,
+			wakeEvidence: [
+				{ source: 'disk_read', confidence: 'high', detail: 'Read missed the cache' },
+				{ source: 'txg_candidate', confidence: 'low', detail: 'Wrote before TXG 42' },
+			],
+		});
+		expect(sessionFromDatum(matched)).toMatchObject({
+			count: 1,
+			wokeDisk: true,
+			readsCounted: true,
+			readCount: 42,
+			writeCount: 17,
+			missCount: 2,
+			wakeEvidence: [{ via: 'read' }, { via: 'write' }],
+		});
+		expect(matched).not.toHaveProperty('fromWake');
 	});
 
 	test('stamps dataAsOf from the clock at commit time', async () => {
@@ -400,6 +463,70 @@ describe('loadTimelineWindow', () => {
 		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
 		expect(store.getState().stateSeries['SER-A']).toBeDefined();
 		expect(store.getState().platterIoByDrive).toEqual({});
+	});
+});
+
+describe('recorded wakes', () => {
+	const wake = (id: number, woken_at: number, disk_ids = [1]) => ({ id, woken_at, pool: 'tank', disk_ids });
+
+	test('loads a view near now with its margin and no end, so a live wake counts', async () => {
+		tickClockTo(100_000);
+		getTimelineWakes.mockResolvedValue([wake(1, 60)]);
+		const store = makeStore();
+		await store.getState().loadTimelineWindow(DRIVES, { start: 60_000, end: 100_000 });
+		expect(getTimelineWakes).toHaveBeenCalledWith({ from: 40 }, expect.anything());
+		expect(store.getState().wakes).toEqual({ range: { start: 40_000, end: Infinity }, events: [wake(1, 60)] });
+
+		store.getState().applyLiveWake(wake(2, 110));
+		expect(store.getState().wakes!.events).toHaveLength(2);
+	});
+
+	test('a past view holds only the range it asked for', async () => {
+		tickClockTo(10_000_000);
+		const store = makeStore();
+		await store.getState().loadTimelineWindow(DRIVES, { start: 200_000, end: 300_000 });
+		expect(getTimelineWakes).toHaveBeenCalledWith({ from: 150, to: 350 }, expect.anything());
+		expect(store.getState().wakes!.range).toEqual({ start: 150_000, end: 350_000 });
+	});
+
+	test('a failed load is not an empty one, and keeps the wakes already held', async () => {
+		const store = makeStore();
+		getTimelineWakes.mockRejectedValueOnce(new Error('500'));
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		expect(store.getState()).toMatchObject({ wakes: null, wakeRefreshFailed: true, timelineError: false });
+
+		getTimelineWakes.mockResolvedValueOnce([wake(1, 60)]);
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		expect(store.getState().wakeRefreshFailed).toBe(false);
+
+		getTimelineWakes.mockRejectedValueOnce(new Error('500'));
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		expect(store.getState().wakes!.events).toEqual([wake(1, 60)]);
+		expect(store.getState().wakeRefreshFailed).toBe(true);
+	});
+
+	test('a wake streamed while a load is in flight survives its answer, counted once', async () => {
+		let answer!: (v: unknown) => void;
+		getTimelineWakes.mockReturnValue(new Promise(r => (answer = r)));
+		const store = makeStore();
+		const done = store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		store.getState().applyLiveWake(wake(1, 60));
+		store.getState().applyLiveWake(wake(2, 70, [1, 2]));
+		answer([wake(1, 60)]);
+		await done;
+		expect(store.getState().wakes!.events).toEqual([wake(1, 60), wake(2, 70, [1, 2])]);
+	});
+
+	test('a superseded load cannot replace the newer one', async () => {
+		let answer!: (v: unknown) => void;
+		getTimelineWakes.mockReturnValueOnce(new Promise(r => (answer = r)));
+		const store = makeStore();
+		const first = store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		getTimelineWakes.mockResolvedValueOnce([wake(2, 70)]);
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		answer([wake(1, 60)]);
+		await first;
+		expect(store.getState().wakes!.events).toEqual([wake(2, 70)]);
 	});
 });
 

@@ -2,21 +2,19 @@
 // resolution, and the grouping consequences of both.
 
 import { describe, test, expect } from 'bun:test';
-import { buildAttributions } from '../index';
 import { normalize } from '../stages/normalize';
 import { enrich } from '../stages/enrich';
 import { group } from '../stages/group';
-import type { PipelineContext } from '../pipeline';
-import type { ProbeEvent } from '../../probe-client';
+import type { PipelineContext, RawEvent } from '../pipeline';
 
 const WAKE = new Date('2026-06-09T12:00:00Z');
 const CTX: PipelineContext = { wakeAt: WAKE, windowSeconds: 30, pool: 'tank' };
 
-function ev(p: Partial<ProbeEvent>): ProbeEvent {
-	return { process: 'x', pid: 1, path: '/mnt/tank/a', op: 'read', at: WAKE.toISOString(), ...p };
+function ev(p: Partial<RawEvent>): RawEvent {
+	return { process: 'x', pid: 1, op: 'read', at: WAKE.toISOString(), ...p };
 }
 
-function groupsOf(events: ProbeEvent[]) {
+function groupsOf(events: RawEvent[]) {
 	return group(enrich(normalize(events, CTX), CTX), CTX);
 }
 
@@ -24,15 +22,10 @@ const MIDDLEWARED_CMDLINE = '/usr/bin/python3 /usr/local/bin/middlewared';
 
 describe('knowledge base in the enrich stage', () => {
 	test('a renamed asyncio thread resolves to middlewared', () => {
-		const [a] = buildAttributions(
-			[ev({ process: 'asyncio_loop', command_line: MIDDLEWARED_CMDLINE })],
-			WAKE,
-			30,
-			'tank',
-		);
-		expect(a!.process_name).toBe('middlewared');
-		expect(a!.raw_process_name).toBe('asyncio_loop');
-		expect(a!.enrichment_source).toBe('knowledge');
+		const [g] = groupsOf([ev({ process: 'asyncio_loop', command_line: MIDDLEWARED_CMDLINE })]);
+		expect(g!.process_name).toBe('middlewared');
+		expect(g!.rawProcess).toBe('asyncio_loop');
+		expect(g!.enrichmentSource).toBe('knowledge');
 	});
 
 	test('the matched program id is carried as knownCause', () => {
@@ -45,6 +38,17 @@ describe('knowledge base in the enrich stage', () => {
 		const [g] = groupsOf([ev({ process: 'asyncio_loop', command_line: '/usr/bin/python3 /app/myapp.py' })]);
 		expect(g!.knownCause).toBeNull();
 		expect(g!.process_name).toBe('asyncio_loop');
+	});
+
+	test("SpinWatch's own containers are recognised by image, not by the name bun", () => {
+		const [core] = groupsOf([
+			ev({ process: 'bun', container_id: 'c1', container_image: 'ghcr.io/justo/spinwatch/core:latest' }),
+		]);
+		expect(core!.knownCause).toBe('spinwatch');
+		expect(core!.process_name).toBe('spinwatch');
+		const [other] = groupsOf([ev({ process: 'bun', container_id: 'c2', container_image: 'oven/bun:1-alpine' })]);
+		expect(other!.knownCause).toBeNull();
+		expect(other!.process_name).toBe('bun');
 	});
 
 	test('recognition without a displayName annotates but does not rename', () => {

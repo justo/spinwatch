@@ -23,7 +23,12 @@ export function configRoutes(db: Database) {
 		if (owned.length > 0) return c.json({ error: `read-only: ${owned.join(', ')}` }, 400);
 		const invalid = validateConfigPatch(body);
 		if (invalid) return c.json({ error: invalid }, 400);
-		upsertConfig(db, body as Record<string, string>);
+		const entries = body as Record<string, string>;
+		const continuous = entries.continuous_attribution_enabled;
+		if (continuous !== undefined && continuous === getConfig(db).continuous_attribution_enabled) {
+			delete entries.continuous_attribution_enabled;
+		}
+		upsertConfig(db, entries);
 		return c.json({ ok: true });
 	});
 

@@ -66,6 +66,7 @@ type PowerReading struct {
 	State     string
 	Awake     bool
 	Registers *ATAStatus
+	CheckedAt time.Time
 	Err       error
 }
 
@@ -78,6 +79,9 @@ type SGIOResult struct {
 	HostStatus   uint16
 	DriverStatus uint16
 	Sense        []byte
+
+	submittedAt time.Time
+	completedAt time.Time
 }
 
 // PassThroughFn sends CHECK POWER MODE to a /dev/<kernel name> path; the real one
@@ -197,8 +201,7 @@ const DefaultPowerModeWait = 3 * time.Second
 // overlaps it. abandoned is guarded by powerModeReader.mu.
 type powerCall struct {
 	done      chan struct{}
-	res       SGIOResult
-	err       error
+	reading   PowerReading
 	abandoned bool
 }
 
@@ -238,10 +241,14 @@ func (r *powerModeReader) Read(device string) (PowerReading, error) {
 	defer timer.Stop()
 	select {
 	case <-call.done:
-		if call.err != nil {
-			return unreadable(call.err), nil
+		r.mu.Lock()
+		abandoned := call.abandoned
+		r.mu.Unlock()
+		reading := call.reading
+		if abandoned {
+			reading.CheckedAt = time.Time{}
 		}
-		return decodeReading(call.res), nil
+		return reading, nil
 	case <-timer.C:
 		r.mu.Lock()
 		call.abandoned = true
@@ -251,9 +258,29 @@ func (r *powerModeReader) Read(device string) (PowerReading, error) {
 }
 
 func (r *powerModeReader) run(device string, call *powerCall) {
-	call.res, call.err = r.passThrough(device)
+	submitted := time.Now()
+	res, err := r.passThrough(device)
+	completed := time.Now()
+	if err != nil {
+		call.reading = unreadable(err)
+	} else {
+		call.reading = decodeReading(res)
+		if !res.submittedAt.IsZero() {
+			submitted, completed = res.submittedAt, res.completedAt
+		}
+		if call.reading.Registers != nil {
+			count := call.reading.Registers.Count
+			switch {
+			case count == 0x00 || count == 0x01:
+				// A wake between the standby observation and its reply still belongs in the bracket.
+				call.reading.CheckedAt = submitted
+			case powerModes[count].name != "":
+				call.reading.CheckedAt = completed
+			}
+		}
+	}
 	r.mu.Lock()
 	delete(r.calls, device)
-	r.mu.Unlock()
 	close(call.done)
+	r.mu.Unlock()
 }

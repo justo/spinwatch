@@ -4,6 +4,9 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openMemoryDb, registerDisk, insertWake } from '../../db';
+import { stampCaptureStatus } from '../../db/queries/captureCoverage';
+import { recordCaptureDrain } from '../../db/queries/captureSpans';
+import { stampProbeContact } from '../../db/queries/probeSensors';
 import { EventStream } from '../../stream';
 import { apiRoutes } from './index';
 
@@ -32,9 +35,8 @@ test('exports only selected evidence and links it without exposing stored identi
 	const model = 'fictional-unknown-model';
 	const command = 'fictional-private-command';
 	const hash = 'fictional-private-identity-hash';
-	const path = '/mnt/fictional-private-watch-path';
 	const invalidMetric = 'fictional-string-in-numeric-column';
-	const diskId = registerDisk(db, { device, pool, model, serial }, now - 60);
+	const diskId = registerDisk(db, { device, pool, model, serial }, now - 600);
 	db.run(
 		`INSERT INTO attribution_identities (id, identity_hash, raw_process, command_line, first_seen, last_seen)
 		 VALUES (73, ?, ?, ?, ?, ?)`,
@@ -48,7 +50,7 @@ test('exports only selected evidence and links it without exposing stored identi
 			{
 				process_name: name,
 				pool,
-				source: 'file',
+				source: 'disk_read',
 				is_primary: true,
 				dataset,
 				confidence: 'high',
@@ -67,17 +69,24 @@ test('exports only selected evidence and links it without exposing stored identi
 		diskId,
 	]);
 	db.run(
-		`INSERT INTO io_sessions (process_name, pool, dataset, identity_id, started_at, ended_at)
-		 VALUES (?, ?, ?, 73, ?, ?)`,
+		`INSERT INTO io_sessions (process_name, pool, dataset, identity_id, started_at, ended_at, capture_kind)
+		 VALUES (?, ?, ?, 73, ?, ?, 'ebpf_activity')`,
 		[name, pool, dataset, now - 300, now - 120],
 	);
-	db.run("INSERT INTO config (key, value) VALUES ('daemon_fatrace_paths', ?)", [JSON.stringify([path])]);
+	const reason = 'fictional-private-fallback-reason';
+	db.run("UPDATE config SET updated_at = ? WHERE key = 'continuous_attribution_enabled'", [now - 600]);
+	stampProbeContact(db, now, undefined);
+	stampCaptureStatus(db, {
+		capture: { state: 'active', verdict: 'partial', reason, missing_hooks: ['mmap_write'] },
+		enhanced_tracing: { requested: true, state: 'on', since_ms: 0 },
+	});
+	recordCaptureDrain(db, [pool], now - 600, now - 5, [{ from_ms: (now - 300) * 1000, to_ms: (now - 241) * 1000 }]);
 
 	const all = await app.fetch(request({ sections: ['drives', 'activity', 'processes'] }));
 	expect(all.status).toBe(200);
 	expect(all.headers.get('Cache-Control')).toBe('no-store');
 	const text = await all.text();
-	for (const privateValue of [device, pool, dataset, name, model, serial, command, hash, path, invalidMetric]) {
+	for (const privateValue of [device, pool, dataset, name, model, serial, command, hash, invalidMetric, reason]) {
 		expect(text).not.toContain(privateValue);
 	}
 	expect(JSON.parse(text)).toMatchObject({
@@ -85,13 +94,26 @@ test('exports only selected evidence and links it without exposing stored identi
 		sections: {
 			drives: { disks: [{ id: 'disk-1', pool: 'pool-1', model_present: true, catalog_spec: null }] },
 			activity: {
-				collection: { watch_path_count: 1 },
+				collection: {
+					capture: 'active',
+					capture_verdict: 'partial',
+					missing_hook_count: 1,
+					writer_tracing: 'on',
+				},
+				capture_coverage: [
+					{
+						pool: 'pool-1',
+						activity: { covered: true, gap_seconds: 60 },
+						reads: { covered: true, gap_seconds: 60 },
+						writers: { covered: true, gap_seconds: 60 },
+					},
+				],
 				wakes: [
 					{
 						pool: 'pool-1',
 						disks: [{ id: 'disk-1', sampled: false, reads: null }],
 						attributions: [
-							{ source: 'file', dataset: 'dataset-1', process: 'process-1', last_event_offset_seconds: -1 },
+							{ source: 'disk_read', dataset: 'dataset-1', process: 'process-1', last_event_offset_seconds: -1 },
 						],
 					},
 				],

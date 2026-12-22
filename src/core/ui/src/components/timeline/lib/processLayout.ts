@@ -1,4 +1,4 @@
-import { isCauseBar, isMaintenanceBar, isProcessBar } from '@spinwatch/shared';
+import { fileWrites, isCauseBar, isMaintenanceBar, isProcessBar } from '@spinwatch/shared';
 import type { TimelineBar, TimelineMaintenanceEvent } from '@spinwatch/shared';
 import { packLanes } from './lanes';
 import type { TimeScale, TimeWindow } from './timeWindow';
@@ -8,10 +8,8 @@ import type { TimeScale, TimeWindow } from './timeWindow';
 // ACTIVITY sparkline, which is intensity-normalized and has no such ceiling.
 export const MAX_PROCESS_LANES = 5;
 
-// The smallest bar we will paint. A sub-second session at a 30d zoom is 0.001px
-// wide, so every bar is inflated to at least this — otherwise it is invisible and
-// unhoverable. It doubles as the minimum pointer target.
-export const MIN_BAR_PX = 13;
+// A short run paints as a dot. The track pads its pointer target separately.
+export const MIN_BAR_PX = 10;
 
 // Two bars whose painted extents come within this many pixels of each other are
 // indistinguishable, so they merge into one cluster. This is what bounds the bar
@@ -28,7 +26,7 @@ export interface ProcessBar {
 	/** Painted left edge / width in track pixels. */
 	x: number;
 	w: number;
-	/** Time extent of the union. `endedAt: null` = at least one session is open. */
+	/** Time extent of the union. `endedAt: null` = maintenance still running. */
 	startedAt: number;
 	endedAt: number | null;
 	items: TimelineBar[];
@@ -138,7 +136,7 @@ export function layoutProcessBars(
 			cur.x = Math.min(cur.x, next.x);
 			cur.w = right - cur.x;
 			cur.startedAt = Math.min(cur.startedAt, item.startedAt);
-			// A cluster holding any open session has no end.
+			// A cluster holding running maintenance has no end.
 			cur.endedAt = cur.endedAt === null || item.endedAt === null ? null : Math.max(cur.endedAt, item.endedAt);
 			cur.open = cur.open || item.open;
 			cur.woke = cur.woke || !!item.wokeDisk;
@@ -153,9 +151,6 @@ export function layoutProcessBars(
 	return { bars, laneCount, groupedCount };
 }
 
-// A single session's painted extent. Sessions too short to draw as a bar become a
-// round dot of diameter `minBarPx`, centered on the timestamp so the mark still
-// sits where the event happened.
 // maintenance_spans and io_sessions are separate tables with separate
 // autoincrement counters, so `id` is only unique within one of them — and both
 // feed this one track. Without the prefix a span and a session that happen to
@@ -166,9 +161,9 @@ function barKey(item: TimelineBar): string {
 }
 
 export function extentOf(item: TimelineBar, scale: TimeScale, now: number, minBarPx: number): { x: number; w: number } {
-	const x0 = scale.xOf(item.startedAt);
-	const raw = scale.xOf(item.endedAt ?? now) - x0;
-	return { x: raw < minBarPx ? x0 - (minBarPx - raw) / 2 : x0, w: Math.max(minBarPx, raw) };
+	// Keep the start fixed across zoom levels. Only the right edge grows.
+	const x = scale.xOf(item.startedAt);
+	return { x, w: Math.max(minBarPx, scale.xOf(item.endedAt ?? now) - x) };
 }
 
 function barFor(item: TimelineBar, lane: number, scale: TimeScale, now: number, minBarPx: number): ProcessBar {
@@ -185,10 +180,19 @@ function barFor(item: TimelineBar, lane: number, scale: TimeScale, now: number, 
 	};
 }
 
+export interface ClusterRow {
+	key: string;
+	name: string;
+	rawName: string | null;
+	count: number;
+	woke: boolean;
+	items: TimelineBar[];
+}
+
 export interface ClusterSummary {
 	count: number;
 	/** Distinct process names, wakers first, then busiest. */
-	processes: { name: string; rawName: string | null; count: number; woke: boolean }[];
+	processes: ClusterRow[];
 	reads: number;
 	writes: number;
 }
@@ -198,33 +202,36 @@ export interface ClusterSummary {
 // pinned to its own lanes, but is filtered defensively all the same.
 export function summarizeCluster(bars: TimelineBar[]): ClusterSummary {
 	const items = bars.filter(b => !isMaintenanceBar(b)) as Exclude<TimelineBar, TimelineMaintenanceEvent>[];
-	const byName = new Map<string, { count: number; rawName: string | null; woke: boolean }>();
+	const byName = new Map<string, ClusterRow>();
 	let reads = 0;
 	let writes = 0;
 	for (const it of items) {
 		const name = isCauseBar(it) ? it.name : it.process;
 		const rawName = isProcessBar(it) ? it.rawProcess : null;
-		const entry = byName.get(name);
+		// A cause and a process can share a name, and each opens a different view.
+		const key = isCauseBar(it) ? `${it.source}:${name}` : name;
+		const entry = byName.get(key);
 		if (entry) {
 			entry.count++;
+			entry.items.push(it);
 			// Two identities can share a display name while differing underneath
 			// (an enriched `middlewared` beside a literal one). Only claim a raw
 			// name when the whole group agrees on it.
 			if (entry.rawName !== rawName) entry.rawName = null;
 			entry.woke ||= !!it.wokeDisk;
 		} else {
-			byName.set(name, { count: 1, rawName, woke: !!it.wokeDisk });
+			byName.set(key, { key, name, rawName, count: 1, woke: !!it.wokeDisk, items: [it] });
 		}
 		if (isProcessBar(it)) {
 			reads += it.readCount;
-			writes += it.writeCount;
+			writes += fileWrites(it);
 		}
 	}
 	return {
 		count: items.length,
-		processes: [...byName.entries()]
-			.map(([name, v]) => ({ name, rawName: v.rawName, count: v.count, woke: v.woke }))
-			.sort((a, b) => Number(b.woke) - Number(a.woke) || b.count - a.count || a.name.localeCompare(b.name)),
+		processes: [...byName.values()].sort(
+			(a, b) => Number(b.woke) - Number(a.woke) || b.count - a.count || a.name.localeCompare(b.name),
+		),
 		reads,
 		writes,
 	};

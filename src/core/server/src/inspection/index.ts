@@ -7,7 +7,9 @@ import type {
 	InspectionPool,
 	SleepInspection,
 } from '@spinwatch/shared';
+import { isActorSource, remedyInPlace } from '@spinwatch/shared';
 import { getConfig } from '../db';
+import { readRemedyStatuses } from '../db/queries/remedyStatus';
 import { ATTACHMENTS_STALE_SECONDS, readAttachmentSync } from '../db/queries/datasetAttachments';
 import { loadScheduledTasks, type StoredTask } from '../db/queries/scheduledTasks';
 import { monitoredPools } from '../poller/alerts/monitoredPools';
@@ -21,9 +23,10 @@ import {
 	placementCopy,
 	readPlacementFacts,
 } from '../poller/alerts/rules/placementFacts';
+import { captureCoverage, observedPoolIo, spanSeconds } from '../db/queries/captureSpans';
 import {
 	type BusyObservation,
-	MIN_BUSY_SHARE,
+	MIN_ACTIVITY_SHARE,
 	observeBusy,
 	WINDOW_SECONDS as BUSY_WINDOW,
 } from '../poller/alerts/rules/poolAppData';
@@ -65,6 +68,7 @@ import { affectsDrive } from '../changes/comparison';
 // so a verdict here is the rule's, including why it stayed silent.
 
 const DAY = 86_400;
+const POOL_IO_WINDOW = 12 * 3600;
 const WAKE_WINDOW = 7 * DAY;
 const CHANGES_WINDOW = 30 * DAY;
 
@@ -110,6 +114,14 @@ type DiskData = { lastSleep: number | null; tier: string | null };
 
 const pct = (share: number) => `${Math.round(share * 100)}%`;
 const hours = (s: number) => (s >= DAY * 2 ? `${Math.round(s / DAY)}d` : `${Math.round(s / 3600)}h`);
+function recordedSpan(seconds: number): string {
+	if (seconds < 60) return `${seconds} s`;
+	const minutes = Math.floor(seconds / 60);
+	const hours = Math.floor(minutes / 60);
+	const rest = minutes % 60;
+	if (hours === 0) return `${minutes} min`;
+	return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
 const times = (n: number) => `${n} time${n === 1 ? '' : 's'}`;
 const naps = (n: number) => `${n} standby period${n === 1 ? '' : 's'}`;
 const ago = (now: number, t: number | null) => (t === null ? 'never observed' : `${hours(now - t)} ago`);
@@ -299,13 +311,13 @@ function lastSleep(db: Database, diskId: number): number | null {
 }
 
 type PrimaryRow = {
+	identity_id: number | null;
 	pool: string;
 	dataset: string | null;
 	process_name: string;
 	raw_process_name: string | null;
 	container_name: string | null;
 	source: string;
-	confidence: string;
 	first_event_at: number;
 	known_cause: string | null;
 };
@@ -314,8 +326,8 @@ function poolData(ctx: Ctx, pool: string): PoolData {
 	const from = ctx.now - WAKE_WINDOW;
 	const primaries = ctx.db
 		.prepare(`
-      SELECT we.pool AS pool, wa.dataset, wa.process_name, wa.raw_process_name,
-             wa.container_name, wa.source, wa.confidence, wa.first_event_at, ai.known_cause
+      SELECT we.pool AS pool, wa.identity_id, wa.dataset, wa.process_name, wa.raw_process_name,
+             wa.container_name, wa.source, wa.first_event_at, ai.known_cause
         FROM wake_events we
         JOIN wake_attributions wa ON wa.wake_event_id = we.id AND wa.is_primary = 1
         LEFT JOIN attribution_identities ai ON ai.id = wa.identity_id
@@ -334,6 +346,7 @@ function poolChecks(ctx: Ctx, pool: string, members: Member[], data: PoolData): 
 		poolSleepShare(ctx, pool),
 		poolRestart(ctx, pool, members),
 		poolBusy(ctx, pool),
+		poolAwakeIo(ctx, pool),
 		poolPlacement(ctx, pool),
 		poolConfigured(ctx, pool, data),
 		unexplainedWakes(data),
@@ -423,16 +436,22 @@ function poolRestart(ctx: Ctx, pool: string, members: Member[]): InspectionCheck
 	return withAlerts(c, ctx, ['drive_never_sleeps'], pool);
 }
 
+function busyShare(b: BusyObservation): string {
+	return b.lowerBound ? `at least ${Math.floor(b.share * 100)}%` : pct(b.share);
+}
+
+function busyFact(b: BusyObservation): InspectionFact {
+	return { label: `${b.identity}${b.isContainer ? ' (container)' : ''}`, value: `${busyShare(b)} active seconds` };
+}
+
 function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
-	const busy = ctx.busy
-		.filter(b => b.pool === pool)
-		.sort((a, b) => b.seconds - a.seconds)
-		.slice(0, 6);
-	const top = busy[0];
-	const facts = busy.map(b => ({
-		label: `${b.identity}${b.isContainer ? ' (container)' : ''}`,
-		value: `${pct(b.share)} of ${hours(BUSY_WINDOW)}`,
-	}));
+	const busy = ctx.busy.filter(b => b.pool === pool).slice(0, 6);
+	const top = busy.find(b => b.raises) ?? busy[0];
+	const activity = spanSeconds(captureCoverage(ctx.db, pool, { from: ctx.now - BUSY_WINDOW, to: ctx.now }).activity);
+	const facts = [
+		...(activity > 0 ? [{ label: 'eBPF activity capture', value: `${recordedSpan(activity)} of 12 h` }] : []),
+		...busy.map(busyFact),
+	];
 	const base = { id: 'io_busy', input: "What's keeping it busy, over time", issues: [84], status: 'shipped' as const };
 	let c: InspectionCheck;
 	if (!ctx.recording) c = check({ ...base, verdict: 'unknown', summary: PAUSED, facts });
@@ -447,21 +466,60 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 		c = check({
 			...base,
 			verdict: 'flag',
-			summary: `${top.identity} had IO ${pct(top.share)} of the last ${hours(BUSY_WINDOW)}. The pool cannot sleep while it does.`,
+			summary: `${top.identity} had observed logical file activity in ${busyShare(top)} of the last ${hours(BUSY_WINDOW)}.`,
 			facts,
 			cost: top.share,
-			remedy: { text: `Move this workload to an SSD pool, or stop it, to let ${pool} sleep.` },
+			remedy: { text: `Pause this workload to check whether ${pool} sleeps, or consider moving it to an SSD pool.` },
 		});
 	else
 		c = check({
 			...base,
 			verdict: top ? 'info' : 'none',
 			summary: top
-				? `Busiest identity was ${top.identity} at ${pct(top.share)}; the bar is ${pct(MIN_BUSY_SHARE)}.`
-				: `No IO sessions in the last ${hours(BUSY_WINDOW)} (none recorded, or continuous attribution is off).`,
+				? `${top.identity} was active for ${busyShare(top)} of the last ${hours(BUSY_WINDOW)}. The alert threshold is ${pct(MIN_ACTIVITY_SHARE)}.`
+				: `No file activity in the last ${hours(BUSY_WINDOW)} (none recorded, or continuous attribution is off).`,
 			facts,
 		});
 	return withAlerts(c, ctx, ['!pool_appdata:placement:'], pool);
+}
+
+function poolAwakeIo(ctx: Ctx, pool: string): InspectionCheck {
+	const base = { id: 'io_awake', input: 'Named disk I/O while awake', issues: [647], status: 'shipped' as const };
+	const window = { from: ctx.now - POOL_IO_WINDOW, to: ctx.now };
+	const coverage = captureCoverage(ctx.db, pool, window);
+	const reads = spanSeconds(coverage.reads);
+	const writers = spanSeconds(coverage.writers);
+	const facts = [
+		{ label: 'Read-miss capture', value: `${recordedSpan(reads)} of 12 h` },
+		{ label: 'Writer capture', value: `${recordedSpan(writers)} of 12 h` },
+	];
+	if (reads === 0 && writers === 0) {
+		return check({
+			...base,
+			verdict: 'unknown',
+			summary: 'No eBPF read-miss or writer capture for this pool in the last 12h.',
+		});
+	}
+	const identities = observedPoolIo(ctx.db, pool, window).slice(0, 6);
+	const caveat =
+		writers < reads
+			? ' Writers were not captured for all of it, so a writer keeping the pool awake may be missing.'
+			: '';
+	return check({
+		...base,
+		verdict: identities.length > 0 ? 'info' : 'unknown',
+		summary:
+			(identities.length > 0
+				? 'Seconds with a named read miss or a verified writer’s flush while the pool was awake. The I/O that woke it is wake evidence, not counted here.'
+				: 'No named read misses or verified writer flushes while the pool was awake in the captured time.') + caveat,
+		facts: [
+			...facts,
+			...identities.map(({ name, isContainer, seconds }) => ({
+				label: isContainer ? `${name} (container)` : name,
+				value: `${seconds.toLocaleString('en-US')} s`,
+			})),
+		],
+	});
 }
 
 function poolPlacement(ctx: Ctx, pool: string): InspectionCheck {
@@ -580,7 +638,6 @@ function parseNames(raw: string): string {
 }
 
 function unexplainedWakes(data: PoolData): InspectionCheck {
-	const weak = data.primaries.filter(p => p.confidence === 'low' || p.confidence === 'unknown').length;
 	const none = data.wakes - data.primaries.length;
 	return check({
 		id: 'unexplained',
@@ -591,11 +648,11 @@ function unexplainedWakes(data: PoolData): InspectionCheck {
 		summary:
 			data.wakes === 0
 				? 'No wakes in 7d.'
-				: `${none + weak} of ${data.wakes} wakes in 7d have no cause above low confidence. No recurrence analysis is run.`,
+				: `SpinWatch identified the cause of ${data.primaries.length} of ${data.wakes} wakes in the last 7 days.`,
 		facts: [
 			{ label: 'Wakes, 7d', value: String(data.wakes) },
 			{ label: 'No attribution', value: String(none) },
-			{ label: 'Low/unknown confidence', value: String(weak) },
+			{ label: 'Attributed', value: String(data.primaries.length) },
 		],
 	});
 }
@@ -634,9 +691,9 @@ function poolKnowledge(data: PoolData): InspectionCheck {
 				n: 1,
 				label: p.known_cause
 					? (programById(p.known_cause)?.label ?? p.known_cause)
-					: p.source !== 'file'
-						? (causeGuidance(p.source, p.process_name)?.label ?? null)
-						: null,
+					: isActorSource(p.source)
+						? null
+						: (causeGuidance(p.source, p.process_name)?.label ?? null),
 				source: p.source,
 			});
 	}
@@ -653,7 +710,7 @@ function poolKnowledge(data: PoolData): InspectionCheck {
 				? 'No attributed wakes in 7d.'
 				: `${explained} of ${ranked.length} waking causes carry guidance from the knowledge base.`,
 		facts: ranked.slice(0, 8).map(([name, c]) => ({
-			label: `${name}${c.source !== 'file' ? ` (${c.source})` : ''}`,
+			label: `${name}${isActorSource(c.source) ? '' : ` (${c.source})`}`,
 			value: `${c.n}× · ${c.label ?? 'no guidance'}`,
 		})),
 	});
@@ -667,7 +724,11 @@ function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[], data: 
 		pool,
 		m.diskId,
 	);
-	if (timerReset.verdict === 'flag' && ctx.config.system_changes_enabled !== 'false')
+	if (
+		timerReset.verdict === 'flag' &&
+		ctx.config.system_changes_enabled !== 'false' &&
+		!remedyInPlace(readRemedyStatuses(ctx.db).get('truenas-spindown')?.view)
+	)
 		timerReset.remedy = {
 			text: 'TrueNAS temperature and SMART polling can reset the timer. A fix may help:',
 			to: '/changes',

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"strings"
@@ -132,7 +133,7 @@ func TestHandleDrives_UnreadPoolKeepsDiskQueryMembershipAndReadsInBackground(t *
 	opts.Pools = poolsOf("/dev/sdf")
 	opts.CachedIdleSpares = func(string) ([]string, time.Time, bool) { return nil, time.Time{}, false }
 	asked := make(chan string, 1)
-	opts.PoolStatus = func(pool string) (zfs.PoolStatus, error) {
+	opts.PoolStatus = func(_ context.Context, pool string) (zfs.PoolStatus, error) {
 		asked <- pool
 		return zfs.PoolStatus{}, errors.New("zpool failed")
 	}
@@ -198,7 +199,7 @@ func TestHandleDrives_AnOldReadNoLongerMarksASpare(t *testing.T) {
 		return []string{"/dev/sdf1"}, time.Now().Add(-time.Hour), true
 	}
 	asked := make(chan string, 1)
-	opts.PoolStatus = func(pool string) (zfs.PoolStatus, error) {
+	opts.PoolStatus = func(_ context.Context, pool string) (zfs.PoolStatus, error) {
 		asked <- pool
 		return zfs.PoolStatus{}, nil
 	}

@@ -1,15 +1,74 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { api, type IdentityDetail } from '../api';
+import { api, type IdentityDetail, type KbGuidance } from '../api';
 import { useStore, selectSelectedDetail } from '../store';
-import type { CauseSelection, MaintenanceSelection } from '../store/identitySlice';
+import type { CauseSelection, GroupSelection, MaintenanceSelection } from '../store/identitySlice';
 import type { SessionSpan } from './timeline/lib/processSelection';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { maintenanceLabel, zfsCauseName } from '@spinwatch/shared';
 import { fmtDur } from './timeline/lib/format';
-import { CommandLine, ContainerFields, EMPTY, Field, inContainer, Recognition, Section } from './identity/sections';
-import { causePath, processPath } from './identity/route';
+import { wakeDetail } from './wakeDetail';
+import {
+	CALL_LABEL,
+	CommandLine,
+	ContainerFields,
+	EMPTY,
+	Field,
+	GuidanceBlock,
+	inContainer,
+	Recognition,
+	Section,
+} from './identity/sections';
+import { causePath, processGroupPath, processPath } from './identity/route';
+import { toTimelineBar } from '../store/timelineSlice';
+import { CORRECTION_SLACK_MS, useWakeCorrections } from '../hooks/useWakeCorrections';
+import { correctedSelection, correctionTouches, selectionSpan, wakeIds } from './timeline/lib/correctSelection';
 import { CAUSE_EXPLANATION, CauseGuidance, useCauseGuidance } from './identity/CauseSections';
+
+// Re-reads the selected event when a live correction touches it. The returned revision advances with it.
+function useSelectionCorrections(): number {
+	const { revision, wakes } = useWakeCorrections(wake => correctionTouches(useStore.getState().selectedDetail, wake));
+	useEffect(() => {
+		// Checked again: the reader may have opened something else during the debounce.
+		const selection = useStore.getState().selectedDetail;
+		const span = selectionSpan(selection);
+		if (!selection || !span || !wakes.some(w => correctionTouches(selection, w))) return;
+		const ctrl = new AbortController();
+		const from = Math.floor((span.from - CORRECTION_SLACK_MS) / 1000);
+		const to = Math.ceil((span.to + CORRECTION_SLACK_MS) / 1000);
+		api.getActivity({ pool: span.pool, from, to }, ctrl.signal).then(
+			items => {
+				if (ctrl.signal.aborted) return;
+				useStore.getState().correctDetail(selection, correctedSelection(selection, items.map(toTimelineBar)));
+			},
+			() => {
+				// An exact correction invalidates the old evidence even if its replacement could not load.
+				if (!ctrl.signal.aborted && wakes.some(w => wakeIds(selection).includes(w.id))) {
+					useStore.getState().correctDetail(selection, { ...selection, superseded: true });
+				}
+			},
+		);
+		return () => ctrl.abort();
+	}, [wakes]);
+	// A wake can still settle after the session closes.
+	useEffect(
+		() =>
+			useStore.subscribe((s, prev) => {
+				const selection = s.selectedDetail;
+				if (
+					s.activityByPool === prev.activityByPool ||
+					(selection?.kind !== 'identity' && selection?.kind !== 'group') ||
+					(!selection.session?.open && !selection.session?.wakePending)
+				)
+					return;
+				const next = correctedSelection(selection, s.activityByPool[selection.session.pool] ?? []);
+				// A session outside the loaded window is missing, not superseded.
+				if (!next.superseded) s.correctDetail(selection, next);
+			}),
+		[],
+	);
+	return revision;
+}
 
 // Identity detail panel (#171) — the surface for everything SpinWatch captures
 // about one process and everything the knowledge base knows about it.
@@ -25,29 +84,72 @@ import { CAUSE_EXPLANATION, CauseGuidance, useCauseGuidance } from './identity/C
 // because the panel is a side sheet on a desktop and a bottom sheet on a phone,
 // and a media query cannot be expressed in a style prop.
 
-// The run behind the bar that was clicked, and the whole of the panel's
-// numbers; everything cumulative is on the process page.
-function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: boolean }) {
-	const end = session.endedAt ?? Date.now();
+function powerSessionId(session: SessionSpan | null) {
+	return session && !session.wokeDisk && !session.wakePending && !session.open && session.count === 1
+		? session.sessionId
+		: undefined;
+}
+
+function wakeReason(session: SessionSpan, power: IdentityDetail['session_power']) {
+	if (!session.wokeDisk) {
+		if (power?.state === 'already_awake') return 'The drives were already awake.';
+		if (power?.state === 'no_disk_reads')
+			return 'The drives stayed asleep. No disk reads or ZFS cache (ARC) misses were recorded.';
+		return 'No wake attributed to this activity.';
+	}
+	const evidence = session.wakeEvidence ?? [];
+	const read = evidence.some(e => e.via === 'read');
+	const writes = evidence.filter(e => e.via === 'write');
+	if (read && writes.length) return 'Both reads and writes caused wakes.';
+	if (read) return 'A read missed the ZFS cache (ARC).';
+	if (writes.some(e => !e.likely)) return 'ZFS flushed this process’s writes.';
+	if (writes.length) return 'The write matched the timing of a ZFS flush.';
+	return 'No further details recorded.';
+}
+
+// The run behind the bar that was clicked. Cumulative totals belong on the process page.
+function SelectedEvent({
+	session,
+	hour12,
+	power,
+}: {
+	session: SessionSpan;
+	hour12: boolean;
+	power: IdentityDetail['session_power'];
+}) {
+	const evidence = session.wakeEvidence ?? [];
+	const unresolved = !session.wokeDisk && (session.open || !!session.wakePending);
 	return (
-		<Section title={session.count > 1 ? `THIS BAR · ${session.count} EVENTS` : 'THIS EVENT'}>
+		<Section title={session.count > 1 ? `${session.count} EVENTS` : 'THIS EVENT'}>
 			<div className="sw-detail-stats" data-testid="event-stats">
 				<div>
-					<b>{fmtDur(Math.max(0, end - session.startedAt))}</b>
-					<span>{session.endedAt === null ? 'elapsed' : 'duration'}</span>
+					<b>{fmtDur(Math.max(0, session.endedAt - session.startedAt))}</b>
+					<span>duration</span>
 				</div>
 				<div>
 					<b>{fmtDur(session.activeSeconds * 1000)}</b>
 					<span>{session.count > 1 ? 'cumulative active' : 'active'}</span>
 				</div>
-				<div>
-					<b>{session.readCount.toLocaleString()}</b>
-					<span>read events</span>
-				</div>
-				<div>
-					<b>{session.writeCount.toLocaleString()}</b>
-					<span>write events</span>
-				</div>
+				{session.countUnit && (
+					<>
+						{session.readsCounted && (
+							<div>
+								<b>{session.readCount.toLocaleString()}</b>
+								<span>{CALL_LABEL.read}</span>
+							</div>
+						)}
+						<div>
+							<b>{session.writeCount.toLocaleString()}</b>
+							<span>{CALL_LABEL.write}</span>
+						</div>
+					</>
+				)}
+				{session.commitCount > 0 && (
+					<div>
+						<b>{session.commitCount.toLocaleString()}</b>
+						<span>TXG commits</span>
+					</div>
+				)}
 			</div>
 			{session.count > 1 && (
 				<div className="sw-detail-field-note">
@@ -57,12 +159,8 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 				</div>
 			)}
 			<Field label="started">{fmtDatetime(Math.floor(session.startedAt / 1000), hour12)}</Field>
-			<Field label="ended">
-				{session.endedAt === null ? (
-					<span style={{ color: 'var(--ok)' }}>still running</span>
-				) : (
-					fmtDatetime(Math.floor(session.endedAt / 1000), hour12)
-				)}
+			<Field label={session.open ? 'last activity' : 'ended'}>
+				{fmtDatetime(Math.floor(session.endedAt / 1000), hour12)}
 			</Field>
 			<Field label="pool" mono>
 				{session.pool}
@@ -71,14 +169,39 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 				{session.dataset ?? EMPTY}
 			</Field>
 			<Field label="woke disk">
-				{session.wokeDisk ? (
-					<span data-testid="event-woke" style={{ color: 'var(--tier-wake)', fontWeight: 600 }}>
-						yes
-					</span>
-				) : (
-					<span style={{ color: 'var(--fg-3)' }}>no</span>
-				)}
+				<span
+					data-testid="event-woke"
+					style={session.wokeDisk ? { color: 'var(--tier-wake)', fontWeight: 600 } : undefined}
+				>
+					{session.wokeDisk ? 'Yes' : unresolved ? 'Resolving…' : 'No'}
+				</span>
 			</Field>
+			{!unresolved && (
+				<Field label="reason">
+					<span
+						data-testid="event-reason"
+						title={
+							session.missCount > 0 && session.readsCounted
+								? `ARC misses at wake: ${session.missCount.toLocaleString()}`
+								: undefined
+						}
+					>
+						{wakeReason(session, power)}
+					</span>
+				</Field>
+			)}
+			{session.missCount > 0 && !session.readsCounted && (
+				<Field label="ARC misses">{session.missCount.toLocaleString()}</Field>
+			)}
+			{evidence.map(
+				({ detail, via }, index) =>
+					session.count === 1 &&
+					detail && (
+						<Field key={index} label={via}>
+							{wakeDetail(detail)}
+						</Field>
+					),
+			)}
 		</Section>
 	);
 }
@@ -86,16 +209,29 @@ function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: bool
 function Body({ detail, hour12, session }: { detail: IdentityDetail; hour12: boolean; session: SessionSpan | null }) {
 	return (
 		<>
-			{session && <SelectedEvent session={session} hour12={hour12} />}
+			{session && (
+				<SelectedEvent
+					session={session}
+					hour12={hour12}
+					power={
+						detail.session_power && detail.session_power.id === powerSessionId(session)
+							? detail.session_power
+							: undefined
+					}
+				/>
+			)}
 
+			{session?.scheduled && <CauseGuidance scheduled={session.scheduled} guidance={null} />}
 			<Recognition detail={detail} hideUnrecognised />
 
 			<Section title="FACTS">
 				<div className="sw-detail-field sw-detail-field--stack">
-					<span className="sw-detail-field-label">command line</span>
-					<CommandLine value={detail.identity.command_line} />
+					<span className="sw-detail-field-label">first command line seen</span>
+					<CommandLine value={detail.identity.command_line} parent={detail.identity.parent_process} />
 				</div>
-				{inContainer(detail.identity) && <ContainerFields identity={detail.identity} showId={false} />}
+				{inContainer(detail.identity) && (
+					<ContainerFields identity={detail.identity} showId={!detail.identity.container_name} />
+				)}
 			</Section>
 		</>
 	);
@@ -154,12 +290,27 @@ function MaintenanceBody({ sel, hour12 }: { sel: MaintenanceSelection; hour12: b
 // A wake cause with no process: what the bar knows.
 function CauseBody({ sel, hour12 }: { sel: CauseSelection; hour12: boolean }) {
 	const guidance = useCauseGuidance(sel.source, sel.name);
+	const contextOnly = sel.contextOnly || (sel.possibleCause && sel.source !== 'txg');
 	return (
 		<>
 			<div className="sw-detail-note" data-testid="cause-note">
 				{CAUSE_EXPLANATION[sel.source]}
 			</div>
-			<Section title={sel.count > 1 ? `THIS BAR · ${sel.count} WAKES` : 'THIS WAKE'}>
+			<Section title={sel.count > 1 ? `${sel.count} WAKES` : 'THIS WAKE'}>
+				{sel.possibleCause && (
+					<>
+						<Field label={sel.possibleCause.schedule_only ? 'scheduled' : 'activity'} mono>
+							{sel.possibleCause.schedule_only ? (
+								sel.possibleCause.name
+							) : (
+								<Link className="sw-linkish" to={causePath(sel.possibleCause.source, sel.possibleCause.name)}>
+									{sel.possibleCause.name}
+								</Link>
+							)}
+						</Field>
+						<Field label="basis">{sel.possibleCause.detail}</Field>
+					</>
+				)}
 				{sel.detail && (
 					<Field label="detail" mono>
 						{sel.detail}
@@ -172,12 +323,7 @@ function CauseBody({ sel, hour12 }: { sel: CauseSelection; hour12: boolean }) {
 				{sel.endedAt !== null && sel.endedAt !== sel.startedAt && (
 					<Field label="last seen">{fmtDatetime(Math.floor(sel.endedAt / 1000), hour12)}</Field>
 				)}
-				{sel.confidence && (
-					<Field label="confidence" mono>
-						{sel.confidence}
-					</Field>
-				)}
-				<Field label="woke disk">
+				<Field label={contextOnly ? 'wake observed' : 'woke disk'}>
 					<span data-testid="cause-woke" style={{ color: 'var(--tier-wake)', fontWeight: 600 }}>
 						yes
 					</span>
@@ -193,6 +339,42 @@ function CauseBody({ sel, hour12 }: { sel: CauseSelection; hour12: boolean }) {
 	);
 }
 
+// Null until read, and when no identity has the name now: a session keeps the name it was recorded under.
+function useGroupPrograms(name: string | null): KbGuidance[] | null {
+	const [programs, setPrograms] = useState<KbGuidance[] | null>(null);
+	useEffect(() => {
+		if (name === null) return;
+		let live = true;
+		setPrograms(null);
+		api.getProcessGroup(name).then(
+			d => live && setPrograms(d.programs),
+			() => {
+				// The event stands without it.
+			},
+		);
+		return () => {
+			live = false;
+		};
+	}, [name]);
+	return programs;
+}
+
+// Several identities under one name: the bar's figures, and what the name is known to be.
+function GroupBody({ sel, programs, hour12 }: { sel: GroupSelection; programs: KbGuidance[] | null; hour12: boolean }) {
+	return (
+		<>
+			<SelectedEvent session={sel.session} hour12={hour12} power={undefined} />
+			{programs && programs.length > 0 && (
+				<Section title="RECOGNITION">
+					{programs.map(p => (
+						<GuidanceBlock key={p.id} guidance={p} />
+					))}
+				</Section>
+			)}
+		</>
+	);
+}
+
 export function IdentityPanel() {
 	const selection = useStore(selectSelectedDetail);
 	const closeIdentity = useStore(s => s.closeIdentity);
@@ -204,11 +386,19 @@ export function IdentityPanel() {
 	// row or pill that opened it rather than dropping it at the top of the page.
 	const returnFocusTo = useRef<HTMLElement | null>(null);
 
+	const revision = useSelectionCorrections();
+
 	const open = selection !== null;
-	const id = selection?.kind === 'identity' ? selection.id : null;
-	const maintenance = selection?.kind === 'maintenance' ? selection : null;
-	const cause = selection?.kind === 'cause' ? selection : null;
-	const session = (selection?.kind === 'identity' ? selection.session : null) ?? null;
+	const superseded = !!selection?.superseded;
+	const shown = superseded ? null : selection;
+	const id = shown?.kind === 'identity' ? shown.id : null;
+	const maintenance = shown?.kind === 'maintenance' ? shown : null;
+	const cause = shown?.kind === 'cause' ? shown : null;
+	const group = shown?.kind === 'group' ? shown : null;
+	const groupPrograms = useGroupPrograms(group?.name ?? null);
+	const session = (shown?.kind === 'identity' ? shown.session : null) ?? null;
+
+	const sessionId = powerSessionId(session);
 
 	// Escape closes, matching every other dismissible surface in the app. Bound
 	// only while open so a closed panel costs nothing.
@@ -240,9 +430,11 @@ export function IdentityPanel() {
 	useEffect(() => {
 		if (id === null) return;
 		let live = true;
-		setDetail(null);
+		// The same process re-read keeps its content, so a correction does not move the reader.
+		setDetail(prev => (prev?.identity.id === id ? prev : null));
 		setFailed(false);
-		api.getIdentity(id).then(
+		const request = sessionId ? api.getIdentity(id, sessionId) : api.getIdentity(id);
+		request.then(
 			d => {
 				if (live) setDetail(d);
 			},
@@ -253,31 +445,41 @@ export function IdentityPanel() {
 		return () => {
 			live = false;
 		};
-	}, [id]);
+	}, [id, sessionId, revision]);
 
-	const title = maintenance
-		? `ZFS ${maintenanceLabel(maintenance.operation)}`
-		: cause
-			? cause.name
-			: detail?.identity.process || detail?.identity.raw_process || 'Process';
+	const title = superseded
+		? 'Cause updated'
+		: maintenance
+			? `ZFS ${maintenanceLabel(maintenance.operation)}`
+			: cause
+				? cause.name
+				: group
+					? group.name
+					: detail?.identity.process || detail?.identity.raw_process || 'Process';
 	// The captured comm is only worth a subtitle when the knowledge base renamed
 	// the identity — "smbd (smbd)" helps nobody.
 	// Null while the identity is loading, since the page is keyed on it.
-	const detailPath = maintenance
-		? causePath('zfs', zfsCauseName(maintenance.operation))
-		: cause
-			? causePath(cause.source, cause.name)
-			: detail
-				? processPath(detail.identity.id)
-				: null;
+	const detailPath = superseded
+		? null
+		: maintenance
+			? causePath('zfs', zfsCauseName(maintenance.operation))
+			: cause
+				? causePath(cause.source, cause.name)
+				: group
+					? groupPrograms && processGroupPath(group.name)
+					: detail
+						? processPath(detail.identity.id)
+						: null;
 
-	const comm = maintenance
-		? maintenance.pool
-		: cause
-			? cause.pool
-			: detail && detail.identity.raw_process && detail.identity.raw_process !== detail.identity.process
-				? detail.identity.raw_process
-				: null;
+	const comm = superseded
+		? null
+		: maintenance
+			? maintenance.pool
+			: cause
+				? cause.pool
+				: !group && detail && detail.identity.raw_process && detail.identity.raw_process !== detail.identity.process
+					? detail.identity.raw_process
+					: null;
 
 	return (
 		<>
@@ -325,14 +527,18 @@ export function IdentityPanel() {
 				</header>
 
 				<div className="sw-drawer-body">
-					{!open ? null : maintenance ? (
+					{!open ? null : superseded ? (
+						<p className="sw-detail-prose" data-testid="detail-superseded">
+							This wake has changed. Select it again on the timeline to see the latest details.
+						</p>
+					) : maintenance ? (
 						<MaintenanceBody sel={maintenance} hour12={hour12} />
 					) : cause ? (
 						<CauseBody sel={cause} hour12={hour12} />
-					) : failed ? (
-						<p className="sw-detail-prose sw-detail-empty">Could not load this process.</p>
+					) : group ? (
+						<GroupBody sel={group} programs={groupPrograms} hour12={hour12} />
 					) : detail === null ? (
-						<p className="sw-detail-prose sw-detail-empty">Loading…</p>
+						<p className="sw-detail-prose sw-detail-empty">{failed ? 'Could not load this process.' : 'Loading…'}</p>
 					) : (
 						<Body detail={detail} hour12={hour12} session={session} />
 					)}
