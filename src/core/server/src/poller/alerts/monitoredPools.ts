@@ -1,4 +1,6 @@
 import type { Database } from 'bun:sqlite';
+import { getConfig } from '../../db';
+import { diskAbsenceCutoff, isPresent } from '../../presence';
 
 // The ZFS pools SpinWatch monitors: those with at least one active rotational
 // member, less any the operator switched off in Settings (#143). The probe
@@ -15,4 +17,17 @@ export function monitoredPools(db: Database): Set<string> {
 		)
 		.all() as { pool: string }[];
 	return new Set(rows.map(row => row.pool));
+}
+
+// The monitored pools the probe still reports a drive for. An exported pool keeps its open memberships.
+export function reportedPools(db: Database, now: number): Set<string> {
+	const cutoff = diskAbsenceCutoff(getConfig(db), now);
+	const lastSeen = db
+		.query<{ pool: string; at: number | null }, []>(
+			`SELECT pm.pool, MAX(d.last_seen_at) AS at FROM pool_memberships pm JOIN disks d ON d.id = pm.disk_id
+			 WHERE pm.left_at IS NULL GROUP BY pm.pool`,
+		)
+		.all();
+	const monitored = monitoredPools(db);
+	return new Set(lastSeen.filter(r => monitored.has(r.pool) && isPresent(r.at, cutoff)).map(r => r.pool));
 }

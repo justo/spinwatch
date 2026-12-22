@@ -37,6 +37,7 @@ test('exports only selected evidence and links it without exposing stored identi
 	const hash = 'fictional-private-identity-hash';
 	const invalidMetric = 'fictional-string-in-numeric-column';
 	const diskId = registerDisk(db, { device, pool, model, serial }, now - 600);
+	registerDisk(db, { device, pool, model, serial }, now);
 	db.run(
 		`INSERT INTO attribution_identities (id, identity_hash, raw_process, command_line, first_seen, last_seen)
 		 VALUES (73, ?, ?, ?, ?, ?)`,

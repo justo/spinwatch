@@ -11,7 +11,7 @@ import {
 	WRITER_TRACING_STATES,
 } from '@spinwatch/shared';
 import { getConfig } from '../index';
-import { monitoredPools } from '../../poller/alerts/monitoredPools';
+import { reportedPools } from '../../poller/alerts/monitoredPools';
 import type { ProbeInfo } from '../../poller/probe-client';
 import { continuousEnabledAt, readContinuousConfig } from '../../poller/sampler';
 import { parseIntOr, probeContactIsFreshAt } from '../../presence';
@@ -138,7 +138,7 @@ export function getCaptureCoverage(db: Database, now: number): CaptureCoverage {
 	);
 	const sampledAt = status?.state === 'active' ? Math.min(status.sampled_at ?? now, now) : now;
 	const zvols = poolsWithZvols(db);
-	const pools: PoolCaptureCoverage[] = [...monitoredPools(db)].sort().map(pool => {
+	const pools: PoolCaptureCoverage[] = [...reportedPools(db, now)].sort().map(pool => {
 		const poolStartedAt = Math.max(activatedAt, poolCaptureStart(db, pool));
 		const spans = captureCoverage(db, pool, window, status?.generation);
 		const losses = captureLoss(db, pool, window);

@@ -16,7 +16,7 @@ import { flushIoSessions, getConfig, type IoSession } from '../db';
 import { type CaptureRetentionLoss, recordCaptureDrain } from '../db/queries/captureSpans';
 import { disabledPools } from '../db/queries/poolMonitoring';
 import { errString, failureLatch, type Logger } from '../log';
-import { monitoredPools } from './alerts/monitoredPools';
+import { reportedPools } from './alerts/monitoredPools';
 import { buildCaptureGroups, CaptureSessions } from './capture-sessions';
 import { type IoCaptureGap, type IoCaptureResult, type ProbeClient, ProbeHttpError } from './probe-client';
 import { SessionTable } from './sessions';
@@ -206,7 +206,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 				dropped = primed.dropped;
 				lastThroughMs = primed.through_ms;
 				generation = primed.generation;
-				lastWatchedPools = monitoredPools(db);
+				lastWatchedPools = reportedPools(db, Math.floor(Date.now() / 1_000));
 			} catch (e) {
 				drainFailed(e);
 				schedule(cfg.sampleIntervalSeconds * 1_000);
@@ -285,7 +285,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 			Math.floor(capture.through_ms / 1_000),
 		);
 		for (const row of dirty) pending.add(row);
-		const pools = monitoredPools(db);
+		const pools = reportedPools(db, nowUnix);
 		lastWatchedPools = pools;
 		if (retentionReset && previousThroughMs > 0 && capture.from_ms > previousThroughMs + 1) {
 			pendingRetentionLosses.push({
