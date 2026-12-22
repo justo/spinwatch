@@ -1,0 +1,48 @@
+name: Bug report
+description: Something in SpinWatch is broken or wrong
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: SpinWatch version
+      description: Shown at the bottom of the sidebar.
+    validations:
+      required: true
+  - type: input
+    id: truenas
+    attributes:
+      label: TrueNAS version
+      placeholder: 25.10.7
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install method
+      options:
+        - Custom App (YAML)
+        - TrueNAS catalog
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: drives
+    attributes:
+      label: Drive models
+      description: If the problem involves specific drives.
+  - type: textarea
+    id: report
+    attributes:
+      label: Diagnostic report
+      description: >-
+        Download it from Settings → Diagnostics and drag it here. Check the preview for
+        private information first. If the app won't start, paste the container logs instead.
+    validations:
+      required: true
