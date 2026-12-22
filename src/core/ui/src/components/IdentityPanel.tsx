@@ -120,7 +120,7 @@ function SelectedEvent({
 	const evidence = session.wakeEvidence ?? [];
 	const unresolved = !session.wokeDisk && (session.open || !!session.wakePending);
 	return (
-		<Section title={session.count > 1 ? `THIS BAR · ${session.count} EVENTS` : 'THIS EVENT'}>
+		<Section title={session.count > 1 ? `${session.count} EVENTS` : 'THIS EVENT'}>
 			<div className="sw-detail-stats" data-testid="event-stats">
 				<div>
 					<b>{fmtDur(Math.max(0, session.endedAt - session.startedAt))}</b>
@@ -296,7 +296,7 @@ function CauseBody({ sel, hour12 }: { sel: CauseSelection; hour12: boolean }) {
 			<div className="sw-detail-note" data-testid="cause-note">
 				{CAUSE_EXPLANATION[sel.source]}
 			</div>
-			<Section title={sel.count > 1 ? `THIS BAR · ${sel.count} WAKES` : 'THIS WAKE'}>
+			<Section title={sel.count > 1 ? `${sel.count} WAKES` : 'THIS WAKE'}>
 				{sel.possibleCause && (
 					<>
 						<Field label={sel.possibleCause.schedule_only ? 'scheduled' : 'activity'} mono>
@@ -339,26 +339,32 @@ function CauseBody({ sel, hour12 }: { sel: CauseSelection; hour12: boolean }) {
 	);
 }
 
-// Several identities under one name: the bar's figures, and what the name is known to be.
-function GroupBody({ sel, hour12 }: { sel: GroupSelection; hour12: boolean }) {
-	const [programs, setPrograms] = useState<KbGuidance[]>([]);
+// Null until read, and when no identity has the name now: a session keeps the name it was recorded under.
+function useGroupPrograms(name: string | null): KbGuidance[] | null {
+	const [programs, setPrograms] = useState<KbGuidance[] | null>(null);
 	useEffect(() => {
+		if (name === null) return;
 		let live = true;
-		setPrograms([]);
-		api.getProcessGroup(sel.name).then(
+		setPrograms(null);
+		api.getProcessGroup(name).then(
 			d => live && setPrograms(d.programs),
 			() => {
-				// Guidance is optional: a failed read leaves it hidden.
+				// The event stands without it.
 			},
 		);
 		return () => {
 			live = false;
 		};
-	}, [sel.name]);
+	}, [name]);
+	return programs;
+}
+
+// Several identities under one name: the bar's figures, and what the name is known to be.
+function GroupBody({ sel, programs, hour12 }: { sel: GroupSelection; programs: KbGuidance[] | null; hour12: boolean }) {
 	return (
 		<>
 			<SelectedEvent session={sel.session} hour12={hour12} power={undefined} />
-			{programs.length > 0 && (
+			{programs && programs.length > 0 && (
 				<Section title="RECOGNITION">
 					{programs.map(p => (
 						<GuidanceBlock key={p.id} guidance={p} />
@@ -389,6 +395,7 @@ export function IdentityPanel() {
 	const maintenance = shown?.kind === 'maintenance' ? shown : null;
 	const cause = shown?.kind === 'cause' ? shown : null;
 	const group = shown?.kind === 'group' ? shown : null;
+	const groupPrograms = useGroupPrograms(group?.name ?? null);
 	const session = (shown?.kind === 'identity' ? shown.session : null) ?? null;
 
 	const sessionId = powerSessionId(session);
@@ -459,7 +466,7 @@ export function IdentityPanel() {
 			: cause
 				? causePath(cause.source, cause.name)
 				: group
-					? processGroupPath(group.name)
+					? groupPrograms && processGroupPath(group.name)
 					: detail
 						? processPath(detail.identity.id)
 						: null;
@@ -529,7 +536,7 @@ export function IdentityPanel() {
 					) : cause ? (
 						<CauseBody sel={cause} hour12={hour12} />
 					) : group ? (
-						<GroupBody sel={group} hour12={hour12} />
+						<GroupBody sel={group} programs={groupPrograms} hour12={hour12} />
 					) : detail === null ? (
 						<p className="sw-detail-prose sw-detail-empty">{failed ? 'Could not load this process.' : 'Loading…'}</p>
 					) : (

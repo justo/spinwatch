@@ -9,6 +9,7 @@ import type {
 import { makeScale } from '../lib/timeWindow';
 import { ProcessActivityTrack, processTrackHeight, PROCESS_LANE_H, PROCESS_LANE_GAP } from './ProcessActivityTrack';
 import { MAX_PROCESS_LANES } from '../lib/processLayout';
+import { groupFromDatum } from '../lib/processSelection';
 import { TimelineInteractionProvider } from '../hooks/useTimelineInteractions';
 import { useStore } from '../../../store';
 
@@ -423,6 +424,17 @@ describe('ProcessActivityTrack', () => {
 			expect(screen.queryByTestId('process-tooltip')).toBeNull();
 		});
 
+		it('closes when the cursor leaves the page', () => {
+			const { bar, tip } = open(merged());
+			// Browsers reject the `window` React passes here; happy-dom does not.
+			vi.spyOn(tip, 'contains').mockImplementation(to => {
+				if (to !== null && !(to instanceof Node)) throw new TypeError('not of type Node');
+				return false;
+			});
+			fireEvent.pointerLeave(bar, { pointerType: 'mouse', relatedTarget: null });
+			expect(screen.queryByTestId('process-tooltip')).toBeNull();
+		});
+
 		it('opens a row’s own sessions and closes', () => {
 			const { tip, onEmit } = open([...merged(), ev(9, 22, 23, { process: 'smbd', identityId: 1 })]);
 			fireEvent.pointerDown(tip, { pointerType: 'mouse' });
@@ -501,6 +513,18 @@ describe('ProcessActivityTrack', () => {
 			const bar = container.querySelector('[data-testid="process-bar"]') as HTMLElement;
 			expect(bar.getAttribute('data-cluster')).toBe('2');
 			expect(bar.hasAttribute('data-selected')).toBe(true);
+		});
+
+		it('marks bars of a selected name covering several identities', () => {
+			const data = [
+				ev(1, 10, 11, { identityId: 7 }),
+				ev(2, 12, 13, { identityId: 8 }),
+				ev(3, 60, 90, { process: 'smbd' }),
+			];
+			useStore.getState().openGroup({ name: 'rsync', session: groupFromDatum(data.slice(0, 2))!.session });
+			const { container } = renderTrack(data);
+			const bars = [...container.querySelectorAll('[data-testid="process-bar"]')];
+			expect(bars.map(b => b.hasAttribute('data-selected'))).toEqual([true, false]);
 		});
 
 		it('leaves a mixed cluster unmarked', () => {

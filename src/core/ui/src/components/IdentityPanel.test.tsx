@@ -301,19 +301,20 @@ describe('IdentityPanel', () => {
 			.mockResolvedValue({ name: 'smbd', activity, programs: [program!], stale_causes: [], members: [] });
 		show();
 		act(() => useStore.getState().openGroup({ name: 'smbd', session: span({ count: 14 }) }));
-		expect(screen.getByText('THIS BAR · 14 EVENTS')).toBeVisible();
-		expect(screen.getByTestId('detail-name-link')).toHaveAttribute('href', '/processes/name/smbd');
+		expect(screen.getByText('14 EVENTS')).toBeVisible();
 		expect(await screen.findByTestId('guidance')).toHaveTextContent('Polls dataset statistics on a timer.');
+		expect(screen.getByTestId('detail-name-link')).toHaveAttribute('href', '/processes/name/smbd');
 		expect(group).toHaveBeenCalledWith('smbd');
 		expect(get).not.toHaveBeenCalled();
 	});
 
-	test('several processes under one name still show their figures when the description cannot load', async () => {
+	test('several processes under one name still show their figures, unlinked, when the name cannot be read', async () => {
 		vi.spyOn(api, 'getProcessGroup').mockRejectedValue(new Error('offline'));
 		show();
 		await act(async () => useStore.getState().openGroup({ name: 'smbd', session: span({ count: 14 }) }));
-		expect(screen.getByText('THIS BAR · 14 EVENTS')).toBeVisible();
+		expect(screen.getByText('14 EVENTS')).toBeVisible();
 		expect(screen.queryByText('RECOGNITION')).toBeNull();
+		expect(screen.queryByTestId('detail-name-link')).toBeNull();
 	});
 
 	test('a merged bar gives the reason without a line per wake', async () => {
@@ -470,7 +471,7 @@ describe('IdentityPanel', () => {
 		show();
 		openBar(span({ count: 3 }));
 
-		await waitFor(() => expect(screen.getByText(/THIS BAR · 3 EVENTS/)).toBeInTheDocument());
+		await waitFor(() => expect(screen.getByText(/^3 EVENTS/)).toBeInTheDocument());
 		expect(screen.getByText(/these figures cover all 3/)).toBeInTheDocument();
 	});
 

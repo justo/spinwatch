@@ -146,6 +146,7 @@ export function ProcessActivityTrack({
 	const selectedIdentity = useStore(selectSelectedIdentityId);
 	const selectedDetail = useStore(selectSelectedDetail);
 	const selectedCause = selectedDetail?.kind === 'cause' ? selectedDetail : null;
+	const selectedGroup = selectedDetail?.kind === 'group' ? selectedDetail.name : null;
 	const highlight = useStore(selectCauseHighlight(group));
 	// Derived once per layout, not per hover: a sweep down the Wake Causes card
 	// re-renders every track in the group.
@@ -196,7 +197,7 @@ export function ProcessActivityTrack({
 		setTip({ bar, left: tipLeft(clientX), top: r.top, bottom: r.bottom, tapAgain });
 	}, []);
 
-	useEscape(tip !== null && tip.bar.items.length > 1, close);
+	useEscape(tipBar !== null && tipBar.items.length > 1, close);
 
 	// Touch has no "leave": a tap opens the tooltip and the next press anywhere off
 	// a bar dismisses it. Bound only while a tip is open, so idle panels cost nothing.
@@ -225,7 +226,9 @@ export function ProcessActivityTrack({
 		if (e.pointerType !== 'touch' && tipRef.current) tipRef.current.style.left = `${tipLeft(e.clientX)}px`;
 	};
 	const onLeave = (e: ReactPointerEvent) => {
-		if (e.pointerType !== 'touch' && !tipRef.current?.contains(e.relatedTarget as Node | null)) close();
+		// React reports leaving the page as entering `window`, which is not a Node.
+		const to = e.relatedTarget;
+		if (e.pointerType !== 'touch' && !(to instanceof Node && tipRef.current?.contains(to))) close();
 	};
 	const onOpenRow = (datum: unknown) => {
 		close();
@@ -258,6 +261,7 @@ export function ProcessActivityTrack({
 				const { datum, maint, cause, identity: barIdentity } = derived[i]!;
 				const selected =
 					(selectedIdentity !== null && barIdentity === selectedIdentity) ||
+					(selectedGroup !== null && bar.items.every(b => isProcessBar(b) && b.process === selectedGroup)) ||
 					(selectedCause !== null &&
 						cause !== null &&
 						cause.source === selectedCause.source &&
@@ -480,18 +484,27 @@ function ProcessTip({
 	const [expanded, setExpanded] = useState(false);
 	const above = useRef(true);
 	const listRef = useRef<HTMLDivElement>(null);
-	// Never off the top of the viewport. Expanding keeps the side,
-	// or the tip would jump out from under the cursor, and scrolls what does not fit there.
+	// Never off the top of the viewport, and rows that do not fit scroll. Expanding keeps the side,
+	// or the tip would jump out from under the cursor.
 	useLayoutEffect(() => {
 		const el = tipRef.current;
 		if (!el) return;
 		const list = listRef.current;
+		const scrolled = list?.scrollTop ?? 0;
 		if (list) list.style.maxHeight = '';
+		const height = el.offsetHeight;
 		const roomAbove = tip.top - TIP_GAP - TIP_MARGIN;
 		const roomBelow = window.innerHeight - tip.bottom - TIP_GAP - TIP_MARGIN;
-		if (!expanded) above.current = el.offsetHeight <= roomAbove && !(below && el.offsetHeight <= roomBelow);
+		if (!expanded) {
+			const fitsBelow = height <= roomBelow;
+			above.current =
+				height <= roomAbove ? !(below && fitsBelow) : list !== null && !fitsBelow && roomAbove > roomBelow;
+		}
 		const room = above.current ? roomAbove : roomBelow;
-		if (list && expanded) list.style.maxHeight = `${room - (el.offsetHeight - list.offsetHeight)}px`;
+		if (list && height > room) {
+			list.style.maxHeight = `${room - (height - list.offsetHeight)}px`;
+			list.scrollTop = scrolled;
+		}
 		el.style.top = `${above.current ? tip.top - TIP_GAP - el.offsetHeight : tip.bottom + TIP_GAP}px`;
 	}, [tip, bar, below, tipRef, expanded]);
 	const cluster = bar.items.length > 1;
