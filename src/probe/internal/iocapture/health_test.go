@@ -116,7 +116,7 @@ func TestCollectorSummarizesEachDrain(t *testing.T) {
 	}
 
 	c.Drain(0)
-	if backlog := c.feed.backlog(c.served.Load()); backlog.Waiting != 0 || backlog.NextSeq != c.served.Load() {
+	if backlog := c.feed.backlog(); backlog.Waiting != 0 || backlog.NextSeq != health.Summaries[len(health.Summaries)-1].Feed.NextSeq {
 		t.Errorf("backlog after core drained = %+v", backlog)
 	}
 	if again := c.Health(health.NextSeq); len(again.Summaries) != 0 || again.Reset {

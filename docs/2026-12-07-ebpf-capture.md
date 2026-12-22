@@ -122,7 +122,8 @@ backend, attach verdict, missing optional hooks and failure reason under
 `/info.capture`. [Probe API](../src/probe/openapi.yaml)
 
 Gaps are inclusive and can name the affected stream. An unscoped gap applies
-to the whole feed. Adding or removing a pool affects that pool alone. A new
+to the whole feed. Adding or removing a pool affects that pool alone, as does a
+pool that cannot be classified, such as one TrueNAS does not report. A new
 dataset or a reused device number affects only activity and writer coverage
 on the affected pools. A plain unmount costs no coverage. The common watermark
 still bounds wake queries. A read-miss or sync gap can change which operation

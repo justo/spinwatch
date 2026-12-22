@@ -56,6 +56,7 @@ func TestFeedEvictionAdvancesCoveragePastAggregateEnd(t *testing.T) {
 	b := newFeed(2, time.UnixMilli(1000))
 	primed := b.read(0, nil, 0, nil)
 	seed := primed.NextSeq
+	b.markServed(seed)
 	rows := []Row{
 		{FirstMS: 1010, LastMS: 1030},
 		{FirstMS: 1020, LastMS: 1020},
@@ -189,6 +190,29 @@ func TestWriterQueryWindowDoesNotWidenBaselineRows(t *testing.T) {
 	}
 }
 
+func TestFeedEvictionCountsOnlyRowsNeverServed(t *testing.T) {
+	b := newFeed(2, time.UnixMilli(1000))
+	cursor := b.next
+	add := func(at int64) {
+		b.record([]Row{{Kind: "activity", FirstMS: at, LastMS: at}}, 1005, at, 0, nil, 0, false)
+	}
+	for at := int64(1010); at < 1020; at++ {
+		add(at)
+		got := b.read(cursor, nil, 0, nil)
+		if len(got.Rows) != 1 || got.CursorReset || got.Dropped != 0 {
+			t.Fatalf("drain at %d = %+v, want one row and no loss", at, got)
+		}
+		cursor = got.NextSeq
+		b.markServed(cursor)
+	}
+	for at := int64(1020); at < 1023; at++ {
+		add(at)
+	}
+	if got := b.read(cursor, nil, 0, nil); got.Dropped != 1 || !got.CursorReset {
+		t.Fatalf("after core fell behind = %+v, want one lost row", got)
+	}
+}
+
 func TestWriterEvictionKeepsBaselineCoverageAndCursor(t *testing.T) {
 	b := newFeed(2, time.UnixMilli(1000))
 	seed := b.next
@@ -197,6 +221,7 @@ func TestWriterEvictionKeepsBaselineCoverageAndCursor(t *testing.T) {
 		{Kind: "txg_writer", Pool: "tank", Txg: 41, FirstMS: 1020, LastMS: 1020},
 	}, 1005, 1025, 0, nil, 0, false)
 	cursor := b.read(0, nil, 0, nil).NextSeq
+	b.markServed(cursor)
 	b.record([]Row{
 		{Kind: "txg_writer", Pool: "tank", Txg: 42, FirstMS: 1030, LastMS: 1030},
 		{Kind: "txg_writer", Pool: "pool2", Txg: 7, FirstMS: 1040, LastMS: 1040},
@@ -214,7 +239,7 @@ func TestWriterEvictionKeepsBaselineCoverageAndCursor(t *testing.T) {
 		if since == seed {
 			want = append([]int64{1010}, want...)
 		}
-		if got.CursorReset || got.FromMS != 1005 || got.ThroughMS != 1055 || got.Dropped != 1 ||
+		if got.CursorReset || got.FromMS != 1005 || got.ThroughMS != 1055 || got.Dropped != 0 ||
 			!reflect.DeepEqual(times, want) || !reflect.DeepEqual(got.Gaps, wantGaps) {
 			t.Fatalf("since %d: rows %v, feed %+v", since-seed, times, got)
 		}

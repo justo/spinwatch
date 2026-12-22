@@ -101,6 +101,7 @@ type feedBuffer struct {
 	next, cursorFloor uint64
 	generation        string
 	dropped           uint64
+	served            uint64 // cursor /io/drain last served; 0 until the first one
 	from, through     int64
 	gaps, writerGaps  []Gap
 	writerGapThrough  int64
@@ -123,7 +124,7 @@ func (b *feedBuffer) record(rows []Row, from, through, cutoff int64, gaps []Gap,
 	defer b.mu.Unlock()
 
 	if reset {
-		b.dropped += uint64(b.baseline.count + b.writers.count)
+		b.dropped += uint64(b.unserved())
 		for _, r := range []*feedRows{&b.baseline, &b.writers} {
 			clear(r.rows)
 			r.first, r.count = 0, 0
@@ -165,7 +166,10 @@ func (b *feedBuffer) record(rows []Row, from, through, cutoff int64, gaps []Gap,
 				b.from = max(b.from, evicted.row.LastMS+1)
 				b.cursorFloor = evicted.seq
 			}
-			b.dropped++
+			// The feed is also the wake-query window, so it can be full in steady state.
+			if b.served > 0 && evicted.seq > b.served {
+				b.dropped++
+			}
 		}
 		b.next++
 		r.append(sequencedRow{row: row, seq: b.next})
@@ -192,14 +196,27 @@ func (b *feedBuffer) settleWriters(ms int64) {
 	b.writersSettled = ms
 }
 
-func (b *feedBuffer) backlog(served uint64) FeedBacklog {
+func (b *feedBuffer) markServed(cursor uint64) {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.served = cursor
+}
+
+func (b *feedBuffer) unserved() int {
+	rows := 0
+	for _, r := range []*feedRows{&b.baseline, &b.writers} {
+		rows += r.count - sort.Search(r.count, func(i int) bool { return r.at(i).seq > b.served })
+	}
+	return rows
+}
+
+func (b *feedBuffer) backlog() FeedBacklog {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	waiting := 0
-	for _, r := range []*feedRows{&b.baseline, &b.writers} {
-		waiting += r.count - sort.Search(r.count, func(i int) bool { return r.at(i).seq > served })
-	}
-	return FeedBacklog{NextSeq: b.next, Dropped: b.dropped, Waiting: waiting}
+	return FeedBacklog{NextSeq: b.next, Dropped: b.dropped, Waiting: b.unserved()}
 }
 
 func compareGaps(a, b Gap) int {
