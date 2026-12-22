@@ -1,5 +1,64 @@
 # Changelog
 
+## 0.1.0 — 2026-12-22
+
+SpinWatch now watches disk activity from inside the kernel with eBPF, which
+replaces fanotify. It can tell a read served from memory from one that reached
+the disks, and link a delayed ZFS write to the programs that likely made it.
+
+**This upgrade permanently clears activity history recorded before it.** Power
+history and wakes are kept. Read the upgrade notes first.
+
+### Features
+
+- Wakes name the program whose read or write reached the disks, including
+  directory reads and attribute changes that SpinWatch used to miss. When
+  several programs wrote, the wake is credited once and the others are listed
+  under **Also wrote**. (#656)
+- **Settings → Enhanced tracing** matches writers to the exact ZFS flush that
+  woke the disk. It is off by default, needs no restart, and adds overhead on
+  all ZFS pools while it is on. (#656)
+- SpinWatch no longer mounts your pools. Process details list the datasets a
+  program touched, and file paths are no longer recorded. (#656)
+- **System → Capture** shows how completely each pool was watched, including
+  gaps. If eBPF can't start, SpinWatch raises **Activity capture unavailable**
+  and keeps recording power states and wakes. (#656)
+- Events, Timeline and drive details show **During TrueNAS Replication** when a
+  replication task was running at the time of a wake. (#656)
+- On **Timeline**, open a process straight from the tooltip of a merged bar.
+  **+N more** shows the full list. (#730)
+- The **Debug** page shows live eBPF capture health in place of raw database
+  tables. (#656, #723)
+
+### Fixes
+
+- A failed pool status check no longer clears a degraded pool alert, and a
+  running TRIM is now detected. (#656)
+- **Timeline** no longer counts a pool wake when a drive goes from unreadable
+  to active, unless it was seen asleep just before. (#656)
+- SpinWatch no longer suggests the spin-down fix for a drive when the fix is
+  already active. (#728)
+- Back-to-back processes on **Timeline** no longer merge into one bar when one
+  starts in the same second another ends. (#728)
+- **System Patches** now says that the spin-down fix also stops TrueNAS
+  overheating alerts for SATA drives, and that failed self-tests are reported
+  only on Sundays. (#729)
+
+### Upgrade notes
+
+- Before upgrading, export a backup. Then paste the updated
+  [`infra/docker-compose.yml`](https://github.com/justo/spinwatch/blob/v0.1.0/infra/docker-compose.yml)
+  into the app once, carrying over your own settings. The probe no longer needs
+  the `/mnt` mount. (#656)
+- The upgrade removes earlier process activity and its hourly totals, the
+  causes of earlier wakes, file paths and capture-change markers. (#656)
+- To go back to 0.0.5, use its YAML, which includes the `/mnt` mount, and
+  restore the `pre-migrate` backup SpinWatch takes during the upgrade. Anything
+  recorded after the upgrade is lost. (#656)
+- If capture fails while running, it stays off until you restart SpinWatch.
+  Activity on zvols (VM and iSCSI disks) is not attributed. (#656)
+- `GET /api/debug` is gone. (#723)
+
 ## 0.0.5 — 2026-12-21
 
 A minor release before the eBPF feature: version-change markers, seconds on a
