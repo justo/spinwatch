@@ -1,7 +1,8 @@
 version: 2
 
 # Security-only posture: version updates are disabled via
-# open-pull-requests-limit: 0 on every ecosystem. Dependabot still opens
+# open-pull-requests-limit: 0 on every ecosystem except docker, which
+# Dependabot has no security updates for. Dependabot still opens
 # PRs for security advisories (those ignore the limit), but no longer
 # raises routine "a newer version exists" bumps. Security updates must be
 # enabled under Settings → Code security for the advisory PRs to appear.
@@ -33,3 +34,13 @@ updates:
     open-pull-requests-limit: 0
     commit-message:
       prefix: "deps(actions)"
+
+  # Base images of the published probe and core images
+  - package-ecosystem: docker
+    directories:
+      - /src/probe
+      - /src/core
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "deps(docker)"
