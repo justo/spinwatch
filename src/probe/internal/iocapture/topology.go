@@ -3,6 +3,7 @@ package iocapture
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -74,6 +75,13 @@ func setOf[T comparable](items []T) map[T]bool {
 	return set
 }
 
+func unionOf(a, b map[string]bool) map[string]bool {
+	union := make(map[string]bool, len(a)+len(b))
+	maps.Copy(union, a)
+	maps.Copy(union, b)
+	return union
+}
+
 type Rotation uint8
 
 const (
@@ -82,11 +90,12 @@ const (
 	Rotational
 )
 
-func watchedMounts(mounts []mounttable.Mount, rotation map[string]Rotation, excluded map[string]bool) (filters, map[ebpf.Dev]bool, bool, error) {
+// watchedMounts also returns the pools it cannot classify, including any TrueNAS does not report.
+func watchedMounts(mounts []mounttable.Mount, rotation map[string]Rotation, excluded map[string]bool) (filters, map[ebpf.Dev]bool, map[string]bool, error) {
 	devs := make(map[ebpf.Dev]bool)
 	watched := make(map[ebpf.Dataset]bool)
 	var result filters
-	uncertain := false
+	unknown := make(map[string]bool)
 	for pool, kind := range rotation {
 		if excluded[pool] {
 			continue
@@ -94,7 +103,9 @@ func watchedMounts(mounts []mounttable.Mount, rotation map[string]Rotation, excl
 		if kind == Rotational {
 			result.pools = append(result.pools, pool)
 		}
-		uncertain = uncertain || kind == UnknownRotation
+		if kind == UnknownRotation {
+			unknown[pool] = true
+		}
 	}
 	slices.Sort(result.pools)
 	for _, mount := range mounts {
@@ -103,7 +114,7 @@ func watchedMounts(mounts []mounttable.Mount, rotation map[string]Rotation, excl
 		}
 		dev, err := ebpf.ParseDev(mount.Device)
 		if err != nil {
-			return filters{}, nil, false, fmt.Errorf("host ZFS mount device: %w", err)
+			return filters{}, nil, nil, fmt.Errorf("host ZFS mount device: %w", err)
 		}
 		devs[dev] = true
 		dataset := ebpf.Dataset{Dev: dev, Name: mount.Source}
@@ -112,8 +123,10 @@ func watchedMounts(mounts []mounttable.Mount, rotation map[string]Rotation, excl
 			continue
 		}
 		kind := rotation[pool]
-		uncertain = uncertain || kind == UnknownRotation
-		if kind == Rotational {
+		switch kind {
+		case UnknownRotation:
+			unknown[pool] = true
+		case Rotational:
 			watched[dataset] = true
 		}
 	}
@@ -123,5 +136,5 @@ func watchedMounts(mounts []mounttable.Mount, rotation map[string]Rotation, excl
 	slices.SortFunc(result.datasets, func(a, b ebpf.Dataset) int {
 		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Dev.Major, b.Dev.Major), cmp.Compare(a.Dev.Minor, b.Dev.Minor))
 	})
-	return result, devs, uncertain, nil
+	return result, devs, unknown, nil
 }

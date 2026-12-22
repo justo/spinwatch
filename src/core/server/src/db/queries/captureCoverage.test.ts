@@ -4,14 +4,17 @@ import { getCaptureCoverage, stampCaptureStatus } from './captureCoverage';
 import { captureCoverage, recordCaptureDrain, spanSeconds } from './captureSpans';
 import { upsertConfig } from './config';
 import { setPoolMonitored } from './poolMonitoring';
+import { recordPowerPoll } from './powerPolls';
 import { stampProbeContact } from './probeSensors';
 
 let db: ReturnType<typeof openMemoryDb>;
 const now = 1_800_000_000;
 beforeEach(() => {
 	db = openMemoryDb();
-	registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' }, now - 7_200);
-	registerDisk(db, { device: '/dev/sdb', pool: 'pool2', serial: 'SERIAL456' }, now - 7_200);
+	for (const at of [now - 7_200, now]) {
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' }, at);
+		registerDisk(db, { device: '/dev/sdb', pool: 'pool2', serial: 'SERIAL456' }, at);
+	}
 	stampProbeContact(db, now, undefined);
 });
 afterEach(() => db.close());
@@ -43,6 +46,21 @@ test('reports each monitored pool and stream as covered now, with gap time since
 			},
 		},
 	]);
+});
+
+test('an exported pool is left out once the probe stops reporting its drives, and returns with them', () => {
+	const pools = (at: number) => getCaptureCoverage(db, at).pools.map(p => p.pool);
+	const later = now + 600;
+	registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' }, later);
+	stampProbeContact(db, later, undefined);
+	recordPowerPoll(db, now, 60);
+	expect(pools(later)).toEqual(['pool2', 'tank']);
+	recordPowerPoll(db, later, 60);
+	expect(pools(later)).toEqual(['tank']);
+	// However long ago that read was, the pool stays gone and the others stay.
+	expect(pools(later + 7_200)).toEqual(['tank']);
+	registerDisk(db, { device: '/dev/sdb', pool: 'pool2', serial: 'SERIAL456' }, later);
+	expect(pools(later)).toEqual(['pool2', 'tank']);
 });
 
 const tankCoverage = () => getCaptureCoverage(db, now).pools.find(p => p.pool === 'tank')!;

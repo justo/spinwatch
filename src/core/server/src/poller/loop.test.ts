@@ -5,8 +5,10 @@ import { describe, test, expect, setSystemTime } from 'bun:test';
 import { getConfig, openMemoryDb, registerDisk, insertState } from '../db';
 import { listAlerts } from '../db/queries/alerts';
 import { poolsWithZvols } from '../db/queries/pools';
+import { recordPowerPoll } from '../db/queries/powerPolls';
 import { EventStream } from '../stream';
 import { runAlertRules } from './alerts/engine';
+import { reportedPools } from './alerts/monitoredPools';
 import { poolHealthRule } from './alerts/rules/poolHealth';
 import { startPoller, type PollerHandle } from './loop';
 import { ProbeHttpError } from './probe-client';
@@ -1594,6 +1596,30 @@ describe('poller power-poll coverage', () => {
 		const db = openMemoryDb();
 		await run(db, probe({ power_poll: 'check_power_mode' }, true));
 		expect(spans(db)).toBe(0);
+	});
+
+	test('an outage or a failing /drives never makes a pool look gone', async () => {
+		const db = openMemoryDb();
+		const before = Math.floor(Date.now() / 1000) - 600;
+		registerDisk(db, { device: '/dev/sda', pool: 'pool2', model: 'WD', serial: 'S1' }, before);
+		registerDisk(db, { device: '/dev/sdb', pool: 'tank', model: 'WD', serial: 'S2' }, before - 600);
+		recordPowerPoll(db, before, 60);
+
+		await run(db, probe({}, true));
+		expect([...reportedPools(db)]).toEqual(['pool2']);
+
+		// Mid-tick: /drives has answered, but its drives are not registered yet.
+		const midTick: string[][] = [];
+		const recovering = {
+			...probe({}),
+			pools: async () => {
+				midTick.push([...reportedPools(db)]);
+				return [];
+			},
+		} as unknown as ProbeClient;
+		await run(db, recovering);
+		expect(midTick[0]).toEqual(['pool2']);
+		expect([...reportedPools(db)]).toEqual(['pool2']);
 	});
 
 	test('coverage, disk state and membership use the same observation time', async () => {

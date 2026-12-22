@@ -831,11 +831,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		// Date the observation before any unrelated probe reads can delay it.
 		const now = new Date();
-		try {
-			recordPowerPoll(db, unixSeconds(now), pollIntervalSec() + PLATTER_BUCKET_SECONDS);
-		} catch (e) {
-			log.warn('power-poll coverage write failed', { err: errString(e) });
-		}
 
 		// With no credential the platform routes can only 503, so they are not asked.
 		const platformDisabled = info.platform?.state === 'disabled';
@@ -863,6 +858,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		const wakeMembers = drives
 			.map(drive => observeDrive(drive, now))
 			.filter((m): m is WakeMember => m !== null && !abandonedPools.has(poolKeyOf(m.pool, m.device)));
+		// After the drives are registered: reportedPools compares their stamps with this one.
+		try {
+			recordPowerPoll(db, unixSeconds(now), pollIntervalSec() + PLATTER_BUCKET_SECONDS);
+		} catch (e) {
+			log.warn('power-poll coverage write failed', { err: errString(e) });
+		}
 		if (poolState) {
 			try {
 				// Resolve ZFS leaves after the drive snapshot reconciles device paths.
