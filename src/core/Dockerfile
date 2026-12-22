@@ -2,7 +2,7 @@
 # The --platform pins below are intentional: TrueNAS (CORE and SCALE) is
 # amd64-only, so images must be amd64 even when built on an arm64 host.
 
-FROM --platform=linux/amd64 oven/bun:1.4-alpine AS hdddb-builder
+FROM --platform=linux/amd64 oven/bun:1.5-alpine AS hdddb-builder
 WORKDIR /workspace
 COPY src/core/package.json src/core/bun.lock ./
 COPY src/core/hdddb/package.json hdddb/
@@ -15,7 +15,7 @@ COPY src/core/hdddb/scripts hdddb/scripts
 COPY src/core/shared/src shared/src
 RUN bun hdddb/scripts/build.ts
 
-FROM --platform=linux/amd64 oven/bun:1.4-alpine AS ui-builder
+FROM --platform=linux/amd64 oven/bun:1.5-alpine AS ui-builder
 ARG UI_BUILD_SCRIPT=build:dev
 WORKDIR /workspace
 COPY src/core/package.json src/core/bun.lock ./
@@ -30,7 +30,7 @@ COPY src/core/ui/ ui/
 COPY src/core/shared/src shared/src
 RUN cd ui && bun run ${UI_BUILD_SCRIPT}
 
-FROM --platform=linux/amd64 oven/bun:1.4-alpine AS runtime
+FROM --platform=linux/amd64 oven/bun:1.5-alpine AS runtime
 WORKDIR /workspace
 COPY src/core/package.json src/core/bun.lock ./
 COPY src/core/server/package.json server/
