@@ -31,7 +31,7 @@ describe('RemedyCard', () => {
 		expect(within(why).getByRole('link', { name: 'Details' })).toHaveAttribute('href', '/inspection');
 		expect(why.nextElementSibling).toHaveClass('sw-remedy__paths');
 		expect(screen.getByText(/Unloads the drivetemp/)).toBeInTheDocument();
-		expect(screen.getByText('No SATA disk temperatures in TrueNAS.')).toBeInTheDocument();
+		expect(screen.getByText('No SATA disk temperatures or overheating alerts in TrueNAS.')).toBeInTheDocument();
 		expect(screen.getByRole('link', { name: 'NAS-137887 (upstream bug)' })).toHaveAttribute(
 			'href',
 			'https://ixsystems.atlassian.net/browse/NAS-137887',

@@ -39,7 +39,8 @@ nothing on the NAS unless you ask it to.
 - **A fix for TrueNAS 25.10 and 27**, where temperature polling and SMART alert checks keep
   drives from spinning down. SpinWatch gives you the steps, or applies and removes the
   workaround for you if you give it a second, write-capable API key. The cost is no SATA
-  drive temperatures in TrueNAS, and SMART health alerts checked weekly.
+  drive temperatures or overheating alerts in TrueNAS, and SMART problems, including
+  failed self-tests, reported only on Sundays.
 - **Sleep now.** Put a drive or a whole pool into standby from the UI.
 
 Drives and pools are discovered from TrueNAS and follow disk replacements. Pick which

@@ -274,7 +274,7 @@ describe('definition', () => {
 
 	test('states the three costs #424 lists and links NAS-137887', () => {
 		expect(spindown.costs.join('\n')).toMatch(/temperatures/);
-		expect(spindown.costs.join('\n')).toMatch(/weekly/);
+		expect(spindown.costs.join('\n')).toMatch(/only on Sunday/);
 		expect(spindown.costs.join('\n')).toMatch(/Storage › Disks/);
 		expect(spindown.links.map(l => l.url)).toContain('https://ixsystems.atlassian.net/browse/NAS-137887');
 	});

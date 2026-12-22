@@ -35,8 +35,8 @@ export const spindown: Remedy = {
 		'Adds one Init/Shutdown script and one cron job.',
 	],
 	costs: [
-		'No SATA disk temperatures in TrueNAS.',
-		'SMART health alerts only weekly.',
+		'No SATA disk temperatures or overheating alerts in TrueNAS.',
+		'TrueNAS checks for SMART problems only on Sunday, 02:00–03:59. Your scheduled self-tests still run, but a failure isn’t reported until then.',
 		'Opening Storage › Disks still wakes every HDD.',
 	],
 	links: [{ label: 'NAS-137887 (upstream bug)', url: 'https://ixsystems.atlassian.net/browse/NAS-137887' }],
