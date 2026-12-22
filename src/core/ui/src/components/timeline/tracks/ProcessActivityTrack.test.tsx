@@ -371,6 +371,17 @@ describe('ProcessActivityTrack', () => {
 		expect(screen.queryByTestId('process-tooltip')).toBeNull();
 	});
 
+	it('closes when a bar on another track is tapped', () => {
+		const first = renderTrack([ev(1, 0, 40, { containerName: 'pool2-app' })]);
+		const second = renderTrack([ev(2, 0, 40, { containerName: 'tank-app' })]);
+		for (const { container } of [first, second]) {
+			const bar = container.querySelector('[data-testid="process-bar"]')!;
+			fireEvent.pointerDown(bar, { pointerType: 'touch' });
+			fireEvent.click(bar);
+		}
+		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('tank-app');
+	});
+
 	// A swipe starts with a press; the tooltip must wait for the tap.
 	it('shows nothing on a touch press alone', () => {
 		const { container } = renderTrack([ev(1, 0, 40)]);

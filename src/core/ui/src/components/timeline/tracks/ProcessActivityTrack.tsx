@@ -174,6 +174,7 @@ export function ProcessActivityTrack({
 	}, [bars, highlight, scale, now]);
 	const [tip, setTip] = useState<Tip | null>(null);
 	const tipRef = useRef<HTMLDivElement>(null);
+	const trackRef = useRef<HTMLDivElement>(null);
 
 	// A refresh can extend the bar under an open tooltip.
 	const tipBar = tip && (bars.find(bar => bar.key === tip.bar.key) ?? tip.bar);
@@ -203,7 +204,9 @@ export function ProcessActivityTrack({
 		if (!tip) return;
 		const dismiss = (e: Event) => {
 			const target = e.target as Element | null;
-			if (!target?.closest?.('[data-testid="process-bar"]') && !tipRef.current?.contains(target)) close();
+			const bar = target?.closest?.('[data-testid="process-bar"]') ?? null;
+			// A bar of this track moves the tip itself; one of another pool's track does not.
+			if (!(bar && trackRef.current?.contains(bar)) && !tipRef.current?.contains(target)) close();
 		};
 		document.addEventListener('pointerdown', dismiss);
 		document.addEventListener('scroll', dismiss, true);
@@ -244,7 +247,7 @@ export function ProcessActivityTrack({
 	};
 
 	return (
-		<div style={{ position: 'relative', width: scale.width, height: '100%' }}>
+		<div ref={trackRef} style={{ position: 'relative', width: scale.width, height: '100%' }}>
 			{bars.map((bar, i) => {
 				const cluster = bar.items.length > 1;
 				// Selection is by *identity*, not by bar, so opening the panel lights up
