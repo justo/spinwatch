@@ -1,7 +1,13 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ManagedPath } from './remedies/ManagedPath';
-import { ACTIVE_STATES, type RemedyArtefact, type RemedyState, type RemedyView } from '@spinwatch/shared';
+import {
+	ACTIVE_STATES,
+	remedyInPlace,
+	type RemedyArtefact,
+	type RemedyState,
+	type RemedyView,
+} from '@spinwatch/shared';
 import { Badge } from './ui/Badge';
 import { CheckIcon } from './ui/StatusIcons';
 import { CopyButton } from './CopyButton';
@@ -212,7 +218,7 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 					</p>
 				)}
 
-				{remedy.evidence.length > 0 && (
+				{remedy.evidence.length > 0 && !remedyInPlace(remedy.status) && (
 					<section className="sw-remedy__section sw-remedy__seen" data-section="why">
 						<h3 className="sw-remedy__section-title">Seen on</h3>
 						<ul className="sw-remedy__evidence">

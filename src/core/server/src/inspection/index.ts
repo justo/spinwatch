@@ -7,8 +7,9 @@ import type {
 	InspectionPool,
 	SleepInspection,
 } from '@spinwatch/shared';
-import { isActorSource } from '@spinwatch/shared';
+import { isActorSource, remedyInPlace } from '@spinwatch/shared';
 import { getConfig } from '../db';
+import { readRemedyStatuses } from '../db/queries/remedyStatus';
 import { ATTACHMENTS_STALE_SECONDS, readAttachmentSync } from '../db/queries/datasetAttachments';
 import { loadScheduledTasks, type StoredTask } from '../db/queries/scheduledTasks';
 import { monitoredPools } from '../poller/alerts/monitoredPools';
@@ -723,7 +724,11 @@ function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[], data: 
 		pool,
 		m.diskId,
 	);
-	if (timerReset.verdict === 'flag' && ctx.config.system_changes_enabled !== 'false')
+	if (
+		timerReset.verdict === 'flag' &&
+		ctx.config.system_changes_enabled !== 'false' &&
+		!remedyInPlace(readRemedyStatuses(ctx.db).get('truenas-spindown')?.view)
+	)
 		timerReset.remedy = {
 			text: 'TrueNAS temperature and SMART polling can reset the timer. A fix may help:',
 			to: '/changes',

@@ -1,4 +1,5 @@
-import { systemChangesEnabled } from '@spinwatch/shared';
+import { remedyInPlace, systemChangesEnabled } from '@spinwatch/shared';
+import { readRemedyStatuses } from '../../../db/queries/remedyStatus';
 import { monitoredMembers, observeMembersTimerReset } from '../../../inspection';
 import { elapsed } from '../../../inspection/timerReset';
 import { timerResetEvidence, TRUENAS_VERSION_KEY } from '../../../remedies/context';
@@ -26,7 +27,9 @@ export const timerResetRule: AlertRule = {
 			recording: probeIsRecording(ctx),
 		});
 		const patchAvailable =
-			systemChangesEnabled(config) && versionGate(spindown.targets, config[TRUENAS_VERSION_KEY]) === 'targeted';
+			systemChangesEnabled(config) &&
+			versionGate(spindown.targets, config[TRUENAS_VERSION_KEY]) === 'targeted' &&
+			!remedyInPlace(readRemedyStatuses(db).get(spindown.id)?.view);
 		return members.flatMap((m): RuleDraft[] => {
 			const o = observations.get(m.diskId)!;
 			if (o.outcome !== 'raises') return [];
