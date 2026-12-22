@@ -4,7 +4,7 @@ export interface Laneable {
 }
 
 // Greedy earliest-start lane packing: each item takes the first lane whose last
-// bar has already ended. Pure, so packing is tested independently of rendering.
+// bar ended in an earlier second. Pure, so packing is tested independently of rendering.
 //
 // `maxLanes` caps how tall the packing may grow. Once the budget is spent, an item
 // that fits nowhere drops into the lane that frees up soonest instead of opening a
@@ -21,7 +21,7 @@ export function packLanes<T extends Laneable>(
 	const laneEnds: number[] = [];
 	const placed = ordered.map(item => {
 		const end = item.endedAt ?? now;
-		let lane = laneEnds.findIndex(e => e <= item.startedAt);
+		let lane = laneEnds.findIndex(e => e < item.startedAt);
 		if (lane === -1) {
 			if (laneEnds.length < maxLanes) {
 				lane = laneEnds.length;

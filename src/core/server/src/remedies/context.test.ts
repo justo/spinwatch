@@ -8,6 +8,7 @@ import { insertState, openDb, openMemoryDb, registerDisk } from '../db';
 import { upsertConfig } from '../db/queries/config';
 import { insertPlatterIo } from '../db/queries/platterIo';
 import { setPoolMonitored } from '../db/queries/poolMonitoring';
+import { writeRemedyStatus } from '../db/queries/remedyStatus';
 import { buildSleepInspection } from '../inspection';
 import { apiRoutes } from '../routes/api';
 import { EventStream } from '../stream';
@@ -83,6 +84,30 @@ describe('gatherEvidence', () => {
 		);
 		expect(verdicts.get(flagged)).toBe('flag');
 		expect(verdicts.get(busy)).toBe('unknown');
+	});
+
+	test('the Sleep inspection stops suggesting the fix once it is in place, and keeps the flag', () => {
+		const db = openMemoryDb();
+		recording(db);
+		quiet(db, drive(db, '/dev/sda', 'tank'));
+		const row = () =>
+			buildSleepInspection(db, NOW, { pollIntervalSeconds: 30 }).pools[0]!.disks[0]!.checks.find(
+				c => c.id === 'timer_reset',
+			)!;
+		const stamp = (state: 'applied_by_spinwatch' | 'lapsed', in_effect: boolean) =>
+			writeRemedyStatus(
+				db,
+				'truenas-spindown',
+				{ state, summary: '', facts: [], in_effect, confirmed: true },
+				{ inEffectAt: null, completeAt: null, loadedSeenAt: null },
+				NOW,
+			);
+		expect(row().remedy?.link).toBe('System Patches');
+		stamp('applied_by_spinwatch', true);
+		expect(row()).toMatchObject({ verdict: 'flag' });
+		expect(row().remedy).toBeUndefined();
+		stamp('lapsed', false);
+		expect(row().remedy?.link).toBe('System Patches');
 	});
 
 	test('a stretch measured before the probe stopped recording still counts', () => {

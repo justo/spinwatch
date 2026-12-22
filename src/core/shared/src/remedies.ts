@@ -37,6 +37,11 @@ export type RemedyStatusView = {
 	confirmed: boolean;
 };
 
+// The fix is in place and working, so there is nothing left to suggest.
+export function remedyInPlace(s: RemedyStatusView | undefined): boolean {
+	return (s?.state === 'applied_by_hand' || s?.state === 'applied_by_spinwatch') && s.in_effect === true && s.confirmed;
+}
+
 // targeted: this NAS runs a release the remedy declares. untargeted: it runs
 // another. unknown: SpinWatch could not read the release.
 export type VersionGate = 'targeted' | 'untargeted' | 'unknown';

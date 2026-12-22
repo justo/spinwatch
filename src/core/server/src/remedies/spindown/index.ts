@@ -32,7 +32,7 @@ export const spindown: Remedy = {
 	changes: [
 		'Unloads the drivetemp driver at boot and hourly.',
 		'Pauses SMART alert checks, except Sunday 02:00–03:59.',
-		'Adds one Init/Shutdown script and one cron job.',
+		'Adds Init/Shutdown and cron entries.',
 	],
 	costs: [
 		'No SATA disk temperatures in TrueNAS.',

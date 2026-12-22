@@ -4,6 +4,7 @@ import { insertState, openMemoryDb, registerDisk } from '../../../db';
 import { upsertConfig } from '../../../db/queries/config';
 import { insertPlatterIo } from '../../../db/queries/platterIo';
 import { setPoolMonitored } from '../../../db/queries/poolMonitoring';
+import { writeRemedyStatus } from '../../../db/queries/remedyStatus';
 import { TRUENAS_VERSION_KEY } from '../../../remedies/context';
 import type { AlertContext } from '../types';
 import { rules } from './index';
@@ -288,6 +289,26 @@ describe('timerResetRule — the spin-down patch link', () => {
 
 	test('an unknown release: no link', () => {
 		expect(setup({})[0]!.context ?? null).toBeNull();
+	});
+
+	test.each([
+		['applied_by_spinwatch', true, true, false],
+		['applied_by_hand', true, true, false],
+		['applied_by_hand', true, false, true],
+		['applied_by_spinwatch', false, true, true],
+		['lapsed', false, true, true],
+		['partial', true, false, true],
+		['unknown', null, false, true],
+	] as const)('fix %s, in effect %s, confirmed %s: link offered %s', (state, in_effect, confirmed, offered) => {
+		const db = openMemoryDb();
+		recording(db);
+		flagged(db);
+		upsertConfig(db, { [TRUENAS_VERSION_KEY]: 'TS-25.10.7' });
+		const history = { inEffectAt: null, completeAt: null, loadedSeenAt: null };
+		writeRemedyStatus(db, 'truenas-spindown', { state, summary: '', facts: [], in_effect, confirmed }, history, NOW);
+		const drafts = timerResetRule.evaluate(ctx(db));
+		expect(drafts).toHaveLength(1);
+		expect(drafts[0]!.context ?? null).toEqual(offered ? remedy : null);
 	});
 
 	test('a garbled release string: no link', () => {
