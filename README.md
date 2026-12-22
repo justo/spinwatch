@@ -91,13 +91,11 @@ still name an app that wrote files in the same flush, though a zvol may have cau
 To update, open the running app under **Apps → Installed → Edit** and save the
 YAML. This pulls newer images and keeps the data volume.
 
-**First update to eBPF-only capture.** Paste the updated
+**Updating from 0.0.5 or earlier.** Export a backup, then paste the updated
 [`infra/docker-compose.yml`](infra/docker-compose.yml) once, carrying over your
-custom settings. The probe no longer needs `/mnt:/mnt:ro`, `SPINWATCH_EBPF`, or
-watch grants. The upgrade keeps power history and wake records. It clears all
-causes on pre-eBPF wakes, fanotify attributions and sessions, sample file paths,
-and capture-change markers. It also drops hourly totals that include fanotify
-activity, including the eBPF activity in those mixed hours.
+custom settings. The probe no longer needs the `/mnt` mount. The upgrade keeps
+power history and wakes, but clears earlier process activity and the causes of
+earlier wakes.
 
 `latest` tracks the newest stable release. Set
 `SPINWATCH_TAG=edge` to follow every build instead. **To pin or roll back**, set
@@ -168,20 +166,12 @@ More in [`SECURITY.md`](SECURITY.md) and
 
 ## Planned
 
-- **Sleep advice**: per pool, why it isn't sleeping and what to change, ordered by how
-  much sleep each cause costs ([#220](https://github.com/justo/spinwatch/issues/220)).
 - **TrueNAS catalog app**, so it installs like any other app
   ([#44](https://github.com/justo/spinwatch/issues/44)).
 - **Notifications** on unexpected wakes
   ([#38](https://github.com/justo/spinwatch/issues/38)).
 - **Drive temperatures that don't wake drives**, replacing what the spin-down fix turns off
   ([#431](https://github.com/justo/spinwatch/issues/431)).
-- **Drive commands on the timeline**, to name what woke a drive when no data moved
-  ([#529](https://github.com/justo/spinwatch/issues/529)).
-- **Sleep self-test**: prove a drive can reach standby at all
-  ([#412](https://github.com/justo/spinwatch/issues/412)).
-- **Export** of wake history as CSV or JSON
-  ([#39](https://github.com/justo/spinwatch/issues/39)).
 - **SAS drives**, once there is hardware to test on
   ([#355](https://github.com/justo/spinwatch/issues/355)).
 
@@ -215,7 +205,7 @@ Check the preview before sharing.
 
 ## Development
 
-Requires Go 1.26.11+, Bun, and [Task](https://taskfile.dev).
+Requires Go 1.26.12+, Bun, and [Task](https://taskfile.dev).
 
 ```bash
 (cd src/core && bun install --frozen-lockfile)
