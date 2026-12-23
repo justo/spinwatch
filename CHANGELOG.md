@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 — 2026-12-22
+## 0.1.0 — 2026-12-23
 
 eBPF replaces fanotify as the capture backend. SpinWatch now hooks ZFS file
 operations, physical reads and transaction group (TXG) syncs in the kernel. This
@@ -35,6 +35,9 @@ before it.** Power history and wake records are kept. See the upgrade notes.
   opens the full list. (#730)
 - The **Debug** page shows live eBPF capture health in place of raw database
   tables. (#656, #723)
+- **Sleep inspection** no longer lists **Recurring unexplained wakes** or
+  **Wakes that moved no data**. Neither gave a verdict or a next step. The second
+  is also gone from **Drives**. (#737)
 
 ### Fixes
 
@@ -49,6 +52,20 @@ before it.** Power history and wake records are kept. See the upgrade notes.
 - **System Patches** now says that the spin-down fix also stops TrueNAS
   overheating alerts for SATA drives, and that failed self-tests are reported
   only on Sundays. (#729)
+- On **Change markers**, **When** now follows the current time until you pick
+  one. It kept the time the page was opened, so later markers were saved with the
+  wrong time. (#739)
+
+### Security
+
+- Passwords containing spaces or inside quoted shell commands could be stored
+  unmasked, or only partly masked, in process and cron command lines. Process
+  command lines were visible to anyone signed in to SpinWatch, and database
+  backups contained both. More of these forms are now masked, but masking is
+  still best effort. (#738)
+- A login included in the TrueNAS address, or a malformed API key, could appear in
+  connection errors and the probe log, which signed-in users can read. Both are
+  now removed. (#738)
 
 ### Upgrade notes
 
@@ -58,7 +75,10 @@ before it.** Power history and wake records are kept. See the upgrade notes.
 - The upgrade removes earlier process activity and its hourly totals, the
   causes of earlier wakes, file paths and capture-change markers. (#656)
 - Activity on zvols (VM and iSCSI disks) is not attributed. (#656)
-- `GET /api/debug` is removed. (#723)
+- Cron commands already stored, existing backups and old logs are not masked
+  again. If one contains a password, change that password. (#738)
+- `GET /api/debug` is removed. Checks in `GET /api/inspection` no longer include
+  `status`. (#723, #737)
 
 ## 0.0.5 — 2026-12-21
 
