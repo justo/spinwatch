@@ -10,8 +10,7 @@ adds data fanotify could not provide:
 - ARC hits distinguished from reads that reach the disks.
 - Delayed writes linked to the TXG flush that wakes a disk, with likely writers.
 
-Capture overhead is also much lower for these workloads: small file writes and
-cached reads take roughly 5–9% longer with eBPF capture running.
+eBPF capture is also extremely performant, with very little overhead.
 
 **The upgrade permanently deletes process activity and wake causes recorded
 before it.** Power history and wake records are kept. See the upgrade notes.
