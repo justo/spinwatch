@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import type { ChangeMarker } from '@spinwatch/shared';
 import ChangeMarkers from './ChangeMarkers';
@@ -32,6 +32,9 @@ function page(path = '/markers') {
 
 beforeEach(() => {
 	vi.restoreAllMocks();
+});
+afterEach(() => {
+	vi.useRealTimers();
 });
 
 describe('Change markers page', () => {
@@ -109,6 +112,77 @@ describe('Change markers page', () => {
 			scope: { type: 'system' },
 		});
 		await waitFor(() => expect(screen.getByTestId('change-comparison')).toBeInTheDocument());
+	});
+
+	describe('the time of a new marker', () => {
+		const MINUTE = Math.floor(FIXTURE_AT / 60) * 60;
+		const when = () => screen.getByLabelText<HTMLInputElement>('When').value;
+		const flush = () => act(() => vi.advanceTimersByTimeAsync(0));
+		async function add(label: string) {
+			fireEvent.change(screen.getByPlaceholderText(/Moved the app dataset/), { target: { value: label } });
+			fireEvent.click(screen.getByRole('button', { name: 'Add marker' }));
+			await flush();
+		}
+		let create: MockInstance<typeof api.createChangeMarker>;
+		beforeEach(async () => {
+			vi.useFakeTimers({ now: MINUTE * 1000 });
+			vi.spyOn(api, 'getChangeMarkers').mockResolvedValue([]);
+			vi.spyOn(api, 'getChangeComparison').mockResolvedValue(improvementComparison());
+			create = vi
+				.spyOn(api, 'createChangeMarker')
+				.mockResolvedValue(marker({ id: 9, kind: 'operator', source: 'operator' }));
+			page();
+			await flush();
+		});
+
+		test('follows the clock, so a later marker on the same page gets a later time', async () => {
+			await add('First');
+			await act(() => vi.advanceTimersByTimeAsync(600_000));
+			expect(when()).toBe(toLocalInput(MINUTE + 600));
+			await add('Second');
+			expect(create.mock.calls.map(c => c[0].at)).toEqual([MINUTE, MINUTE + 600]);
+		});
+
+		test('uses the current time when a background tab has not ticked', async () => {
+			vi.setSystemTime((MINUTE + 600) * 1000);
+			await add('Back on this tab');
+			expect(create.mock.calls[0]![0].at).toBe(MINUTE + 600);
+		});
+
+		test('keeps a picked time, then returns to the clock once the marker is added', async () => {
+			fireEvent.change(screen.getByLabelText('When'), { target: { value: toLocalInput(MINUTE - 3600) } });
+			await act(() => vi.advanceTimersByTimeAsync(120_000));
+			expect(when()).toBe(toLocalInput(MINUTE - 3600));
+			await add('An hour ago');
+			expect(create.mock.calls[0]![0].at).toBe(MINUTE - 3600);
+			expect(when()).toBe(toLocalInput(MINUTE + 120));
+		});
+
+		test('keeps a label and time entered while the last marker was saving', async () => {
+			let saved = (_: ChangeMarker) => {};
+			create.mockReturnValueOnce(new Promise(resolve => (saved = resolve)));
+			await add('First');
+			const label = screen.getByPlaceholderText<HTMLInputElement>(/Moved the app dataset/);
+			fireEvent.change(label, { target: { value: 'Second' } });
+			fireEvent.change(screen.getByLabelText('When'), { target: { value: toLocalInput(MINUTE - 3600) } });
+			saved(marker({ id: 9, kind: 'operator', source: 'operator' }));
+			await flush();
+			expect(label.value).toBe('Second');
+			expect(when()).toBe(toLocalInput(MINUTE - 3600));
+		});
+
+		test('uses the real time in the hour that repeats when clocks go back', async () => {
+			vi.stubEnv('TZ', 'America/New_York');
+			try {
+				const secondPass = Date.UTC(2026, 10, 1, 6, 30) / 1000;
+				vi.setSystemTime(secondPass * 1000);
+				expect(new Date().getTimezoneOffset()).toBe(300);
+				await add('After the clocks changed');
+				expect(create.mock.calls[0]![0].at).toBe(secondPass);
+			} finally {
+				vi.unstubAllEnvs();
+			}
+		});
 	});
 
 	test('the time field round-trips local time to the minute', () => {
