@@ -22,8 +22,7 @@ explains how the code works.
   attached by name without tracefs.
 - **Map**: kernel memory shared by programs and Go. `HASH` is a key → value
   table. `PERCPU_` variants keep one value per CPU, so no locking is needed.
-  `LRU_HASH` evicts the least recently used key when full. `ARRAY_OF_MAPS`
-  holds other maps, which lets Go swap a whole table in one update.
+  `ARRAY_OF_MAPS` holds other maps so Go can swap a table in one update.
 - **BTF / CO-RE**: the kernel describes its own structs in BTF
   (`/sys/kernel/btf/vmlinux`). CO-RE rewrites each struct field offset in our
   object at load time to match the running kernel. ZFS ships no BTF, so three
@@ -245,8 +244,9 @@ and `drop` enums. They are monotonic and never reset. Go reports the
 difference between drains. `dev_sample` holds the last `s_dev` any ZPL hook
 read, watched or not, for the runtime dev check.
 
-**Stash.** `zpl_calls` is an LRU hash from thread id to the watched ZPL call
-the thread is in. See [Stash](#stash).
+**Stash.** `zpl_calls` is a preallocated hash of 8,192 in-flight calls keyed
+by thread ID. At capacity, inserting a new thread reports an unpaired call
+and preserves the existing entries. See [Stash](#stash).
 
 `TestObjectMatchesTheGoTwins` reads the committed object and checks every
 map's type, flags and key and value sizes against the generated Go types.
@@ -521,7 +521,12 @@ Two clang 16 quirks shaped the C:
 cd src/probe && go test ./internal/ebpf/
 ```
 
-These tests need no privileges. They cover decoding and per-CPU folding,
+The unprivileged tests check the shipped object's helper calls and run its
+instructions against simulated maps and memory on a single CPU. They cover
+hook arguments, writer generations, map pressure and argument bounds.
+Kernel verification, relocation and concurrent execution still need live tests.
+
+The Go tests cover decoding and per-CPU folding,
 argv cut at every byte of every `secretmask` case, drains against fake
 buffers (exactly-once delivery, deferred swaps, dirty spares, loss mapping
 and its window, the stash sweep), filter maintenance and id assignment, the

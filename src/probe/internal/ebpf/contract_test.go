@@ -133,6 +133,9 @@ func TestObjectMatchesTheGoTwins(t *testing.T) {
 	if n := len(spinwatchZplCall{}.TxgCommits); n != 64 {
 		t.Errorf("zpl_calls retains %d TXG counts, want 64", n)
 	}
+	if m := spec.Maps["zpl_calls"]; m == nil || m.Type != ebpf.Hash || m.MaxEntries != 8192 || m.Flags&unix.BPF_F_NO_PREALLOC != 0 {
+		t.Fatalf("zpl_calls must report capacity failures without evicting live calls: %+v", m)
+	}
 	if k, v := spec.Maps["zpl_calls"].KeySize, spec.Maps["zpl_calls"].ValueSize; k != 4 || int(v) != binary.Size(spinwatchZplCall{}) {
 		t.Errorf("zpl_calls key %d value %d, Go twin %d", k, v, binary.Size(spinwatchZplCall{}))
 	}
