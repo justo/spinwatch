@@ -1,6 +1,9 @@
 package attribution
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // --- parseCgroupLine ---
 
@@ -140,6 +143,28 @@ func TestParseCgroupLine_LeadingWhitespace(t *testing.T) {
 	got := parseCgroupLine(line)
 	if got != "abc123def456" {
 		t.Errorf("leading/trailing space: got %q, want abc123def456", got)
+	}
+}
+
+// The path is chosen by whoever owns the cgroup, so an id counts only as the container's own path component.
+func TestParseCgroupLine_IgnoresLookalikes(t *testing.T) {
+	const id = "abc123def456"
+	for _, line := range []string{
+		"0::/user.slice/1::/docker/" + id,
+		"0::/user.slice/0::/system.slice/docker-" + id + ".scope",
+		"0::/user.slice/0::/../" + id,
+		"0::/docker/" + id + "-suffix",
+		"0::/docker/" + strings.Repeat("a", 65),
+		"0::/system.slice/docker-" + id + ".scope.d",
+	} {
+		if got := parseCgroupLine(line); got != "" {
+			t.Errorf("%q read as container %q", line, got)
+		}
+	}
+	for _, line := range []string{"0::/docker/" + id + "/init.scope", "0::/system.slice/docker-" + id + ".scope/init.scope"} {
+		if got := parseCgroupLine(line); got != id {
+			t.Errorf("nested cgroup %q read as %q", line, got)
+		}
 	}
 }
 

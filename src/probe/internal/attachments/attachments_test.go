@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -140,19 +141,21 @@ func TestFacts_ADatasetMountedTwiceIsAskedOnce(t *testing.T) {
 
 // A slow call costs that dataset, not the sweep.
 func TestFacts_ASlowCallTimesOutAloneAndTheSweepContinues(t *testing.T) {
-	c := NewCollector(mountTable, func(ctx context.Context, dataset string) ([]Attachment, error) {
-		if dataset == "pool2" {
-			<-ctx.Done()
-			return nil, ctx.Err()
-		}
-		return smbShare("Shared"), nil
-	}, testLog())
-	c.callTimeout = 10 * time.Millisecond
+	synctest.Test(t, func(t *testing.T) {
+		c := NewCollector(mountTable, func(ctx context.Context, dataset string) ([]Attachment, error) {
+			if dataset == "pool2" {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return smbShare("Shared"), nil
+		}, testLog())
+		c.callTimeout = 10 * time.Millisecond
 
-	sweep, ok := settle(c)
-	if !ok || len(sweep.Swept) != 1 || sweep.Swept[0] != "pool2/shared" {
-		t.Errorf("swept = %v, ok = %v; want the dataset after the slow one", sweep.Swept, ok)
-	}
+		sweep, ok := settle(c)
+		if !ok || len(sweep.Swept) != 1 || sweep.Swept[0] != "pool2/shared" {
+			t.Errorf("swept = %v, ok = %v; want the dataset after the slow one", sweep.Swept, ok)
+		}
+	})
 }
 
 // Answers after d, or fails when ctx ends first.
@@ -172,56 +175,56 @@ func after(d time.Duration, asked *[]string) FetchFn {
 // next sweep starts with them, so a sweep too long for its budget still covers
 // everything over successive runs.
 func TestFacts_DatasetsPastTheBudgetGoFirstNextTime(t *testing.T) {
-	now := time.Now()
-	var asked []string
-	c := NewCollector(mountTable, after(60*time.Millisecond, &asked), testLog())
-	c.now = func() time.Time { return now }
-	c.budget = 90 * time.Millisecond
-	c.callTimeout = time.Second
+	synctest.Test(t, func(t *testing.T) {
+		var asked []string
+		c := NewCollector(mountTable, after(60*time.Millisecond, &asked), testLog())
+		c.budget = 90 * time.Millisecond
+		c.callTimeout = time.Second
 
-	sweep, ok := settle(c)
-	if !ok || len(sweep.Swept) != 1 || sweep.Swept[0] != "pool2" {
-		t.Fatalf("swept = %v, want the budget to stop the sweep after its first dataset", sweep.Swept)
-	}
+		sweep, ok := settle(c)
+		if !ok || len(sweep.Swept) != 1 || sweep.Swept[0] != "pool2" {
+			t.Fatalf("swept = %v, want the budget to stop the sweep after its first dataset", sweep.Swept)
+		}
 
-	now = now.Add(DefaultTTL)
-	asked = nil
-	sweep, _ = settle(c)
-	if len(asked) == 0 || asked[0] != "pool2/shared" || len(sweep.Swept) != 1 || sweep.Swept[0] != "pool2/shared" {
-		t.Errorf("asked = %v, swept = %v; want the dataset the last sweep never reached asked first", asked, sweep.Swept)
-	}
+		time.Sleep(DefaultTTL)
+		asked = nil
+		sweep, _ = settle(c)
+		if len(asked) == 0 || asked[0] != "pool2/shared" || len(sweep.Swept) != 1 || sweep.Swept[0] != "pool2/shared" {
+			t.Errorf("asked = %v, swept = %v; want the dataset the last sweep never reached asked first", asked, sweep.Swept)
+		}
+	})
 }
 
 // A failure can hang to callTimeout; asked first, a few of them spend the whole
 // budget and nothing is ever read, so the route 503s forever.
 func TestFacts_DatasetsThatFailedLastTimeGoLast(t *testing.T) {
-	now := time.Now()
-	table := func() map[string]string {
-		return map[string]string{"/mnt/pool2/a1": "pool2/a1", "/mnt/pool2/a2": "pool2/a2", "/mnt/pool2/z": "pool2/z"}
-	}
-	c := NewCollector(table, func(ctx context.Context, dataset string) ([]Attachment, error) {
-		if dataset == "pool2/z" {
-			return nil, nil
+	synctest.Test(t, func(t *testing.T) {
+		table := func() map[string]string {
+			return map[string]string{"/mnt/pool2/a1": "pool2/a1", "/mnt/pool2/a2": "pool2/a2", "/mnt/pool2/z": "pool2/z"}
 		}
-		<-ctx.Done()
-		return nil, ctx.Err()
-	}, testLog())
-	c.now = func() time.Time { return now }
-	c.callTimeout = 100 * time.Millisecond
-	c.budget = 150 * time.Millisecond
+		c := NewCollector(table, func(ctx context.Context, dataset string) ([]Attachment, error) {
+			if dataset == "pool2/z" {
+				return nil, nil
+			}
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}, testLog())
+		c.callTimeout = 100 * time.Millisecond
+		c.budget = 150 * time.Millisecond
 
-	if _, ok := settle(c); ok {
-		t.Fatal("the first sweep spends its budget on hanging datasets and reads nothing")
-	}
-	if _, err := c.Facts(); !errors.Is(err, ErrNoSweep) {
-		t.Errorf("err = %v, want ErrNoSweep once a sweep has failed", err)
-	}
+		if _, ok := settle(c); ok {
+			t.Fatal("the first sweep spends its budget on hanging datasets and reads nothing")
+		}
+		if _, err := c.Facts(); !errors.Is(err, ErrNoSweep) {
+			t.Errorf("err = %v, want ErrNoSweep once a sweep has failed", err)
+		}
 
-	now = now.Add(retryFloor)
-	sweep, ok := settle(c)
-	if !ok || len(sweep.Swept) != 1 || sweep.Swept[0] != "pool2/z" {
-		t.Errorf("swept = %v, ok = %v; want the healthy dataset read ahead of the one that failed", sweep.Swept, ok)
-	}
+		time.Sleep(retryFloor)
+		sweep, ok := settle(c)
+		if !ok || len(sweep.Swept) != 1 || sweep.Swept[0] != "pool2/z" {
+			t.Errorf("swept = %v, ok = %v; want the healthy dataset read ahead of the one that failed", sweep.Swept, ok)
+		}
+	})
 }
 
 func TestFacts_StampsWhenItSwept(t *testing.T) {

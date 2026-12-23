@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unique"
 
 	"github.com/justo/spinwatch/src/probe/internal/attribution"
 	"github.com/justo/spinwatch/src/probe/internal/ebpf"
@@ -30,6 +31,7 @@ type execInfo struct {
 type procCommand struct {
 	readAt, execAt time.Time
 	comm, cmdline  string
+	shared         unique.Handle[string] // keeps cmdline's canonical copy alive for forks with the same argv
 	parentCommand  string
 	userID         *uint32
 }
@@ -131,9 +133,10 @@ func (p *processCache) rows(snapshot ebpf.Snapshot) []Row {
 			FirstMS: entry.At.UnixMilli(), LastMS: entry.At.UnixMilli()})
 	}
 	for _, entry := range snapshot.TxgWriters {
+		verified := entry.Verified // &entry.Verified would keep the whole entry alive for the feed's lifetime
 		rows = append(rows, Row{Kind: "txg_writer", Pool: entry.Dataset.Pool(), Dataset: entry.Dataset.Name,
 			FirstMS: entry.First.UnixMilli(), LastMS: entry.Last.UnixMilli(),
-			Proc: process(entry.Process, entry.First, entry.Last), Txg: entry.Txg, Verified: &entry.Verified, Count: entry.Commits})
+			Proc: process(entry.Process, entry.First, entry.Last), Txg: entry.Txg, Verified: &verified, Count: entry.Commits})
 	}
 	// A live sibling can establish the cgroup for a process that has already exited.
 	for _, entry := range pending {
@@ -182,11 +185,13 @@ func (p *processCache) lookup(info *Process, event ebpf.Process, first, last, no
 					cmd = p.commands.put(key, commandInfo{}, now)
 				}
 				if wantCommand || cmd.proc.comm != event.Comm || !cmd.proc.execAt.Equal(execAt) {
-					cmd.proc = procCommand{readAt: read.CommandAt, execAt: execAt, comm: event.Comm, cmdline: read.CommandLine,
-						parentCommand: read.ParentCommand, userID: read.UserID}
+					// Every forked worker inherits its parent's argv, up to 16 KiB that each feed row would otherwise copy.
+					shared := unique.Make(read.CommandLine)
+					cmd.proc = procCommand{readAt: read.CommandAt, execAt: execAt, comm: event.Comm, cmdline: shared.Value(),
+						shared: shared, parentCommand: read.ParentCommand, userID: read.UserID}
 				}
 				if read.CommandLine != "" {
-					cmdline = read.CommandLine
+					cmdline = cmd.proc.cmdline
 				}
 			}
 			if read.CgroupVerified {

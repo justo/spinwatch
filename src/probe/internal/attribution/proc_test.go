@@ -139,3 +139,62 @@ func TestContainerCgroupsFindsContainerWithoutLiveTask(t *testing.T) {
 		t.Fatalf("wrong directory matched: %+v", got)
 	}
 }
+
+func TestReadInstanceMasksARewrittenTitleBeforeLeftoverArguments(t *testing.T) {
+	for cmdline, want := range map[string]string{
+		"worker --password=fictional-example\x00--verbose\x00": "worker --password=[redacted] --verbose",
+		"worker --password\x00fictional-example\x00":           "worker --password [redacted]",
+	} {
+		root := t.TempDir()
+		writeProc(t, root, 78, map[string]string{
+			"stat":    "78 (worker) S 1 78 78 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 4242 100",
+			"cmdline": cmdline,
+		})
+		if got := newAttributor(nil, root).ReadInstance(78, 4242, "worker", 0, true, false); got.CommandLine != want {
+			t.Errorf("command line = %q, want %q", got.CommandLine, want)
+		}
+	}
+}
+
+func TestReadInstanceFailsClosed(t *testing.T) {
+	const stat = "77 (worker) S 1 77 77 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 4242 100"
+	for name, stat := range map[string]string{
+		"no comm":           "77 worker S 1",
+		"short stat":        "77 (worker) S 1 77",
+		"no fields":         "77 (worker)",
+		"bad start time":    strings.Replace(stat, "4242", "soon", 1),
+		"bad parent":        strings.Replace(stat, "S 1", "S x", 1),
+		"negative parent":   strings.Replace(stat, "S 1", "S -1", 1),
+		"another start":     strings.Replace(stat, "4242", "4243", 1),
+		"comm with a paren": strings.Replace(stat, "(worker)", "(worker) (x)", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeProc(t, root, 77, map[string]string{"stat": stat, "cmdline": "worker\x00--run\x00", "status": "Uid:\t0\t0\t0\t0\n"})
+			if got := newAttributor(nil, root).ReadInstance(77, 4242, "worker", 0, true, false); got != (InstanceMetadata{}) {
+				t.Errorf("served %+v", got)
+			}
+		})
+	}
+	a := newAttributor(nil, t.TempDir())
+	for _, pid := range []int{-1, 0, 77} {
+		if got := a.ReadInstance(pid, 4242, "worker", 0, true, true); got != (InstanceMetadata{}) {
+			t.Errorf("pid %d served %+v", pid, got)
+		}
+	}
+}
+
+func TestReadInstanceOmitsAnUnreadableUID(t *testing.T) {
+	for _, status := range []string{"", "Uid:\t1000\n", "Uid:\tx\t0\t0\t0\n", "Uid:\t4294967296\t0\t0\t0\n", "Name:\tworker\n"} {
+		root := t.TempDir()
+		writeProc(t, root, 77, map[string]string{
+			"stat":    "77 (worker) S 1 77 77 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 4242 100",
+			"cmdline": "worker\x00",
+			"status":  status,
+		})
+		got := newAttributor(nil, root).ReadInstance(77, 4242, "worker", 0, true, false)
+		if got.UserID != nil || got.CommandLine != "worker" {
+			t.Errorf("status %q: metadata = %+v", status, got)
+		}
+	}
+}

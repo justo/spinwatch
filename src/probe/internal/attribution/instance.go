@@ -217,10 +217,5 @@ func readInstanceCommand(task *os.Root) string {
 		// A partial argument may hide the syntax the masker needs to recognise a secret.
 		args = args[:bytes.LastIndexByte(args[:limit], 0)+1]
 	}
-	argv := maskedArgv(args)
-	if len(argv) == 1 {
-		// setproctitle can replace the whole argument list with a single string.
-		return secretmask.Command(argv[0])
-	}
-	return strings.Join(argv, " ")
+	return strings.Join(secretmask.ProcessArgs(args), " ")
 }
