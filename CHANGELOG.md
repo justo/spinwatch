@@ -10,14 +10,13 @@ adds data fanotify could not provide:
 - ARC hits distinguished from reads that reach the disks.
 - Delayed writes linked to the TXG flush that wakes a disk, with likely writers.
 
-Capture overhead is also much lower for these workloads. Median increase in run
-time compared with SpinWatch stopped, on TrueNAS 25.10.7 with virtual disks and
-Enhanced tracing off:
+Monitoring also slows file access far less. This table shows how much longer each
+task took with SpinWatch running, measured on a TrueNAS 25.10 virtual machine:
 
-| Workload | fanotify | eBPF |
+| Task | With fanotify | With eBPF |
 |---|---:|---:|
-| Small appends | +150.5% | +4.8% |
-| Cached 4 KiB reads | +49.3% | +8.7% |
+| Many small file writes | 150% longer | 5% longer |
+| Reading cached files | 49% longer | 9% longer |
 
 **The upgrade permanently deletes process activity and wake causes recorded
 before it.** Power history and wake records are kept. See the upgrade notes.
