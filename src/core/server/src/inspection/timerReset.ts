@@ -243,7 +243,6 @@ export function timerResetCheck(o: TimerResetObservation, now: number): Inspecti
 		id: 'timer_reset',
 		input: 'Possible idle timer resets',
 		issues: [409],
-		status: 'shipped',
 		verdict: v,
 		summary,
 		facts,
