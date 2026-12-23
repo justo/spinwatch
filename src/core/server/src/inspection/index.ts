@@ -63,7 +63,7 @@ import { observeTimerReset, type TimerResetObservation, timerResetCheck } from '
 import { listMarkers } from '../db/queries/changeMarkers';
 import { affectsDrive } from '../changes/comparison';
 
-// The inputs listed on #220. Checks render their rule's own observe step,
+// #220's inputs, except the dropped #76 and #229/#530. Checks render their rule's own observe step,
 // so a verdict here is the rule's, including why it stayed silent.
 
 const DAY = 86_400;
