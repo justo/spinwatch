@@ -91,17 +91,9 @@ still name an app that wrote files in the same flush, though a zvol may have cau
 To update, open the running app under **Apps → Installed → Edit** and save the
 YAML. This pulls newer images and keeps the data volume.
 
-**Updating from 0.0.5 or earlier.** Export a backup, then paste the updated
-[`infra/docker-compose.yml`](infra/docker-compose.yml) once, carrying over your
-custom settings. The probe no longer needs the `/mnt` mount. The upgrade keeps
-power history and wakes, but clears earlier process activity and the causes of
-earlier wakes.
-
 `latest` tracks the newest stable release. Set
-`SPINWATCH_TAG=edge` to follow every build instead. **To pin or roll back**, set
+`SPINWATCH_TAG=edge` to follow every build instead. **To pin a version**, set
 `SPINWATCH_TAG` to a version or `sha-<short>` tag ([`docs/RELEASING.md`](docs/RELEASING.md)).
-Upgrades that migrate the database save a copy in `backups/`. Restore it before
-[rolling back](docs/RELEASING.md#rolling-back).
 
 Optional settings are listed in [`.env.example`](.env.example): the port, HTTPS, a
 dedicated IP, and `AUTH_RESET` for a forgotten password ([`docs/AUTH.md`](docs/AUTH.md)).

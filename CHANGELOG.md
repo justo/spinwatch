@@ -12,15 +12,13 @@ adds data fanotify could not provide:
 
 eBPF capture is also extremely performant, with very little overhead.
 
-**The upgrade permanently deletes process activity and wake causes recorded
-before it.** Power history and wake records are kept. See the upgrade notes.
-
 ### Features
 
 - Wakes name the program whose read or write reached the disks, including
   directory reads and attribute changes that SpinWatch used to miss. When
   several programs wrote, the wake is credited once and the others are listed
   under **Also wrote**. (#656)
+- Activity on zvols (VM and iSCSI disks) is not attributed. (#656)
 - **Settings → Enhanced tracing** matches writers to the exact ZFS flush that
   woke the disk. It is off by default, needs no restart, and adds overhead on
   all ZFS pools while it is on. (#656)
@@ -66,19 +64,6 @@ before it.** Power history and wake records are kept. See the upgrade notes.
 - A login included in the TrueNAS address, or a malformed API key, could appear in
   connection errors and the probe log, which signed-in users can read. Both are
   now removed. (#738)
-
-### Upgrade notes
-
-- Before upgrading, export a backup. Then paste the updated
-  [`infra/docker-compose.yml`](https://github.com/justo/spinwatch/blob/v0.1.0/infra/docker-compose.yml)
-  into the app once and reapply any custom settings. (#656)
-- The upgrade removes earlier process activity and its hourly totals, the
-  causes of earlier wakes, file paths and capture-change markers. (#656)
-- Activity on zvols (VM and iSCSI disks) is not attributed. (#656)
-- Cron commands already stored, existing backups and old logs are not masked
-  again. If one contains a password, change that password. (#738)
-- `GET /api/debug` is removed. Checks in `GET /api/inspection` no longer include
-  `status`. (#723, #737)
 
 ## 0.0.5 — 2026-12-21
 
