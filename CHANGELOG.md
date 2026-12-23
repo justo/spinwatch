@@ -52,11 +52,7 @@ history and wakes are kept. Read the upgrade notes first.
   the `/mnt` mount. (#656)
 - The upgrade removes earlier process activity and its hourly totals, the
   causes of earlier wakes, file paths and capture-change markers. (#656)
-- To go back to 0.0.5, use its YAML, which includes the `/mnt` mount, and
-  restore the `pre-migrate` backup SpinWatch takes during the upgrade. Anything
-  recorded after the upgrade is lost. (#656)
-- If capture fails while running, it stays off until you restart SpinWatch.
-  Activity on zvols (VM and iSCSI disks) is not attributed. (#656)
+- Activity on zvols (VM and iSCSI disks) is not attributed. (#656)
 - `GET /api/debug` is gone. (#723)
 
 ## 0.0.5 — 2026-12-21
