@@ -221,6 +221,8 @@ func TestSudoJournalKeepsOnlyMaskedAcceptedArguments(t *testing.T) {
 		{`@cee:{"sudo":{"accept":{"runenv":["SECRET=fictional"]}}}`, ""},
 		{`@cee:{"sudo":{"accept":{"runargv":["fictional"`, ""},
 		{"pam_unix(sudo:session): session closed", "pam_unix(sudo:session): session closed"},
+		{"operator : COMMAND=/bin/app --password fictional multi word", ""},
+		{"unrecognized sudo text with a fictional credential", ""},
 	} {
 		line, err := json.Marshal(map[string]string{"_COMM": "sudo", "_SYSTEMD_UNIT": "middlewared.service", "MESSAGE": tc.message})
 		if err != nil {

@@ -24,6 +24,8 @@ var (
 	hasLower     = regexp.MustCompile(`[a-z]`)
 	hasDigit     = regexp.MustCompile(`[0-9]`)
 	tokens       = regexp.MustCompile(`\S+|\s+`)
+	quotedStart  = regexp.MustCompile(`(?:^|\s)(-{0,2}[A-Za-z_][A-Za-z0-9_.-]*)(=|[ \t]+)["']`)
+	quotedValue  = regexp.MustCompile(`(?s)^(?:"(?:[^"\\]|\\.)*"|'[^']*')`)
 	headerName   = regexp.MustCompile(`^["']?([A-Za-z][A-Za-z0-9_-]*):$`)
 	headerPrefix = regexp.MustCompile(`(?i)^[ \t\n]+(?:(?:bearer|basic)[ \t\n]+)?`)
 	authScheme   = regexp.MustCompile(`(?i)^(bearer|basic)$`)
@@ -80,6 +82,9 @@ func maskValue(style, value string) string {
 }
 
 func maskKeys(token string) string {
+	if len(token) < 32 {
+		return token
+	}
 	return keyShaped.ReplaceAllStringFunc(token, func(run string) string {
 		if hasUpper.MatchString(run) && hasLower.MatchString(run) && hasDigit.MatchString(run) {
 			return Mask
@@ -133,7 +138,9 @@ func Argv(args []string) []string {
 }
 
 func maskArg(arg, program string, pending *string) string {
-	arg = urlUserinfo.ReplaceAllString(arg, "${1}:"+Mask+"@")
+	if strings.Contains(arg, "://") {
+		arg = urlUserinfo.ReplaceAllString(arg, "${1}:"+Mask+"@")
+	}
 	if flags := programFlags[program]; flags != nil {
 		if style, ok := flags[arg]; ok {
 			if style != "attached" {
@@ -184,9 +191,38 @@ func maskNamed(pair string) string {
 	return pair
 }
 
+// Mask named values before splitting on whitespace. A truncated quoted
+// credential consumes the rest of the captured line.
+func maskQuotedSecrets(cmd string) string {
+	if !strings.ContainsAny(cmd, `"'`) {
+		return cmd
+	}
+	var out strings.Builder
+	from := 0
+	for _, m := range quotedStart.FindAllStringSubmatchIndex(cmd, -1) {
+		name := cmd[m[2]:m[3]]
+		if m[0] < from || (cmd[m[4]] != '=' && name[0] != '-') || !secretName(name) {
+			continue
+		}
+		start := m[1] - 1
+		out.WriteString(cmd[from:start])
+		out.WriteString(Mask)
+		value := quotedValue.FindString(cmd[start:])
+		if value == "" {
+			return out.String()
+		}
+		from = start + len(value)
+	}
+	if from == 0 {
+		return cmd
+	}
+	out.WriteString(cmd[from:])
+	return out.String()
+}
+
 // Command masks a shell command string, keeping its spacing.
 func Command(cmd string) string {
-	parts := tokens.FindAllString(cmd, -1)
+	parts := tokens.FindAllString(maskQuotedSecrets(cmd), -1)
 	var words []string
 	var idx []int
 	for i, p := range parts {

@@ -154,9 +154,30 @@ export function maskCommandWithQuotedArgs(command: string): string {
 	return maskCommand(joined).replaceAll(QUOTED_SPACE, ' ').replaceAll(QUOTED_TAB, '\t');
 }
 
+const QUOTED_START = /(?:^|\s)(-{0,2}[A-Za-z_][A-Za-z0-9_.-]*)(=|[ \t]+)["']/g;
+const QUOTED_VALUE = /^(?:"(?:[^"\\]|\\.)*"|'[^']*')/s;
+
+// Mask named values before splitting on whitespace. A truncated quoted
+// credential consumes the rest of the captured line.
+function maskQuotedSecrets(command: string): string {
+	if (!/["']/.test(command)) return command;
+	let out = '';
+	let from = 0;
+	for (const match of command.matchAll(QUOTED_START)) {
+		const name = match[1]!;
+		if (match.index < from || (match[2] !== '=' && !name.startsWith('-')) || !secretName(name)) continue;
+		const start = match.index + match[0].length - 1;
+		out += command.slice(from, start) + SECRET_MASK;
+		const value = QUOTED_VALUE.exec(command.slice(start));
+		if (!value) return out;
+		from = start + value[0].length;
+	}
+	return out + command.slice(from);
+}
+
 // A shell command string, its spacing kept.
 export function maskCommand(command: string): string {
-	const parts = command.match(/\S+|\s+/g) ?? [];
+	const parts = maskQuotedSecrets(command).match(/\S+|\s+/g) ?? [];
 	const at = parts.flatMap((part, i) => (part.trim() ? [i] : []));
 	const words = at.map(i => parts[i]!);
 	const masked: string[] = [];

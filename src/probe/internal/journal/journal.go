@@ -125,7 +125,12 @@ func parse(data []byte, selfPID int) []Entry {
 func sudoMessage(message string) string {
 	body, structured := strings.CutPrefix(message, "@cee:")
 	if !structured {
-		return message
+		// Preserve the session markers in the journal capture. Free-form
+		// sudo command records have no reliable argument boundaries.
+		if strings.HasPrefix(message, "pam_unix(sudo:session): session ") {
+			return message
+		}
+		return ""
 	}
 	var record struct {
 		Sudo struct {

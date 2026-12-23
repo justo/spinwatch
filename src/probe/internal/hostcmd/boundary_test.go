@@ -1,14 +1,21 @@
 package hostcmd
 
 import (
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+// The standard library's other ways to start a process, which need no os/exec import.
+var processStarters = []string{
+	"os.StartProcess", "syscall.StartProcess", "syscall.ForkExec", "syscall.Exec", "unix.Exec",
+}
 
 // TestNoExecOutsideHostcmd enforces the import boundary that keeps the probe
 // auditable: os/exec may be imported only by this package. Every other package
@@ -40,10 +47,22 @@ func TestNoExecOutsideHostcmd(t *testing.T) {
 			return nil
 		}
 
-		f, perr := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+		f, perr := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
 		if perr != nil {
 			return perr
 		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			pkg, ok := sel.X.(*ast.Ident)
+			if ok && slices.Contains(processStarters, pkg.Name+"."+sel.Sel.Name) {
+				rel, _ := filepath.Rel(root, path)
+				violations = append(violations, rel+" ("+pkg.Name+"."+sel.Sel.Name+")")
+			}
+			return true
+		})
 		for _, imp := range f.Imports {
 			if imp.Path.Value == `"os/exec"` {
 				rel, _ := filepath.Rel(root, path)

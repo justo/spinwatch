@@ -3,6 +3,7 @@ package platform
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	truenas "github.com/truenas/api-client-go"
@@ -87,13 +88,29 @@ func classify(phase string, err error) error {
 }
 
 // scrub exists because the client accepts a filesystem path as key material and
-// puts it verbatim in "Key file not found: %s" — the path is then the secret.
+// puts it verbatim in "Key file not found: %s" — the path is then the secret. It
+// also trims a key it cannot parse and quotes the line at fault, so those forms go too.
 func scrub(msg string, key Secret) string {
-	if key.Empty() {
+	whole := strings.TrimSpace(key.Reveal())
+	if whole == "" {
 		return msg
 	}
-	return strings.ReplaceAll(msg, key.Reveal(), secretMask)
+	forms := []string{whole}
+	for line := range strings.Lines(whole) {
+		// Shorter lines are structure, such as a JSON brace, and would mangle the message.
+		if line = strings.TrimSpace(line); len(line) >= minScrubbedLine {
+			forms = append(forms, line)
+		}
+	}
+	for _, form := range forms {
+		quoted := strconv.Quote(form)
+		msg = strings.ReplaceAll(msg, quoted[1:len(quoted)-1], secretMask)
+		msg = strings.ReplaceAll(msg, form, secretMask)
+	}
+	return msg
 }
+
+const minScrubbedLine = 8
 
 // Classify is classify for a caller holding its own session (OpenSession).
 func Classify(phase string, err error) error { return classify(phase, err) }

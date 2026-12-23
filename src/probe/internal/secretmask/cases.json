@@ -46,6 +46,11 @@
 		{ "in": ["app", "--name=my value"], "out": ["app", "--name=my value"] }
 	],
 	"command": [
+		{ "in": "app --password \"fictional multi word\" --verbose", "out": "app --password [redacted] --verbose" },
+		{ "in": "PGPASSWORD='two words' app --token=\"a \\\"quoted\\\" value\"; ls", "out": "PGPASSWORD=[redacted] app --token=[redacted]; ls" },
+		{ "in": "app --name 'two words' --api-key\t'one two' --flag", "out": "app --name 'two words' --api-key\t[redacted] --flag" },
+		{ "in": "sh -c 'app --password \"one two\" --flag'", "out": "sh -c 'app --password [redacted] --flag'" },
+		{ "in": "app --password \"cut off here", "out": "app --password [redacted]" },
 		{ "in": "midclt call disk.smart_test LONG", "out": "midclt call disk.smart_test LONG" },
 		{ "in": "PGPASSWORD=hunter2 pg_dump mydb > /mnt/tank/db.sql", "out": "PGPASSWORD=[redacted] pg_dump mydb > /mnt/tank/db.sql" },
 		{ "in": "cd /mnt/tank && sshpass -p hunter2 rsync -a . host:/x", "out": "cd /mnt/tank && sshpass -p [redacted] rsync -a . host:/x" },

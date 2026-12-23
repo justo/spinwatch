@@ -142,10 +142,15 @@ func (p Plan) Validate() error {
 			return invalid("cron job %d: schedule", i)
 		}
 	}
+	var scheduled [maxEntries]bool
 	for _, i := range p.RunAfterApply {
 		if i < 0 || i >= len(p.CronJobs) {
 			return invalid("run_after_apply index %d", i)
 		}
+		if scheduled[i] {
+			return invalid("repeated run_after_apply index %d", i)
+		}
+		scheduled[i] = true
 	}
 	return nil
 }
