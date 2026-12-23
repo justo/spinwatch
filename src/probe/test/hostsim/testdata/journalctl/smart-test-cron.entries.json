@@ -46,7 +46,7 @@
     "unit": "middlewared.service",
     "comm": "sudo",
     "pid": 8538,
-    "message": "@cee:{\"sudo\":{\"accept\":{\"uuid\":\"6560acc52e-7f8c-4aa0-3837-af0a4a9f35\",\"server_time\":{\"seconds\":1792379521,\"nanoseconds\":448956682,\"iso8601\":\"20261019031201Z\",\"localtime\":\"Oct 18 20:12:01\"},\"submit_time\":{\"seconds\":1792379521,\"nanoseconds\":446955641,\"iso8601\":\"20261019031201Z\",\"localtime\":\"Oct 18 20:12:01\"},\"submituser\":\"root\",\"command\":\"/bin/sh\",\"runuser\":\"root\",\"runcwd\":\"/\",\"submithost\":\"truenas.local\",\"submitcwd\":\"/\",\"runuid\":0,\"columns\":80,\"lines\":24,\"runargv\":[\"sh\",\"-c\",\"midclt call disk.smart_test SHORT '[\\\"*\\\"]' \u003e /dev/null\"],\"runenv\":[\"LANG=C.UTF-8\",\"PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin\",\"TZ=America/Los_Angeles\",\"MAIL=/var/mail/root\",\"LOGNAME=root\",\"USER=root\",\"HOME=/root\",\"SHELL=/usr/bin/zsh\",\"TERM=unknown\",\"SUDO_COMMAND=/bin/sh -c midclt call disk.smart_test SHORT '[\\\"*\\\"]' \u003e /dev/null\",\"SUDO_USER=root\",\"SUDO_UID=0\",\"SUDO_GID=0\"]}}}"
+    "message": "@cee:{\"sudo\":{\"accept\":{\"runargv\":[\"sh\",\"-c\",\"midclt call disk.smart_test SHORT '[\\\"*\\\"]' \\u003e /dev/null\"]}}}"
   },
   {
     "at": "2026-10-19T03:12:01.449377Z",
@@ -60,7 +60,7 @@
     "unit": "middlewared.service",
     "comm": "sudo",
     "pid": 8538,
-    "message": "@cee:{\"sudo\":{\"accept\":{\"uuid\":\"85ef065b4b-1199-4181-fc50-5c77005430\",\"server_time\":{\"seconds\":1792379521,\"nanoseconds\":451630375,\"iso8601\":\"20261019031201Z\",\"localtime\":\"Oct 18 20:12:01\"},\"submit_time\":{\"seconds\":1792379521,\"nanoseconds\":446955641,\"iso8601\":\"20261019031201Z\",\"localtime\":\"Oct 18 20:12:01\"},\"submituser\":\"root\",\"command\":\"/bin/midclt\",\"runuser\":\"root\",\"runcwd\":\"/\",\"submithost\":\"truenas.local\",\"submitcwd\":\"/\",\"runuid\":0,\"columns\":80,\"lines\":24,\"runargv\":[\"/bin/midclt\",\"call\",\"disk.smart_test\",\"SHORT\",\"[\\\"*\\\"]\"],\"runenv\":[\"SUDO_GID=0\",\"MAIL=/var/mail/root\",\"USER=root\",\"HOME=/root\",\"SUDO_UID=0\",\"LOGNAME=root\",\"TERM=unknown\",\"PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin\",\"LANG=C.UTF-8\",\"SUDO_COMMAND=/bin/sh -c midclt call disk.smart_test SHORT '[\\\"*\\\"]' \u003e /dev/null\",\"SHELL=/usr/bin/zsh\",\"SUDO_USER=root\",\"PWD=/\",\"TZ=America/Los_Angeles\"]}}}"
+    "message": "@cee:{\"sudo\":{\"accept\":{\"runargv\":[\"/bin/midclt\",\"call\",\"disk.smart_test\",\"SHORT\",\"[\\\"*\\\"]\"]}}}"
   },
   {
     "at": "2026-10-19T03:12:01.455856Z",

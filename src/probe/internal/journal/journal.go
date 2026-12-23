@@ -15,9 +15,11 @@ import (
 	"encoding/json"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/hostcmd"
+	"github.com/justo/spinwatch/src/probe/internal/secretmask"
 )
 
 // daemonRe selects journal lines from the host daemons whose activity can wake a
@@ -104,6 +106,9 @@ func parse(data []byte, selfPID int) []Entry {
 		if comm == "" || zedLogger {
 			comm = record.Ident
 		}
+		if comm == "sudo" || record.Ident == "sudo" {
+			message = sudoMessage(message)
+		}
 		entries = append(entries, Entry{
 			At:      realtimeToTime(record.Realtime),
 			Unit:    record.Unit,
@@ -113,6 +118,28 @@ func parse(data []byte, selfPID int) []Entry {
 		})
 	}
 	return entries
+}
+
+// Core identifies SMART tests by sudo.accept.runargv. The rest of the record
+// can include the entire environment and additional copies of the command.
+func sudoMessage(message string) string {
+	body, structured := strings.CutPrefix(message, "@cee:")
+	if !structured {
+		return message
+	}
+	var record struct {
+		Sudo struct {
+			Accept struct {
+				Args []string `json:"runargv"`
+			} `json:"accept"`
+		} `json:"sudo"`
+	}
+	if json.Unmarshal([]byte(body), &record) != nil || len(record.Sudo.Accept.Args) == 0 {
+		return ""
+	}
+	record.Sudo.Accept.Args = secretmask.Argv(record.Sudo.Accept.Args)
+	masked, _ := json.Marshal(record)
+	return "@cee:" + string(masked)
 }
 
 // decodeMessage handles journald encoding MESSAGE as an array of byte values

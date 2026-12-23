@@ -279,24 +279,20 @@ const argvLen = 256
 
 // splitArgv masks the kept part (raw) of an area-byte argument area. A cut-off last argument is
 // dropped first: masking needs whole arguments (a URL cut before its '@' keeps its password).
-func splitArgv(raw []byte, area int) (args []string, truncated bool) {
-	truncated = area > len(raw)
-	if truncated && len(raw) > 0 && raw[len(raw)-1] != 0 {
+func splitArgv(raw []byte, area uint32) (args []string, truncated bool) {
+	truncated = area > uint32(len(raw))
+	if len(raw) > 0 && raw[len(raw)-1] != 0 {
+		truncated = true
 		raw = raw[:bytes.LastIndexByte(raw, 0)+1]
 	}
-	for _, arg := range bytes.Split(bytes.TrimRight(raw, "\x00"), []byte{0}) {
-		if len(arg) > 0 {
-			args = append(args, string(arg))
-		}
-	}
-	return secretmask.Argv(args), truncated
+	return secretmask.ProcessArgs(raw), truncated
 }
 
 // Exec is a process instance replacing its program; Process and Argv are the last program's.
 type Exec struct {
 	Process
 	Argv          []string // credentials masked (internal/secretmask)
-	ArgvTruncated bool     // the arguments were longer than the 256 bytes kept; a cut-off last one is dropped
+	ArgvTruncated bool     // capture was incomplete; a cut-off last argument is dropped
 	Execs         uint64
 	First, Last   time.Time
 }

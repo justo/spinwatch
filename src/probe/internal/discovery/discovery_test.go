@@ -249,3 +249,39 @@ func TestRun_RetriesFastUntilTheFirstSuccess(t *testing.T) {
 		t.Errorf("pools[/dev/sda] = %q, want pool1", got)
 	}
 }
+
+func TestCurrentPoolsDistinguishesStaleFromEmpty(t *testing.T) {
+	member := disk("sda", "tank")
+	member.HDDStandby, member.AdvPowerMgmt = "30", "DISABLED"
+	disks := []platform.Disk{member}
+	var err error
+	src := newTestSource(t, func(context.Context) ([]platform.Disk, error) { return disks, err })
+	if _, current := src.CurrentPools(); current {
+		t.Fatal("capture received a current topology before discovery")
+	}
+	if e := src.Refresh(t.Context()); e != nil {
+		t.Fatal(e)
+	}
+	const device = "/dev/sda"
+	first, current := src.CurrentPools()
+	if !current || first[device] != "tank" || src.HDDStandby()[device] != "30" || src.AdvPowerMgmt()[device] != "DISABLED" {
+		t.Fatal("missing topology or power settings")
+	}
+	disks, err = nil, errors.New("disconnected")
+	if src.Refresh(t.Context()) == nil {
+		t.Fatal("failed refresh succeeded")
+	}
+	if pools, current := src.CurrentPools(); current || pools[device] != "tank" {
+		t.Errorf("during outage: pools=%v current=%t", pools, current)
+	}
+	err = nil
+	if e := src.Refresh(t.Context()); e != nil {
+		t.Fatal(e)
+	}
+	if pools, current := src.CurrentPools(); !current || len(pools) != 0 || len(src.HDDStandby()) != 0 || len(src.AdvPowerMgmt()) != 0 {
+		t.Errorf("after recovery with no members: pools=%v current=%t", pools, current)
+	}
+	if first[device] != "tank" {
+		t.Error("refresh changed a snapshot held by capture")
+	}
+}
