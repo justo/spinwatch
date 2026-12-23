@@ -23,12 +23,25 @@ type FetchFn func(ctx context.Context) ([]Container, error)
 
 const (
 	// Only until the first snapshot lands; after that, misses drive refreshes.
-	seedRetry = time.Minute
-	// A container hand-started outside the Apps system misses on every access,
-	// so a miss may ask for a refresh but cannot be allowed to drive them.
+	seedRetry    = time.Minute
 	missFloor    = 15 * time.Second
 	fetchTimeout = 10 * time.Second
+
+	// A container started outside the Apps system is never listed (#613), but a
+	// new app can do I/O before it is, so the wait starts after quickChecks.
+	quickChecks = 4
+	minWait     = time.Minute
+	maxWait     = 24 * time.Hour
+	maxMissing  = 256
 )
+
+type missing struct {
+	sinceFetch uint64 // Resolver.fetches when first missed
+	lastMiss   time.Time
+	checks     int // successful fetches that did not list it
+	wait       time.Duration
+	retryAt    time.Time
+}
 
 // Resolver answers from a snapshot and never calls out: Resolve runs on the
 // capture path, which a slow middlewared must not delay.
@@ -39,8 +52,10 @@ type Resolver struct {
 	log       *slog.Logger
 	kick      chan struct{}
 
-	mu       sync.RWMutex
+	mu       sync.Mutex // never held across fetch
 	byID     map[string]Container
+	missing  map[string]*missing
+	fetches  uint64 // started, not finished
 	lastKick time.Time
 }
 
@@ -51,6 +66,7 @@ func NewResolver(fetch FetchFn, log *slog.Logger) *Resolver {
 		now:       time.Now,
 		log:       log,
 		kick:      make(chan struct{}, 1),
+		missing:   make(map[string]*missing),
 	}
 }
 
@@ -82,6 +98,9 @@ func (r *Resolver) Run(ctx context.Context) error {
 func (r *Resolver) refresh(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
+	r.mu.Lock()
+	r.fetches++
+	r.mu.Unlock()
 	list, err := r.fetch(ctx)
 	if err != nil {
 		r.log.Debug("app.query unavailable; container names held at the last snapshot", "err", err)
@@ -92,9 +111,29 @@ func (r *Resolver) refresh(ctx context.Context) bool {
 		byID[c.ID] = c
 	}
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.byID = byID
-	r.mu.Unlock()
+	r.updateMissing()
 	return true
+}
+
+func (r *Resolver) updateMissing() {
+	now := r.now()
+	for id, m := range r.missing {
+		if _, listed := r.byID[id]; listed {
+			delete(r.missing, id)
+			continue
+		}
+		// First missed while this fetch ran, so its answer may predate the container.
+		if m.sinceFetch == r.fetches {
+			continue
+		}
+		m.checks++
+		if m.checks >= quickChecks {
+			m.wait = min(max(m.wait*2, minWait), maxWait)
+			m.retryAt = now.Add(m.wait)
+		}
+	}
 }
 
 // Name carries the app name, since app.query has no Docker container name; it
@@ -103,29 +142,44 @@ func (r *Resolver) Resolve(id string) attribution.ContainerInfo {
 	if id == "" {
 		return attribution.ContainerInfo{}
 	}
-	r.mu.RLock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	c, found := r.byID[id]
-	r.mu.RUnlock()
 	if !found {
-		r.requestRefresh()
+		r.recordMiss(id)
 		return attribution.ContainerInfo{}
 	}
 	return attribution.ContainerInfo{Name: c.App, Image: c.Image, Project: c.App, Service: c.Service}
 }
 
-func (r *Resolver) requestRefresh() {
-	r.mu.Lock()
+func (r *Resolver) recordMiss(id string) {
 	now := r.now()
-	due := now.Sub(r.lastKick) >= missFloor
-	if due {
-		r.lastKick = now
+	m := r.missing[id]
+	if m == nil {
+		if len(r.missing) >= maxMissing {
+			r.forgetStalest()
+		}
+		m = &missing{sinceFetch: r.fetches}
+		r.missing[id] = m
 	}
-	r.mu.Unlock()
-	if !due {
+	m.lastMiss = now
+	if now.Before(m.retryAt) || now.Sub(r.lastKick) < missFloor {
 		return
 	}
+	r.lastKick = now
 	select {
 	case r.kick <- struct{}{}:
 	default:
 	}
+}
+
+// A running container keeps missing, so the stalest id is one that has gone.
+func (r *Resolver) forgetStalest() {
+	var stalest string
+	for id, m := range r.missing {
+		if stalest == "" || m.lastMiss.Before(r.missing[stalest].lastMiss) {
+			stalest = id
+		}
+	}
+	delete(r.missing, stalest)
 }
