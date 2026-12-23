@@ -52,6 +52,35 @@ func TestFeedCursorAndOverlap(t *testing.T) {
 	}
 }
 
+func TestPrimeAcknowledgesBothStreamsWithoutReplayingOrRemovingHistory(t *testing.T) {
+	b := newFeed(1, time.UnixMilli(1000))
+	rows := []Row{
+		{Kind: "activity", FirstMS: 1020, LastMS: 1020},
+		{Kind: "txg_writer", FirstMS: 1030, LastMS: 1030},
+	}
+	b.record(rows, 1000, 1040, 0, []Gap{{FromMS: 1010, ToMS: 1011}}, 3, false)
+	b.settleWriters(1035)
+	c := &Collector{feed: b, now: func() time.Time { return time.UnixMilli(1005).Add(feedAge) }}
+	head := c.Prime()
+	if head.Rows == nil || len(head.Rows) != 0 || head.Gaps == nil || len(head.Gaps) != 0 ||
+		head.NextSeq != b.next || head.Dropped != 3 || head.CursorReset || head.Generation != b.generation ||
+		head.FromMS != 1005 || head.ThroughMS != 1040 || head.WritersSettledMS != 1035 || b.backlog().Waiting != 0 {
+		t.Fatalf("prime = %+v, backlog = %+v", head, b.backlog())
+	}
+	if history := c.Query(1005, 1040); !reflect.DeepEqual(history.Rows, rows) || len(history.Gaps) != 1 {
+		t.Fatalf("lost retained wake evidence: %+v", history)
+	}
+	next := []Row{
+		{Kind: "txg_writer", FirstMS: 1050, LastMS: 1050},
+		{Kind: "disk_read", FirstMS: 1060, LastMS: 1060},
+	}
+	b.record(next, 1000, 1060, 0, nil, 0, false)
+	got := c.Drain(head.NextSeq)
+	if got.CursorReset || got.Dropped != head.Dropped || !reflect.DeepEqual(got.Rows, next) {
+		t.Fatalf("first drain after prime = %+v", got)
+	}
+}
+
 func TestFeedEvictionAdvancesCoveragePastAggregateEnd(t *testing.T) {
 	b := newFeed(2, time.UnixMilli(1000))
 	primed := b.drain(0, 0, nil)

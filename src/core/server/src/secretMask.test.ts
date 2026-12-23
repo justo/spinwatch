@@ -17,6 +17,7 @@ test('masks every command case the probe does', () => {
 });
 
 test('masking a stored line again changes nothing', () => {
+	for (const c of cases.command) expect(maskCommandLine(c.out)).toBe(c.out);
 	for (const c of cases.argv) {
 		const once = maskCommandLine(c.in.join(' '));
 		expect(maskCommandLine(once)).toBe(once);

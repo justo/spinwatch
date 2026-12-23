@@ -33,6 +33,10 @@ func (c *identityCache[K, V]) get(key K, now time.Time) *V {
 }
 
 func (c *identityCache[K, V]) put(key K, value V, now time.Time) *V {
+	return c.putBounded(key, value, now, identityCap)
+}
+
+func (c *identityCache[K, V]) putBounded(key K, value V, now time.Time, capacity int) *V {
 	if entry := c.get(key, now); entry != nil {
 		*entry = value
 		return entry
@@ -40,7 +44,7 @@ func (c *identityCache[K, V]) put(key K, value V, now time.Time) *V {
 	if c.byKey == nil {
 		c.byKey = make(map[K]*list.Element)
 	}
-	if len(c.byKey) == identityCap {
+	if len(c.byKey) >= capacity {
 		c.remove(c.recent.Back())
 	}
 	item := &cachedIdentity[K, V]{key: key, value: value, seen: now}

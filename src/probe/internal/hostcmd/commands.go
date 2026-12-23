@@ -14,7 +14,7 @@ import (
 // what the probe can run shows up in that test's diff.
 
 func smartctlInfoCmd(ctx context.Context, device string) *exec.Cmd {
-	return withWaitLimit(exec.CommandContext(ctx, "smartctl", "--json", "--nocheck=standby", "--device=sat", "--info", device))
+	return newCommand(ctx, "smartctl", "--json", "--nocheck=standby", "--device=sat", "--info", device)
 }
 
 func hdparmStandbyCmd(ctx context.Context, device string) *exec.Cmd {

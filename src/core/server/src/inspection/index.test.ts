@@ -54,7 +54,7 @@ describe('buildSleepInspection', () => {
 		expect(db_!.changes.map(c => c.marker_id)).toEqual([drive!, pool!]);
 	});
 
-	test('reports every input for every pool and drive, built or not', () => {
+	test('reports every input for every pool and drive', () => {
 		const db = setup();
 		member(db, '/dev/sda', 'tank');
 		member(db, '/dev/sdb', 'tank');
@@ -69,20 +69,18 @@ describe('buildSleepInspection', () => {
 			'io_awake',
 			'placement',
 			'configured',
-			'unexplained',
 			'initiator',
 			'knowledge',
 			'atime',
 		]);
-		expect(find(tank.checks, 'atime')).toMatchObject({ status: 'shipped', verdict: 'unknown' });
-		expect(tank.disks.map(d => d.checks.length)).toEqual([7, 7]);
+		expect(find(tank.checks, 'atime')).toMatchObject({ verdict: 'unknown' });
+		expect(tank.disks.map(d => d.checks.length)).toEqual([6, 6]);
 		expect(tank.disks[0]!.checks.map(c => c.id)).toEqual([
 			'sleep',
 			'restart',
 			'peers',
 			'always_on',
 			'timer_reset',
-			'temp_poll',
 			'power_config',
 		]);
 	});
@@ -115,23 +113,6 @@ describe('buildSleepInspection', () => {
 		expect(verdicts).toEqual(['flag', 'none', 'none']);
 	});
 
-	test('a writer identified by timing counts as an attributed wake', () => {
-		const db = setup();
-		member(db, '/dev/sda', 'tank');
-		const wake = db.prepare("INSERT INTO wake_events (woken_at, pool) VALUES (?, 'tank')");
-		const id = wake.run(NOW - H).lastInsertRowid;
-		wake.run(NOW - 2 * H);
-		db.prepare(`INSERT INTO wake_attributions (wake_event_id, process_name, pool, write_count, read_count, first_event_at,
-			last_event_at, source, is_primary, confidence) VALUES (?, 'worker', 'tank', 1, 0, ?, ?, 'txg_candidate', 1, 'low')`).run(
-			id,
-			NOW - H - 2,
-			NOW - H - 1,
-		);
-		const check = find(buildSleepInspection(db, NOW).pools[0]!.checks, 'unexplained');
-		expect(check.facts.map(f => f.value)).toEqual(['2', '1', '1']);
-		expect(check.summary).toContain('1 of 2');
-	});
-
 	test('the knowledge row names the guidance each waking cause carries (#180)', () => {
 		const db = setup();
 		member(db, '/dev/sda', 'tank');
@@ -149,7 +130,6 @@ describe('buildSleepInspection', () => {
 		primary('unrecognised-daemon', 'journal', NOW - 4 * H);
 		const c = find(buildSleepInspection(db, NOW).pools[0]!.checks, 'knowledge');
 		expect(c).toMatchObject({
-			status: 'shipped',
 			summary: '3 of 4 waking causes carry guidance from the knowledge base.',
 		});
 		expect(c.facts.map(f => f.value)).toEqual([
@@ -185,7 +165,7 @@ describe('buildSleepInspection', () => {
 		test('unknown, never a finding, before the probe reports', () => {
 			const db = setup();
 			member(db, '/dev/sda', 'tank');
-			expect(atime(db)).toMatchObject({ status: 'shipped', verdict: 'unknown', facts: [] });
+			expect(atime(db)).toMatchObject({ verdict: 'unknown', facts: [] });
 			expect(atime(db).summary).toContain('not known');
 		});
 
@@ -321,30 +301,6 @@ describe('buildSleepInspection', () => {
 		expect(c.verdict).toBe('flag');
 		expect(c.facts).toContainEqual({ label: 'Pool-mates', value: '30 min' });
 		expect(c.alerts).toEqual([{ title: 'Set never to spin down', severity: 'warn' }]);
-	});
-
-	test('counts wakes whose platter moved nothing, without a verdict', () => {
-		const db = setup();
-		const sda = member(db, '/dev/sda', 'tank');
-		const wake = (reads: number) => {
-			const id = db.prepare("INSERT INTO wake_events (woken_at, pool) VALUES (?, 'tank')").run(NOW - H).lastInsertRowid;
-			db.prepare(
-				'INSERT INTO wake_event_disks (wake_event_id, disk_id, io_sampled, io_reads, io_writes) VALUES (?, ?, 1, ?, 0)',
-			).run(id, sda, reads);
-		};
-		wake(0);
-		wake(0);
-		wake(12);
-		// Sectors moved with no op counted: classifyPlatter calls that IO, so must this.
-		const id = db.prepare("INSERT INTO wake_events (woken_at, pool) VALUES (?, 'tank')").run(NOW - H).lastInsertRowid;
-		db.prepare(
-			'INSERT INTO wake_event_disks (wake_event_id, disk_id, io_sampled, io_reads, io_writes, io_sectors_written) VALUES (?, ?, 1, 0, 0, 8)',
-		).run(id, sda);
-		const c = find(buildSleepInspection(db, NOW).pools[0]!.disks[0]!.checks, 'temp_poll');
-
-		expect(c.verdict).toBe('info');
-		expect(c.facts).toContainEqual({ label: 'Platter idle', value: '2' });
-		expect(c.facts).toContainEqual({ label: 'Platter did IO', value: '2' });
 	});
 
 	test('the peer check stands aside where the rule does, for an Always On drive', () => {
@@ -636,7 +592,7 @@ describe('buildSleepInspection — power configuration (#20)', () => {
 		});
 		const c = powerConfig(db);
 
-		expect(c).toMatchObject({ status: 'shipped', verdict: 'info', alerts: [] });
+		expect(c).toMatchObject({ verdict: 'info', alerts: [] });
 		expect(c.facts.filter(f => f.group === 'Configured in TrueNAS').map(f => f.label)).toEqual(['HDD Standby', 'APM']);
 		expect(value(c, 'HDD Standby')).toBe('30 min');
 		expect(value(c, 'APM')).toBe('Level 127');

@@ -6,21 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/justo/spinwatch/src/probe/internal/procstat"
 )
-
-func TestStatStartTicksSurvivesAHostileComm(t *testing.T) {
-	// Field 22 is 4242; comm holds a space and a ')' to trip naive splitting.
-	stat := "77 (a b) c) S 1 77 77 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 4242 1000 10 18446744073709551615"
-	got, err := procstat.StartTicks(stat)
-	if err != nil || got != 4242 {
-		t.Errorf("got %d, %v", got, err)
-	}
-	if _, err := procstat.StartTicks("77 (x) S 1 2"); err == nil {
-		t.Error("short stat accepted")
-	}
-}
 
 func TestReadSelfProcReadsThisProcess(t *testing.T) {
 	self, err := readSelfProc()

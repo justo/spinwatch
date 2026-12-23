@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { ChangeMarker, NewOperatorMarker } from '@spinwatch/shared';
 import { api, type Disk } from '../../api';
+import { useNow } from '../../hooks/useNow';
 import { Button } from '../ui/Button';
 import { ActionError } from '../ui/RequestError';
 
@@ -28,7 +29,9 @@ function parseScope(value: string): NewOperatorMarker['scope'] {
 // "I changed something at <time>": an operator marker, so a change SpinWatch cannot
 // see (a BIOS setting, a moved dataset) gets a before/after like a detected one.
 export function ChangeMarkerForm({ drives, onCreated }: { drives: Disk[]; onCreated: (m: ChangeMarker) => void }) {
-	const [at, setAt] = useState(() => toLocalInput(Math.floor(Date.now() / 1000)));
+	// null follows the clock until the operator picks a time.
+	const [picked, setPicked] = useState<string | null>(null);
+	const now = useNow(1_000);
 	const [label, setLabel] = useState('');
 	const [scope, setScope] = useState('system');
 	const [busy, setBusy] = useState(false);
@@ -37,13 +40,16 @@ export function ChangeMarkerForm({ drives, onCreated }: { drives: Disk[]; onCrea
 
 	async function submit(e: React.FormEvent) {
 		e.preventDefault();
-		const when = fromLocalInput(at);
+		// Read the clock again: a background tab's ticks can be a minute old.
+		const when = picked === null ? Math.floor(Date.now() / 60_000) * 60 : fromLocalInput(picked);
 		if (when === null || label.trim() === '' || busy) return;
 		setBusy(true);
 		setError(null);
 		try {
 			const created = await api.createChangeMarker({ at: when, label: label.trim(), scope: parseScope(scope) });
-			setLabel('');
+			// Keep anything typed for the next marker while this one was saving.
+			setLabel(l => (l === label ? '' : l));
+			setPicked(p => (p === picked ? null : p));
 			onCreated(created);
 		} catch (err) {
 			setError((err as Error).message);
@@ -69,8 +75,8 @@ export function ChangeMarkerForm({ drives, onCreated }: { drives: Disk[]; onCrea
 				<input
 					className="sw-input sw-cmk-input"
 					type="datetime-local"
-					value={at}
-					onChange={e => setAt(e.target.value)}
+					value={picked ?? toLocalInput(now / 1000)}
+					onChange={e => setPicked(e.target.value)}
 				/>
 			</label>
 			<label className="sw-cmk-field">

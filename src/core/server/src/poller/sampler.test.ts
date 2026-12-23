@@ -237,7 +237,7 @@ describe('sampler capture gate', () => {
 				fetch(req) {
 					const url = new URL(req.url);
 					if (url.pathname !== '/io/drain') return new Response(null, { status: 404 });
-					seen.push(url.searchParams.get('since_seq') ?? '0');
+					seen.push(url.searchParams.get('head') === 'true' ? 'head' : (url.searchParams.get('since_seq') ?? '0'));
 					return Response.json({
 						rows: [],
 						gaps: [],
@@ -271,7 +271,7 @@ describe('sampler capture gate', () => {
 
 				capturing = true;
 				await waitFor(() => spans().at(-1)?.to === 110);
-				expect(seen).toEqual(['0', '10']);
+				expect(seen).toEqual(['head', '10']);
 
 				if (pause === 'probe pause') {
 					capturing = false;
@@ -287,7 +287,7 @@ describe('sampler capture gate', () => {
 
 				capturing = true;
 				await waitFor(() => spans().at(-1)?.to === 130);
-				expect(seen).toEqual(['0', '10', '0', '30']);
+				expect(seen).toEqual(['head', '10', 'head', '30']);
 				expect(spans()).toEqual([
 					{ from: 100, to: 110 },
 					{ from: 120, to: 130 },

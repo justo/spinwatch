@@ -234,7 +234,7 @@ func (s *Supervisor) login(ctx context.Context, conn Conn, cfg Config, mech Mech
 		if transportShape(err) {
 			return fmt.Errorf("%w: login: %w", ErrUnreachable, err)
 		}
-		return fmt.Errorf("%w: %s", ErrAuth, scrub(err.Error(), cfg.Key))
+		return fmt.Errorf("%w: %s", ErrAuth, quotedText.ReplaceAllString(scrub(err.Error(), cfg.Key), secretMask))
 	case <-loginCtx.Done():
 		conn.Close()
 		return fmt.Errorf("%w: login did not complete within %s", ErrUnreachable, loginTimeout)

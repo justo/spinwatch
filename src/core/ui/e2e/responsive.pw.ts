@@ -134,7 +134,6 @@ const INSPECTION_CHECK = {
 	id: 'io_busy',
 	input: "What's keeping it busy, over time",
 	issues: [84],
-	status: 'shipped',
 	verdict: 'info',
 	summary: 'Busiest identity was some-daemon at 12%; the bar is 80%.',
 	facts: [{ label: 'ix-some-very-long-container-name-for-wrapping-1 (container)', value: '12% of 12h' }],

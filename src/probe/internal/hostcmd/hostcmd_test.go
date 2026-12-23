@@ -235,6 +235,11 @@ func TestArgvContract(t *testing.T) {
 			want: []string{"nsenter", "--target", "1", "--mount", "--", "journalctl", "--version"},
 		},
 		{
+			name: "smbstatus sessions (host)",
+			cmd:  smbstatusCmd(context.Background()),
+			want: []string{"nsenter", "--target", "1", "--mount", "--", "smbstatus", "-j"},
+		},
+		{
 			name: "openSeaChest EPC settings (host)",
 			cmd:  openSeaChestEPCCmd(context.Background(), "/dev/sg3"),
 			want: []string{

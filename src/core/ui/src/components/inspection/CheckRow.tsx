@@ -1,4 +1,4 @@
-import type { InspectionCheck, InspectionFact, InspectionStatus, InspectionVerdict } from '@spinwatch/shared';
+import type { InspectionCheck, InspectionFact, InspectionVerdict } from '@spinwatch/shared';
 import { Link } from 'react-router';
 import { Badge } from '../ui/Badge';
 
@@ -10,12 +10,6 @@ export const VERDICT: Record<InspectionVerdict, { label: string; tone: 'warn' | 
 	info: { label: 'Info', tone: 'info' },
 	unknown: { label: 'Unknown', tone: 'neutral' },
 	none: { label: 'Nothing', tone: 'neutral' },
-};
-
-export const STATUS: Record<InspectionStatus, string | null> = {
-	shipped: null,
-	not_built: 'not built yet',
-	not_planned: 'not planned',
 };
 
 export function FactList({ facts }: { facts: InspectionFact[] }) {
@@ -50,17 +44,11 @@ export function Facts({ facts }: { facts: InspectionFact[] }) {
 
 export function CheckRow({ check, id }: { check: InspectionCheck; id?: string }) {
 	const v = VERDICT[check.verdict];
-	const status = STATUS[check.status];
 	return (
-		<li
-			id={id}
-			className={`sw-insp__row sw-insp__row--${check.verdict}${check.status !== 'shipped' ? ' is-unbuilt' : ''}`}
-			data-check={check.id}
-		>
+		<li id={id} className={`sw-insp__row sw-insp__row--${check.verdict}`} data-check={check.id}>
 			<details open={check.verdict === 'flag'}>
 				<summary className="sw-insp__head">
 					<span className="sw-insp__input">{check.input}</span>
-					{status && <span className="sw-insp__status">{status}</span>}
 					<span className="sw-insp__verdict">
 						<Badge tone={v.tone}>{v.label}</Badge>
 					</span>

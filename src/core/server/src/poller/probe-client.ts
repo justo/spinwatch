@@ -543,8 +543,10 @@ export class ProbeClient {
 		return this.get<IoCaptureResult>('/io/query', params, signal);
 	}
 
-	ioDrain(sinceSeq: number, signal?: AbortSignal): Promise<IoCaptureResult> {
-		return this.get<IoCaptureResult>('/io/drain', new URLSearchParams({ since_seq: String(sinceSeq) }), signal);
+	ioDrain(sinceSeq: number, signal?: AbortSignal, head = false): Promise<IoCaptureResult> {
+		const params = new URLSearchParams({ since_seq: String(sinceSeq) });
+		if (head) params.set('head', 'true');
+		return this.get<IoCaptureResult>('/io/drain', params, signal);
 	}
 
 	ioHealth(since: number, signal?: AbortSignal): Promise<IoHealth> {

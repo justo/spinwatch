@@ -11,6 +11,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/ebpf"
 )
 
+// Process is immutable once published. Rows across drains may share it.
 type Process struct {
 	PID            uint32  `json:"pid"`
 	Start          string  `json:"start"`
@@ -272,7 +273,19 @@ func (b *feedBuffer) drain(since uint64, cutoff int64, excluded map[string]bool)
 	return out
 }
 
-func (b *feedBuffer) readLocked(since uint64, bounds *Gap, cutoff int64, excluded map[string]bool, writerBounds ...Gap) Feed {
+// prime acknowledges the backlog without copying it. A concurrent record
+// must either be acknowledged here or returned by the next drain.
+func (b *feedBuffer) prime(cutoff int64) Feed {
+	if b == nil {
+		return Feed{Rows: []Row{}, Gaps: []Gap{}}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.served = b.next
+	return b.metadataLocked(cutoff)
+}
+
+func (b *feedBuffer) metadataLocked(cutoff int64) Feed {
 	out := Feed{Rows: []Row{}, Gaps: []Gap{}}
 	out.NextSeq, out.Dropped, out.WritersSettledMS = b.next, b.dropped, b.writersSettled
 	out.Generation = b.generation
@@ -280,6 +293,12 @@ func (b *feedBuffer) readLocked(since uint64, bounds *Gap, cutoff int64, exclude
 	if b.from > 0 && from <= b.through {
 		out.FromMS, out.ThroughMS = from, b.through
 	}
+	return out
+}
+
+func (b *feedBuffer) readLocked(since uint64, bounds *Gap, cutoff int64, excluded map[string]bool, writerBounds ...Gap) Feed {
+	out := b.metadataLocked(cutoff)
+	from := max(b.from, cutoff)
 	for _, gap := range b.gaps {
 		if gap.ToMS >= from && !excluded[gap.Pool] {
 			gap.FromMS = max(gap.FromMS, from)
