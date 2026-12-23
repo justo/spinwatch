@@ -205,7 +205,7 @@ Check the preview before sharing.
 
 ## Development
 
-Requires Go 1.26.12+, Bun, and [Task](https://taskfile.dev).
+Requires Go 1.26.11+, Bun, and [Task](https://taskfile.dev).
 
 ```bash
 (cd src/core && bun install --frozen-lockfile)
