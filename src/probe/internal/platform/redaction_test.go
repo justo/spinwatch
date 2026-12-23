@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -39,8 +41,22 @@ func TestScrubCoversTheFormsTheClientReports(t *testing.T) {
 // Runs the real client: only it decides what a malformed key's error says.
 func TestMalformedKeyStaysOutOfStatusAndLogs(t *testing.T) {
 	const secret = "fictionalmaterialwithoutanid"
+	keyFile := filepath.Join(t.TempDir(), "key")
+	if err := os.WriteFile(keyFile, []byte(secret), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, key := range map[string]string{
+		"raw":        secret + " \n",
+		"file":       keyFile,
+		"structured": `{"raw_key":"` + secret + `-rest"}`,
+	} {
+		t.Run(name, func(t *testing.T) { checkMalformedKey(t, key, secret) })
+	}
+}
+
+func checkMalformedKey(t *testing.T, key, secret string) {
 	_, cfg := startFakeMiddleware(t)
-	cfg.Key = Secret(secret + " \n")
+	cfg.Key = Secret(key)
 	var logs bytes.Buffer
 	s := New(Options{
 		Config: cfg, Target: anyTarget,

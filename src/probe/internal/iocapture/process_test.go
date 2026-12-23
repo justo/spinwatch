@@ -491,3 +491,12 @@ func TestExecLossDiscardsArgvFromInsideTheLossWindow(t *testing.T) {
 		t.Errorf("argv after the loss window = %q", rows[0].Proc.Cmdline)
 	}
 }
+
+func TestWriterRowsDoNotRetainTheSnapshot(t *testing.T) {
+	at := time.UnixMilli(5000)
+	snapshot := ebpf.Snapshot{At: at, TxgWriters: []ebpf.TxgWriter{{Verified: true, First: at, Last: at}}}
+	rows := (&processCache{}).rows(snapshot)
+	if rows[0].Verified == &snapshot.TxgWriters[0].Verified || !*rows[0].Verified {
+		t.Error("the verified flag must be a copy, or it keeps every writer entry alive")
+	}
+}

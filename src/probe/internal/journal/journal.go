@@ -125,7 +125,7 @@ func parse(data []byte, selfPID int) []Entry {
 func sudoMessage(message string) string {
 	body, structured := strings.CutPrefix(message, "@cee:")
 	if !structured {
-		return message
+		return secretmask.Command(message)
 	}
 	var record struct {
 		Sudo struct {

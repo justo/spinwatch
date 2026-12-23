@@ -521,13 +521,8 @@ Two clang 16 quirks shaped the C:
 cd src/probe && go test ./internal/ebpf/
 ```
 
-The unprivileged tests check the shipped object's helper calls and run its
-instructions against simulated maps and memory on a single CPU. They cover
-hook arguments, writer generations, stream capacity and argument bounds.
-The simulation does not model LRU eviction.
-Kernel verification, relocation and concurrent execution still need live tests.
-
-The Go tests cover decoding and per-CPU folding,
+These tests need no privileges. They check the shipped object's helper calls,
+and cover decoding and per-CPU folding,
 argv cut at every byte of every `secretmask` case, drains against fake
 buffers (exactly-once delivery, deferred swaps, dirty spares, loss mapping
 and its window, the stash sweep), filter maintenance and id assignment, the

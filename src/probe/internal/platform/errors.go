@@ -3,6 +3,7 @@ package platform
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -111,6 +112,9 @@ func scrub(msg string, key Secret) string {
 }
 
 const minScrubbedLine = 8
+
+// The client quotes pieces of a key it cannot parse, or lines from a key file.
+var quotedText = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
 
 // Classify is classify for a caller holding its own session (OpenSession).
 func Classify(phase string, err error) error { return classify(phase, err) }
