@@ -156,7 +156,6 @@ export function atimeCheck(obs: AtimeObservations, pool: string, systemDataset: 
 		id: 'atime',
 		input: 'atime',
 		issues: [77],
-		status: 'shipped' as const,
 		facts: [] as InspectionFact[],
 		alerts: [],
 	};

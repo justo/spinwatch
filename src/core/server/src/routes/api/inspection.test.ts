@@ -36,7 +36,7 @@ describe('GET /inspection', () => {
 		expect(res.status).toBe(200);
 		const body = (await res.json()) as SleepInspection;
 		const row = body.pools[0]!.disks[0]!.checks.find(c => c.id === 'timer_reset')!;
-		expect(row).toMatchObject({ verdict: 'flag', status: 'shipped', issues: [409] });
+		expect(row).toMatchObject({ verdict: 'flag', issues: [409] });
 		expect(row.facts.find(f => f.label === 'Longest quiet, spinning')?.value).toStartWith('1h 29m, from ');
 	});
 });

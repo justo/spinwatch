@@ -4452,10 +4452,6 @@ a:focus-visible {
 .sw-insp__row--info {
 	border-color: var(--info);
 }
-.sw-insp__row.is-unbuilt {
-	background: transparent;
-	border-left-style: dashed;
-}
 .sw-insp__head {
 	display: flex;
 	flex-wrap: wrap;
@@ -4467,16 +4463,6 @@ a:focus-visible {
 	font-weight: 500;
 	color: var(--fg-1);
 }
-.sw-insp__status {
-	font-family: var(--font-mono);
-	font-size: var(--t-xs);
-	color: var(--fg-4);
-	text-transform: uppercase;
-	letter-spacing: 0.06em;
-	border: 1px dashed var(--ink-4);
-	padding: 0 5px;
-	border-radius: var(--r-sm);
-}
 .sw-insp__verdict {
 	margin-left: auto;
 }
@@ -4485,9 +4471,6 @@ a:focus-visible {
 	font-size: var(--t-sm);
 	color: var(--fg-2);
 	line-height: 1.5;
-}
-.sw-insp__row.is-unbuilt .sw-insp__summary {
-	color: var(--fg-3);
 }
 .sw-insp__facts {
 	margin: 6px 0 0;

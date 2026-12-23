@@ -89,7 +89,7 @@ describe('timer reset row (#409)', () => {
 		const id = drive(db, '/dev/sda');
 		platter(db, id, day(`i${'q'.repeat(45)}i${'q'.repeat(9)}`));
 		const c = check(db);
-		expect(c).toMatchObject({ id: 'timer_reset', status: 'shipped', verdict: 'flag', issues: [409] });
+		expect(c).toMatchObject({ id: 'timer_reset', verdict: 'flag', issues: [409] });
 		expect(c.summary).toBe(
 			'Spinning with no platter I/O for 45 min, past its 30 min standby timer. Something may be resetting the idle timer without moving data.',
 		);

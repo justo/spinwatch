@@ -10,7 +10,6 @@ function check(p: Partial<InspectionCheck> = {}): InspectionCheck {
 		id: 'always_on',
 		input: 'HDD Standby set to Always On',
 		issues: [226],
-		status: 'shipped',
 		verdict: 'ok',
 		summary: 'Configured to spin down after 30 min of quiet.',
 		facts: [],
@@ -27,9 +26,7 @@ function inspection(): SleepInspection {
 		pools: [
 			{
 				pool: 'tank',
-				checks: [
-					check({ id: 'atime', input: '`atime`, snapshot tasks', issues: [77], status: 'not_built', verdict: 'none' }),
-				],
+				checks: [check({ id: 'atime', input: '`atime`, snapshot tasks', issues: [77], verdict: 'none' })],
 				disks: [
 					{
 						disk_id: 1,
@@ -56,12 +53,11 @@ beforeEach(() => {
 });
 
 describe('Sleep inspection', () => {
-	test('lists unbuilt inputs beside shipped ones, with their data and alerts', async () => {
+	test('lists every input with its data and alerts', async () => {
 		vi.spyOn(api, 'getInspection').mockResolvedValue(inspection());
 		render(<Inspection />, { wrapper: MemoryRouter });
 
 		await waitFor(() => expect(screen.getByText('Pool · tank')).toBeInTheDocument());
-		expect(screen.getByText('not built yet')).toBeInTheDocument();
 		expect(screen.queryByText('#77')).toBeNull();
 		expect(screen.getByText('Always On')).toBeInTheDocument();
 		expect(screen.getByText('Alert active: Set never to spin down')).toBeInTheDocument();

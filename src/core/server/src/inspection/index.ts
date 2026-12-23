@@ -52,7 +52,6 @@ import type { EpcTimers } from '../poller/probe-client';
 import { ALWAYS_ON } from '../poller/alerts/rules/standbyDisabled';
 import { programById } from '../poller/attribution/knowledge/registry';
 import { causeGuidance } from '../poller/attribution/causes/guidance';
-import { classifyPlatter } from '../poller/loop/disk-io';
 import { annotateAttributions, type Scheduled } from '../schedules/annotate';
 import { commandPools, displayName, displaySchedule } from '../schedules/match';
 import { type AtimeObservations, atimeCheck, observeAtime } from './atime';
@@ -64,7 +63,7 @@ import { observeTimerReset, type TimerResetObservation, timerResetCheck } from '
 import { listMarkers } from '../db/queries/changeMarkers';
 import { affectsDrive } from '../changes/comparison';
 
-// The inputs listed on #220. Shipped checks render their rule's own observe step,
+// The inputs listed on #220. Checks render their rule's own observe step,
 // so a verdict here is the rule's, including why it stayed silent.
 
 const DAY = 86_400;
@@ -109,7 +108,7 @@ type Ctx = {
 	timerReset: Map<number, TimerResetObservation>;
 };
 
-type PoolData = { primaries: Scheduled<PrimaryRow>[]; wakes: number };
+type PoolData = { primaries: Scheduled<PrimaryRow>[] };
 type DiskData = { lastSleep: number | null; tier: string | null };
 
 const pct = (share: number) => `${Math.round(share * 100)}%`;
@@ -335,10 +334,7 @@ function poolData(ctx: Ctx, pool: string): PoolData {
        ORDER BY we.woken_at, we.id
     `)
 		.all(pool, from) as PrimaryRow[];
-	const { n } = ctx.db
-		.prepare('SELECT COUNT(*) AS n FROM wake_events WHERE pool = ? AND woken_at >= ?')
-		.get(pool, from) as { n: number };
-	return { primaries: annotateAttributions(ctx.db, primaries), wakes: n };
+	return { primaries: annotateAttributions(ctx.db, primaries) };
 }
 
 function poolChecks(ctx: Ctx, pool: string, members: Member[], data: PoolData): InspectionCheck[] {
@@ -349,7 +345,6 @@ function poolChecks(ctx: Ctx, pool: string, members: Member[], data: PoolData): 
 		poolAwakeIo(ctx, pool),
 		poolPlacement(ctx, pool),
 		poolConfigured(ctx, pool, data),
-		unexplainedWakes(data),
 		poolInitiator(ctx, pool),
 		poolKnowledge(data),
 		atimeCheck(ctx.atime, pool, ctx.systemDataset),
@@ -398,7 +393,6 @@ function poolSleepShare(ctx: Ctx, pool: string): InspectionCheck {
 			id: 'pool_sleep_share',
 			input: 'Pool stopped sleeping',
 			issues: [131],
-			status: 'shipped',
 			verdict,
 			summary,
 			facts,
@@ -413,7 +407,7 @@ function poolSleepShare(ctx: Ctx, pool: string): InspectionCheck {
 function poolRestart(ctx: Ctx, pool: string, members: Member[]): InspectionCheck {
 	const lost = members.filter(m => ctx.standby.reasons.get(m.diskId) === 'lost').length;
 	const all = lost > 0 && lost === members.length;
-	const base = { id: 'restart', input: 'Standby lost after restart', issues: [127], status: 'shipped' as const };
+	const base = { id: 'restart', input: 'Standby lost after restart', issues: [127] };
 	let c: InspectionCheck;
 	if (!ctx.recording) c = check({ ...base, verdict: 'unknown', summary: PAUSED });
 	else if (!ctx.standby.covered)
@@ -452,7 +446,7 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 		...(activity > 0 ? [{ label: 'eBPF activity capture', value: `${recordedSpan(activity)} of 12 h` }] : []),
 		...busy.map(busyFact),
 	];
-	const base = { id: 'io_busy', input: "What's keeping it busy, over time", issues: [84], status: 'shipped' as const };
+	const base = { id: 'io_busy', input: "What's keeping it busy, over time", issues: [84] };
 	let c: InspectionCheck;
 	if (!ctx.recording) c = check({ ...base, verdict: 'unknown', summary: PAUSED, facts });
 	else if (ctx.systemDataset.has(pool))
@@ -484,7 +478,7 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 }
 
 function poolAwakeIo(ctx: Ctx, pool: string): InspectionCheck {
-	const base = { id: 'io_awake', input: 'Named disk I/O while awake', issues: [647], status: 'shipped' as const };
+	const base = { id: 'io_awake', input: 'Named disk I/O while awake', issues: [647] };
 	const window = { from: ctx.now - POOL_IO_WINDOW, to: ctx.now };
 	const coverage = captureCoverage(ctx.db, pool, window);
 	const reads = spanSeconds(coverage.reads);
@@ -534,7 +528,6 @@ function poolPlacement(ctx: Ctx, pool: string): InspectionCheck {
 		id: 'placement',
 		input: 'Appdata / system dataset on the pool',
 		issues: [130, 225],
-		status: 'shipped' as const,
 	};
 	const c = !ctx.recording
 		? check({ ...base, verdict: 'unknown', summary: PAUSED, facts: factRows })
@@ -585,7 +578,6 @@ function poolConfigured(ctx: Ctx, pool: string, data: PoolData): InspectionCheck
 		id: 'configured',
 		input: 'Which configured task, share or app',
 		issues: [236, 235],
-		status: 'shipped',
 		verdict: tasks.length + attachments.length + namedCount > 0 ? 'info' : read.known ? 'none' : 'unknown',
 		summary: `${tasks.length} scheduled task${tasks.length === 1 ? '' : 's'} ${read.phrase}; ${namedCount} of ${data.primaries.length} attributed wakes in 7d started when a task was due.`,
 		facts: [
@@ -637,26 +629,6 @@ function parseNames(raw: string): string {
 	}
 }
 
-function unexplainedWakes(data: PoolData): InspectionCheck {
-	const none = data.wakes - data.primaries.length;
-	return check({
-		id: 'unexplained',
-		input: 'Recurring unexplained wakes',
-		issues: [76],
-		status: 'not_planned',
-		verdict: data.wakes === 0 ? 'none' : 'info',
-		summary:
-			data.wakes === 0
-				? 'No wakes in 7d.'
-				: `SpinWatch identified the cause of ${data.primaries.length} of ${data.wakes} wakes in the last 7 days.`,
-		facts: [
-			{ label: 'Wakes, 7d', value: String(data.wakes) },
-			{ label: 'No attribution', value: String(none) },
-			{ label: 'Attributed', value: String(data.primaries.length) },
-		],
-	});
-}
-
 function poolInitiator(ctx: Ctx, pool: string): InspectionCheck {
 	const rows = ctx.db
 		.prepare(
@@ -670,7 +642,6 @@ function poolInitiator(ctx: Ctx, pool: string): InspectionCheck {
 		id: 'initiator',
 		input: 'Who started a task: schedule, user or API',
 		issues: [237],
-		status: 'shipped',
 		verdict: total === 0 ? 'none' : 'info',
 		summary:
 			total === 0
@@ -703,7 +674,6 @@ function poolKnowledge(data: PoolData): InspectionCheck {
 		id: 'knowledge',
 		input: 'What a program is, and per-cause guidance',
 		issues: [78, 180, 182],
-		status: 'shipped',
 		verdict: ranked.length === 0 ? 'none' : 'info',
 		summary:
 			ranked.length === 0
@@ -740,7 +710,6 @@ function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[], data: 
 		diskPeers(ctx, pool, m, members),
 		diskAlwaysOn(ctx, pool, m, members),
 		timerReset,
-		diskPlatter(ctx, m),
 		powerConfig(m),
 	]);
 }
@@ -764,7 +733,6 @@ function powerConfig(m: Member): InspectionCheck {
 		id: 'power_config',
 		input: 'Power configuration as reported',
 		issues: [20],
-		status: 'shipped',
 		verdict: 'info',
 		summary: 'Both sources side by side, with no verdict. A drive can sleep on a timer it does not expose here.',
 		facts: [
@@ -807,7 +775,6 @@ function diskSleep(ctx: Ctx, m: Member, data: DiskData): InspectionCheck {
 		id: 'sleep',
 		input: 'Standby share (state history)',
 		issues: [220],
-		status: 'shipped',
 		verdict: share === null || data.tier === 'unreadable' || data.tier === 'unsupported' ? 'unknown' : 'info',
 		summary:
 			data.tier === 'unsupported'
@@ -857,7 +824,7 @@ function diskRestart(ctx: Ctx, pool: string, m: Member, data: DiskData): Inspect
 		{ label: 'Last asleep', value: ago(ctx.now, data.lastSleep) },
 		{ label: 'SpinWatch starts since', value: String(restarts.n) },
 	];
-	const base = { id: 'restart', input: 'Standby lost after restart', issues: [127], status: 'shipped' as const };
+	const base = { id: 'restart', input: 'Standby lost after restart', issues: [127] };
 	let c: InspectionCheck;
 	if (!ctx.recording) c = check({ ...base, verdict: 'unknown', summary: PAUSED, facts });
 	else if (reason === 'lost' && !ctx.standby.covered)
@@ -882,7 +849,6 @@ function diskPeers(ctx: Ctx, pool: string, m: Member, members: Member[]): Inspec
 		id: 'peers',
 		input: 'Standby vs. other pool members',
 		issues: [291],
-		status: 'shipped' as const,
 	};
 	const o = ctx.peers.get(m.diskId);
 	if (pool === '' || members.length < 2 || !o)
@@ -949,7 +915,6 @@ function diskAlwaysOn(ctx: Ctx, pool: string, m: Member, members: Member[]): Ins
 			id: 'always_on',
 			input: 'HDD Standby set to Always On',
 			issues: [226],
-			status: 'shipped',
 			verdict: unsupported ? 'none' : m.standby === null ? 'unknown' : m.standby === ALWAYS_ON ? 'flag' : 'ok',
 			summary: unsupported
 				? `${NOT_READ} HDD Standby is not checked for it.`
@@ -968,61 +933,4 @@ function diskAlwaysOn(ctx: Ctx, pool: string, m: Member, members: Member[]): Ins
 		pool,
 		m.diskId,
 	);
-}
-
-// A wake whose platter did no work was a command, not data (#229, confirmed).
-// Counts only, until the command behind each is named (#530).
-function diskPlatter(ctx: Ctx, m: Member): InspectionCheck {
-	const rows = ctx.db
-		.prepare(`
-      SELECT wed.io_sampled, wed.io_reset, wed.io_reads, wed.io_writes, wed.io_sectors_read, wed.io_sectors_written
-        FROM wake_event_disks wed
-        JOIN wake_events we ON we.id = wed.wake_event_id
-       WHERE wed.disk_id = ? AND we.woken_at >= ?
-    `)
-		.all(m.diskId, ctx.now - WAKE_WINDOW) as {
-		io_sampled: number;
-		io_reset: number;
-		io_reads: number | null;
-		io_writes: number | null;
-		io_sectors_read: number | null;
-		io_sectors_written: number | null;
-	}[];
-	let idle = 0;
-	let busy = 0;
-	for (const r of rows) {
-		const verdict = r.io_sampled
-			? classifyPlatter([
-					{
-						reads: r.io_reads ?? 0,
-						writes: r.io_writes ?? 0,
-						sectors_read: r.io_sectors_read ?? 0,
-						sectors_written: r.io_sectors_written ?? 0,
-						io_ticks: 0,
-						reset: r.io_reset === 1,
-						from: 0,
-						to: 0,
-					},
-				])
-			: 'unknown';
-		if (verdict === 'idle') idle++;
-		else if (verdict !== 'unknown') busy++;
-	}
-	return check({
-		id: 'temp_poll',
-		input: 'Wakes that moved no data',
-		issues: [530],
-		status: 'not_built',
-		verdict: rows.length === 0 ? 'none' : 'info',
-		summary:
-			rows.length === 0
-				? 'No wakes in 7d.'
-				: `${idle} of ${rows.length} wakes in 7d moved no data on the platter: a command, not a file access. Which command is not named yet.`,
-		facts: [
-			{ label: 'Wakes, 7d', value: String(rows.length) },
-			{ label: 'Platter idle', value: String(idle) },
-			{ label: 'Platter did IO', value: String(busy) },
-			{ label: 'Not measured', value: String(rows.length - idle - busy) },
-		],
-	});
 }
