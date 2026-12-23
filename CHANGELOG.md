@@ -2,17 +2,25 @@
 
 ## 0.1.0 — 2026-12-22
 
-SpinWatch now watches disk activity from inside the kernel with eBPF, which
-replaces fanotify. It captures what fanotify couldn't: directory scans that wake
-a disk, whether a read came from memory or reached the disks, and which programs
-likely made a delayed ZFS write.
+eBPF replaces fanotify as the capture backend. SpinWatch now hooks ZFS file
+operations, physical reads and transaction group (TXG) syncs in the kernel. This
+adds data fanotify could not provide:
 
-It is also much lighter on your NAS. In our TrueNAS 25.10 tests, fanotify made
-small file writes take about 150% longer and cached reads about 49% longer. With
-eBPF, that drops to about 5% and 9%.
+- Metadata-only operations, such as directory walks.
+- ARC hits distinguished from reads that reach the disks.
+- Delayed writes linked to the TXG flush that wakes a disk, with likely writers.
 
-**This upgrade permanently clears activity history recorded before it.** Power
-history and wakes are kept. Read the upgrade notes first.
+Capture overhead is also much lower for these workloads. Median increase in run
+time compared with SpinWatch stopped, on TrueNAS 25.10.7 with virtual disks and
+Enhanced tracing off:
+
+| Workload | fanotify | eBPF |
+|---|---:|---:|
+| Small appends | +150.5% | +4.8% |
+| Cached 4 KiB reads | +49.3% | +8.7% |
+
+**The upgrade permanently deletes process activity and wake causes recorded
+before it.** Power history and wake records are kept. See the upgrade notes.
 
 ### Features
 
@@ -23,15 +31,15 @@ history and wakes are kept. Read the upgrade notes first.
 - **Settings → Enhanced tracing** matches writers to the exact ZFS flush that
   woke the disk. It is off by default, needs no restart, and adds overhead on
   all ZFS pools while it is on. (#656)
-- SpinWatch no longer mounts your pools. Process details list the datasets a
-  program touched, and file paths are no longer recorded. (#656)
+- The probe no longer mounts `/mnt`. Process details list the datasets accessed.
+  File paths are no longer recorded. (#656)
 - **System → Capture** shows how completely each pool was watched, including
   gaps. If eBPF can't start, SpinWatch raises **Activity capture unavailable**
   and keeps recording power states and wakes. (#656)
 - Events, Timeline and drive details show **During TrueNAS Replication** when a
   replication task was running at the time of a wake. (#656)
-- On **Timeline**, open a process straight from the tooltip of a merged bar.
-  **+N more** shows the full list. (#730)
+- **Timeline**: the tooltip of a merged bar links to each process. **+N more**
+  opens the full list. (#730)
 - The **Debug** page shows live eBPF capture health in place of raw database
   tables. (#656, #723)
 
@@ -53,12 +61,11 @@ history and wakes are kept. Read the upgrade notes first.
 
 - Before upgrading, export a backup. Then paste the updated
   [`infra/docker-compose.yml`](https://github.com/justo/spinwatch/blob/v0.1.0/infra/docker-compose.yml)
-  into the app once, carrying over your own settings. The probe no longer needs
-  the `/mnt` mount. (#656)
+  into the app once and reapply any custom settings. (#656)
 - The upgrade removes earlier process activity and its hourly totals, the
   causes of earlier wakes, file paths and capture-change markers. (#656)
 - Activity on zvols (VM and iSCSI disks) is not attributed. (#656)
-- `GET /api/debug` is gone. (#723)
+- `GET /api/debug` is removed. (#723)
 
 ## 0.0.5 — 2026-12-21
 
