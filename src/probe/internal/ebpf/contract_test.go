@@ -103,7 +103,7 @@ func TestObjectMatchesTheGoTwins(t *testing.T) {
 			t.Errorf("%s inner holds %d keys, StreamCapacity says %d", s.name, in.MaxEntries, got)
 		}
 	}
-	for _, name := range []string{"watched_datasets", "watched_pools"} {
+	for _, name := range []string{"watched_datasets", "watched_pools", "writer_control"} {
 		if m := spec.Maps[name]; m == nil || m.Flags&unix.BPF_F_RDONLY_PROG == 0 {
 			t.Errorf("%s is writable by programs", name)
 		}
@@ -140,6 +140,49 @@ func TestObjectMatchesTheGoTwins(t *testing.T) {
 		if spec.Variables[v] == nil {
 			t.Errorf("unit switch %s missing", v)
 		}
+	}
+}
+
+func TestObjectOnlyCallsSensorHelpers(t *testing.T) {
+	spec, err := loadSpinwatch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	userReads := 0
+	for name, program := range spec.Programs {
+		exec := name == "sched_process_exec"
+		want := ebpf.Kprobe
+		if exec {
+			want = ebpf.RawTracepoint
+		}
+		if program.Type != want {
+			t.Errorf("%s: program type %s, want %s", name, program.Type, want)
+		}
+		for i, ins := range program.Instructions {
+			if ins.OpCode.JumpOp() != asm.Call {
+				continue
+			}
+			if !ins.IsBuiltinCall() {
+				t.Errorf("%s[%d]: unexpected non-helper call %v", name, i, ins)
+				continue
+			}
+			switch helper := asm.BuiltinFunc(ins.Constant); helper {
+			case asm.FnMapLookupElem, asm.FnMapUpdateElem, asm.FnMapDeleteElem,
+				asm.FnKtimeGetNs, asm.FnGetCurrentPidTgid, asm.FnGetCurrentCgroupId,
+				asm.FnGetCurrentTask, asm.FnGetCurrentTaskBtf,
+				asm.FnProbeReadKernel, asm.FnProbeReadKernelStr:
+			case asm.FnProbeReadUser:
+				userReads++
+				if !exec {
+					t.Errorf("%s[%d]: only the exec hook may read user memory", name, i)
+				}
+			default:
+				t.Errorf("%s[%d]: unexpected helper %s", name, i, helper)
+			}
+		}
+	}
+	if userReads != 1 {
+		t.Errorf("found %d user memory read sites, want one for argv", userReads)
 	}
 }
 

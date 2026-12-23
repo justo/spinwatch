@@ -13,7 +13,10 @@ package hostcmd
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -22,7 +25,7 @@ import (
 // nsenter can enter it. Only the bundled smartctl runs directly.
 func hostCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
 	nsenterArgs := append([]string{"--target", "1", "--mount", "--", name}, args...)
-	return withWaitLimit(exec.CommandContext(ctx, "nsenter", nsenterArgs...))
+	return newCommand(ctx, "nsenter", nsenterArgs...)
 }
 
 // Killing the process is not enough: Output and CombinedOutput wait for
@@ -31,9 +34,16 @@ func hostCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
 // applies, so a child in uninterruptible sleep can still block Wait (#614).
 const waitDelay = 2 * time.Second
 
-func withWaitLimit(cmd *exec.Cmd) *exec.Cmd {
+func newCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.WaitDelay = waitDelay
+	cmd.Env = slices.DeleteFunc(os.Environ(), isCredential)
 	return cmd
+}
+
+// No child needs the probe's own API key or its TrueNAS login.
+func isCredential(variable string) bool {
+	return strings.HasPrefix(variable, "API_KEY=") || strings.HasPrefix(variable, "PLATFORM_")
 }
 
 // Per-command limits (#212). One drive hanging on SCSI retries would otherwise

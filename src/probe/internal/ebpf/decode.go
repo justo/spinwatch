@@ -49,11 +49,12 @@ func cString(b []int8) string {
 
 // decodeArgv turns the kernel's argument buffer into masked whole arguments (splitArgv).
 func decodeArgv(raw []int8, n, area uint32) (args []string, truncated bool) {
-	b := make([]byte, min(int(n), len(raw)))
+	// A second exec reuses the record. Bytes beyond either limit may belong to the old command.
+	b := make([]byte, min(n, area, uint32(len(raw))))
 	for i := range b {
 		b[i] = byte(raw[i])
 	}
-	return splitArgv(b, int(area))
+	return splitArgv(b, area)
 }
 
 // decoder turns one drain's rows into records: ids to names through the bindings, kernel times to wall time.

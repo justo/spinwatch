@@ -92,7 +92,9 @@ func (c Config) Validate() error {
 		return fmt.Errorf("%w: PLATFORM_API_KEY is empty", ErrNotConfigured)
 	}
 	if c.URI() == "" {
-		return fmt.Errorf("%w: PLATFORM_HOST is not a websocket address: %q", ErrNotConfigured, c.Host)
+		// Without any login typed before an @, which may hold a password.
+		host := c.Host[strings.LastIndexByte(c.Host, '@')+1:]
+		return fmt.Errorf("%w: PLATFORM_HOST is not a websocket address: %q", ErrNotConfigured, host)
 	}
 	switch c.Mechanism {
 	case "", MechAuto, MechSCRAM, MechPlain:
@@ -116,6 +118,8 @@ func (c Config) URI() string {
 	if err != nil || parsed.Host == "" {
 		return ""
 	}
+	// The websocket client refuses a URL login and quotes it in the error.
+	parsed.User = nil
 	// A web UI address (pasted from the browser, path and all) means its API.
 	webUI := true
 	switch parsed.Scheme {

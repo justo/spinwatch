@@ -657,3 +657,210 @@ func TestAFailedOffIsRetriedButAFailedOnIsNot(t *testing.T) {
 		t.Errorf("toggles = %v, want %v", toggles, want)
 	}
 }
+
+func TestClockStepKeepsRowsDrainedAfterTheNewStart(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	clock, tick := time.UnixMilli(500_000), 0
+	c := New(Config{Topology: func() (map[string]Rotation, bool) {
+		return map[string]Rotation{"tank": Rotational}, true
+	}})
+	c.ExcludePools(nil)
+	c.now = func() time.Time { return clock }
+	c.readMounts = func() ([]mounttable.Mount, error) {
+		mounts := []mounttable.Mount{{FSType: "zfs", Device: "0:40", Source: "tank/media"}}
+		if tick == 2 {
+			clock = clock.Add(10 * time.Millisecond)
+		}
+		if tick >= 2 {
+			mounts = append(mounts, mounttable.Mount{FSType: "zfs", Device: "0:41", Source: "tank/new"})
+		}
+		return mounts, nil
+	}
+	stepped := time.UnixMilli(200_000)
+	read := func(at time.Time) ebpf.DiskRead {
+		return ebpf.DiskRead{Pool: "tank", Events: 1, First: at, Last: at}
+	}
+	var feed Feed
+	fake := &fakeKernel{drain: func() ebpf.Snapshot {
+		tick++
+		switch tick {
+		case 1:
+			clock = clock.Add(time.Second)
+		case 2:
+			clock = stepped
+		case 3:
+			clock = stepped.Add(time.Second)
+		case 4:
+			clock = stepped.Add(2 * time.Second)
+		case 5:
+			feed = c.Drain(0)
+			cancel()
+		}
+		snap := testSnapshot(clock)
+		if tick == 2 {
+			// Each stream swaps after the anchor, so this drain already removed the later read from the kernel.
+			snap.DiskReads = []ebpf.DiskRead{read(stepped.Add(-time.Second)), read(stepped.Add(5 * time.Millisecond))}
+		}
+		return snap
+	}}
+	c.open = func(ebpf.Config) (kernelCapture, error) { return fake, nil }
+	ticks := make(chan time.Time, 4)
+	for range cap(ticks) {
+		ticks <- clock
+	}
+	c.run(ctx, ticks)
+
+	if feed.FromMS != 200_001 || len(feed.Rows) != 1 || feed.Rows[0].FirstMS != 200_005 {
+		t.Errorf("coverage from %d with rows %+v, want the read at 200005 kept", feed.FromMS, feed.Rows)
+	}
+	want := []Gap{
+		{FromMS: 200_001, ToMS: 200_010, Stream: ebpf.StreamActivity, Pool: "tank"},
+		{FromMS: 200_001, ToMS: 200_010, Stream: ebpf.StreamTxgWriters, Pool: "tank"},
+	}
+	got := slices.DeleteFunc(feed.Gaps, func(gap Gap) bool { return gap.Reason == "inactive" })
+	if !slices.Equal(got, want) {
+		t.Errorf("gaps after the step = %+v, want %+v", got, want)
+	}
+}
+
+func TestPoolExcludedDuringADrainLosesNoRowsUnreported(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	clock, tick := time.UnixMilli(10_000), 0
+	c := New(Config{Topology: func() (map[string]Rotation, bool) {
+		return map[string]Rotation{"tank": Rotational}, true
+	}})
+	c.ExcludePools(nil)
+	c.now = func() time.Time { return clock }
+	c.readMounts = func() ([]mounttable.Mount, error) { return nil, nil }
+	event := time.UnixMilli(10_500)
+	var feed Feed
+	fake := &fakeKernel{drain: func() ebpf.Snapshot {
+		tick++
+		clock = clock.Add(time.Second)
+		snap := testSnapshot(clock)
+		switch tick {
+		case 2:
+			c.ExcludePools(map[string]bool{"tank": true})
+			snap.DiskReads = []ebpf.DiskRead{{Pool: "tank", Events: 1, First: event, Last: event}}
+		case 3:
+			c.ExcludePools(nil)
+		case 5:
+			feed = c.Query(event.UnixMilli(), event.UnixMilli())
+			cancel()
+		}
+		return snap
+	}}
+	c.open = func(ebpf.Config) (kernelCapture, error) { return fake, nil }
+	ticks := make(chan time.Time, 4)
+	for range cap(ticks) {
+		ticks <- clock
+	}
+	c.run(ctx, ticks)
+
+	covered := !slices.ContainsFunc(feed.Gaps, func(gap Gap) bool {
+		return gap.Stream == "" && gap.FromMS <= event.UnixMilli() && gap.ToMS >= event.UnixMilli()
+	})
+	if covered && len(feed.Rows) != 1 {
+		t.Errorf("rows = %+v, gaps = %+v: a read vanished from an interval reported as covered", feed.Rows, feed.Gaps)
+	}
+}
+
+func TestCaptureNeverOpensBeforeCoreSendsItsExclusions(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	polled := make(chan struct{})
+	c := New(Config{Topology: func() (map[string]Rotation, bool) {
+		select {
+		case polled <- struct{}{}:
+		case <-ctx.Done():
+		}
+		return map[string]Rotation{"tank": Rotational}, true
+	}})
+	c.interval = time.Millisecond
+	opened := make(chan struct{})
+	c.open = func(ebpf.Config) (kernelCapture, error) {
+		close(opened)
+		return nil, errors.New("not in this test")
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); c.Run(ctx) }()
+	for range 3 {
+		select {
+		case <-polled:
+		case <-opened:
+			t.Fatal("capture opened while excluded pools were still unknown")
+		case <-ctx.Done():
+			t.Fatal("capture stopped checking topology")
+		}
+	}
+	c.ExcludePools(nil)
+	for {
+		select {
+		case <-polled:
+		case <-done:
+			select {
+			case <-opened:
+				return
+			default:
+				t.Fatal("capture exited without opening")
+			}
+		case <-ctx.Done():
+			t.Fatal("capture failed to start after exclusions arrived")
+		}
+	}
+}
+
+type failingFilters struct{ *fakeKernel }
+
+func (f failingFilters) SetWatchedDatasets(datasets []ebpf.Dataset) error {
+	if len(datasets) > 1 {
+		return errors.New("map full")
+	}
+	return nil
+}
+
+func TestUnusableTopologyStopsCaptureAndMarksTheRest(t *testing.T) {
+	media := mounttable.Mount{FSType: "zfs", Device: "0:40", Source: "tank/media"}
+	for name, tt := range map[string]struct {
+		mounts []mounttable.Mount
+		err    error
+		reason string
+	}{
+		"mountinfo unreadable": {err: errors.New("denied"), reason: "read host mountinfo: denied"},
+		"mount device invalid": {mounts: []mounttable.Mount{{FSType: "zfs", Device: "x", Source: "tank"}}, reason: "host ZFS mount device"},
+		"filter refused":       {mounts: []mounttable.Mount{media, {FSType: "zfs", Device: "0:41", Source: "tank/new"}}, reason: "eBPF dataset filters: map full"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clock, drains := time.UnixMilli(10_000), 0
+			c := New(Config{Topology: func() (map[string]Rotation, bool) { return map[string]Rotation{"tank": Rotational}, true }})
+			c.ExcludePools(nil)
+			c.now = func() time.Time { return clock }
+			c.readMounts = func() ([]mounttable.Mount, error) {
+				if drains < 2 {
+					return []mounttable.Mount{media}, nil
+				}
+				return tt.mounts, tt.err
+			}
+			fake := failingFilters{&fakeKernel{drain: func() ebpf.Snapshot {
+				drains++
+				clock = clock.Add(time.Second)
+				return testSnapshot(clock)
+			}}}
+			c.open = func(ebpf.Config) (kernelCapture, error) { return fake, nil }
+			ticks := make(chan time.Time, 2)
+			ticks <- clock
+			ticks <- clock
+			c.run(context.Background(), ticks)
+
+			status, feed := c.Status(), c.Drain(0)
+			if !fake.closed || drains != 2 || status.State != StateUnavailable || !strings.Contains(status.Reason, tt.reason) {
+				t.Errorf("closed = %v after %d drains, status = %+v", fake.closed, drains, status)
+			}
+			if tail := (Gap{FromMS: 11_000, ToMS: 12_000}); feed.ThroughMS != 10_999 || !slices.Contains(feed.Gaps, tail) {
+				t.Errorf("through = %d, gaps = %+v, want %+v", feed.ThroughMS, feed.Gaps, tail)
+			}
+		})
+	}
+}

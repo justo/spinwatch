@@ -99,8 +99,8 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		failing: 'continuous TXG lookup failed; will retry',
 		recovered: 'continuous TXG lookup answering again',
 	});
-	const drain = async (since: number): Promise<IoCaptureResult> => {
-		const result: IoCaptureResult = await probe.ioDrain(since, signal);
+	const drain = async (since: number | 'head'): Promise<IoCaptureResult> => {
+		const result = since === 'head' ? await probe.ioDrain(0, signal, true) : await probe.ioDrain(since, signal);
 		if (!Array.isArray(result.rows) || !Array.isArray(result.gaps) || !Number.isSafeInteger(result.next_seq)) {
 			throw new Error('Missing eBPF drain data');
 		}
@@ -193,11 +193,10 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		if (hasPending()) return schedule(cfg.sampleIntervalSeconds * 1_000);
 
 		// First enabled tick (cold start or just toggled on): prime the cursor to
-		// the current buffer head and discard the backlog, so we attribute activity
-		// from "on" forward rather than replaying the whole ring buffer at once.
+		// the current buffer head without downloading the backlog.
 		if (!table) {
 			try {
-				const primed = await drain(0);
+				const primed = await drain('head');
 				if (stopped) return;
 				if (runChanged()) return schedule(0);
 				drainFailure.ok();

@@ -210,3 +210,26 @@ func TestParse_SmartTestSudoAdmittedWithoutItsUnit(t *testing.T) {
 	}
 	t.Fatal("no SMART-test sudo record in the capture")
 }
+
+func TestSudoJournalKeepsOnlyMaskedAcceptedArguments(t *testing.T) {
+	for _, tc := range []struct{ message, want string }{
+		{`@cee:{"sudo":{"accept":{"runenv":["TOKEN=fictional"],"command":"other","runargv":["app","--token","fictional"]}}}`,
+			`@cee:{"sudo":{"accept":{"runargv":["app","--token","[redacted]"]}}}`},
+		{`@cee:{"sudo":{"accept":{"runargv":["sh","-c","app --token fictional"]}}}`,
+			`@cee:{"sudo":{"accept":{"runargv":["sh","-c","app --token [redacted]"]}}}`},
+		{`@cee:{"sudo":{"reject":{"runargv":["fictional"]}}}`, ""},
+		{`@cee:{"sudo":{"accept":{"runenv":["SECRET=fictional"]}}}`, ""},
+		{`@cee:{"sudo":{"accept":{"runargv":["fictional"`, ""},
+		{"root : PWD=/ ; USER=root ; COMMAND=/usr/bin/app --token fictional", "root : PWD=[redacted] ; USER=root ; COMMAND=/usr/bin/app --token [redacted]"},
+		{"pam_unix(sudo:session): session closed", "pam_unix(sudo:session): session closed"},
+	} {
+		line, err := json.Marshal(map[string]string{"_COMM": "sudo", "_SYSTEMD_UNIT": "middlewared.service", "MESSAGE": tc.message})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := parse(line, 0)
+		if len(got) != 1 || got[0].Message != tc.want {
+			t.Errorf("got %+v, want message %q", got, tc.want)
+		}
+	}
+}

@@ -2,8 +2,10 @@ package iocapture
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/justo/spinwatch/src/probe/internal/attribution"
 	"github.com/justo/spinwatch/src/probe/internal/ebpf"
@@ -396,5 +398,105 @@ func TestContainerAppContextFollowsVerifiedCgroup(t *testing.T) {
 	}
 	if lookups != 1 {
 		t.Errorf("registry lookups = %d, want 1", lookups)
+	}
+}
+
+func TestForkedWorkersShareOneCommandLine(t *testing.T) {
+	at := time.Unix(5000, 0)
+	argv := strings.Repeat("worker --input example ", 100)
+	p := processCache{attributor: instanceAttributor{read: func(int, uint64, string, uint64, bool, bool) attribution.InstanceMetadata {
+		return attribution.InstanceMetadata{CommandLine: strings.Clone(argv), CommandAt: at}
+	}}}
+	first := ebpf.Process{TGID: 21, StartBoot: 100, Comm: "worker"}
+	second := ebpf.Process{TGID: 22, StartBoot: 200, Comm: "worker"}
+	rows := p.rows(ebpf.Snapshot{At: at, Activity: []ebpf.Activity{activityAt(first, at, at), activityAt(second, at, at)}})
+	a, b := rows[0].Proc.Cmdline, rows[1].Proc.Cmdline
+	if a != argv || b != argv || unsafe.StringData(a) != unsafe.StringData(b) {
+		t.Error("each fork retained its own copy of the same command line")
+	}
+}
+
+func TestRowsShareOnlyUnchangedProcessRecords(t *testing.T) {
+	at := time.Unix(5000, 0)
+	actor := ebpf.Process{TGID: 21, StartBoot: 100, Comm: "worker"}
+	p := processCache{}
+	observe := func(id ebpf.Process, command string) *Process {
+		at = at.Add(time.Minute)
+		s := ebpf.Snapshot{At: at, Activity: []ebpf.Activity{activityAt(id, at, at)}}
+		if command != "" {
+			s.Execs = []ebpf.Exec{{Process: id, Argv: []string{command}, First: at, Last: at}}
+		}
+		return p.rows(s)[0].Proc
+	}
+	first := observe(actor, "before")
+	other := actor
+	other.TGID++
+	observe(other, "other")
+	if again := observe(actor, ""); again != first {
+		t.Fatal("intermittent activity duplicated an unchanged process")
+	}
+	second := observe(actor, "after")
+	if second == first || first.Cmdline != "before" || second.Cmdline != "after" {
+		t.Fatal("re-exec lost the new command or changed a published row")
+	}
+	actor.StartBoot++
+	if reused := observe(actor, "after"); reused == second || reused.Start == second.Start {
+		t.Fatal("reused PID shared a previous process's record")
+	}
+}
+
+func TestProcessRecordReuseIsBounded(t *testing.T) {
+	at := time.Unix(5000, 0)
+	s := ebpf.Snapshot{At: at}
+	for pid := uint32(1); pid <= recordCap+1; pid++ {
+		worker := ebpf.Process{TGID: pid, StartBoot: 100, Comm: "worker", KernelThread: true}
+		s.Activity = append(s.Activity, activityAt(worker, at, at))
+	}
+	p := processCache{}
+	rows := p.rows(s)
+	if len(p.records.byKey) != recordCap || p.records.byKey[1] != nil {
+		t.Fatal("record cache did not evict the oldest PID")
+	}
+	p.rows(ebpf.Snapshot{At: at.Add(identityIdle)})
+	if len(p.records.byKey) != 0 || rows[0].Proc.PID != 1 || rows[recordCap].Proc.PID != recordCap+1 {
+		t.Fatal("idle records must expire without changing published rows")
+	}
+}
+
+func TestExecLossDiscardsArgvFromInsideTheLossWindow(t *testing.T) {
+	at := time.Unix(5000, 0)
+	lossEnd := at.Add(time.Second)
+	actor := ebpf.Process{TGID: 21, StartBoot: 100, Comm: "worker"}
+	exec := func(arg string, when time.Time) ebpf.Exec {
+		return ebpf.Exec{Process: actor, Argv: []string{"worker", arg}, First: when, Last: when}
+	}
+	p := processCache{}
+	rows := p.rows(ebpf.Snapshot{
+		At: at, Dropped: map[ebpf.Stream]uint64{ebpf.StreamExecs: 1}, DroppedUntil: lossEnd,
+		Execs:    []ebpf.Exec{exec("--lossy", at)},
+		Activity: []ebpf.Activity{activityAt(actor, at, at)},
+	})
+	if rows[0].Proc.Cmdline != "" {
+		t.Errorf("argv served from a drain that lost execs: %q", rows[0].Proc.Cmdline)
+	}
+	during, after := lossEnd.Add(-time.Millisecond), lossEnd.Add(time.Millisecond)
+	rows = p.rows(ebpf.Snapshot{At: after.Add(time.Second), Execs: []ebpf.Exec{exec("--late", during)},
+		Activity: []ebpf.Activity{activityAt(actor, after, after)}})
+	if rows[0].Proc.Cmdline != "" {
+		t.Errorf("a later drain served argv from inside the loss window: %q", rows[0].Proc.Cmdline)
+	}
+	rows = p.rows(ebpf.Snapshot{At: after.Add(2 * time.Second), Execs: []ebpf.Exec{exec("--fresh", after)},
+		Activity: []ebpf.Activity{activityAt(actor, after, after)}})
+	if rows[0].Proc.Cmdline != "worker --fresh" {
+		t.Errorf("argv after the loss window = %q", rows[0].Proc.Cmdline)
+	}
+}
+
+func TestWriterRowsDoNotRetainTheSnapshot(t *testing.T) {
+	at := time.UnixMilli(5000)
+	snapshot := ebpf.Snapshot{At: at, TxgWriters: []ebpf.TxgWriter{{Verified: true, First: at, Last: at}}}
+	rows := (&processCache{}).rows(snapshot)
+	if rows[0].Verified == &snapshot.TxgWriters[0].Verified || !*rows[0].Verified {
+		t.Error("the verified flag must be a copy, or it keeps every writer entry alive")
 	}
 }

@@ -126,6 +126,11 @@ func (c *Collector) Drain(since uint64) Feed {
 	return c.feed.drain(since, c.now().Add(-feedAge).UnixMilli(), c.exclusions())
 }
 
+// Prime returns the current drain cursor and counters without replaying history.
+func (c *Collector) Prime() Feed {
+	return c.feed.prime(c.now().Add(-feedAge).UnixMilli())
+}
+
 func (c *Collector) Run(ctx context.Context) {
 	if c.feed == nil {
 		return
@@ -284,9 +289,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 			reset = true
 			gaps = nil
 			c.processes = processCache{attributor: c.cfg.Attributor}
-			if !current {
-				lastTopology = snapshot.At
-			}
+			lastTopology = snapshot.At
 		}
 		if !current {
 			gaps = append(gaps, Gap{FromMS: lastTopology.UnixMilli(), ToMS: snapshot.At.UnixMilli()})
@@ -312,10 +315,11 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		}
 		writersActive = active
 		rows := c.processes.rows(snapshot)
-		excluded := c.exclusions()
-		rows = slices.DeleteFunc(rows, func(row Row) bool { return excluded[row.Pool] })
+		// Rows and inactive gaps must agree: a pool excluded since the filters were applied is still captured here.
+		rows = slices.DeleteFunc(rows, func(row Row) bool { return appliedExclusions[row.Pool] })
 		if reset {
-			rows = nil
+			// The streams swap after the anchor, so this drain holds the only copy of events past the new start.
+			rows = slices.DeleteFunc(rows, func(row Row) bool { return row.LastMS <= started.UnixMilli() })
 		}
 		c.feed.record(rows, started.UnixMilli()+1, through, snapshot.At.Add(-feedAge).UnixMilli(), gaps, dropped, reset)
 		var settled int64

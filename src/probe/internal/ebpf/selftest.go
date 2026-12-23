@@ -45,7 +45,7 @@ func readSelfProc() (selfProc, error) {
 
 // keptArgv is what a drain makes of an argument area after the exec program keeps argvLen bytes of it.
 func keptArgv(cmdline []byte) []string {
-	args, _ := splitArgv(cmdline[:min(len(cmdline), argvLen)], len(cmdline))
+	args, _ := splitArgv(cmdline[:min(len(cmdline), argvLen)], uint32(len(cmdline)))
 	return args
 }
 

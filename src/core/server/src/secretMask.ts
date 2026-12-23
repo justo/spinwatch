@@ -9,7 +9,7 @@ type Style = 'all' | 'attached' | 'after-colon' | 'after-percent' | 'after-pass'
 const SECRET_IN_NAME =
 	/password|passwd|passphrase|secret|token|apikey|accesskey|privatekey|credential|cookie|authorization/;
 const SECRET_WORDS = new Set(['pass', 'pwd', 'pw', 'auth']);
-const NAMED_VALUE = /^(-{0,2}[A-Za-z_][A-Za-z0-9_.-]*)([=:])(.+)$/s;
+const NAMED_VALUE = /^(["'(]*-{0,2}[A-Za-z_][A-Za-z0-9_.-]*)([=:])(.+)$/s;
 const FLAG_ONLY = /^--?[A-Za-z][A-Za-z0-9_.-]*$/;
 const URL_USERINFO = /([A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s/@:]*):[^\s/@]+@/g;
 const KEY_SHAPED = /[A-Za-z0-9_+]{32,}/g;
@@ -36,7 +36,7 @@ const basename = (arg: string) => arg.replace(/\/+$/, '').split('/').pop() || ar
 
 function secretName(name: string): boolean {
 	const words = name
-		.replace(/^-+/, '')
+		.replace(/^["'(-]+/, '')
 		.toLowerCase()
 		.split(/[-_.]+/);
 	return words.some(w => SECRET_WORDS.has(w)) || SECRET_IN_NAME.test(words.join(''));
@@ -52,6 +52,13 @@ function maskValue(style: Style, value: string): string {
 	if (style === 'after-pass') return value.startsWith('pass:') ? `pass:${SECRET_MASK}` : value;
 	return SECRET_MASK + (/["']$/.exec(value)?.[0] ?? '');
 }
+
+// Preserve a quote opened before the name or around a longer command
+// whose final value was already masked by maskQuotedSecrets.
+const closingQuote = (name: string, value: string) =>
+	/["']/.test(name) || value === SECRET_MASK + "'" || value === SECRET_MASK + '"'
+		? (/["']$/.exec(value)?.[0] ?? '')
+		: '';
 
 function maskKeys(token: string): string {
 	return token.replace(KEY_SHAPED, run =>
@@ -79,7 +86,7 @@ function maskArg(arg: string, program: string, setPending: (style: Style) => voi
 	if (named && secretName(named[1]!)) {
 		if (AUTH_SCHEME.test(named[3]!)) setPending('all');
 		const prefix = named[2] === ':' ? (HEADER_PREFIX.exec(named[3]!)?.[0] ?? '') : '';
-		return `${named[1]}${named[2]}${prefix}${SECRET_MASK}`;
+		return `${named[1]}${named[2]}${prefix}${SECRET_MASK}${closingQuote(named[1]!, named[3]!)}`;
 	}
 	const header = HEADER_NAME.exec(unwrapped);
 	if ((FLAG_ONLY.test(unwrapped) && secretName(unwrapped)) || (header && secretName(header[1]!))) {
@@ -98,7 +105,9 @@ function maskArg(arg: string, program: string, setPending: (style: Style) => voi
 // Mount-style option lists: user=u,password=x
 function maskNamed(pair: string): string {
 	const named = NAMED_VALUE.exec(pair);
-	return named && secretName(named[1]!) ? `${named[1]}${named[2]}${SECRET_MASK}` : pair;
+	return named && secretName(named[1]!)
+		? `${named[1]}${named[2]}${SECRET_MASK}${closingQuote(named[1]!, named[3]!)}`
+		: pair;
 }
 
 // A process's arguments. argv[0] is kept, so the executable survives.
@@ -154,9 +163,62 @@ export function maskCommandWithQuotedArgs(command: string): string {
 	return maskCommand(joined).replaceAll(QUOTED_SPACE, ' ').replaceAll(QUOTED_TAB, '\t');
 }
 
+const QUOTED_START = /(?:^|[\s"'(=])(-{0,2}[A-Za-z_][A-Za-z0-9_.-]*)(=|[ \t]+)["']/;
+const QUOTED_VALUE = /^(?:"(?:[^"\\]|\\.)*"|'[^']*')/s;
+
+// Follow the outer quote and one nested inside it through text.
+function openQuotes(text: string, outer: string, inner: string): [string, string] {
+	for (let i = 0; i < text.length; i++) {
+		const c = text[i]!;
+		if (c === '\\' && (outer !== "'" || inner)) i++;
+		else if (c !== '"' && c !== "'") continue;
+		else if (c === outer) outer = inner = '';
+		else if (c === inner) inner = '';
+		// An unpaired apostrophe in a word like O'Brien in a process title.
+		else if (c === "'" && i > 0 && /^[A-Za-z]'[A-Za-z][^'\s]*(?:\s|$)/.test(text.slice(i - 1))) continue;
+		else if (!outer) outer = c;
+		else inner = c;
+	}
+	return [outer, inner];
+}
+
+// Mask named values before splitting on whitespace. A truncated quoted
+// credential consumes the rest of the captured line.
+function maskQuotedSecrets(command: string): string {
+	if (!/["']/.test(command)) return command;
+	let out = '';
+	let from = 0;
+	let at = 0;
+	let scanned = 0;
+	let outer = '';
+	let inner = '';
+	for (;;) {
+		const match = QUOTED_START.exec(command.slice(at));
+		if (!match) break;
+		const name = match[1]!;
+		const start = at + match.index + match[0].length - 1;
+		if ((match[2] !== '=' && !name.startsWith('-')) || !secretName(name)) {
+			at = start; // this quote may open a command with its own secrets
+			continue;
+		}
+		[outer, inner] = openQuotes(command.slice(scanned, start), outer, inner);
+		scanned = start;
+		out += command.slice(from, start) + SECRET_MASK;
+		if (command[start] === outer || command[start] === inner) {
+			from = at = start; // keep the closing quote of an empty assignment
+			continue;
+		}
+		const value = QUOTED_VALUE.exec(command.slice(start));
+		if (!value) return out;
+		from = start + value[0].length;
+		at = scanned = from;
+	}
+	return out + command.slice(from);
+}
+
 // A shell command string, its spacing kept.
 export function maskCommand(command: string): string {
-	const parts = command.match(/\S+|\s+/g) ?? [];
+	const parts = maskQuotedSecrets(command).match(/\S+|\s+/g) ?? [];
 	const at = parts.flatMap((part, i) => (part.trim() ? [i] : []));
 	const words = at.map(i => parts[i]!);
 	const masked: string[] = [];

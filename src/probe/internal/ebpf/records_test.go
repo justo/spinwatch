@@ -93,15 +93,15 @@ func TestSecondsAreTheObservedEndpoints(t *testing.T) {
 func TestSplitArgvDropsACutOffLastArgument(t *testing.T) {
 	area := []byte("rsync\x00-a\x00https://user:hunter2@example.invalid/x\x00")
 	cut := strings.Index(string(area), "@") // the kernel kept everything up to the '@'
-	args, truncated := splitArgv(area[:cut], len(area))
+	args, truncated := splitArgv(area[:cut], uint32(len(area)))
 	if !truncated || !slices.Equal(args, []string{"rsync", "-a"}) {
 		t.Errorf("cut inside the URL: %q truncated=%v", args, truncated)
 	}
-	whole, truncated := splitArgv(area, len(area))
+	whole, truncated := splitArgv(area, uint32(len(area)))
 	if truncated || len(whole) != 3 || strings.Contains(whole[2], "hunter2") {
 		t.Errorf("the whole URL is masked: %q truncated=%v", whole, truncated)
 	}
-	if args, truncated := splitArgv(area[:9], len(area)); !truncated || !slices.Equal(args, []string{"rsync", "-a"}) {
+	if args, truncated := splitArgv(area[:9], uint32(len(area))); !truncated || !slices.Equal(args, []string{"rsync", "-a"}) {
 		t.Errorf("cut just after an argument's NUL keeps it: %q", args)
 	}
 }
@@ -122,7 +122,7 @@ func TestSplitArgvIsSafeAtEveryCutOfEverySecretmaskCase(t *testing.T) {
 	for _, c := range cases.Argv {
 		area := []byte(strings.Join(c.In, "\x00") + "\x00")
 		for cut := 0; cut < len(area); cut++ {
-			args, truncated := splitArgv(area[:cut], len(area))
+			args, truncated := splitArgv(area[:cut], uint32(len(area)))
 			if !truncated || len(args) > len(c.Out) || !slices.Equal(args, c.Out[:len(args)]) {
 				t.Errorf("%q cut at %d: %q, want a prefix of %q", c.In, cut, args, c.Out)
 			}
