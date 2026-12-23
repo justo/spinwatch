@@ -4,13 +4,11 @@
 
 eBPF replaces fanotify as the capture backend. SpinWatch now hooks ZFS file
 operations, physical reads and transaction group (TXG) syncs in the kernel. This
-adds data fanotify could not provide:
+adds data fanotify could not provide, while being more performant:
 
 - Metadata-only operations, such as directory walks.
 - ARC hits distinguished from reads that reach the disks.
 - Delayed writes linked to the TXG flush that wakes a disk, with likely writers.
-
-eBPF capture is also extremely performant, with very little overhead.
 
 ### Features
 
