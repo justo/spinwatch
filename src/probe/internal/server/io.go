@@ -33,8 +33,9 @@ func (s *Server) handleIOQuery(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleIODrain(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
 	var since uint64
-	if raw := r.URL.Query().Get("since_seq"); raw != "" {
+	if raw := query.Get("since_seq"); raw != "" {
 		parsed, err := strconv.ParseUint(raw, 10, 53)
 		if err != nil {
 			http.Error(w, "invalid since_seq", http.StatusBadRequest)
@@ -42,8 +43,21 @@ func (s *Server) handleIODrain(w http.ResponseWriter, r *http.Request) {
 		}
 		since = parsed
 	}
+	head := query.Get("head") == "true"
+	if query.Has("head") && !head && query.Get("head") != "false" {
+		http.Error(w, "invalid head", http.StatusBadRequest)
+		return
+	}
+	if head && since != 0 {
+		http.Error(w, "head requires an omitted or zero since_seq", http.StatusBadRequest)
+		return
+	}
 	if s.ioCapture == nil {
 		writeJSON(w, emptyIOFeed())
+		return
+	}
+	if head {
+		writeJSON(w, s.ioCapture.Prime())
 		return
 	}
 	writeJSON(w, s.ioCapture.Drain(since))

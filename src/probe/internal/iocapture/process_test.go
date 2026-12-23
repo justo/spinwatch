@@ -416,6 +416,53 @@ func TestForkedWorkersShareOneCommandLine(t *testing.T) {
 	}
 }
 
+func TestRowsShareOnlyUnchangedProcessRecords(t *testing.T) {
+	at := time.Unix(5000, 0)
+	actor := ebpf.Process{TGID: 21, StartBoot: 100, Comm: "worker"}
+	p := processCache{}
+	observe := func(id ebpf.Process, command string) *Process {
+		at = at.Add(time.Minute)
+		s := ebpf.Snapshot{At: at, Activity: []ebpf.Activity{activityAt(id, at, at)}}
+		if command != "" {
+			s.Execs = []ebpf.Exec{{Process: id, Argv: []string{command}, First: at, Last: at}}
+		}
+		return p.rows(s)[0].Proc
+	}
+	first := observe(actor, "before")
+	other := actor
+	other.TGID++
+	observe(other, "other")
+	if again := observe(actor, ""); again != first {
+		t.Fatal("intermittent activity duplicated an unchanged process")
+	}
+	second := observe(actor, "after")
+	if second == first || first.Cmdline != "before" || second.Cmdline != "after" {
+		t.Fatal("re-exec lost the new command or changed a published row")
+	}
+	actor.StartBoot++
+	if reused := observe(actor, "after"); reused == second || reused.Start == second.Start {
+		t.Fatal("reused PID shared a previous process's record")
+	}
+}
+
+func TestProcessRecordReuseIsBounded(t *testing.T) {
+	at := time.Unix(5000, 0)
+	s := ebpf.Snapshot{At: at}
+	for pid := uint32(1); pid <= recordCap+1; pid++ {
+		worker := ebpf.Process{TGID: pid, StartBoot: 100, Comm: "worker", KernelThread: true}
+		s.Activity = append(s.Activity, activityAt(worker, at, at))
+	}
+	p := processCache{}
+	rows := p.rows(s)
+	if len(p.records.byKey) != recordCap || p.records.byKey[1] != nil {
+		t.Fatal("record cache did not evict the oldest PID")
+	}
+	p.rows(ebpf.Snapshot{At: at.Add(identityIdle)})
+	if len(p.records.byKey) != 0 || rows[0].Proc.PID != 1 || rows[recordCap].Proc.PID != recordCap+1 {
+		t.Fatal("idle records must expire without changing published rows")
+	}
+}
+
 func TestExecLossDiscardsArgvFromInsideTheLossWindow(t *testing.T) {
 	at := time.Unix(5000, 0)
 	lossEnd := at.Add(time.Second)

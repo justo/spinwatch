@@ -126,6 +126,11 @@ func (c *Collector) Drain(since uint64) Feed {
 	return c.feed.drain(since, c.now().Add(-feedAge).UnixMilli(), c.exclusions())
 }
 
+// Prime returns the current drain cursor and counters without replaying history.
+func (c *Collector) Prime() Feed {
+	return c.feed.prime(c.now().Add(-feedAge).UnixMilli())
+}
+
 func (c *Collector) Run(ctx context.Context) {
 	if c.feed == nil {
 		return

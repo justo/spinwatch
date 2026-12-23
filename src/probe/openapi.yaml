@@ -191,15 +191,21 @@ paths:
         - name: since_seq
           in: query
           description: >-
-            Pass the previous response's next_seq. Omit or pass 0 to read
+            Pass the previous response's next_seq. With head=false, omit or pass 0 to read
             all retained rows. A cursor outside the current probe's baseline retention range
             also resumes from the retained rows.
           schema: { type: integer, minimum: 0, maximum: 9007199254740991, default: 0 }
+        - name: head
+          in: query
+          description: >-
+            Start recording at the current cursor. Acknowledges retained rows and
+            returns feed metadata with empty rows and gaps. Omit since_seq or pass 0.
+          schema: { type: boolean, default: false }
       responses:
         "200":
           $ref: "#/components/responses/IOCaptureFeed"
         "400":
-          description: Invalid since_seq.
+          description: Invalid since_seq or head, or head=true with a nonzero cursor.
         "401":
           $ref: "#/components/responses/Unauthorized"
         "503":

@@ -35,6 +35,19 @@ function serve(handler: (req: Request, seen: Seen) => Response | Promise<Respons
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
 
 describe('reads', () => {
+	test('requests only the cursor when priming and keeps zero as a full drain', async () => {
+		const { url, seen } = serve(() => json({ rows: [], gaps: [], next_seq: 42 }));
+		const probe = new ProbeClient({ tcpUrl: url });
+		const head = await probe.ioDrain(0, undefined, true);
+		await probe.ioDrain(head.next_seq);
+		await probe.ioDrain(0);
+		expect(seen.map(req => req.path)).toEqual([
+			'/io/drain?since_seq=0&head=true',
+			'/io/drain?since_seq=42',
+			'/io/drain?since_seq=0',
+		]);
+	});
+
 	test('parses a JSON object body', async () => {
 		const { url } = serve(() => json({ monitored_devices: ['/dev/sda'] }));
 

@@ -57,12 +57,17 @@ type processCache struct {
 	commands      identityCache[processKey, commandInfo]
 	cgroups       identityCache[uint64, containerInfo]
 	procRetry     identityCache[ebpf.Process, procRetry]
+	records       identityCache[uint32, *Process]
 	groupScanAt   time.Time
 	groupScan     map[uint64]attribution.ContainerCgroup
 	execLossUntil time.Time
 }
 
 const identityRetry = 15 * time.Second
+
+// Keep the reuse cache small under PID churn. Eviction only costs a chance
+// to share a record, since attribution is resolved independently for each row.
+const recordCap = 1024
 
 func (p *processCache) rows(snapshot ebpf.Snapshot) []Row {
 	now := snapshot.At
@@ -77,6 +82,7 @@ func (p *processCache) rows(snapshot ebpf.Snapshot) []Row {
 	p.commands.expire(now)
 	p.cgroups.expire(now)
 	p.procRetry.expire(now)
+	p.records.expire(now)
 	for _, entry := range snapshot.Execs {
 		if !entry.Last.After(p.execLossUntil) {
 			continue
@@ -151,6 +157,21 @@ func (p *processCache) rows(snapshot ebpf.Snapshot) []Row {
 			}
 		}
 		p.setGroup(entry.proc, group, now)
+	}
+	// Only share completed records. PID finds a candidate, never supplies
+	// metadata: the lifetime, command and every other field must still match.
+	for i := range rows {
+		proc := rows[i].Proc
+		if proc == nil {
+			continue
+		}
+		if prior := p.records.get(proc.PID, now); prior == nil {
+			p.records.putBounded(proc.PID, proc, now, recordCap)
+		} else if **prior == *proc {
+			rows[i].Proc = *prior
+		} else {
+			*prior = proc
+		}
 	}
 	slices.SortStableFunc(rows, func(a, b Row) int { return cmp.Compare(a.FirstMS, b.FirstMS) })
 	return rows
