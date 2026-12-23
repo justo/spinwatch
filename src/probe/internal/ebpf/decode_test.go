@@ -4,7 +4,6 @@ package ebpf
 
 import (
 	"slices"
-	"strings"
 	"testing"
 	"time"
 )
@@ -77,10 +76,14 @@ func TestDecodeArgvRespectsBothLengths(t *testing.T) {
 }
 
 func TestDecodeMasksCommandInFirstArgument(t *testing.T) {
-	for _, command := range []string{"tool --token=fictional\x00-v\x00", "tool --token\x00fictional\x00"} {
+	for command, want := range map[string]string{
+		"tool --token=fictional\x00-v\x00":               "tool --token=[redacted] -v",
+		"tool --token\x00fictional\x00":                  "tool --token [redacted]",
+		"tool --token\x00fictional multi word\x00-v\x00": "tool --token [redacted] -v",
+	} {
 		n := uint32(len(command))
 		args, truncated := decodeArgv(int8s(command), n, n)
-		if truncated || len(args) != 1 || !strings.Contains(args[0], "[redacted]") || strings.Contains(args[0], "fictional") {
+		if truncated || len(args) != 1 || args[0] != want {
 			t.Errorf("unexpected process title %q, truncated=%v", args, truncated)
 		}
 	}

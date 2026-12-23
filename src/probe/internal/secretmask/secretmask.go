@@ -222,6 +222,12 @@ func maskQuotedSecrets(cmd string) string {
 
 // Command masks a shell command string, keeping its spacing.
 func Command(cmd string) string {
+	return maskCommand(cmd, nil)
+}
+
+// Only the title needs splitting. Each remaining argv slot is already a
+// complete argument, including any spaces inside a password.
+func maskCommand(cmd string, tail []string) string {
 	parts := tokens.FindAllString(maskQuotedSecrets(cmd), -1)
 	var words []string
 	var idx []int
@@ -231,9 +237,12 @@ func Command(cmd string) string {
 			idx = append(idx, i)
 		}
 	}
-	masked := maskSegments(words)
+	masked := maskSegments(append(words, tail...))
 	for j, i := range idx {
 		parts[i] = masked[j]
+	}
+	for _, arg := range masked[len(idx):] {
+		parts = append(parts, " ", arg)
 	}
 	return strings.Join(parts, "")
 }

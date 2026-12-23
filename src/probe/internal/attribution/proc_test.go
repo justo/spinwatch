@@ -142,8 +142,9 @@ func TestContainerCgroupsFindsContainerWithoutLiveTask(t *testing.T) {
 
 func TestReadInstanceMasksARewrittenTitleBeforeLeftoverArguments(t *testing.T) {
 	for cmdline, want := range map[string]string{
-		"worker --password=fictional-example\x00--verbose\x00": "worker --password=[redacted] --verbose",
-		"worker --password\x00fictional-example\x00":           "worker --password [redacted]",
+		"worker --password\x00fictional multi word\x00--verbose\x00": "worker --password [redacted] --verbose",
+		"worker --password=fictional-example\x00--verbose\x00":       "worker --password=[redacted] --verbose",
+		"worker --password\x00fictional-example\x00":                 "worker --password [redacted]",
 	} {
 		root := t.TempDir()
 		writeProc(t, root, 78, map[string]string{

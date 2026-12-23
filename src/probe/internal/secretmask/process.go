@@ -16,7 +16,7 @@ func ProcessArgs(raw []byte) []string {
 	masked := Argv(args)
 	// A process title can contain a whole command in argv[0], with a flag's value in the next slot.
 	if len(masked) > 0 && strings.ContainsAny(masked[0], " \t\n") {
-		return []string{Command(strings.Join(masked, " "))}
+		return []string{maskCommand(masked[0], masked[1:])}
 	}
 	return masked
 }
