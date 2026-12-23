@@ -41,14 +41,15 @@ export function ChangeMarkerForm({ drives, onCreated }: { drives: Disk[]; onCrea
 	async function submit(e: React.FormEvent) {
 		e.preventDefault();
 		// Read the clock again: a background tab's ticks can be a minute old.
-		const when = fromLocalInput(picked ?? toLocalInput(Date.now() / 1000));
+		const when = picked === null ? Math.floor(Date.now() / 60_000) * 60 : fromLocalInput(picked);
 		if (when === null || label.trim() === '' || busy) return;
 		setBusy(true);
 		setError(null);
 		try {
 			const created = await api.createChangeMarker({ at: when, label: label.trim(), scope: parseScope(scope) });
-			setLabel('');
-			setPicked(null);
+			// Keep anything typed for the next marker while this one was saving.
+			setLabel(l => (l === label ? '' : l));
+			setPicked(p => (p === picked ? null : p));
 			onCreated(created);
 		} catch (err) {
 			setError((err as Error).message);

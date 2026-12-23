@@ -157,6 +157,32 @@ describe('Change markers page', () => {
 			expect(create.mock.calls[0]![0].at).toBe(MINUTE - 3600);
 			expect(when()).toBe(toLocalInput(MINUTE + 120));
 		});
+
+		test('keeps a label and time entered while the last marker was saving', async () => {
+			let saved = (_: ChangeMarker) => {};
+			create.mockReturnValueOnce(new Promise(resolve => (saved = resolve)));
+			await add('First');
+			const label = screen.getByPlaceholderText<HTMLInputElement>(/Moved the app dataset/);
+			fireEvent.change(label, { target: { value: 'Second' } });
+			fireEvent.change(screen.getByLabelText('When'), { target: { value: toLocalInput(MINUTE - 3600) } });
+			saved(marker({ id: 9, kind: 'operator', source: 'operator' }));
+			await flush();
+			expect(label.value).toBe('Second');
+			expect(when()).toBe(toLocalInput(MINUTE - 3600));
+		});
+
+		test('uses the real time in the hour that repeats when clocks go back', async () => {
+			vi.stubEnv('TZ', 'America/New_York');
+			try {
+				const secondPass = Date.UTC(2026, 10, 1, 6, 30) / 1000;
+				vi.setSystemTime(secondPass * 1000);
+				expect(new Date().getTimezoneOffset()).toBe(300);
+				await add('After the clocks changed');
+				expect(create.mock.calls[0]![0].at).toBe(secondPass);
+			} finally {
+				vi.unstubAllEnvs();
+			}
+		});
 	});
 
 	test('the time field round-trips local time to the minute', () => {
