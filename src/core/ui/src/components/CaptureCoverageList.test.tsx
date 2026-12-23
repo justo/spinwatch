@@ -142,7 +142,9 @@ describe('CaptureCoverageList', () => {
 			/>,
 		);
 		expect(screen.getByText(/eBPF capture is unavailable: attach: example failure\./)).toBeInTheDocument();
-		expect(screen.getByText(/power states still are\. Fix the cause, then restart SpinWatch\./)).toBeInTheDocument();
+		expect(
+			screen.getByText(/power states still are\. If this doesn't clear, fix the cause and restart SpinWatch\./),
+		).toBeInTheDocument();
 		expect(screen.getByText('Unavailable', { selector: '.sw-badge' })).toBeInTheDocument();
 		expect(screen.getAllByText('Not captured')).toHaveLength(3);
 	});

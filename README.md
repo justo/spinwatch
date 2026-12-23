@@ -203,8 +203,9 @@ Everything else is in the [issue tracker](https://github.com/justo/spinwatch/iss
 eBPF. An attach or runtime failure, or startup that stays pending past the grace
 period, raises **Activity capture unavailable**. Drive power states and wakes are
 still recorded while the probe can read the drives. eBPF has no fallback, so new
-process activity and I/O-based wake causes are missing until capture resumes. For
-an attach or runtime failure, check the reported reason, fix it and restart SpinWatch.
+process activity and I/O-based wake causes are missing until capture resumes. A
+reason ending in `retrying` means the probe keeps trying to reattach by itself, at
+most five minutes apart. Otherwise fix the reported cause and restart SpinWatch.
 
 In **Settings → Diagnostics**, choose what to include, preview the report, and
 download it. Attach it to an [issue](https://github.com/justo/spinwatch/issues/new).

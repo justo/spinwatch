@@ -79,8 +79,9 @@ core's pool exclusions and initial attachment, `active` while collecting, or
 `unavailable` with a reason. A known attachment or runtime failure raises
 **Activity capture unavailable**. `starting` raises the same warning if it
 persists past the startup grace period. There is no alternate activity backend.
-Power-state monitoring can continue independently. A failed collector needs a
-restart after the cause is resolved.
+Power-state monitoring can continue independently. A capture that attached and
+then failed is retried with backoff, and its reason ends in `retrying`. A failed
+first attach or eBPF check needs a restart after the cause is resolved.
 
 ### Drive discovery
 

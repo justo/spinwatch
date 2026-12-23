@@ -6,7 +6,7 @@ export type CaptureCoverageStream = (typeof CAPTURE_COVERAGE_STREAMS)[number];
 // `gap_seconds`: reported loss during recording, plus a currently stalled stream.
 export type StreamCoverage = { covered: boolean; gap_seconds: number; starting?: true };
 
-// starting: waiting for pool discovery or the attach. unavailable lasts until the probe restarts.
+// starting: waiting for pool discovery or the attach. unavailable lasts until the probe restarts or a retry succeeds.
 export const CAPTURE_STATES = ['starting', 'active', 'unavailable'] as const;
 export type CaptureState = (typeof CAPTURE_STATES)[number];
 

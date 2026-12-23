@@ -27,7 +27,7 @@ const WRITERS_OFF: Partial<Record<NonNullable<CaptureStatus['writer_tracing']>, 
 };
 
 export const UNAVAILABLE_NOTE =
-	"Wake causes and process activity aren't recorded; power states still are. Fix the cause, then restart SpinWatch.";
+	"Wake causes and process activity aren't recorded; power states still are. If this doesn't clear, fix the cause and restart SpinWatch.";
 
 export function captureSummary(status: CaptureStatus | null, osVersion?: string | null): { tone: Tone; label: string } {
 	if (!status) return { tone: 'neutral', label: 'Not reported' };

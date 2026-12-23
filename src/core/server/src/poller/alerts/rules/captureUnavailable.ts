@@ -14,7 +14,7 @@ export function captureStartGraceSeconds(ctx: AlertContext): number {
 }
 
 const CONSEQUENCE =
-	"Wake causes and process activity aren't recorded; power states still are. Fix the cause, then restart SpinWatch.";
+	"Wake causes and process activity aren't recorded; power states still are. If this doesn't clear, fix the cause and restart SpinWatch.";
 
 // eBPF is the only activity capture (#687). A start is timed by the last /info sample, not now. It
 // defers to an active probe alert, and clears without dwell so it never outlives an outage or

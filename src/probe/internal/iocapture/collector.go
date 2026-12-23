@@ -15,11 +15,17 @@ import (
 )
 
 // Capture states. Starting covers waiting for pool discovery and the attach;
-// unavailable lasts until the probe restarts.
+// unavailable lasts until a retry succeeds, or until the probe restarts when capture cannot run here.
 const (
 	StateStarting    = "starting"
 	StateActive      = "active"
 	StateUnavailable = "unavailable"
+)
+
+// Capture that lasts retryMax restarts the backoff, so even a repeating failure reattaches about once per retryMax.
+const (
+	retryMin = 5 * time.Second
+	retryMax = 5 * time.Minute
 )
 
 type Status struct {
@@ -68,6 +74,12 @@ type Collector struct {
 	wantWriters atomic.Bool
 	processes   processCache
 
+	// Carried between capture runs, and used only by Run's goroutine.
+	attached  bool
+	lastDrain time.Time
+	lostFrom  int64 // first millisecond lost since a run stopped, 0 once a later drain has recorded the gap
+	retryIn   time.Duration
+
 	open       func(ebpf.Config) (kernelCapture, error)
 	readMounts func() ([]mounttable.Mount, error)
 	now        func() time.Time
@@ -84,6 +96,7 @@ func New(cfg Config) *Collector {
 		open:       func(cfg ebpf.Config) (kernelCapture, error) { return ebpf.Open(cfg) },
 		readMounts: func() ([]mounttable.Mount, error) { return mounttable.Read("/proc/1/mountinfo") },
 		now:        time.Now, interval: time.Second,
+		retryIn: retryMin,
 	}
 	state, reason, writers := StateUnavailable, "probe preflight failed", ebpf.WriterUnsupported
 	if !cfg.PreflightFailed {
@@ -134,8 +147,18 @@ func (c *Collector) Run(ctx context.Context) {
 	defer ticker.Stop()
 	for {
 		if _, current := c.cfg.Topology(); current && c.excluded.Load() != nil && ctx.Err() == nil {
-			c.run(ctx, ticker.C)
-			return
+			if !c.run(ctx, ticker.C) || ctx.Err() != nil {
+				return
+			}
+			c.cfg.Log.Info("eBPF capture will be retried", "in", c.retryIn)
+			select {
+			case <-time.After(c.retryIn):
+			case <-ctx.Done():
+				return
+			}
+			c.retryIn = min(2*c.retryIn, retryMax)
+			ticker.Reset(c.interval) // drops the tick held during the wait, which would drain twice at once
+			continue
 		}
 		select {
 		case <-ticker.C:
@@ -145,7 +168,8 @@ func (c *Collector) Run(ctx context.Context) {
 	}
 }
 
-func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
+// run captures until ctx ends or capture fails, and reports whether that failure is worth retrying.
+func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) (retry bool) {
 	kernel, err := c.open(ebpf.Config{Log: c.cfg.Log})
 	if err != nil {
 		report := ebpf.Report{Verdict: ebpf.VerdictFailed, Reason: err.Error()}
@@ -153,15 +177,18 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		if errors.As(err, &openErr) {
 			report = openErr.Report
 		}
-		c.publish(report, "", report.Reason, time.Time{})
-		return
+		// This kernel has run the same programs before, so a failed reattach is not an incompatibility.
+		retry = c.attached
+		c.publish(report, "", failureReason(report.Reason, retry), time.Time{})
+		return retry
 	}
+	c.attached = true
 
 	var devCheck ebpf.DevCheck
 	devResult := ebpf.CheckPending
 	var installed filters
 	var appliedExclusions map[string]bool
-	var started, lastTopology, lastDrain time.Time
+	var started, lastTopology time.Time
 	var through int64
 	reason := "probe shutting down"
 	defer func() {
@@ -170,12 +197,16 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		}
 		if !started.IsZero() {
 			now := c.now()
-			from := max(started.UnixMilli(), through+1)
+			if c.lostFrom == 0 {
+				c.lostFrom = max(started.UnixMilli(), through+1)
+			}
 			c.feed.record(nil, started.UnixMilli()+1, through, now.Add(-feedAge).UnixMilli(),
-				[]Gap{{FromMS: from, ToMS: max(from, now.UnixMilli())}}, 0, false)
+				[]Gap{{FromMS: c.lostFrom, ToMS: max(c.lostFrom, now.UnixMilli())}}, 0, false)
 			c.feed.settleWriters(0)
 		}
-		c.publish(kernel.Report(), devResult, reason, time.Time{})
+		// PIDs and cgroup ids can be reused while no exec is seen.
+		c.processes = processCache{attributor: c.cfg.Attributor}
+		c.publish(kernel.Report(), devResult, failureReason(reason, retry), time.Time{})
 		if ctx.Err() == nil {
 			c.cfg.Log.Warn("eBPF capture stopped", "reason", reason)
 		}
@@ -191,7 +222,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		if !current && started.IsZero() {
 			select {
 			case <-ctx.Done():
-				return
+				return false
 			case <-ticks:
 				continue
 			}
@@ -213,18 +244,24 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 			desired, observed, unknown, err := c.topology(hdd, excluded)
 			if err != nil {
 				reason = err.Error()
-				return
+				return true
 			}
 			devs = observed
 			if started.IsZero() || !installed.equal(desired) {
 				if err := installFilters(kernel, desired); err != nil {
 					reason = err.Error()
-					return
+					return true
 				}
 				now := c.now()
 				filterChangedAt = now.UnixMilli()
 				if started.IsZero() {
 					started = now
+					if c.lastDrain.IsZero() {
+						c.lastDrain = now
+					}
+					if c.lostFrom != 0 {
+						gaps = append(gaps, Gap{FromMS: c.lostFrom, ToMS: now.UnixMilli()})
+					}
 				} else {
 					changed := installed.without(inactivePools).lossesUntil(desired.without(inactivePools), observed)
 					for _, gap := range changed {
@@ -266,7 +303,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 			summary.Feed = c.feed.backlog()
 			c.health.add(summary)
 			reason = err.Error()
-			return
+			return true
 		}
 		if len(devs) != 0 {
 			devResult = devCheck.Observe(snapshot, devs)
@@ -275,10 +312,10 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 			summary.Feed = c.feed.backlog()
 			c.health.add(summary)
 			reason = why
-			return
+			return false
 		}
 
-		if clockChanged(lastDrain, snapshot.At) {
+		if clockChanged(c.lastDrain, snapshot.At) {
 			started = snapshot.At
 			through = 0
 			reset = true
@@ -291,7 +328,10 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		if !current {
 			gaps = append(gaps, Gap{FromMS: lastTopology.UnixMilli(), ToMS: snapshot.At.UnixMilli()})
 		}
-		lastDrain = snapshot.At
+		c.lastDrain = snapshot.At
+		if snapshot.At.Sub(started) >= retryMax {
+			c.retryIn = retryMin
+		}
 		stale = !current
 		limit := sampledAt
 		if !current {
@@ -318,6 +358,7 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 			rows = nil
 		}
 		c.feed.record(rows, started.UnixMilli()+1, through, snapshot.At.Add(-feedAge).UnixMilli(), gaps, dropped, reset)
+		c.lostFrom = 0
 		var settled int64
 		if active && !reset && !snapshot.WritersSettled.IsZero() {
 			settled = snapshot.WritersSettled.UnixMilli() - 1 // a sync in the same millisecond may be later
@@ -329,10 +370,18 @@ func (c *Collector) run(ctx context.Context, ticks <-chan time.Time) {
 		c.publish(report, devResult, "", started)
 		select {
 		case <-ctx.Done():
-			return
+			return false
 		case <-ticks:
 		}
 	}
+	return false
+}
+
+func failureReason(reason string, retry bool) string {
+	if retry {
+		return reason + "; retrying"
+	}
+	return reason
 }
 
 func (c *Collector) topology(hdd map[string]Rotation, excluded map[string]bool) (filters, map[ebpf.Dev]bool, map[string]bool, error) {
@@ -402,8 +451,9 @@ func clockChanged(before, after time.Time) bool {
 	if before.IsZero() {
 		return false
 	}
-	wall := time.Duration(after.UnixNano() - before.UnixNano())
-	return (wall-after.Sub(before)).Abs() > 5*time.Millisecond || wall < 0
+	wall, elapsed := time.Duration(after.UnixNano()-before.UnixNano()), after.Sub(before)
+	// NTP can slew the wall clock by 500 ppm, which adds up over a retry wait.
+	return (wall-elapsed).Abs() > 5*time.Millisecond+elapsed.Abs()/2000 || wall < 0
 }
 
 func (c *Collector) publish(report ebpf.Report, dev ebpf.CheckResult, reason string, started time.Time) {

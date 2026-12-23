@@ -1701,7 +1701,8 @@ components:
       enum: [starting, active, unavailable]
       description: >-
         starting while waiting for pool discovery or the eBPF attach; active while eBPF
-        captures; unavailable when it could not attach or stopped, until the probe restarts.
+        captures; unavailable when it could not attach or stopped, until the probe restarts
+        or, when the reason ends in "; retrying", until a retry succeeds.
 
     CaptureStatus:
       type: object

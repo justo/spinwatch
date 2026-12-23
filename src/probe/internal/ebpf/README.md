@@ -434,7 +434,8 @@ Two checks need real traffic, so they run after `Open`:
 
 `UseEBPF(report, devCheck)` decides whether capture may run. It says no when
 `Open` failed or the dev check failed, and gives the reason; the collector then
-reports capture as unavailable until the probe restarts.
+reports capture as unavailable until the probe restarts. Only a reopen after an
+earlier `Open` succeeded is retried when it fails.
 
 ## Loss
 
