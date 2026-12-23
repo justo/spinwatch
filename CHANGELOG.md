@@ -3,8 +3,13 @@
 ## 0.1.0 — 2026-12-22
 
 SpinWatch now watches disk activity from inside the kernel with eBPF, which
-replaces fanotify. It can tell a read served from memory from one that reached
-the disks, and link a delayed ZFS write to the programs that likely made it.
+replaces fanotify. It captures what fanotify couldn't: directory scans that wake
+a disk, whether a read came from memory or reached the disks, and which programs
+likely made a delayed ZFS write.
+
+It is also much lighter on your NAS. In our TrueNAS 25.10 tests, fanotify made
+small file writes take about 150% longer and cached reads about 49% longer. With
+eBPF, that drops to about 5% and 9%.
 
 **This upgrade permanently clears activity history recorded before it.** Power
 history and wakes are kept. Read the upgrade notes first.
