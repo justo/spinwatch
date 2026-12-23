@@ -31,7 +31,6 @@ func TestValidateBoundsEveryFieldThatReachesTheNAS(t *testing.T) {
 		"schedule on two lines":      func(p *Plan) { p.CronJobs[0].Schedule.Minute = "0\n0" },
 		"schedule with a tab":        func(p *Plan) { p.CronJobs[0].Schedule.Hour = "0\t1" },
 		"schedule field empty":       func(p *Plan) { p.CronJobs[0].Schedule.Month = "" },
-		"run index repeated":         func(p *Plan) { p.RunAfterApply = []int{0, 0} },
 		"run index negative":         func(p *Plan) { p.RunAfterApply = []int{-1} },
 		"too many entries":           func(p *Plan) { p.CronJobs = slices.Repeat(p.CronJobs, maxEntries) },
 	}

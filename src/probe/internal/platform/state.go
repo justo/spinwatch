@@ -210,11 +210,10 @@ func (s *Supervisor) backoffLocked() time.Duration {
 
 func (s *Supervisor) recordDrop(err error) {
 	s.mu.Lock()
-	msg := scrub(err.Error(), s.cfg.Key)
-	s.lastErr = msg
+	s.lastErr = scrub(err.Error(), s.cfg.Key)
 	s.mu.Unlock()
 	// Expected, not exceptional: middlewared restarts on every system update.
-	s.log.Info("platform: connection lost, reconnecting", "err", msg)
+	s.log.Info("platform: connection lost, reconnecting", "err", err)
 }
 
 // observe records what a call outcome on conn proves, and hands a dead
@@ -229,15 +228,14 @@ func (s *Supervisor) observe(method string, conn Conn, err error) {
 	}
 	// Checked and kicked under one lock, so dropConn's drain cannot interleave.
 	s.mu.Lock()
-	msg := scrub(err.Error(), s.cfg.Key)
 	current := conn == s.conn
 	if current {
-		s.lastErr = msg
+		s.lastErr = scrub(err.Error(), s.cfg.Key)
 		s.kick()
 	}
 	s.mu.Unlock()
 	if current {
-		s.log.Info("platform: connection lost, reconnecting", "err", msg)
+		s.log.Info("platform: connection lost, reconnecting", "err", err)
 	}
 }
 

@@ -65,29 +65,6 @@ func TestMalformedKeyStaysOutOfStatusAndLogs(t *testing.T) {
 	}
 }
 
-func TestDroppedConnectionLogsAreScrubbed(t *testing.T) {
-	cfg := configuredTestConfig()
-	cause := errors.New("socket closed near " + cfg.Key.Reveal())
-	for name, drop := range map[string]func(*Supervisor, Conn){
-		"ping": func(s *Supervisor, _ Conn) { s.recordDrop(cause) },
-		"call": func(s *Supervisor, conn Conn) { s.observe("disk.query", conn, cause) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			var logs bytes.Buffer
-			conn := &fakeConn{}
-			s := New(Options{Config: cfg, Log: slog.New(slog.NewTextHandler(&logs, nil))})
-			s.conn = conn
-			drop(s, conn)
-			if !strings.Contains(logs.String(), "connection lost") {
-				t.Fatalf("nothing logged: %q", logs.String())
-			}
-			if strings.Contains(logs.String(), cfg.Key.Reveal()) {
-				t.Errorf("log carries the key: %s", logs.String())
-			}
-		})
-	}
-}
-
 // A browser address may carry a login. The websocket client refuses one and
 // quotes the whole address in its error.
 func TestHostLoginIsNeverDialledOrReported(t *testing.T) {

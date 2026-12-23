@@ -255,11 +255,11 @@ struct {
  * id. The optional units need it because their hooks run where the dataset
  * is not visible: a kretprobe sees only the return value, and dmu_tx_commit
  * only the transaction. Lifetime (README, "Stash"): opened at a watched
- * entry, filled by dmu_tx_commit, deleted by the paired return. A full hash
- * reports a drop on insert. LRU eviction would silently lose a live call.
+ * entry, filled by dmu_tx_commit, deleted by the paired return. Entries are
+ * normally only calls in flight; LRU only bounds what missed returns leave.
  */
 struct {
-	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(type, BPF_MAP_TYPE_LRU_HASH);
 	__uint(max_entries, 8192); /* threads inside a watched ZPL call at once */
 	__type(key, __u32);
 	__type(value, struct zpl_call);

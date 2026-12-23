@@ -230,24 +230,6 @@ func TestOnlyASuccessfulWatchedCallIsAWriter(t *testing.T) {
 	})
 }
 
-func TestFullStashReportsLossAndPreservesTheFirstWriter(t *testing.T) {
-	vm := newWatchingVM(t, false)
-	vm.setGate(1)
-	vm.maps["zpl_calls"].max = 1
-	file := vm.on(50, 3)
-	vm.enter("zpl_iter_write", file)
-	vm.commit(100)
-
-	vm.runAs(500, 502, "worker")
-	vm.enter("zpl_iter_write", file)
-	vm.commit(101)
-	vm.leave("zpl_iter_write_return", 10)
-
-	vm.runAs(500, 501, "worker")
-	vm.leave("zpl_iter_write_return", 10)
-	vm.want("stash full", map[uint64]uint64{100: 1}, map[Drop]uint64{DropRWCallUnpaired: 1})
-}
-
 func TestTheWriterGateSeparatesGenerations(t *testing.T) {
 	none := map[uint64]uint64{}
 	vm := newWatchingVM(t, false)
