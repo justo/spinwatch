@@ -2,66 +2,69 @@
 
 ## 0.1.0 — 2026-12-23
 
-eBPF replaces fanotify as the capture backend. SpinWatch now hooks ZFS file
-operations, physical reads and transaction group (TXG) syncs in the kernel. This
-adds data fanotify could not provide, while being more performant:
+[eBPF](https://ebpf.io/) replaces fanotify as the capture backend. SpinWatch now
+hooks ZFS file operations, physical reads and transaction group (TXG) syncs in the
+kernel. This adds data fanotify could not provide, while being more performant:
 
-- Metadata-only operations, such as directory walks.
+- Directory walks and other metadata reads that reach the disks.
+- Files and directories being created, renamed or deleted.
+- Permission, ownership, ACL and extended attribute changes.
 - ARC hits distinguished from reads that reach the disks.
 - Delayed writes linked to the TXG flush that wakes a disk, with likely writers.
+- Names and command lines of programs that exit within moments of starting.
+
+### Enhanced tracing
+
+ZFS collects writes in memory and flushes them to disk as a transaction group.
+By default, SpinWatch lists the programs that wrote to the pool shortly before a
+flush as likely writers. **Settings → Enhanced tracing** records which transaction
+group each write was committed to. (#656) This adds:
+
+- Verified writers: the programs whose writes were in the flush that woke the
+  disk. **Events** shows them with the TXG number.
+- The number of ZFS commits each program made to that flush, per dataset.
+- How many of a program's write wakes were matched to a flush.
+
+It is off by default and needs no restart. It adds overhead on all ZFS pools
+while it is on.
 
 ### Features
 
-- Wakes name the program whose read or write reached the disks, including
-  directory reads and attribute changes that SpinWatch used to miss. When
-  several programs wrote, the wake is credited once and the others are listed
-  under **Also wrote**. (#656)
-- Activity on zvols (VM and iSCSI disks) is not attributed. (#656)
-- **Settings → Enhanced tracing** matches writers to the exact ZFS flush that
-  woke the disk. It is off by default, needs no restart, and adds overhead on
-  all ZFS pools while it is on. (#656)
-- The probe no longer mounts `/mnt`. Process details list the datasets accessed.
-  File paths are no longer recorded. (#656)
+- Wakes name the program whose read or write reached the disks. When several
+  programs wrote, the others are listed under **Also wrote**. (#656)
 - **System → Capture** shows how completely each pool was watched, including
-  gaps. If eBPF can't start, SpinWatch raises **Activity capture unavailable**
-  and keeps recording power states and wakes. (#656)
-- Events, Timeline and drive details show **During TrueNAS Replication** when a
-  replication task was running at the time of a wake. (#656)
-- **Timeline**: the tooltip of a merged bar links to each process. **+N more**
-  opens the full list. (#730)
-- The **Debug** page shows live eBPF capture health in place of raw database
-  tables. (#656, #723)
-- **Sleep inspection** no longer lists **Recurring unexplained wakes** or
-  **Wakes that moved no data**. Neither gave a verdict or a next step. The second
-  is also gone from **Drives**. (#737)
+  gaps. An alert is raised if eBPF can't start. (#656)
+- The probe no longer mounts `/mnt`. Datasets are recorded instead of file
+  paths. (#656)
+- Wakes during a replication task are marked **During TrueNAS Replication**. (#656)
+- Merged bars on **Timeline** link to each process, **Debug** shows live capture
+  health, and **Sleep inspection** drops two rows that gave no verdict.
+  (#656, #723, #730, #737)
 
 ### Fixes
 
-- A failed pool status check no longer clears a degraded pool alert, and a
-  running TRIM is now detected. (#656)
-- **Timeline** no longer counts a pool wake when a drive goes from unreadable
-  to active, unless it was seen asleep just before. (#656)
-- SpinWatch no longer suggests the spin-down fix for a drive when the fix is
-  already active. (#728)
-- Back-to-back processes on **Timeline** no longer merge into one bar when one
-  starts in the same second another ends. (#728)
-- **System Patches** now says that the spin-down fix also stops TrueNAS
-  overheating alerts for SATA drives, and that failed self-tests are reported
-  only on Sundays. (#729)
-- On **Change markers**, **When** now follows the current time until you pick
-  one. It kept the time the page was opened, so later markers were saved with the
-  wrong time. (#739)
+- **Pools**: a failed status check no longer clears a degraded pool alert, and a
+  running TRIM is detected. (#656)
+- **Timeline**: an unreadable drive turning active no longer counts as a wake
+  unless it was just seen asleep, and back-to-back processes no longer merge.
+  (#656, #728)
+- **Spin-down fix**: no longer suggested when already active, and its effect on
+  SATA overheating alerts and self-test reports is now explained. (#728, #729)
+- **Change markers**: new markers default to the current time, not the time the
+  page was opened. (#739)
 
 ### Security
 
-- Passwords containing spaces or inside quoted shell commands could be stored
-  unmasked, or only partly masked, in process and cron command lines. Process
-  command lines were visible to anyone signed in to SpinWatch, and database
-  backups contained both. More of these forms are now masked, but masking is
-  still best effort. (#738)
-- A login included in the TrueNAS address, or a malformed API key, could appear in
-  connection errors and the probe log, which signed-in users can read. Both are
-  now removed. (#738)
+- Some passwords in process and cron command lines were stored unmasked, visible
+  to signed-in users or in database backups. More forms are now masked, but
+  masking is still best effort. (#738)
+- Logins in the TrueNAS address and malformed API keys are now removed from
+  connection errors and the probe log, which signed-in users can read. (#738)
+
+### Known limitations
+
+- Activity on zvols (VM and iSCSI disks) is not captured, so wakes they cause
+  can't be attributed to them. (#677)
 
 ## 0.0.5 — 2026-12-21
 
