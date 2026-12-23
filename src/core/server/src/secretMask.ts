@@ -53,8 +53,12 @@ function maskValue(style: Style, value: string): string {
 	return SECRET_MASK + (/["']$/.exec(value)?.[0] ?? '');
 }
 
-// Keep the end of a quote opened before the name: '--password=x'.
-const closingQuote = (name: string, value: string) => (/["']/.test(name) ? (/["']$/.exec(value)?.[0] ?? '') : '');
+// Preserve a quote opened before the name or around a longer command
+// whose final value was already masked by maskQuotedSecrets.
+const closingQuote = (name: string, value: string) =>
+	/["']/.test(name) || value === SECRET_MASK + "'" || value === SECRET_MASK + '"'
+		? (/["']$/.exec(value)?.[0] ?? '')
+		: '';
 
 function maskKeys(token: string): string {
 	return token.replace(KEY_SHAPED, run =>
@@ -162,6 +166,22 @@ export function maskCommandWithQuotedArgs(command: string): string {
 const QUOTED_START = /(?:^|[\s"'(=])(-{0,2}[A-Za-z_][A-Za-z0-9_.-]*)(=|[ \t]+)["']/;
 const QUOTED_VALUE = /^(?:"(?:[^"\\]|\\.)*"|'[^']*')/s;
 
+// Follow the outer quote and one nested inside it through text.
+function openQuotes(text: string, outer: string, inner: string): [string, string] {
+	for (let i = 0; i < text.length; i++) {
+		const c = text[i]!;
+		if (c === '\\' && (outer !== "'" || inner)) i++;
+		else if (c !== '"' && c !== "'") continue;
+		else if (c === outer) outer = inner = '';
+		else if (c === inner) inner = '';
+		// An unpaired apostrophe in a word like O'Brien in a process title.
+		else if (c === "'" && i > 0 && /^[A-Za-z]'[A-Za-z][^'\s]*(?:\s|$)/.test(text.slice(i - 1))) continue;
+		else if (!outer) outer = c;
+		else inner = c;
+	}
+	return [outer, inner];
+}
+
 // Mask named values before splitting on whitespace. A truncated quoted
 // credential consumes the rest of the captured line.
 function maskQuotedSecrets(command: string): string {
@@ -169,6 +189,9 @@ function maskQuotedSecrets(command: string): string {
 	let out = '';
 	let from = 0;
 	let at = 0;
+	let scanned = 0;
+	let outer = '';
+	let inner = '';
 	for (;;) {
 		const match = QUOTED_START.exec(command.slice(at));
 		if (!match) break;
@@ -178,11 +201,17 @@ function maskQuotedSecrets(command: string): string {
 			at = start; // this quote may open a command with its own secrets
 			continue;
 		}
+		[outer, inner] = openQuotes(command.slice(scanned, start), outer, inner);
+		scanned = start;
 		out += command.slice(from, start) + SECRET_MASK;
+		if (command[start] === outer || command[start] === inner) {
+			from = at = start; // keep the closing quote of an empty assignment
+			continue;
+		}
 		const value = QUOTED_VALUE.exec(command.slice(start));
 		if (!value) return out;
 		from = start + value[0].length;
-		at = from;
+		at = scanned = from;
 	}
 	return out + command.slice(from);
 }

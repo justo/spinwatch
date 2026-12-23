@@ -30,6 +30,7 @@ var (
 	headerPrefix = regexp.MustCompile(`(?i)^[ \t\n]+(?:(?:bearer|basic)[ \t\n]+)?`)
 	authScheme   = regexp.MustCompile(`(?i)^(bearer|basic)$`)
 	trailQuote   = regexp.MustCompile(`["']$`)
+	apostrophe   = regexp.MustCompile(`^[A-Za-z]'[A-Za-z][^'\s]*(?:\s|$)`)
 )
 
 // Programs that take a secret in a short flag or positionally.
@@ -81,9 +82,10 @@ func maskValue(style, value string) string {
 	return Mask + trailQuote.FindString(value)
 }
 
-// Keep the end of a quote opened before the name: '--password=x'.
+// Preserve a quote opened before the name or around a longer command
+// whose final value was already masked by maskQuotedSecrets.
 func closingQuote(name, value string) string {
-	if strings.ContainsAny(name, `"'`) {
+	if strings.ContainsAny(name, `"'`) || value == Mask+"'" || value == Mask+`"` {
 		return trailQuote.FindString(value)
 	}
 	return ""
@@ -199,6 +201,31 @@ func maskNamed(pair string) string {
 	return pair
 }
 
+// openQuotes follows the outer quote and one nested inside it through text.
+func openQuotes(text string, outer, inner byte) (byte, byte) {
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		switch {
+		case c == '\\' && (outer != '\'' || inner != 0):
+			i++
+		case c != '"' && c != '\'':
+			continue
+		case c == outer:
+			outer, inner = 0, 0
+		case c == inner:
+			inner = 0
+		case c == '\'' && i > 0 && apostrophe.MatchString(text[i-1:]):
+			// An unpaired apostrophe in a word like O'Brien in a process title.
+			continue
+		case outer == 0:
+			outer = c
+		default:
+			inner = c
+		}
+	}
+	return outer, inner
+}
+
 // Mask named values before splitting on whitespace. A truncated quoted
 // credential consumes the rest of the captured line.
 func maskQuotedSecrets(cmd string) string {
@@ -206,7 +233,8 @@ func maskQuotedSecrets(cmd string) string {
 		return cmd
 	}
 	var out strings.Builder
-	from, at := 0, 0
+	from, at, scanned := 0, 0, 0
+	var outer, inner byte
 	for {
 		rest := cmd[at:]
 		m := quotedStart.FindStringSubmatchIndex(rest)
@@ -219,14 +247,20 @@ func maskQuotedSecrets(cmd string) string {
 			at = start // this quote may open a command with its own secrets
 			continue
 		}
+		outer, inner = openQuotes(cmd[scanned:start], outer, inner)
+		scanned = start
 		out.WriteString(cmd[from:start])
 		out.WriteString(Mask)
+		if cmd[start] == outer || cmd[start] == inner {
+			from, at = start, start // keep the closing quote of an empty assignment
+			continue
+		}
 		value := quotedValue.FindString(cmd[start:])
 		if value == "" {
 			return out.String()
 		}
 		from = start + len(value)
-		at = from
+		at, scanned = from, from
 	}
 	if from == 0 {
 		return cmd
