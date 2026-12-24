@@ -94,6 +94,9 @@ diff.
 - Say what changed for them, not how it was done. "Timeline loads only the
   range on screen", not "tile cache keyed by range store".
 - One line per change; merge PRs that together make one change.
+- Never hard-wrap. Write each paragraph and each bullet as one unbroken line,
+  however long. GitHub Releases keeps every line break, so wrapped text comes
+  out broken in the draft and the published release.
 - Leave out CI, tests, refactors, docs and dependency bumps
   — unless a bump fixes a security issue, which goes under Security.
 - Security fixes say what was exposed and to whom, without a recipe.

@@ -2,9 +2,7 @@
 
 ## 0.1.0 — 2026-12-24
 
-[eBPF](https://ebpf.io/) replaces fanotify as the capture backend. SpinWatch now
-hooks ZFS file operations, physical reads and transaction group (TXG) syncs in the
-kernel. This adds data fanotify could not provide, while being more performant:
+[eBPF](https://ebpf.io/) replaces fanotify as the capture backend. SpinWatch now hooks ZFS file operations, physical reads and transaction group (TXG) syncs in the kernel. This adds data fanotify could not provide, while being more performant:
 
 - Directory walks and other metadata reads that reach the disks.
 - Files and directories being created, renamed or deleted.
@@ -15,13 +13,9 @@ kernel. This adds data fanotify could not provide, while being more performant:
 
 ### Enhanced tracing
 
-ZFS collects writes in memory and flushes them to disk as a transaction group.
-By default, SpinWatch lists the programs that wrote to the pool shortly before a
-flush as likely writers. **Settings → Enhanced tracing** records which transaction
-group each write was committed to. (#656) This adds:
+ZFS collects writes in memory and flushes them to disk as a transaction group. By default, SpinWatch lists the programs that wrote to the pool shortly before a flush as likely writers. **Settings → Enhanced tracing** records which transaction group each write was committed to. (#656) This adds:
 
-- Verified writers: the programs whose writes were in the flush that woke the
-  disk. **Events** shows them with the TXG number.
+- Verified writers: the programs whose writes were in the flush that woke the disk. **Events** shows them with the TXG number.
 - The number of ZFS commits each program made to that flush, per dataset.
 - How many of a program's write wakes were matched to a flush.
 
@@ -29,41 +23,27 @@ Enhanced tracing is off by default as it adds additional overhead.
 
 ### Features
 
-- Wakes name the program whose read or write reached the disks. When several
-  programs wrote, the others are listed under **Also wrote**. (#656)
-- **System → Capture** shows how completely each pool was watched, including
-  gaps. An alert is raised if eBPF can't start. (#656)
-- The probe no longer mounts `/mnt`. Datasets are recorded instead of file
-  paths. (#656)
+- Wakes name the program whose read or write reached the disks. When several programs wrote, the others are listed under **Also wrote**. (#656)
+- **System → Capture** shows how completely each pool was watched, including gaps. An alert is raised if eBPF can't start. (#656)
+- The probe no longer mounts `/mnt`. Datasets are recorded instead of file paths. (#656)
 - Wakes during a replication task are marked **During TrueNAS Replication**. (#656)
-- Merged bars on **Timeline** link to each process, **Debug** shows live capture
-  health, and **Sleep inspection** drops two rows that gave no verdict.
-  (#656, #723, #730, #737)
+- Merged bars on **Timeline** link to each process, **Debug** shows live capture health, and **Sleep inspection** drops two rows that gave no verdict. (#656, #723, #730, #737)
 
 ### Fixes
 
-- **Pools**: a failed status check no longer clears a degraded pool alert, and a
-  running TRIM is detected. (#656)
-- **Timeline**: an unreadable drive turning active no longer counts as a wake
-  unless it was just seen asleep, and back-to-back processes no longer merge.
-  (#656, #728)
-- **Spin-down fix**: no longer suggested when already active, and its effect on
-  SATA overheating alerts and self-test reports is now explained. (#728, #729)
-- **Change markers**: new markers default to the current time, not the time the
-  page was opened. (#739)
+- **Pools**: a failed status check no longer clears a degraded pool alert, and a running TRIM is detected. (#656)
+- **Timeline**: an unreadable drive turning active no longer counts as a wake unless it was just seen asleep, and back-to-back processes no longer merge. (#656, #728)
+- **Spin-down fix**: no longer suggested when already active, and its effect on SATA overheating alerts and self-test reports is now explained. (#728, #729)
+- **Change markers**: new markers default to the current time, not the time the page was opened. (#739)
 
 ### Security
 
-- Some passwords in process and cron command lines were stored unmasked, visible
-  to signed-in users or in database backups. More forms are now masked, but
-  masking is still best effort. (#738)
-- Logins in the TrueNAS address and malformed API keys are now removed from
-  connection errors and the probe log, which signed-in users can read. (#738)
+- Some passwords in process and cron command lines were stored unmasked, visible to signed-in users or in database backups. More forms are now masked, but masking is still best effort. (#738)
+- Logins in the TrueNAS address and malformed API keys are now removed from connection errors and the probe log, which signed-in users can read. (#738)
 
 ### Known limitations
 
-- Activity on zvols (VM and iSCSI disks) is not captured, so wakes they cause
-  can't be attributed to them. (#677)
+- Activity on zvols (VM and iSCSI disks) is not captured, so wakes they cause can't be attributed to them. (#677)
 
 ## 0.0.5 — 2026-12-21
 
