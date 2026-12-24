@@ -100,7 +100,7 @@ The [Probe OpenAPI spec](../src/probe/openapi.yaml) documents routes, authentica
 
 ### Supported TrueNAS releases
 
-SpinWatch supports the **current TrueNAS stable train and the one before it** — today 25.10 (target) and 25.04, with 27 designed in ahead of its release.
+SpinWatch supports TrueNAS 27 (the current target), 25.10 and 25.04.
 
 Support is never established by reading a release string. Capability is detected — a method is called and "method not found" handled as absence, or the capability set read once at connect — and what is detected is surfaced on `/info` and `/diagnostics`. The version floors below are the exception: they cover host binaries whose absence is *silent* rather than loud.
 

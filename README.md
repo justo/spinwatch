@@ -91,19 +91,8 @@ still name an app that wrote files in the same flush, though a zvol may have cau
 To update, open the running app under **Apps → Installed → Edit** and save the
 YAML. This pulls newer images and keeps the data volume.
 
-**First update to eBPF-only capture.** Paste the updated
-[`infra/docker-compose.yml`](infra/docker-compose.yml) once, carrying over your
-custom settings. The probe no longer needs `/mnt:/mnt:ro`, `SPINWATCH_EBPF`, or
-watch grants. The upgrade keeps power history and wake records. It clears all
-causes on pre-eBPF wakes, fanotify attributions and sessions, sample file paths,
-and capture-change markers. It also drops hourly totals that include fanotify
-activity, including the eBPF activity in those mixed hours.
-
-`latest` tracks the newest stable release. Set
-`SPINWATCH_TAG=edge` to follow every build instead. **To pin or roll back**, set
-`SPINWATCH_TAG` to a version or `sha-<short>` tag ([`docs/RELEASING.md`](docs/RELEASING.md)).
-Upgrades that migrate the database save a copy in `backups/`. Restore it before
-[rolling back](docs/RELEASING.md#rolling-back).
+`latest` tracks the newest stable release. **To pin a version**, set `SPINWATCH_TAG`
+to a version or `sha-<short>` tag ([`docs/RELEASING.md`](docs/RELEASING.md)).
 
 Optional settings are listed in [`.env.example`](.env.example): the port, HTTPS, a
 dedicated IP, and `AUTH_RESET` for a forgotten password ([`docs/AUTH.md`](docs/AUTH.md)).
@@ -168,20 +157,12 @@ More in [`SECURITY.md`](SECURITY.md) and
 
 ## Planned
 
-- **Sleep advice**: per pool, why it isn't sleeping and what to change, ordered by how
-  much sleep each cause costs ([#220](https://github.com/justo/spinwatch/issues/220)).
 - **TrueNAS catalog app**, so it installs like any other app
   ([#44](https://github.com/justo/spinwatch/issues/44)).
 - **Notifications** on unexpected wakes
   ([#38](https://github.com/justo/spinwatch/issues/38)).
 - **Drive temperatures that don't wake drives**, replacing what the spin-down fix turns off
   ([#431](https://github.com/justo/spinwatch/issues/431)).
-- **Drive commands on the timeline**, to name what woke a drive when no data moved
-  ([#529](https://github.com/justo/spinwatch/issues/529)).
-- **Sleep self-test**: prove a drive can reach standby at all
-  ([#412](https://github.com/justo/spinwatch/issues/412)).
-- **Export** of wake history as CSV or JSON
-  ([#39](https://github.com/justo/spinwatch/issues/39)).
 - **SAS drives**, once there is hardware to test on
   ([#355](https://github.com/justo/spinwatch/issues/355)).
 
