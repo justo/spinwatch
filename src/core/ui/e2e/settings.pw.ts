@@ -136,3 +136,47 @@ test('unsaved edits show in the nav from another page, and are there on return',
 	await nav.getByRole('link', { name: /^Settings.*unsaved changes/ }).click();
 	await expect(page.getByRole('list', { name: 'Unsaved' })).toHaveText('Drive history forever → 90 days');
 });
+
+async function tabToVisible(page: Page, target: Locator) {
+	for (let i = 0; i < 25 && !(await target.evaluate(el => el === document.activeElement)); i++) {
+		await page.keyboard.press('Tab');
+	}
+	await expect(target).toBeFocused();
+	await expect
+		.poll(() =>
+			target.evaluate(el => {
+				const { left, top, width, height } = el.getBoundingClientRect();
+				return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+			}),
+		)
+		.toBe(true);
+}
+
+test('the Diagnostics link clears the changes bar when tabbing at 200% zoom', async ({ page }) => {
+	await page.setViewportSize({ width: 720, height: 450 });
+	await stub(page);
+	await page.goto('/settings', { waitUntil: 'domcontentloaded' });
+	await page.getByRole('spinbutton', { name: 'Poll interval' }).fill('60');
+	await page
+		.getByRole('navigation', { name: 'Settings sections' })
+		.getByRole('link', { name: 'Diagnostics' })
+		.press('Enter');
+	await tabToVisible(page, page.getByRole('link', { name: 'new issue' }));
+});
+
+test('at 400% zoom a tall changes bar leaves the form and its own links reachable', async ({ page }) => {
+	await page.setViewportSize({ width: 320, height: 256 });
+	await stub(page);
+	await page.goto('/settings', { waitUntil: 'domcontentloaded' });
+	await page.getByRole('spinbutton', { name: 'Poll interval' }).fill('60');
+	const sections = page.getByRole('navigation', { name: 'Settings sections' });
+	await sections.getByRole('link', { name: 'Attribution' }).press('Enter');
+	await page.getByRole('switch', { name: 'Track pool activity' }).press('Space');
+	await sections.getByRole('link', { name: 'TrueNAS' }).press('Enter');
+	await page.locator('#platform-key').fill('example-only');
+	await sections.getByRole('link', { name: 'Data' }).press('Enter');
+	await tabToVisible(page, page.getByRole('spinbutton', { name: 'Drive history' }));
+	const panel = page.getByRole('region', { name: 'Changes' });
+	await tabToVisible(page, panel.getByRole('link', { name: 'Poll interval' }));
+	await tabToVisible(page, panel.getByRole('button', { name: 'Save 1 change' }));
+});

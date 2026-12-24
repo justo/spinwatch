@@ -1472,6 +1472,15 @@ a:focus-visible {
 	gap: 6px;
 }
 @media (max-width: 1179px) {
+	/* Leave room for the header, one focused control and its scroll margins, even at high zoom. */
+	.sw-chg {
+		max-height: max(80px, calc(100dvh - 154px));
+		overflow-y: auto;
+		scroll-padding-block: 4px;
+	}
+	.sw-chg > * {
+		flex-shrink: 0;
+	}
 	/* Kept for screen readers, whose status line has to exist before it can change. */
 	.sw-chg.is-idle {
 		position: absolute;
@@ -2122,7 +2131,8 @@ a:focus-visible {
 .sw-set-row .sw-input {
 	color-scheme: dark;
 }
-.sw-set-main :is(input, button) {
+.sw-set-nav a,
+.sw-set-main :is(input, button, a[href], [tabindex="0"]) {
 	/* Clear of the pinned top bar, and of the changes bar, whose height the page measures. */
 	scroll-margin-block: 90px calc(var(--sw-chg-height, 0px) + 24px);
 }

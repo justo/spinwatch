@@ -113,7 +113,7 @@ export default function Settings() {
 		let onScreen = false;
 		const inUse = () => {
 			const control = document.activeElement;
-			return control?.matches('.sw-set-main :is(input, button)') ? control : null;
+			return control?.matches('.sw-set-main :is(input, button, a[href], [tabindex="0"])') ? control : null;
 		};
 		const onFocus = () => {
 			onScreen = true;
