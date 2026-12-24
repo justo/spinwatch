@@ -213,3 +213,21 @@ test('tabbing to a log level clears the changes bar in the tablet layout', async
 	await tabToVisible(page, level);
 	await expect.poll(() => clearOfPanel(page, level)).toBe(true);
 });
+
+test('a tall changes bar leaves the focused pool switch and header visible in landscape', async ({ page }) => {
+	await page.setViewportSize({ width: 844, height: 390 });
+	await stub(page);
+	await page.goto('/settings', { waitUntil: 'domcontentloaded' });
+	for (const name of ['Poll interval', 'EPC timer recheck', 'Heartbeat interval']) {
+		await page.getByRole('spinbutton', { name }).fill('60');
+	}
+	const sections = page.getByRole('navigation', { name: 'Settings sections' });
+	await sections.getByRole('link', { name: 'Attribution' }).press('Enter');
+	await page.getByRole('switch', { name: 'Enhanced tracing' }).press('Space');
+	await expect(page.getByRole('list', { name: 'Changed this visit' })).toHaveText('Enhanced tracing on · applied');
+	await sections.getByRole('link', { name: 'Monitoring' }).press('Enter');
+	const pool = page.getByRole('switch', { name: 'Monitor tank' });
+	await tabToVisible(page, pool);
+	await expect.poll(() => clearOfPanel(page, pool)).toBe(true);
+	await expect(page.locator('.sw-topbar')).toBeInViewport({ ratio: 1 });
+});
