@@ -23,6 +23,18 @@ exclude_2_5_inch:
     Western Digital Red (CMR): 'WDC WD7500BFCX(?:-|$)'
     Western Digital Red Plus: 'WDC WD(?:10|80|10[01]|1[24]0|1[68]1)JFCX(?:-|$)'
 
+additional_models:
+  HGST Ultrastar HC310/320:
+    - HGST HUS726T6TALE6L0
+    - HGST HUS726T4TALE6L0
+    - HGST HUS726T4TALA6L0
+    - HGST HUS726T2TALA6L4
+    - HGST HUS726T2TALA6L0
+    - HGST HUS728T8TALN6L4
+  Western Digital Ultrastar DC HC530:
+    - 'WDC WUH721414ALE6L1'
+    - 'WDC  WUH721414ALE6L1'
+
 matches:
   - name: Synology Plus
     match: ^(?:Synology )?HAT(3300-8|3310-(8|12|16)|3320-(8|20))T$
@@ -516,7 +528,8 @@ overlays:
       PowerChoice EPC supports IDLE_A/B/C and STANDBY_Z. Published timer values are A: 100 ms, B: 2
       min, C: 4 min, Z: 15 min; these values do not establish which timers are enabled. STANDBY_Y is
       reserved in these manuals. Check the drive Power Conditions log for current settings.
-      ST20000NE000 uses the average operating power published for that model.
+      ST20000NE000 uses the average operating power published for that model. For ST18000NT001,
+      Seagate lists 5.2 W for average idle without separate figures for Idle A, B or C.
     variants:
       - match: ^ST20000NE000-.+$
         rpm: 7200
@@ -1296,8 +1309,9 @@ overlays:
       APM support is reported for these exact models. This does not establish that APM is enabled,
       that EPC is absent, or that every APM setting keeps full spindle speed. Published idle power
       is model-specific. The 4TB model uses 8.8 W from a random-I/O bench test for ACTIVE. The same
-      review reports 9.2 W for sequential I/O. Standby power remains unverified. Firmware and
-      transport can affect which features the host can use.
+      review reports 9.2 W for sequential I/O. A separate 4TB bench test measured 0.76 W with
+      the motor stopped. It did not distinguish ATA Standby from Sleep. A standby report alone
+      cannot establish that the motor stopped. Neither model has verified standby watts.
     variants:
       - match: ^HGST HDN724040ALE640$
         rpm: 7200
@@ -1528,7 +1542,7 @@ overlays:
         source: datasheet
         wattage: { IDLE: 3.2, STANDBY: 0.6, SLEEP: 0.6 }
   - name_match: ^HGST Ultrastar HC310/320$
-    model_match: HGST HUS726T(6TALE|4TAL[AE])6L[14]
+    model_match: HGST HUS726T((6TALE|4TAL[AE])6L[014]|2TALA6L[04])
     power_mgmt: both
     states: &hgst-ultrastar-hc310-320-states
       IDLE_A:
@@ -1541,7 +1555,7 @@ overlays:
         note: >-
           Heads unloaded; spindle remains at full speed. The manual calls this low-power idle; the
           name does not mean reduced RPM.
-      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at 6300 RPM. }
+      IDLE_C: { tier: low_power, note: Heads unloaded and spindle turning at reduced speed. }
       STANDBY: { tier: sleep }
       STANDBY_Z: { tier: sleep, note: Spindle stopped. }
       SLEEP:
@@ -1551,7 +1565,7 @@ overlays:
           media-access command.
       STANDBY_Y:
         tier: low_power
-        note: Heads unloaded; spindle still rotates at 6300 RPM. This is not stopped-spindle standby.
+        note: Heads unloaded and spindle turning at reduced speed.
     notes: >-
       APM and EPC are alternatives: enabling APM disables EPC. APM levels 128-191 allow parked heads
       at full RPM; 1-127 allow reduced-RPM idle; 192-254 restrict deeper idle. These settings do not
@@ -1559,13 +1573,13 @@ overlays:
       commands stop them until completion; background work can pause them. With EPC disabled, a
       coarse active/idle report can hide reduced-RPM idle selected by APM; its full-speed tier
       remains an unverified estimate. Reference power separates 6TB/4TB 4k-sector designs from 4TB
-      512n models; do not substitute one table for another. Idle_0 is separate from Idle_A even
+      512n models. The 2TB and 4TB 512n models share one table. Idle_0 is separate from Idle_A even
       where their published watts agree. Operating watts use random 8KB QD1 at 40 IOPS, write cache
       disabled, 40-degree-C enclosure and a 6Gb/s SATA link. Published watts do not remove the
       ambiguity of coarse ACTIVE/IDLE readings. Only listed model numbers receive these data; 6TB
       ALA, HC320 and SAS are excluded.
     variants:
-      - match: ^HGST HUS726T6TALE6L[14]$
+      - match: ^HGST HUS726T6TALE6L[014]$
         rpm: 7200
         source: datasheet
         wattage:
@@ -1580,7 +1594,7 @@ overlays:
             SLEEP: 0.6,
             ACTIVE: 7
           }
-      - match: ^HGST HUS726T4TALE6L[14]$
+      - match: ^HGST HUS726T4TALE6L[014]$
         rpm: 7200
         source: datasheet
         wattage:
@@ -1595,7 +1609,7 @@ overlays:
             SLEEP: 0.6,
             ACTIVE: 6.1
           }
-      - match: ^HGST HUS726T4TALA6L[14]$
+      - match: ^HGST HUS726T(4TALA6L[014]|2TALA6L[04])$
         rpm: 7200
         source: datasheet
         wattage:
@@ -1897,7 +1911,7 @@ overlays:
             ACTIVE: 9.2
           }
   - name_match: ^Western Digital Ultrastar DC HC530$
-    model_match: (?:WDC  ?WUH721414ALE6L4)
+    model_match: WDC  ?WUH721414ALE6L[14]
     power_mgmt: both
     states: *hgst-ultrastar-hc310-320-states
     notes: >-
@@ -1906,14 +1920,14 @@ overlays:
       prove that the spindle has stopped. CHECK POWER MODE leaves EPC timers running. Media-access
       commands stop them until completion; background work can pause them. With EPC disabled, a
       coarse active/idle report can hide reduced-RPM idle selected by APM; its full-speed tier
-      remains an unverified estimate. This exact 14TB SATA model has separate reference measurements
+      remains an unverified estimate. Both listed 14TB SATA models have separate reference measurements
       for normal Idle_0 and Idle_A: their watts differ. Operating watts use random 8KB QD1 at 40
       IOPS, write cache disabled and a 40-degree-C drive enclosure. Precise C/Y remain reduced-RPM
       rotation, while Z/sleep stop the spindle. The published power averages do not remove coarse
       ACTIVE/IDLE ambiguity. Unlisted power-disable/security suffixes and SAS do not inherit these
       figures.
     variants:
-      - match: ^WDC  ?WUH721414ALE6L4$
+      - match: ^WDC  ?WUH721414ALE6L[14]$
         rpm: 7200
         source: datasheet
         wattage:
@@ -3899,11 +3913,11 @@ overlays:
         rpm: 7200
         source: datasheet
   - name_match: ^HGST Ultrastar HC310/320$
-    model_match: HGST HUS728T8TALE6L4
+    model_match: HGST HUS728T8TAL[EN]6L4
     power_mgmt: both
     states: *hgst-ultrastar-hc310-320-states
     notes: >-
-      This exact 8TB HC320 SATA model supports mutually exclusive APM and EPC. B parks heads at full
+      Both listed 8TB HC320 SATA models support mutually exclusive APM and EPC. B parks heads at full
       7200 RPM; C/Y reduce spindle speed to about 6300 RPM; Z and sleep stop the motor. Sleep exit
       requires a reset. Typical recovery is B 1 s, C/Y 4 s and Z 15 s, maximum 30 s. APM levels 1-63
       allow reduced-RPM idle after 10 min; 64-127 use 10-73 min, while 128-191 allow head unloading
@@ -3914,7 +3928,7 @@ overlays:
       40 IOPS, write cache disabled and a 40-degree-C enclosure. Do not borrow HC310 or SAS
       measurements. Other security and sector-format suffixes remain unverified.
     variants:
-      - match: ^HGST HUS728T8TALE6L4$
+      - match: ^HGST HUS728T8TAL[EN]6L4$
         rpm: 7200
         source: datasheet
         wattage:
