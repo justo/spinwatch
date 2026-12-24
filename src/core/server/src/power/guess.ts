@@ -48,11 +48,15 @@ export function withGuesses(levels: PowerLevel[], states: PowerStateRow[], typic
 		const unbounded = g;
 		if (!Number.isFinite(hi)) g = Math.max(g, lo * 1.1);
 		else if (g > hi || g < lo) g = (hi + lo) / 2;
-		l.guess = Math.round(g * 100) / 100;
+		l.guess = g;
 		const sample = typical.ratios[l.state]!;
 		const cohort = sample.family ? (typical.familyName ?? 'same family') : 'global';
 		l.estimate_source = sample.family ? `${cohort} median` : `Global ${l.state} median`;
 		l.estimate_basis = `${cohort} ratio ${r.toFixed(3)} (${sample.n} profiles), scaled from ${idleBasis}${g !== unbounded ? ', adjusted to preserve state order' : ''}.`;
+	}
+	// Compare neighbours at full precision so a rounded-down estimate cannot halve the next equal level.
+	for (const level of sorted) {
+		if (level.guess != null) level.guess = Math.round(level.guess * 100) / 100;
 	}
 	return sorted.sort((a, b) => (b.watts ?? b.guess ?? 0) - (a.watts ?? a.guess ?? 0));
 }
