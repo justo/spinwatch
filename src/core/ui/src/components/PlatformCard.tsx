@@ -47,14 +47,16 @@ const DEFAULT_HOST = 'host.docker.internal';
 const EMPTY_FORM = { host: DEFAULT_HOST, username: '', api_key: '', tls_skip_verify: true };
 const ASK_HOST_CODES = new Set(['unreachable', 'not_this_nas']);
 
+export type KeyState = 'idle' | 'unsaved' | 'testing';
+
 export function PlatformCard({
 	onCredentialChange,
 	onConnectionChange,
-	onUnsavedChange,
+	onKeyStateChange,
 }: {
 	onCredentialChange?: (configured: boolean) => void;
 	onConnectionChange?: () => void;
-	onUnsavedChange?: (unsaved: boolean) => void;
+	onKeyStateChange?: (state: KeyState) => void;
 } = {}) {
 	const { hour12 } = useTimeFormat();
 	const [status, setStatus] = useState<PlatformStatus | null>(null);
@@ -204,11 +206,12 @@ export function PlatformCard({
 	const canSave = form.username.trim() !== '' && form.api_key !== '' && !busy;
 	const stored = status?.credential;
 	const unsaved =
-		!busy &&
+		!notice &&
 		(form.api_key !== '' || form.username !== (stored?.username ?? '') || form.host !== (stored?.host ?? DEFAULT_HOST));
+	const keyState: KeyState = busy && !notice ? 'testing' : unsaved ? 'unsaved' : 'idle';
 	useEffect(() => {
-		onUnsavedChange?.(unsaved);
-	}, [onUnsavedChange, unsaved]);
+		onKeyStateChange?.(keyState);
+	}, [onKeyStateChange, keyState]);
 	const showHost =
 		askHost ||
 		form.host.trim() !== DEFAULT_HOST ||
@@ -284,6 +287,7 @@ export function PlatformCard({
 							className="sw-input sw-platform-input"
 							type="text"
 							value={form.host}
+							readOnly={busy}
 							placeholder="192.0.2.10:8443"
 							onChange={e => editForm({ host: e.target.value })}
 						/>
@@ -296,6 +300,7 @@ export function PlatformCard({
 						className="sw-input sw-platform-input"
 						type="text"
 						value={form.username}
+						readOnly={busy}
 						placeholder="spinwatch"
 						onChange={e => editForm({ username: e.target.value })}
 					/>
@@ -309,6 +314,7 @@ export function PlatformCard({
 						type="password"
 						autoComplete="off"
 						value={form.api_key}
+						readOnly={busy}
 						placeholder="1-…"
 						onChange={e => editForm({ api_key: e.target.value })}
 						onKeyDown={e => e.key === 'Enter' && canSave && void save()}
@@ -316,16 +322,13 @@ export function PlatformCard({
 				</label>
 
 				<div className="sw-platform-actions">
-					<Button variant="primary" onClick={save} disabled={!canSave}>
+					<Button variant="primary" onClick={save} disabled={!busy && !canSave} aria-disabled={busy || undefined}>
 						{busy ? 'Testing…' : status?.credential ? 'Replace and test' : 'Save and test'}
 					</Button>
-					{error ? (
-						<ActionError>{error}</ActionError>
-					) : notice ? (
-						<span className={`sw-set-status sw-set-status--${notice.tone}`}>{notice.text}</span>
-					) : (
-						unsaved && <span className="sw-set-status sw-set-status--warn">Key not saved yet</span>
-					)}
+					{error && <ActionError>{error}</ActionError>}
+					<span role="status" className={`sw-set-status sw-set-status--${notice?.tone ?? 'warn'}`}>
+						{notice?.text ?? (!error && keyState === 'unsaved' && 'Key not saved yet')}
+					</span>
 				</div>
 			</div>
 

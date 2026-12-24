@@ -1,5 +1,6 @@
 import type { ReactNode, Ref } from 'react';
 import { Link } from 'react-router';
+import type { KeyState } from '../PlatformCard';
 import { Button } from '../ui/Button';
 import { CloseButton } from '../ui/CloseButton';
 import { ActionError } from '../ui/RequestError';
@@ -56,7 +57,7 @@ function Item({
 
 type Props = {
 	unsaved: UnsavedEdit[];
-	keyPending: boolean;
+	keyState: KeyState;
 	saving: boolean;
 	saveError: string | null;
 	/** How many edits the last Save wrote, until something else changes. */
@@ -70,7 +71,7 @@ type Props = {
 
 export function ChangesPanel({
 	unsaved,
-	keyPending,
+	keyState,
 	saving,
 	saveError,
 	lastSaved,
@@ -80,16 +81,16 @@ export function ChangesPanel({
 	onClear,
 	ref,
 }: Props) {
+	const keyPending = keyState !== 'idle';
 	const pending = unsaved.length > 0 || keyPending;
-	const headline = saving
+	const numberStatus = saving
 		? 'Saving…'
 		: unsaved.length > 0
 			? `${unsaved.length} unsaved ${keyPending ? 'number' : 'change'}${unsaved.length === 1 ? '' : 's'}`
-			: keyPending
-				? 'Unsaved TrueNAS connection'
-				: lastSaved
-					? `Saved ${count(lastSaved)}`
-					: 'No unsaved changes';
+			: null;
+	const keyStatus = keyState === 'testing' ? 'Testing TrueNAS connection…' : 'Unsaved TrueNAS connection';
+	const headline =
+		numberStatus ?? (keyPending ? keyStatus : lastSaved ? `Saved ${count(lastSaved)}` : 'No unsaved changes');
 
 	return (
 		<section
@@ -101,6 +102,7 @@ export function ChangesPanel({
 			<div className="sw-chg__head">
 				<p className="sw-chg__headline" role="status">
 					{headline}
+					{numberStatus && keyPending && <span className="sw-visually-hidden"> · {keyStatus}</span>}
 				</p>
 				{!pending && changes.length > 0 && <CloseButton aria-label="Clear list" onClick={onClear} />}
 			</div>
@@ -130,7 +132,8 @@ export function ChangesPanel({
 				</>
 			)}
 
-			{keyPending && (
+			{keyState === 'testing' && numberStatus && <p className="sw-chg__key">{keyStatus}</p>}
+			{keyState === 'unsaved' && (
 				<p className="sw-chg__key">
 					Save the <Link to={{ hash: 'platform-key' }}>TrueNAS connection</Link> separately. Leaving Settings discards
 					these credentials.

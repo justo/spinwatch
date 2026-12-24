@@ -7,7 +7,7 @@ import { Segmented } from '../components/ui/Segmented';
 import { RequestError } from '../components/ui/RequestError';
 import { ApiKeysCard } from '../components/ApiKeysCard';
 import { AccountCard } from '../components/AccountCard';
-import { PlatformCard } from '../components/PlatformCard';
+import { PlatformCard, type KeyState } from '../components/PlatformCard';
 import { DatabaseCard } from '../components/DatabaseCard';
 import { DiagnosticsCard } from '../components/DiagnosticsCard';
 import { PoolsCard } from '../components/PoolsCard';
@@ -63,7 +63,8 @@ export default function Settings() {
 	const { saved, unsaved, saveNow } = config;
 	const { hour12, setHour12 } = useTimeFormat();
 	const [connectionRevision, setConnectionRevision] = useState(0);
-	const [keyPending, setKeyPending] = useState(false);
+	const [keyState, setKeyState] = useState<KeyState>('idle');
+	const keyPending = keyState !== 'idle';
 	useBeforeUnload(
 		useCallback(
 			(event: BeforeUnloadEvent) => {
@@ -74,6 +75,11 @@ export default function Settings() {
 	);
 	const [changes, setChanges] = useState<VisitChange[]>([]);
 	const [lastSaved, setLastSaved] = useState<number | null>(null);
+	const onKeyStateChange = useCallback((state: KeyState) => {
+		setKeyState(state);
+		// Clearing a key draft must not announce an earlier numeric save again.
+		setLastSaved(null);
+	}, []);
 	const panel = useRef<HTMLElement>(null);
 	const nav = useRef<HTMLElement>(null);
 	const page = useRef<HTMLDivElement>(null);
@@ -283,8 +289,11 @@ export default function Settings() {
 						'truenas',
 						<>
 							<PlatformCard
-								onUnsavedChange={setKeyPending}
-								onConnectionChange={() => setConnectionRevision(revision => revision + 1)}
+								onKeyStateChange={onKeyStateChange}
+								onConnectionChange={() => {
+									setLastSaved(null);
+									setConnectionRevision(revision => revision + 1);
+								}}
 							/>
 							<Card title="System Patches" id="system-patches" meta={APPLIES_NOW}>
 								<ConfigToggle
@@ -349,7 +358,7 @@ export default function Settings() {
 				<ChangesPanel
 					ref={panel}
 					unsaved={unsaved}
-					keyPending={keyPending}
+					keyState={keyState}
 					saving={config.saving}
 					saveError={config.saveError}
 					lastSaved={lastSaved}

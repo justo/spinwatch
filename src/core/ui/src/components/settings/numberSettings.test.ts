@@ -5,7 +5,7 @@ describe('parseNumber', () => {
 	test.each([
 		['60', '60'],
 		['060', '60'],
-		['600', '600'], // past the stepper's 300, but the server takes it
+		['600', '600'],
 		['1e3', '1000'],
 		['', null],
 		['0', null],

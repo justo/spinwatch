@@ -231,3 +231,25 @@ test('a tall changes bar leaves the focused pool switch and header visible in la
 	await expect.poll(() => clearOfPanel(page, pool)).toBe(true);
 	await expect(page.locator('.sw-topbar')).toBeInViewport({ ratio: 1 });
 });
+
+test('native number validation agrees with Settings for saved values and drafts', async ({ page }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const config = await stub(page);
+	config.attribution_window_seconds = '90';
+	await page.goto('/settings', { waitUntil: 'domcontentloaded' });
+	const poll = page.getByRole('spinbutton', { name: 'Poll interval' });
+	await poll.fill('62');
+	await expect(poll).toHaveJSProperty('validationMessage', '');
+	await poll.fill('600');
+	await poll.press('Enter');
+	await expect(page.getByRole('region', { name: 'Changes' }).getByRole('status')).toHaveText('Saved 1 change');
+	await expect(poll).toHaveJSProperty('validationMessage', '');
+	await poll.fill('86401');
+	await expect(poll).toHaveAttribute('aria-invalid', 'true');
+	await expect(poll).not.toHaveJSProperty('validationMessage', '');
+	await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Attribution' }).click();
+	await expect(page.getByRole('spinbutton', { name: 'Attribution window' })).toHaveJSProperty('validationMessage', '');
+	const gap = page.getByRole('spinbutton', { name: 'Session gap' });
+	await gap.fill('125');
+	await expect(gap).toHaveJSProperty('validationMessage', '');
+});

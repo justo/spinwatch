@@ -1,5 +1,5 @@
 import { CheckIcon } from '../ui/StatusIcons';
-import { formatNumber, NUMBER_SETTINGS, numberHint, type NumberKey } from './numberSettings';
+import { formatNumber, MAX_SETTING_VALUE, NUMBER_SETTINGS, numberHint, type NumberKey } from './numberSettings';
 import type { SettingsConfig } from './useSettingsConfig';
 
 type Props = {
@@ -13,7 +13,7 @@ type Props = {
 };
 
 export function NumberRow({ name, config, justSaved, idle = false, onEnter }: Props) {
-	const { label, help, unit, stepper } = NUMBER_SETTINGS[name];
+	const { label, help, unit, min, max = MAX_SETTING_VALUE } = NUMBER_SETTINGS[name];
 	const edit = config.unsaved.find(e => e.key === name);
 	const noteId = `${name}-note`;
 
@@ -47,7 +47,9 @@ export function NumberRow({ name, config, justSaved, idle = false, onEnter }: Pr
 					id={name}
 					type="number"
 					inputMode="numeric"
-					{...stepper}
+					min={min}
+					max={max}
+					required
 					className={'sw-input' + (edit ? ' is-unsaved' : '')}
 					value={config.value(name)}
 					aria-describedby={noteId}

@@ -17,8 +17,6 @@ type NumberSetting = {
 	// What the server accepts (`OPERATOR_CONFIG_KEYS`), or the narrower range it clamps to.
 	min: number;
 	max?: number;
-	// The input's own range, which only steers its stepper: a value outside it still saves.
-	stepper: { min: number; max: number; step: number };
 };
 
 export const NUMBER_SETTINGS: Record<NumberKey, NumberSetting> = {
@@ -29,7 +27,6 @@ export const NUMBER_SETTINGS: Record<NumberKey, NumberSetting> = {
 		fallback: '30',
 		min: 1,
 		max: 86_400,
-		stepper: { min: 5, max: 300, step: 5 },
 	},
 	ping_interval_seconds: {
 		label: 'Heartbeat interval',
@@ -38,7 +35,6 @@ export const NUMBER_SETTINGS: Record<NumberKey, NumberSetting> = {
 		fallback: '5',
 		min: 1,
 		max: 86_400,
-		stepper: { min: 1, max: 60, step: 1 },
 	},
 	epc_recheck_hours: {
 		label: 'EPC timer recheck',
@@ -46,7 +42,6 @@ export const NUMBER_SETTINGS: Record<NumberKey, NumberSetting> = {
 		unit: 'hours',
 		fallback: '6',
 		min: 1,
-		stepper: { min: 1, max: 720, step: 1 },
 	},
 	attribution_window_seconds: {
 		label: 'Attribution window',
@@ -54,7 +49,6 @@ export const NUMBER_SETTINGS: Record<NumberKey, NumberSetting> = {
 		unit: 'seconds',
 		fallback: '5',
 		min: 1,
-		stepper: { min: 1, max: 60, step: 1 },
 	},
 	continuous_sample_interval_seconds: {
 		label: 'Sample interval',
@@ -63,7 +57,6 @@ export const NUMBER_SETTINGS: Record<NumberKey, NumberSetting> = {
 		fallback: '10',
 		min: 1,
 		max: 86_400,
-		stepper: { min: 1, max: 60, step: 1 },
 	},
 	session_gap_seconds: {
 		label: 'Session gap',
@@ -71,7 +64,6 @@ export const NUMBER_SETTINGS: Record<NumberKey, NumberSetting> = {
 		unit: 'seconds',
 		fallback: '120',
 		min: 1,
-		stepper: { min: 10, max: 3600, step: 10 },
 	},
 	retention_days: {
 		label: 'Drive history',
@@ -79,7 +71,6 @@ export const NUMBER_SETTINGS: Record<NumberKey, NumberSetting> = {
 		unit: 'days',
 		fallback: '0',
 		min: 0,
-		stepper: { min: 0, max: 3650, step: 1 },
 	},
 	continuous_retention_days: {
 		label: 'Activity sessions',
@@ -87,7 +78,6 @@ export const NUMBER_SETTINGS: Record<NumberKey, NumberSetting> = {
 		unit: 'days',
 		fallback: '7',
 		min: 0,
-		stepper: { min: 0, max: 365, step: 1 },
 	},
 	platter_io_retention_days: {
 		label: 'Platter I/O',
@@ -96,17 +86,16 @@ export const NUMBER_SETTINGS: Record<NumberKey, NumberSetting> = {
 		fallback: '30',
 		min: 1,
 		max: 365,
-		stepper: { min: 1, max: 365, step: 1 },
 	},
 };
 
 export const NUMBER_KEYS = Object.keys(NUMBER_SETTINGS) as NumberKey[];
 
-const LARGEST = 999_999_999;
+export const MAX_SETTING_VALUE = 999_999_999;
 
 // The value to store, or null when it is not one the server would take.
 export function parseNumber(key: NumberKey, raw: string): string | null {
-	const { min, max = LARGEST } = NUMBER_SETTINGS[key];
+	const { min, max = MAX_SETTING_VALUE } = NUMBER_SETTINGS[key];
 	const n = raw.trim() === '' ? NaN : Number(raw);
 	return Number.isInteger(n) && n >= min && n <= max ? String(n) : null;
 }

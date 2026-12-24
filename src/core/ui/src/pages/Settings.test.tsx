@@ -395,13 +395,48 @@ describe('Settings: stored write key follows the connection', () => {
 		await open('Monitoring');
 		expect(screen.getByRole('link', { name: /^TrueNAS.*unsaved changes/ })).toBeInTheDocument();
 		await type('Poll interval', '55');
+		expect(within(panel()).getByRole('status')).toHaveTextContent('1 unsaved number · Unsaved TrueNAS connection');
 		await userEvent.click(screen.getByRole('button', { name: 'Save 1 change' }));
 		expect(patch).toHaveBeenCalledExactlyOnceWith({ poll_interval_seconds: '55' });
 		expect(panel()).toHaveTextContent('Unsaved TrueNAS connection');
 		await userEvent.click(within(panel()).getByRole('link', { name: 'TrueNAS connection' }));
 		expect(input).toHaveFocus();
 		await userEvent.clear(input);
+		expect(within(panel()).getByRole('status')).toHaveTextContent('No unsaved changes');
 		expect(asks()).toBe(false);
+	});
+
+	test('testing a key never replays a previous numeric save, even on rejection and retry', async () => {
+		vi.mocked(api.getPlatformStatus).mockResolvedValue(connected);
+		vi.spyOn(api, 'patchConfig').mockResolvedValue({ ok: true });
+		let rejectKey!: (reason: Error) => void;
+		vi.spyOn(api, 'savePlatformCredential')
+			.mockImplementationOnce(() => new Promise((_, reject) => (rejectKey = reject)))
+			.mockResolvedValue({ ok: true, credential, delivered: true });
+		page();
+		await type('Poll interval', '60');
+		await userEvent.click(screen.getByRole('button', { name: 'Save 1 change' }));
+		const headline = within(panel()).getByRole('status');
+		expect(headline).toHaveTextContent('Saved 1 change');
+		await open('TrueNAS');
+		const input = screen.getByLabelText('API key');
+		await userEvent.type(input, 'example-only');
+		const submit = screen.getByRole('button', { name: 'Replace and test' });
+		await userEvent.click(submit);
+		expect(headline).toHaveTextContent('Testing TrueNAS connection');
+		expect(panel()).not.toHaveTextContent('example-only');
+		expect(submit).toHaveFocus();
+		await act(async () => rejectKey(new Error('Key rejected')));
+		expect(await screen.findByRole('alert')).toHaveTextContent('Key rejected');
+		expect(headline).toHaveTextContent('Unsaved TrueNAS connection');
+		expect(input).toHaveValue('example-only');
+		await userEvent.clear(input);
+		expect(headline).toHaveTextContent('No unsaved changes');
+		await userEvent.type(input, 'retry-only');
+		await userEvent.click(submit);
+		expect(await screen.findByText('Key saved and installed on the probe.')).toHaveAttribute('role', 'status');
+		expect(headline).toHaveTextContent('No unsaved changes');
+		expect(input).toHaveValue('');
 	});
 
 	test('forgetting the connection removes the deleted key row', async () => {
