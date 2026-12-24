@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 — 2026-12-23
+## 0.1.0 — 2026-12-24
 
 [eBPF](https://ebpf.io/) replaces fanotify as the capture backend. SpinWatch now
 hooks ZFS file operations, physical reads and transaction group (TXG) syncs in the
@@ -25,8 +25,7 @@ group each write was committed to. (#656) This adds:
 - The number of ZFS commits each program made to that flush, per dataset.
 - How many of a program's write wakes were matched to a flush.
 
-It is off by default and needs no restart. It adds overhead on all ZFS pools
-while it is on.
+Enhanced tracing is off by default as it adds additional overhead.
 
 ### Features
 
