@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useBeforeUnload, useLocation, useNavigate } from 'react-router';
 import { SYSTEM_CHANGES_KEY, systemChangesEnabled } from '@spinwatch/shared';
 import { useTimeFormat } from '../hooks/useTimeFormat';
 import { setSystemChangesEnabled } from '../hooks/useSystemChangesEnabled';
@@ -45,7 +45,7 @@ const SECTIONS: Section[] = [
 		numbers: ['retention_days', 'continuous_retention_days', 'platter_io_retention_days'],
 		cards: [],
 	},
-	{ id: 'truenas', label: 'TrueNAS', numbers: [], cards: ['system-patches'] },
+	{ id: 'truenas', label: 'TrueNAS', numbers: [], cards: ['system-patches', 'platform-key'] },
 	{ id: 'account', label: 'Account', numbers: [], cards: ['display'] },
 	{ id: 'diagnostics', label: 'Diagnostics', numbers: [], cards: ['logging'] },
 ];
@@ -64,6 +64,15 @@ export default function Settings() {
 	const { saved, unsaved, saveNow } = config;
 	const { hour12, setHour12 } = useTimeFormat();
 	const [connectionRevision, setConnectionRevision] = useState(0);
+	const [keyPending, setKeyPending] = useState(false);
+	useBeforeUnload(
+		useCallback(
+			(event: BeforeUnloadEvent) => {
+				if (keyPending) event.preventDefault();
+			},
+			[keyPending],
+		),
+	);
 	const [changes, setChanges] = useState<VisitChange[]>([]);
 	const [lastSaved, setLastSaved] = useState<number | null>(null);
 	const panel = useRef<HTMLElement>(null);
@@ -151,7 +160,7 @@ export default function Settings() {
 				label: NUMBER_SETTINGS[key].label,
 				value: formatNumber(key, patch[key]!),
 				anchor: key,
-				state: 'applied',
+				state: 'saved',
 			});
 		}
 		setLastSaved(keys.length);
@@ -204,7 +213,7 @@ export default function Settings() {
 							aria-current={s === active ? 'true' : undefined}
 						>
 							{s.label}
-							{unsaved.some(e => s.numbers.includes(e.key)) && (
+							{(unsaved.some(e => s.numbers.includes(e.key)) || (s.id === 'truenas' && keyPending)) && (
 								<span className="sw-unsaved-dot" title="Unsaved changes">
 									<span className="sw-visually-hidden">, unsaved changes</span>
 								</span>
@@ -266,7 +275,10 @@ export default function Settings() {
 					{section(
 						'truenas',
 						<>
-							<PlatformCard onConnectionChange={() => setConnectionRevision(revision => revision + 1)} />
+							<PlatformCard
+								onUnsavedChange={setKeyPending}
+								onConnectionChange={() => setConnectionRevision(revision => revision + 1)}
+							/>
 							<Card title="System Patches" id="system-patches" meta={APPLIES_NOW}>
 								<ConfigToggle
 									id="system-patches"
@@ -333,6 +345,7 @@ export default function Settings() {
 				<ChangesPanel
 					ref={panel}
 					unsaved={unsaved}
+					keyPending={keyPending}
 					saving={config.saving}
 					saveError={config.saveError}
 					lastSaved={lastSaved}

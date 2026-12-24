@@ -10,7 +10,7 @@ export type VisitChange = {
 	value: string;
 	/** Element id of the control, for the panel's link back to it. */
 	anchor: string;
-	state: Outcome['state'] | 'applying';
+	state: Outcome['state'] | 'applying' | 'saved';
 	note?: string;
 };
 
@@ -51,5 +51,5 @@ export function useImmediateChange() {
 		[report],
 	);
 
-	return { apply, report, busy, error };
+	return { apply, report, busy, error, clearError: useCallback(() => setError(null), []) };
 }

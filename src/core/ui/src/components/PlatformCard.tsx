@@ -50,9 +50,11 @@ const ASK_HOST_CODES = new Set(['unreachable', 'not_this_nas']);
 export function PlatformCard({
 	onCredentialChange,
 	onConnectionChange,
+	onUnsavedChange,
 }: {
 	onCredentialChange?: (configured: boolean) => void;
 	onConnectionChange?: () => void;
+	onUnsavedChange?: (unsaved: boolean) => void;
 } = {}) {
 	const { hour12 } = useTimeFormat();
 	const [status, setStatus] = useState<PlatformStatus | null>(null);
@@ -204,6 +206,9 @@ export function PlatformCard({
 	const unsaved =
 		!busy &&
 		(form.api_key !== '' || form.username !== (stored?.username ?? '') || form.host !== (stored?.host ?? DEFAULT_HOST));
+	useEffect(() => {
+		onUnsavedChange?.(unsaved);
+	}, [onUnsavedChange, unsaved]);
 	const showHost =
 		askHost ||
 		form.host.trim() !== DEFAULT_HOST ||
@@ -299,6 +304,7 @@ export function PlatformCard({
 				<label className="sw-platform-field">
 					<span className="sw-set-label">API key</span>
 					<input
+						id="platform-key"
 						className="sw-input sw-platform-input"
 						type="password"
 						autoComplete="off"

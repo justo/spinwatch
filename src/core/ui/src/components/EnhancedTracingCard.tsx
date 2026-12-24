@@ -25,8 +25,8 @@ const change = (enabled: boolean) => ({
 export function EnhancedTracingCard() {
 	const [setting, setSetting] = useState<EnhancedTracingSetting | null>(null);
 	const [loadFailed, setLoadFailed] = useState(false);
-	const { apply, report, busy, error } = useImmediateChange();
-	const changed = useRef(false);
+	const { apply, report, busy, error, clearError } = useImmediateChange();
+	const requested = useRef<boolean | null>(null);
 
 	const loaded = setting !== null;
 
@@ -40,7 +40,10 @@ export function EnhancedTracingCard() {
 				if (cancelled) return;
 				setSetting(next);
 				setLoadFailed(false);
-				if (changed.current) report({ ...change(next.requested), ...outcome(next) }, 'refresh');
+				if (requested.current === next.requested) {
+					clearError();
+					report({ ...change(next.requested), ...outcome(next) }, 'refresh');
+				}
 			} catch {
 				if (!cancelled) setLoadFailed(true);
 			}
@@ -51,15 +54,14 @@ export function EnhancedTracingCard() {
 			cancelled = true;
 			clearTimeout(timer);
 		};
-	}, [busy, loaded, report]);
+	}, [busy, loaded, report, clearError]);
 
 	function choose(enabled: boolean) {
-		// A failed request keeps its entry; the next poll would otherwise report the old value as applied.
-		changed.current = false;
+		requested.current = enabled;
 		return apply(change(enabled), async () => {
 			const next = enabled ? await api.setEnhancedTracing(true) : await api.clearEnhancedTracing();
 			setSetting(next);
-			changed.current = true;
+			setLoadFailed(false);
 			return outcome(next);
 		});
 	}

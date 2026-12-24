@@ -91,7 +91,7 @@ describe('Settings: what has been saved and what has not (#719)', () => {
 		expect(await within(panel()).findByRole('status')).toHaveTextContent('Saved 1 change');
 		expect(patch).toHaveBeenCalledExactlyOnceWith({ poll_interval_seconds: '60' });
 		expect(list('Unsaved')).toBeNull();
-		expect(list('Changed this visit')).toBe('Poll interval 60 seconds · appliedEnhanced tracing on · applied');
+		expect(list('Changed this visit')).toBe('Poll interval 60 seconds · savedEnhanced tracing on · applied');
 		expect(panel()).toHaveFocus();
 	});
 
@@ -272,6 +272,30 @@ describe('Settings: stored write key follows the connection', () => {
 	};
 	const connected = { credential, probe: { state: 'connected' as const, key_configured: true, capabilities: [] } };
 	const key = { configured: true as const, username: 'writer', updated_at: 1 };
+
+	test('a pending connection stays separate from numeric changes without exposing the key', async () => {
+		vi.mocked(api.getPlatformStatus).mockResolvedValue(connected);
+		const patch = vi.spyOn(api, 'patchConfig').mockResolvedValue({ ok: true });
+		const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+		page('#truenas');
+		await screen.findByText('Connected');
+		expect(asks()).toBe(false);
+		const input = screen.getByLabelText('API key');
+		await userEvent.type(input, 'example-only');
+		expect(asks()).toBe(true);
+		expect(panel()).toHaveTextContent('Unsaved TrueNAS connection');
+		expect(panel()).not.toHaveTextContent('example-only');
+		await open('Monitoring');
+		expect(screen.getByRole('link', { name: /^TrueNAS.*unsaved changes/ })).toBeInTheDocument();
+		await type('Poll interval', '55');
+		await userEvent.click(screen.getByRole('button', { name: 'Save 1 change' }));
+		expect(patch).toHaveBeenCalledExactlyOnceWith({ poll_interval_seconds: '55' });
+		expect(panel()).toHaveTextContent('Unsaved TrueNAS connection');
+		await userEvent.click(within(panel()).getByRole('link', { name: 'TrueNAS connection' }));
+		expect(input).toHaveFocus();
+		await userEvent.clear(input);
+		expect(asks()).toBe(false);
+	});
 
 	test('forgetting the connection removes the deleted key row', async () => {
 		const status = vi.spyOn(api, 'getPlatformStatus').mockResolvedValue(connected);

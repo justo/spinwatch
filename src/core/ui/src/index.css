@@ -1419,6 +1419,7 @@ a:focus-visible {
 .sw-chg__item.is-waiting {
 	--mark: var(--warn);
 }
+.sw-chg__item.is-saved,
 .sw-chg__item.is-applied {
 	--mark: var(--ok);
 }
@@ -1455,6 +1456,10 @@ a:focus-visible {
 .sw-chg__error {
 	color: var(--alert);
 	overflow-wrap: anywhere;
+}
+.sw-chg__key {
+	color: var(--warn);
+	line-height: 1.5;
 }
 .sw-chg__actions {
 	display: flex;

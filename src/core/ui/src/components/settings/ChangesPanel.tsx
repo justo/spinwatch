@@ -12,12 +12,14 @@ const count = (n: number) => `${n} change${n === 1 ? '' : 's'}`;
 
 const STATE_TEXT: Record<VisitChange['state'], string> = {
 	applying: 'applying…',
+	saved: 'saved',
 	applied: 'applied',
 	waiting: 'saved, not applied yet',
 	failed: 'not applied',
 };
 
 const MARKS: Partial<Record<VisitChange['state'], ReactNode>> = {
+	saved: <CheckIcon size={11} />,
 	applied: <CheckIcon size={11} />,
 	failed: <WarningIcon size={12} />,
 };
@@ -52,6 +54,7 @@ function Item({
 
 type Props = {
 	unsaved: UnsavedEdit[];
+	keyPending: boolean;
 	saving: boolean;
 	saveError: string | null;
 	/** How many edits the last Save wrote, until something else changes. */
@@ -65,6 +68,7 @@ type Props = {
 
 export function ChangesPanel({
 	unsaved,
+	keyPending,
 	saving,
 	saveError,
 	lastSaved,
@@ -74,14 +78,16 @@ export function ChangesPanel({
 	onClear,
 	ref,
 }: Props) {
-	const pending = unsaved.length > 0;
+	const pending = unsaved.length > 0 || keyPending;
 	const headline = saving
 		? 'Saving…'
-		: pending
-			? `${unsaved.length} unsaved change${unsaved.length === 1 ? '' : 's'}`
-			: lastSaved
-				? `Saved ${count(lastSaved)}`
-				: 'No unsaved changes';
+		: unsaved.length > 0
+			? `${unsaved.length} unsaved ${keyPending ? 'number' : 'change'}${unsaved.length === 1 ? '' : 's'}`
+			: keyPending
+				? 'Unsaved TrueNAS connection'
+				: lastSaved
+					? `Saved ${count(lastSaved)}`
+					: 'No unsaved changes';
 
 	return (
 		<section
@@ -97,7 +103,7 @@ export function ChangesPanel({
 				{!pending && changes.length > 0 && <CloseButton aria-label="Clear list" onClick={onClear} />}
 			</div>
 
-			{pending && (
+			{unsaved.length > 0 && (
 				<>
 					<ul className="sw-chg__list" aria-label="Unsaved">
 						{unsaved.map(({ key, from, to, valid }) => (
@@ -122,6 +128,13 @@ export function ChangesPanel({
 						</Button>
 					</div>
 				</>
+			)}
+
+			{keyPending && (
+				<p className="sw-chg__key">
+					Save the <Link to={{ hash: 'platform-key' }}>TrueNAS connection</Link> separately. Leaving Settings discards
+					these credentials.
+				</p>
 			)}
 
 			{changes.length > 0 && (

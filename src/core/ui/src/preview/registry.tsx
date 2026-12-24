@@ -911,6 +911,7 @@ export const registry: PreviewEntry[] = [
 		node: (
 			<div style={{ width: 300 }}>
 				<ChangesPanel
+					keyPending={false}
 					unsaved={[{ key: 'poll_interval_seconds', from: '30', to: '60', valid: true }]}
 					saving={false}
 					saveError="offline"

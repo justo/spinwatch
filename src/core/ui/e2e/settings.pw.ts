@@ -76,7 +76,7 @@ for (const vp of [
 
 		await changes.getByRole('button', { name: 'Save 1 change' }).click();
 		await expect(changes.getByRole('status')).toHaveText('Saved 1 change');
-		await expect(changes.getByText('60 seconds · applied')).toBeInViewport({ ratio: 1 });
+		await expect(changes.getByText('60 seconds · saved')).toBeInViewport({ ratio: 1 });
 		expect(config.poll_interval_seconds).toBe('60');
 
 		await changes.getByRole('link', { name: 'Poll interval' }).click();

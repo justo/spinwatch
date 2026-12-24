@@ -74,7 +74,7 @@ describe('enhanced tracing Settings', () => {
 		expect(last()).toMatchObject({ state: 'applied' });
 	});
 
-	test('a refused change keeps its failure on show after the next refresh', async () => {
+	test('a failed request stays failed until a refresh confirms the requested state', async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });
 		vi.spyOn(api, 'getEnhancedTracing').mockResolvedValue({
 			requested: false,
@@ -94,5 +94,13 @@ describe('enhanced tracing Settings', () => {
 		await act(() => vi.advanceTimersByTimeAsync(6000));
 		expect(report.mock.lastCall?.[0]).toMatchObject({ value: 'on', state: 'failed', note: 'offline' });
 		expect(toggle).toHaveAttribute('aria-checked', 'false');
+		vi.mocked(api.getEnhancedTracing).mockResolvedValue({
+			requested: true,
+			effective: { state: 'on', since_ms: 1000 },
+		});
+		await act(() => vi.advanceTimersByTimeAsync(5000));
+		expect(report.mock.lastCall?.[0]).toMatchObject({ value: 'on', state: 'applied' });
+		expect(toggle).toHaveAttribute('aria-checked', 'true');
+		expect(screen.queryByRole('alert')).toBeNull();
 	});
 });
