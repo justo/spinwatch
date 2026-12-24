@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useBeforeUnload, useLocation, useNavigate } from 'react-router';
 import { SYSTEM_CHANGES_KEY, systemChangesEnabled } from '@spinwatch/shared';
 import { useTimeFormat } from '../hooks/useTimeFormat';
-import { setSystemChangesEnabled } from '../hooks/useSystemChangesEnabled';
 import { Card } from '../components/ui/Card';
 import { Segmented } from '../components/ui/Segmented';
 import { RequestError } from '../components/ui/RequestError';
@@ -287,10 +286,7 @@ export default function Settings() {
 									anchor="system-patches"
 									checked={!!saved && systemChangesEnabled(saved)}
 									disabled={!ready}
-									onChange={async v => {
-										await saveNow(SYSTEM_CHANGES_KEY, String(v));
-										setSystemChangesEnabled(v);
-									}}
+									onChange={v => saveNow(SYSTEM_CHANGES_KEY, String(v))}
 								/>
 								<StoredWriteKey key={connectionRevision} />
 							</Card>

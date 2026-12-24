@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { SYSTEM_CHANGES_KEY, systemChangesEnabled } from '@spinwatch/shared';
+import { setSystemChangesEnabled } from '../../hooks/useSystemChangesEnabled';
 import { api } from '../../api';
 import { useStore } from '../../store';
+import type { Outcome } from './changes';
 import { NUMBER_KEYS, NUMBER_SETTINGS, parseNumber, type NumberKey } from './numberSettings';
 
 // `from` is null until the stored values have loaded.
 export type UnsavedEdit = { key: NumberKey; from: string | null; to: string; valid: boolean };
 
 export type SettingsConfig = ReturnType<typeof useSettingsConfig>;
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const storedValue = (cfg: Record<string, string>, key: NumberKey) => cfg[key] ?? NUMBER_SETTINGS[key].fallback;
 
@@ -19,7 +24,8 @@ export function useSettingsConfig() {
 	const edits = useStore(s => s.settingsEdits);
 
 	// Returning while a save is in flight must not load the pre-save values.
-	const needsLoad = !saved && !saving;
+	const switchesPending = useStore(s => s.settingsSwitchesPending);
+	const needsLoad = !saved && !saving && switchesPending === 0;
 	useEffect(() => {
 		if (!needsLoad) return;
 		let live = true;
@@ -27,11 +33,12 @@ export function useSettingsConfig() {
 			cfg => {
 				if (!live) return;
 				setSaved(cfg);
+				setSystemChangesEnabled(systemChangesEnabled(cfg));
 				setLoadError(null);
 				const { settingsEdits, dropSettingsEdits } = useStore.getState();
 				dropSettingsEdits(NUMBER_KEYS.filter(k => parseNumber(k, settingsEdits[k] ?? '') === storedValue(cfg, k)));
 			},
-			e => live && setLoadError(e instanceof Error ? e.message : String(e)),
+			e => live && setLoadError(message(e)),
 		);
 		return () => {
 			live = false;
@@ -63,8 +70,26 @@ export function useSettingsConfig() {
 		useStore.getState().dropSettingsEdits();
 	}, []);
 
-	// Sends only the edited keys, so a save here cannot undo a change made in another tab.
-	// Resolves to what was saved, or null when nothing was.
+	// Core can commit some or all fields before a request fails. Read back only the
+	// submitted keys so a concurrent switch or numeric save keeps its own result.
+	const write = useCallback(async (patch: Record<string, string>) => {
+		try {
+			await api.patchConfig(patch);
+			setSaved(prev => prev && { ...prev, ...patch });
+			return { confirmed: patch, error: null };
+		} catch (e) {
+			const current = await api.getConfig().catch(() => null);
+			if (!current) {
+				setSaved(null);
+				return { confirmed: null, error: message(e) };
+			}
+			const values = Object.fromEntries(Object.keys(patch).map(key => [key, current[key]]));
+			setSaved(prev => prev && { ...prev, ...values });
+			const confirmed = Object.fromEntries(Object.entries(patch).filter(([key, value]) => current[key] === value));
+			return { confirmed, error: message(e) };
+		}
+	}, []);
+
 	const save = useCallback(async (): Promise<Partial<Record<NumberKey, string>> | null> => {
 		const patch: Partial<Record<NumberKey, string>> = {};
 		const sent = useStore.getState().settingsEdits;
@@ -76,23 +101,33 @@ export function useSettingsConfig() {
 		useStore.setState({ settingsSaving: true });
 		setSaveError(null);
 		try {
-			await api.patchConfig(patch);
-			// With nothing loaded, the patch alone would pass every other setting off as its default.
-			if (saved) setSaved(prev => ({ ...prev, ...patch }));
-			useStore.getState().dropSettingsEdits(Object.keys(patch) as NumberKey[]);
-			return patch;
-		} catch (e) {
-			setSaveError(e instanceof Error ? e.message : String(e));
-			return null;
+			const { confirmed, error } = await write(patch);
+			const keys = Object.keys(confirmed ?? {}) as NumberKey[];
+			if (!confirmed) setSaveError('Could not confirm the save. Check the stored values before discarding edits.');
+			else if (keys.length < Object.keys(patch).length)
+				setSaveError(`Save failed: ${error}. Your remaining edits are still here.`);
+			if (!keys.length) return null;
+			useStore.getState().dropSettingsEdits(keys);
+			return confirmed;
 		} finally {
 			useStore.setState({ settingsSaving: false });
 		}
-	}, [saved]);
+	}, [write]);
 
-	const saveNow = useCallback(async (key: string, value: string) => {
-		await api.patchConfig({ [key]: value });
-		setSaved(prev => ({ ...prev, [key]: value }));
-	}, []);
+	const saveNow = useCallback(
+		async (key: string, value: string): Promise<Outcome | void> => {
+			useStore.setState(s => ({ settingsSwitchesPending: s.settingsSwitchesPending + 1 }));
+			try {
+				const { confirmed, error } = await write({ [key]: value });
+				if (!confirmed) return { state: 'unconfirmed', note: error };
+				if (confirmed[key] !== value) throw new Error(error ?? 'Change was not saved');
+				if (key === SYSTEM_CHANGES_KEY) setSystemChangesEnabled(systemChangesEnabled(confirmed));
+			} finally {
+				useStore.setState(s => ({ settingsSwitchesPending: s.settingsSwitchesPending - 1 }));
+			}
+		},
+		[write],
+	);
 
 	return {
 		saved,

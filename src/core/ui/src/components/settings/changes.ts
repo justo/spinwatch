@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useState } from 'react';
 
 export const APPLIES_NOW = 'Applies immediately';
 
-export type Outcome = { state: 'applied' | 'waiting' | 'failed'; note?: string };
+export type Outcome = { state: 'applied' | 'waiting' | 'failed' | 'unconfirmed'; note?: string };
 
 export type VisitChange = {
 	id: string;

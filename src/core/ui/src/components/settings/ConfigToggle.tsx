@@ -1,6 +1,7 @@
+import { useEffect, useRef } from 'react';
 import { ActionError } from '../ui/RequestError';
 import { Toggle } from '../ui/Toggle';
-import { useImmediateChange } from './changes';
+import { type Outcome, useImmediateChange } from './changes';
 
 type Props = {
 	id: string;
@@ -9,11 +10,31 @@ type Props = {
 	anchor: string;
 	checked: boolean;
 	disabled: boolean;
-	onChange: (v: boolean) => Promise<void>;
+	onChange: (v: boolean) => Promise<Outcome | void>;
 };
 
 export function ConfigToggle({ id, label, help, anchor, checked, disabled, onChange }: Props) {
-	const { apply, busy, error } = useImmediateChange();
+	const { apply, busy, error, report } = useImmediateChange();
+	const pending = useRef<boolean | null>(null);
+
+	useEffect(() => {
+		if (disabled || busy || pending.current === null) return;
+		const requested = pending.current;
+		pending.current = null;
+		report(
+			{ id, label, anchor, value: requested ? 'on' : 'off', state: checked === requested ? 'applied' : 'failed' },
+			'refresh',
+		);
+	}, [anchor, busy, checked, disabled, id, label, report]);
+
+	function change(value: boolean) {
+		void apply({ id, label, value: value ? 'on' : 'off', anchor }, async () => {
+			const outcome = await onChange(value);
+			if (outcome?.state === 'unconfirmed') pending.current = value;
+			return outcome;
+		});
+	}
+
 	return (
 		<div className="sw-set-row sw-set-row--switch">
 			<div>
@@ -26,13 +47,7 @@ export function ConfigToggle({ id, label, help, anchor, checked, disabled, onCha
 				)}
 			</div>
 			<div className="sw-set-control">
-				<Toggle
-					label={label}
-					checked={checked}
-					disabled={disabled}
-					busy={busy}
-					onChange={v => void apply({ id, label, value: v ? 'on' : 'off', anchor }, () => onChange(v))}
-				/>
+				<Toggle label={label} checked={checked} disabled={disabled} busy={busy} onChange={change} />
 			</div>
 		</div>
 	);

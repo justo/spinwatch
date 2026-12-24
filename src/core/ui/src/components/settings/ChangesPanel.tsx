@@ -16,12 +16,14 @@ const STATE_TEXT: Record<VisitChange['state'], string> = {
 	applied: 'applied',
 	waiting: 'saved, not applied yet',
 	failed: 'not applied',
+	unconfirmed: 'could not confirm',
 };
 
 const MARKS: Partial<Record<VisitChange['state'], ReactNode>> = {
 	saved: <CheckIcon size={11} />,
 	applied: <CheckIcon size={11} />,
 	failed: <WarningIcon size={12} />,
+	unconfirmed: <WarningIcon size={12} />,
 };
 
 function Item({
@@ -116,9 +118,7 @@ export function ChangesPanel({
 							</Item>
 						))}
 					</ul>
-					{saveError && (
-						<ActionError className="sw-chg__error">Save failed: {saveError}. Your edits are still here.</ActionError>
-					)}
+					{saveError && <ActionError className="sw-chg__error">{saveError}</ActionError>}
 					<div className="sw-chg__actions">
 						<Button variant="primary" onClick={onSave} aria-disabled={saving || undefined}>
 							{saving ? 'Saving…' : `Save ${count(unsaved.length)}`}
@@ -144,7 +144,13 @@ export function ChangesPanel({
 					</div>
 					<ul className="sw-chg__list" aria-labelledby="sw-chg-visit">
 						{changes.map(c => (
-							<Item key={c.id} tone={c.state} mark={MARKS[c.state]} anchor={c.anchor} label={c.label}>
+							<Item
+								key={c.id}
+								tone={c.state === 'unconfirmed' ? 'failed' : c.state}
+								mark={MARKS[c.state]}
+								anchor={c.anchor}
+								label={c.label}
+							>
 								{c.value} · {STATE_TEXT[c.state]}
 								{c.note && ` (${c.note})`}
 							</Item>

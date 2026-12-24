@@ -7,6 +7,7 @@ export type SettingsEdits = Partial<Record<NumberKey, string>>;
 export type SettingsSlice = {
 	settingsEdits: SettingsEdits;
 	settingsSaving: boolean;
+	settingsSwitchesPending: number;
 	setSettingsEdit: (key: NumberKey, value: string) => void;
 	dropSettingsEdits: (keys?: NumberKey[]) => void;
 };
@@ -14,6 +15,7 @@ export type SettingsSlice = {
 export const createSettingsSlice: StateCreator<SettingsSlice, [], [], SettingsSlice> = set => ({
 	settingsEdits: {},
 	settingsSaving: false,
+	settingsSwitchesPending: 0,
 
 	setSettingsEdit: (key, value) => {
 		set(s => ({ settingsEdits: { ...s.settingsEdits, [key]: value } }));

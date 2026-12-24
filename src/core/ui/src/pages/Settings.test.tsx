@@ -178,6 +178,54 @@ describe('Settings: what has been saved and what has not (#719)', () => {
 		expect(within(panel()).queryByRole('alert')).toBeNull();
 	});
 
+	test('a lost reply cannot hide an active retention limit or prevent restoring forever', async () => {
+		const patch = vi
+			.spyOn(api, 'patchConfig')
+			.mockRejectedValueOnce(new Error('offline'))
+			.mockResolvedValue({ ok: true });
+		page('#data');
+		const input = await type('Drive history', '30');
+		vi.mocked(api.getConfig).mockResolvedValue({ retention_days: '30' });
+		await userEvent.click(screen.getByRole('button', { name: 'Save 1 change' }));
+		await waitFor(() => expect(list('Changed this visit')).toBe('Drive history 30 days · saved'));
+		expect(list('Unsaved')).toBeNull();
+		expect(input).toHaveValue(30);
+		await type('Drive history', '0');
+		await userEvent.click(screen.getByRole('button', { name: 'Save 1 change' }));
+		expect(patch).toHaveBeenLastCalledWith({ retention_days: '0' });
+	});
+
+	test('Discard after a partial save keeps the committed field and restores the other one', async () => {
+		vi.spyOn(api, 'patchConfig').mockRejectedValue(new Error('write interrupted'));
+		page('#data');
+		const history = await type('Drive history', '30');
+		const sessions = await type('Activity sessions', '1');
+		vi.mocked(api.getConfig).mockResolvedValue({ retention_days: '30', continuous_retention_days: '14' });
+		await userEvent.click(screen.getByRole('button', { name: 'Save 2 changes' }));
+		expect(await within(panel()).findByRole('alert')).toHaveTextContent('write interrupted');
+		expect(list('Unsaved')).toBe('Activity sessions 14 days → 1 day');
+		expect(list('Changed this visit')).toBe('Drive history 30 days · saved');
+		await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
+		expect(history).toHaveValue(30);
+		expect(sessions).toHaveValue(14);
+	});
+
+	test('when confirmation is unavailable Discard never restores a stale limit', async () => {
+		vi.spyOn(api, 'patchConfig').mockRejectedValue(new Error('offline'));
+		page('#data');
+		const history = await type('Drive history', '30');
+		vi.mocked(api.getConfig).mockRejectedValue(new Error('unreachable'));
+		await userEvent.click(screen.getByRole('button', { name: 'Save 1 change' }));
+		await screen.findByRole('button', { name: 'Retry' });
+		expect(history).toHaveValue(30);
+		await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
+		expect(history).toBeDisabled();
+		expect(history).toHaveValue(null);
+		vi.mocked(api.getConfig).mockResolvedValue({ retention_days: '30' });
+		await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+		await waitFor(() => expect(history).toHaveValue(30));
+	});
+
 	test('a number the server would refuse is not sent, and Save leads back to it', async () => {
 		const patch = vi.spyOn(api, 'patchConfig');
 		page();
@@ -221,6 +269,65 @@ describe('Settings: switches apply on use', () => {
 		await waitFor(() => expect(shared.result.current).toBe(false));
 		expect(toggle).toHaveAttribute('aria-checked', 'false');
 		expect(list('Changed this visit')).toBe('Show System Patches off · applied');
+	});
+
+	test('a switch confirmed after a lost reply updates the shared setting and leaves drafts alone', async () => {
+		vi.spyOn(api, 'patchConfig').mockRejectedValue(new Error('lost reply'));
+		const shared = renderHook(() => useSystemChangesEnabled());
+		page();
+		await type('Poll interval', '60');
+		await open('TrueNAS');
+		vi.mocked(api.getConfig).mockResolvedValue({ system_changes_enabled: 'false' });
+		const toggle = screen.getByRole('switch', { name: 'Show System Patches' });
+		await userEvent.click(toggle);
+		await waitFor(() => expect(shared.result.current).toBe(false));
+		expect(toggle).toHaveAttribute('aria-checked', 'false');
+		expect(list('Changed this visit')).toBe('Show System Patches off · applied');
+		expect(list('Unsaved')).toBe('Poll interval 30 seconds → 60 seconds');
+	});
+
+	test('a switch with no reply or readback is unconfirmed, and Retry loads the stored value', async () => {
+		vi.spyOn(api, 'patchConfig').mockRejectedValue(new Error('lost reply'));
+		page('#pool-activity');
+		const toggle = screen.getByRole('switch', { name: 'Track pool activity' });
+		await waitFor(() => expect(toggle).toBeEnabled());
+		vi.mocked(api.getConfig).mockRejectedValue(new Error('unreachable'));
+		await userEvent.click(toggle);
+		const retry = await screen.findByRole('button', { name: 'Retry' });
+		expect(list('Changed this visit')).toContain('could not confirm');
+		expect(toggle).toBeDisabled();
+		vi.mocked(api.getConfig).mockResolvedValue({ continuous_attribution_enabled: 'false' });
+		await userEvent.click(retry);
+		await waitFor(() => expect(toggle).toBeEnabled());
+		expect(toggle).toHaveAttribute('aria-checked', 'false');
+		await waitFor(() => expect(list('Changed this visit')).toBe('Track pool activity off · applied'));
+	});
+
+	test('reloading after a failed number save waits for an outstanding switch write', async () => {
+		let finish!: () => void;
+		vi.spyOn(api, 'patchConfig')
+			.mockImplementationOnce(
+				() =>
+					new Promise(resolve => {
+						finish = () => resolve({ ok: true });
+					}),
+			)
+			.mockRejectedValueOnce(new Error('offline'));
+		page();
+		await type('Poll interval', '60');
+		await open('Attribution');
+		const toggle = screen.getByRole('switch', { name: 'Track pool activity' });
+		await userEvent.click(toggle);
+		const read = vi.mocked(api.getConfig).mockClear().mockRejectedValueOnce(new Error('offline'));
+		await userEvent.click(screen.getByRole('button', { name: 'Save 1 change' }));
+		expect(await within(panel()).findByRole('alert')).toHaveTextContent('Could not confirm');
+		expect(read).toHaveBeenCalledTimes(1);
+		read.mockResolvedValue({ continuous_attribution_enabled: 'false', poll_interval_seconds: '30' });
+		await act(async () => finish());
+		await waitFor(() => expect(toggle).toBeEnabled());
+		expect(toggle).toHaveAttribute('aria-checked', 'false');
+		expect(list('Changed this visit')).toBe('Track pool activity off · applied');
+		expect(list('Unsaved')).toBe('Poll interval 30 seconds → 60 seconds');
 	});
 
 	test('a refused switch stays where it was and says so on the card and in the panel', async () => {
