@@ -4,14 +4,9 @@ Work merges into `develop`, which publishes nothing. A **release** is one manual
 run of the [Publish release workflow](../.github/workflows/release.yml) that promotes
 whatever is on `develop` to `main` and publishes it.
 
-There are two kinds, and they are the same workflow:
-
-- **Ordinary** — leave `version` blank. Moves `edge`. Do this as often as you
-  like; it only means "`edge` now points here."
-- **Versioned** — set `version` to e.g. `0.2.0`. Moves `latest` instead, plus a
-  version-bump commit, a version tag on both images, a git tag, and a draft
-  GitHub Release. Its notes must already be in [`CHANGELOG.md`](../CHANGELOG.md)
-  — see [Release notes](#release-notes).
+Leave `version` blank to publish only `sha-<short>` on the release packages.
+For a versioned release, add the [release notes](#release-notes) first and set
+`version` to a value such as `0.2.0`. Only stable releases move `latest`.
 
 ## Cutting a release
 
@@ -24,7 +19,7 @@ release an older commit. Then:
 | `ci` | Tests (including the `core (e2e)` Playwright suite in Chromium), lint and dependency audits (CI calls Security) on that SHA. A manual CI run checks the same | `main` and `develop` untouched, nothing published |
 | `build` | Builds both images and [boots them](#boot-check), **pushing nothing** | `main` and `develop` untouched, nothing published |
 | `promote` | Fast-forwards `main` to that SHA — and, with a bump, `develop` too, in one atomic push | Neither moved; re-run |
-| `publish` | Pushes `sha-<short>` plus `edge`, or `X.Y.Z` (and `latest` unless a pre-release) | `main` moved but images did not — re-run |
+| `publish` | Pushes `sha-<short>`, the version if supplied, and `latest` for stable releases | `main` moved but images did not — re-run |
 | `dev-tag` | Only with `move_dev_tag` ticked: copies the released images to `dev` (and `sha-<short>`) on the `-dev` packages | Release is out; re-run, or dispatch dev images |
 | `tag` | Versioned only: pushes `vX.Y.Z` and drafts the release | Images are out; tag by hand or re-run |
 | `cleanup` | Deletes `release/vX.Y.Z`, however the run ended | Delete it by hand, or the next run refuses |
@@ -51,7 +46,7 @@ What it does differently:
    `develop` moved during the run, `promote` fails and you re-run.
 2. Bakes that exact version into the core image, so the UI shows `0.2.0` rather
    than a commit SHA.
-3. Tags both images `0.2.0` and moves `latest` to them; `edge` stays put.
+3. Tags both images `0.2.0` and moves `latest` to them.
 4. Pushes the `v0.2.0` git tag, then opens a **draft** GitHub Release whose body
    is the `0.2.0` section of `CHANGELOG.md`.
 
@@ -101,7 +96,7 @@ visibility already set.
 
 ## Images
 
-Two packages:
+Release packages:
 
 - `ghcr.io/justo/spinwatch/probe`
 - `ghcr.io/justo/spinwatch/core`
@@ -111,21 +106,16 @@ Tags per image:
 | Tag | Moves? | When | Use |
 | --- | --- | --- | --- |
 | `latest` | Yes | Stable versioned releases | What the NAS tracks by default |
-| `edge` | Yes | Ordinary releases | Following `develop` between versions |
 | `sha-<short>` | No | Every release | Pinning and rollback |
 | `X.Y.Z` | No | Versioned releases | Pinning to a known version |
 
-`latest` and `edge` are the only tags that move, and moving them is the entire
-mechanism by which a redeploy picks up a release: set `SPINWATCH_TAG=edge` to
-follow every release, or leave it unset for stable ones. A pre-release moves
-neither. There are deliberately no `X.Y` / `X` tags:
-those exist so a deployment can follow a version line without naming a version,
-and nothing here needs that — a catalog install pins an exact version.
+Leave `SPINWATCH_TAG` unset to follow stable releases, or set it to an exact
+version or `sha-<short>` to pin both images.
 
 [`images.yml`](../.github/workflows/images.yml) does the building, but does not
 decide when to publish — it has no push trigger, and `release.yml` calls it. A
 `git push` to `main` therefore publishes nothing; the Publish release workflow is the
-only path to `latest` and `edge`. Use **Build images (no push)** to check that the
+only path to `latest`. Use **Build images (no push)** to check that the
 Dockerfiles build on a branch.
 
 Releases run one at a time (a `concurrency` group that queues rather than
@@ -142,7 +132,7 @@ The core service reports it via `/api/system`
 | Build | Reports | Meaning |
 | --- | --- | --- |
 | Versioned release | `0.2.0` | Exactly this release |
-| Ordinary release | `0.2.0+abc1234` | 0.2.0 plus unreleased commits |
+| Unversioned release | `0.2.0+abc1234` | 0.2.0 plus unreleased commits |
 | Dev image, `task infra:deploy` | `0.2.0+abc1234` | Whatever `VERSION` reads on that branch, plus the commit |
 | Anything else that passes no version | `0.0.0-dev` | The image's own fallback |
 
@@ -199,14 +189,11 @@ and redeploy. This pins both images; unset it to return to tracking `latest`.
 For a rollback across the eBPF cutover, use the older build's Compose YAML with
 the pre-upgrade database backup. The old capture needs the mounts in that YAML.
 
-The same pair runs a branch build on a test host: dispatch
-[**Publish dev images**](../.github/workflows/dev-image.yml) with the branch,
-then set `SPINWATCH_PACKAGE_SUFFIX=-dev` and
-`SPINWATCH_TAG=dev`. `dev` moves to every dispatch, whichever branch it built, so
-a redeploy picks up the latest one; set a `sha-<short>` from the run summary
-instead to pin. `-dev` packages never carry `latest`, `edge` or a version, so the tag is
-required there. To put a release on that host, tick `move_dev_tag` on the Release
-run: `dev` then points at the exact released image.
+To test a branch, run [**Publish dev images**](../.github/workflows/dev-image.yml)
+and set `SPINWATCH_PACKAGE_SUFFIX=-dev` and `SPINWATCH_TAG=dev`. To pin a build,
+use its `sha-<short>` tag instead. These are the only tags on the `-dev` packages.
+Clear `move_dev_tag` to publish a test build by SHA alone, or select it on
+**Publish release** to point `dev` at the exact released images.
 
 **Caveat: the database only moves forward.** Migrations are forward-only, so an
 older image meets whatever schema the newer one left behind, and roll back past a

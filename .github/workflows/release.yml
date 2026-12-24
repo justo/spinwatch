@@ -1,17 +1,13 @@
 name: Publish release
-run-name: "Publish release · ${{ inputs.version != '' && format('v{0}', inputs.version) || 'edge' }}${{ inputs.ref != 'develop' && format(' · from {0}', inputs.ref) || '' }}${{ inputs.move_dev_tag && ' · move dev tag' || '' }}"
+run-name: "Publish release · ${{ inputs.version != '' && format('v{0}', inputs.version) || 'SHA only' }}${{ inputs.ref != 'develop' && format(' · from {0}', inputs.ref) || '' }}${{ inputs.move_dev_tag && ' · move dev tag' || '' }}"
 
 # The one path to a published image. Run it from the Actions tab.
 #
 #   resolve → ci (with security) → build → promote → publish → tag → cleanup
 #
-# Leave `version` blank for an ordinary release: whatever is on develop becomes
-# `edge`. Do this as often as you like — every PR, or every third.
-#
-# Set `version` to cut a real release, which moves `latest` (a pre-release such
-# as 0.2.0-rc.1 does not). That additionally makes a version-bump commit, bakes
-# the version into the image, adds a version tag, and drafts a GitHub Release
-# from that version's CHANGELOG.md section — which must already be on develop.
+# Leave `version` blank to publish only the commit tag on the release packages.
+# A versioned release adds the version tag and moves `latest` for stable versions.
+# Its release notes must already be in CHANGELOG.md on develop.
 #
 # Tick `move_dev_tag` to also point the `-dev` packages' `dev` tag at the
 # release, so a test NAS tracking `dev` picks it up.
@@ -28,7 +24,7 @@ on:
         type: string
         default: develop
       version:
-        description: "Version for a real release, e.g. 0.2.0. Blank = ordinary `edge` release."
+        description: "Release version, e.g. 0.2.0. Leave blank to publish only the SHA tag on the release packages."
         type: string
         default: ""
       move_dev_tag:
@@ -214,7 +210,6 @@ jobs:
       ref: ${{ needs.resolve.outputs.sha }}
       push: true
       latest: ${{ inputs.version != '' && !contains(inputs.version, '-') }}
-      edge: ${{ inputs.version == '' }}
       version: ${{ inputs.version }}
     permissions:
       contents: read

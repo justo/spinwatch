@@ -1,15 +1,8 @@
 name: Build images (no push)
 run-name: "Build images · ${{ inputs.ref }}"
 
-# Builds the probe and core images. This workflow never decides *when* to publish
-# — it is a building block:
-#
-#   • called by `release.yml` twice, first to build (push: false) and then, once
-#     main has moved, to publish (push: true, and `latest` or `edge`);
-#   • dispatched manually to validate a Dockerfile change without publishing.
-#
-# There is deliberately no push trigger. A `git push` to main does not publish;
-# only the Release workflow does, so it is the one path to `latest` and `edge`.
+# Release checks the images before moving main, then publishes them.
+# Publish dev images uses separate packages. Manual builds never publish.
 on:
   workflow_call:
     inputs:
@@ -23,10 +16,6 @@ on:
         default: false
       latest:
         description: Also tag the images `latest`. Only a stable versioned release should do this.
-        type: boolean
-        default: false
-      edge:
-        description: Also tag the images `edge`. Only an ordinary (unversioned) release should do this.
         type: boolean
         default: false
       version:
@@ -90,9 +79,9 @@ jobs:
       # a tag something deploys from. The caller not asking is the first guard;
       # this is the one that survives a caller wired up wrong.
       - name: Refuse release tags on a disposable package
-        if: inputs.package_suffix != '' && (inputs.latest || inputs.edge || inputs.version != '')
+        if: inputs.package_suffix != '' && (inputs.latest || inputs.version != '')
         run: |
-          echo "::error::latest, edge and version are release tags; a '${{ inputs.package_suffix }}' package cannot carry them."
+          echo "::error::latest and version are release tags; a '${{ inputs.package_suffix }}' package cannot carry them."
           exit 1
 
       - uses: actions/checkout@v7
@@ -132,8 +121,6 @@ jobs:
             # match in the same commit.
             version="$VERSION_INPUT"
           else
-            # An ordinary `edge` build: the last released version plus the
-            # commit, so the UI reads as "0.2.0 plus unreleased work".
             version="$(cat VERSION)+${short}"
           fi
           echo "short=$short"     >> "$GITHUB_OUTPUT"
@@ -157,8 +144,7 @@ jobs:
           labels: org.opencontainers.image.revision=${{ steps.checkout.outputs.commit }}
           # `sha-<short>` is immutable, one per commit, and is the rollback
           # handle. `X.Y.Z` is immutable too, and appears only on a versioned
-          # release. `latest` moves to each stable versioned release and `edge`
-          # to each ordinary one; moving them is how a redeploy picks up a build.
+          # release. Only stable releases move `latest`.
           #
           # No `X.Y` / `X` tags on purpose: those exist so a deployment can track
           # a version line without naming a version, and nothing here does that —
@@ -170,7 +156,6 @@ jobs:
           tags: |
             type=raw,value=sha-${{ steps.id.outputs.short }}
             type=raw,value=latest,enable=${{ inputs.latest == true }}
-            type=raw,value=edge,enable=${{ inputs.edge == true }}
             type=raw,value=dev,enable=${{ inputs.package_suffix == '-dev' && inputs.dev_tag }}
             type=semver,pattern={{version}},value=${{ inputs.version }},enable=${{ inputs.version != '' }}
           # Otherwise a semver tag would add `latest` on its own.
