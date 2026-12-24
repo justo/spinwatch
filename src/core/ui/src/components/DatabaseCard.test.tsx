@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { DatabaseCard } from './DatabaseCard';
 import { AuthProvider } from '../hooks/useAuth';
 import { api, auth as authApi } from '../api';
+import { useStore } from '../store';
 
 // happy-dom implements <dialog> state but not the top layer, so showModal is
 // stubbed out; the component guards the call for exactly this reason.
@@ -169,6 +170,24 @@ describe('DatabaseCard — confirming runs the operation', () => {
 
 		await userEvent.click(confirm);
 		await waitFor(() => expect(importDb).toHaveBeenCalledWith(file));
+	});
+});
+
+describe('DatabaseCard — unsaved Settings edits', () => {
+	test('a reset drops them, a refused reset does not', async () => {
+		const reset = vi.spyOn(api, 'resetDatabase').mockRejectedValueOnce(new Error('busy'));
+		vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+		useStore.getState().setSettingsEdit('retention_days', '90');
+		await renderCard();
+		await userEvent.click(screen.getByRole('button', { name: 'Reset' }));
+		await userEvent.click(confirmButton('Erase everything'));
+		await screen.findByText('busy');
+		expect(useStore.getState().settingsEdits).toEqual({ retention_days: '90' });
+
+		reset.mockResolvedValue({ ok: true, tablesCleared: 1, backedUpTo: null });
+		await userEvent.click(confirmButton('Erase everything'));
+		await waitFor(() => expect(window.location.reload).toHaveBeenCalled());
+		expect(useStore.getState().settingsEdits).toEqual({});
 	});
 });
 

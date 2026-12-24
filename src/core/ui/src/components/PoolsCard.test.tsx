@@ -43,8 +43,17 @@ describe('PoolsCard', () => {
 		vi.spyOn(api, 'setPoolMonitored').mockRejectedValue(new Error('tank has no spinning drives to monitor'));
 		render(<PoolsCard />);
 		await userEvent.click(await screen.findByRole('switch', { name: 'Monitor tank' }));
-		expect(await screen.findByText('tank has no spinning drives to monitor')).toBeInTheDocument();
+		expect(await screen.findByText('Not changed: tank has no spinning drives to monitor')).toBeInTheDocument();
 	});
+});
+
+test('a failed load can be retried', async () => {
+	vi.spyOn(api, 'getPoolMonitoring').mockRejectedValueOnce(new Error('offline')).mockResolvedValue(pools);
+	render(<PoolsCard />);
+	expect(await screen.findByRole('alert')).toHaveTextContent('Could not load pools');
+	await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+	expect(await screen.findByRole('switch', { name: 'Monitor tank' })).toBeEnabled();
+	expect(screen.queryByRole('alert')).toBeNull();
 });
 
 describe('poolHelp', () => {

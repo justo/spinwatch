@@ -1,0 +1,138 @@
+import type { Locator, Page } from '@playwright/test';
+import { test, expect, stubAuth } from './fixtures';
+
+// Settings (#719) on the real route: happy-dom has no layout, so it cannot tell whether the changes
+// panel is on screen or whether it covers the field being edited.
+
+const AT_BOOT = { stored: null, current: 'info', boot: 'info', applied: true };
+
+async function stub(page: Page) {
+	const config: Record<string, string> = { poll_interval_seconds: '30', continuous_attribution_enabled: 'true' };
+	let tracing = false;
+	await stubAuth(page);
+	await page.route(/\/api\/config$/, async r => {
+		if (r.request().method() === 'PATCH') Object.assign(config, r.request().postDataJSON());
+		await r.fulfill({ json: r.request().method() === 'PATCH' ? { ok: true } : config });
+	});
+	await page.route(/\/api\/enhanced-tracing$/, async r => {
+		if (r.request().method() !== 'GET') tracing = r.request().method() === 'PUT';
+		await r.fulfill({ json: { requested: tracing, effective: { state: tracing ? 'on' : 'off', since_ms: null } } });
+	});
+	await page.route(/\/api\/log-levels$/, r => r.fulfill({ json: { core: AT_BOOT, probe: AT_BOOT } }));
+	await page.route(/\/api\/pools\/monitoring$/, r =>
+		r.fulfill({
+			json: ['tank', 'pool2', 'pool3', 'pool4'].map(pool => ({
+				pool,
+				state: 'monitored',
+				drives: 2,
+				health: 'ONLINE',
+			})),
+		}),
+	);
+	return config;
+}
+
+async function box(l: Locator) {
+	const b = await l.boundingBox();
+	expect(b).not.toBeNull();
+	return b!;
+}
+
+async function clearOfPanel(page: Page, field: Locator) {
+	const panel = page.getByRole('region', { name: 'Changes' });
+	const [f, p] = [await box(field), await box(panel)];
+	return f.y + f.height <= p.y || f.x + f.width <= p.x;
+}
+
+for (const vp of [
+	{ name: 'desktop', width: 1440, height: 900 },
+	{ name: 'tablet', width: 820, height: 700 },
+	{ name: 'phone', width: 390, height: 740 },
+	{ name: 'small phone', width: 320, height: 568 },
+]) {
+	test(`${vp.name}: tracing and polling changes are both accounted for without scrolling`, async ({
+		page,
+		consoleErrors,
+	}) => {
+		await page.setViewportSize({ width: vp.width, height: vp.height });
+		const config = await stub(page);
+		await page.goto('/settings', { waitUntil: 'domcontentloaded' });
+		const changes = page.getByRole('region', { name: 'Changes' });
+		const sections = page.getByRole('navigation', { name: 'Settings sections' });
+
+		const poll = page.getByRole('spinbutton', { name: 'Poll interval' });
+		await poll.fill('60');
+		await expect(changes.getByRole('button', { name: 'Save 1 change' })).toBeInViewport({ ratio: 1 });
+		// The panel rises as the edit is listed; the field must end up clear of it.
+		await expect.poll(() => clearOfPanel(page, poll)).toBe(true);
+		await expect(poll).toBeInViewport({ ratio: 1 });
+
+		await sections.getByRole('link', { name: 'Attribution' }).click();
+		await page.getByRole('switch', { name: 'Enhanced tracing' }).click();
+		await expect(changes.getByRole('list', { name: 'Unsaved' })).toHaveText('Poll interval 30 seconds → 60 seconds');
+		await expect(changes.getByRole('list', { name: 'Changed this visit' })).toHaveText('Enhanced tracing on · applied');
+		await expect(changes.getByText('Enhanced tracing')).toBeInViewport({ ratio: 1 });
+		expect(config.poll_interval_seconds).toBe('30');
+
+		await changes.getByRole('button', { name: 'Save 1 change' }).click();
+		await expect(changes.getByRole('status')).toHaveText('Saved 1 change');
+		await expect(changes.getByText('60 seconds · applied')).toBeInViewport({ ratio: 1 });
+		expect(config.poll_interval_seconds).toBe('60');
+
+		await changes.getByRole('link', { name: 'Poll interval' }).click();
+		await expect(poll).toBeFocused();
+		await expect(poll).toBeInViewport({ ratio: 1 });
+		expect(consoleErrors).toEqual([]);
+	});
+}
+
+test('a list that loads late does not push the field being edited behind the changes', async ({ page }) => {
+	await page.setViewportSize({ width: 320, height: 568 });
+	await stub(page);
+	let respond = () => {};
+	const held = new Promise<void>(resolve => (respond = resolve));
+	await page.route(/\/api\/pools\/monitoring$/, async r => {
+		await held;
+		await r.fallback();
+	});
+	await page.goto('/settings', { waitUntil: 'domcontentloaded' });
+	const poll = page.getByRole('spinbutton', { name: 'Poll interval' });
+	await poll.fill('60');
+	respond();
+	await expect(page.getByText('pool4', { exact: true })).toBeAttached();
+	await expect.poll(() => clearOfPanel(page, poll)).toBe(true);
+	await expect(poll).toBeInViewport({ ratio: 1 });
+});
+
+test('growing content leaves the page alone once the field is scrolled away', async ({ page }) => {
+	await page.setViewportSize({ width: 320, height: 460 });
+	await stub(page);
+	await page.goto('/settings', { waitUntil: 'domcontentloaded' });
+	await expect(page.getByText('pool4', { exact: true })).toBeAttached();
+	const poll = page.getByRole('spinbutton', { name: 'Poll interval' });
+	await poll.fill('60');
+	await expect.poll(() => clearOfPanel(page, poll)).toBe(true);
+	await page.mouse.move(160, 200);
+	await page.mouse.wheel(0, -2000);
+	await expect(poll).not.toBeInViewport();
+	const grow = () => {
+		const spacer = document.createElement('div');
+		spacer.style.height = '80px';
+		document.querySelector('.sw-set-main')!.append(spacer);
+	};
+	await page.evaluate(grow);
+	await page.waitForTimeout(300);
+	await expect(poll).not.toBeInViewport();
+});
+
+test('unsaved edits show in the nav from another page, and are there on return', async ({ page }) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await stub(page);
+	await page.goto('/settings#data', { waitUntil: 'domcontentloaded' });
+	await page.getByRole('spinbutton', { name: 'Drive history' }).fill('90');
+	const nav = page.locator('#sw-nav');
+	await nav.getByRole('link', { name: 'Logs', exact: true }).click();
+	await expect(page).toHaveURL(/\/logs$/);
+	await nav.getByRole('link', { name: /^Settings.*unsaved changes/ }).click();
+	await expect(page.getByRole('list', { name: 'Unsaved' })).toHaveText('Drive history forever → 90 days');
+});

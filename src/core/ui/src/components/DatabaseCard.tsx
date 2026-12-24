@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { api } from '../api';
+import { useStore } from '../store';
 import { Card } from './ui/Card';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
@@ -77,11 +78,17 @@ export function DatabaseCard() {
 		});
 	}
 
+	// Unsaved Settings edits were made against the database that is now gone.
+	function reloadEverything() {
+		useStore.getState().dropSettingsEdits();
+		window.location.reload();
+	}
+
 	function confirmImport() {
 		if (!file) return;
 		return run(async () => {
 			await api.importDatabase(file);
-			window.location.reload();
+			reloadEverything();
 			return null;
 		});
 	}
@@ -89,7 +96,7 @@ export function DatabaseCard() {
 	function confirmReset() {
 		return run(async () => {
 			await api.resetDatabase();
-			window.location.reload();
+			reloadEverything();
 			return null;
 		});
 	}

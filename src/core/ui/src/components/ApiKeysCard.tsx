@@ -4,7 +4,7 @@ import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { Card } from './ui/Card';
 import { Button } from './ui/Button';
 import { copy as copyText } from './CopyButton';
-import { ActionError } from './ui/RequestError';
+import { ActionError, RequestError } from './ui/RequestError';
 
 // Settings card for DB-backed API tokens: list existing keys (name + prefix,
 // created / last-used), revoke them, and generate new ones. A freshly created
@@ -12,6 +12,7 @@ import { ActionError } from './ui/RequestError';
 export function ApiKeysCard() {
 	const { hour12 } = useTimeFormat();
 	const [keys, setKeys] = useState<ApiKey[] | null>(null);
+	const [loadFailed, setLoadFailed] = useState(false);
 	const [name, setName] = useState('');
 	const [write, setWrite] = useState(false);
 	const [busy, setBusy] = useState(false);
@@ -22,10 +23,11 @@ export function ApiKeysCard() {
 	const [confirmId, setConfirmId] = useState<number | null>(null);
 
 	function load() {
+		setLoadFailed(false);
 		api
 			.getApiKeys()
 			.then(setKeys)
-			.catch(() => setError('Failed to load API keys'));
+			.catch(() => setLoadFailed(true));
 	}
 	useEffect(load, []);
 
@@ -92,9 +94,14 @@ export function ApiKeysCard() {
 				</div>
 			)}
 
+			{loadFailed && (
+				<RequestError retry={load} stale={keys !== null}>
+					Could not load API keys.
+				</RequestError>
+			)}
 			<div className="sw-keys">
 				{keys == null ? (
-					<div className="sw-key-empty">Loading…</div>
+					!loadFailed && <div className="sw-key-empty">Loading…</div>
 				) : keys.length === 0 ? (
 					<div className="sw-key-empty">No API keys yet.</div>
 				) : (

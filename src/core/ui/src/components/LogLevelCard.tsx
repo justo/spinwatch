@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
 	LOG_LEVEL_NAMES,
 	type LogLevelName,
@@ -8,8 +8,9 @@ import {
 } from '@spinwatch/shared';
 import { api } from '../api';
 import { Card } from './ui/Card';
-import { Button } from './ui/Button';
-import { ActionError } from './ui/RequestError';
+import { Segmented } from './ui/Segmented';
+import { ActionError, RequestError } from './ui/RequestError';
+import { APPLIES_NOW, useImmediateChange, type Outcome } from './settings/changes';
 
 const ROWS: Array<{ service: LogService; label: string; help: string }> = [
 	{ service: 'core', label: 'Core log level', help: 'Web service.' },
@@ -23,6 +24,24 @@ const ROWS: Array<{ service: LogService; label: string; help: string }> = [
 const DEFAULT = 'default';
 type Choice = LogLevelName | typeof DEFAULT;
 
+const OPTIONS = ([DEFAULT, ...LOG_LEVEL_NAMES] as Choice[]).map(key => ({
+	key,
+	label: key,
+	title: key === DEFAULT ? "Use the container's LOG_LEVEL" : undefined,
+}));
+
+function outcome({ applied, current }: ServiceLogLevel): Outcome {
+	if (applied) return { state: 'applied' };
+	return { state: 'waiting', note: current === null ? 'the probe is not answering' : undefined };
+}
+
+const change = (service: LogService, choice: Choice) => ({
+	id: `log-level:${service}`,
+	label: ROWS.find(r => r.service === service)!.label,
+	value: choice,
+	anchor: 'logging',
+});
+
 export function levelHelp({ stored, current, boot, applied }: ServiceLogLevel): string {
 	if (current === null)
 		return stored ? `Saved as ${stored}; the probe is not answering.` : 'The probe is not answering.';
@@ -35,69 +54,80 @@ export function levelHelp({ stored, current, boot, applied }: ServiceLogLevel): 
 	return stored ? `Running at ${current}. Overrides ${env}.` : `Running at ${current}, from ${env}.`;
 }
 
-// Saves on each click, like the Pools card: a level only matters while it is
-// running, so there is no draft worth holding.
 export function LogLevelCard() {
 	const [levels, setLevels] = useState<LogLevels | null>(null);
-	const [busy, setBusy] = useState<LogService | null>(null);
-	const [error, setError] = useState<string | null>(null);
+	const [loadFailed, setLoadFailed] = useState(false);
+	const { apply, report, busy, error } = useImmediateChange();
+	const changed = useRef(new Set<LogService>());
+	const revision = useRef(0);
 
-	// Settings must not white-screen on a malformed body.
-	useEffect(() => {
-		api
-			.getLogLevels()
-			.then(body => {
-				if (!body?.core || !body?.probe) throw new Error('unexpected response');
-				setLevels(body);
-			})
-			.catch(() => setError('Could not load log levels'));
-	}, []);
-
-	async function choose(service: LogService, choice: Choice) {
-		setBusy(service);
-		setError(null);
+	const load = useCallback(async () => {
+		const current = revision.current;
+		setLoadFailed(false);
 		try {
+			const body = await api.getLogLevels();
+			// Asked before the latest choice, so it would put the old level back.
+			if (revision.current !== current) return;
+			// Settings must not white-screen on a malformed body.
+			if (!body?.core || !body?.probe) throw new Error('unexpected response');
+			setLevels(body);
+			for (const service of changed.current) {
+				report({ ...change(service, body[service].stored ?? DEFAULT), ...outcome(body[service]) }, 'refresh');
+			}
+		} catch {
+			setLoadFailed(true);
+		}
+	}, [report]);
+	useEffect(() => void load(), [load]);
+
+	// The probe picks up a stored level on a later poll, so keep looking until it has.
+	const settling = !busy && levels !== null && !(levels.core.applied && levels.probe.applied);
+	useEffect(() => {
+		if (!settling) return;
+		const timer = setInterval(() => void load(), 5000);
+		return () => clearInterval(timer);
+	}, [settling, load]);
+
+	function choose(service: LogService, choice: Choice) {
+		changed.current.delete(service);
+		revision.current += 1;
+		return apply(change(service, choice), async () => {
 			const result = choice === DEFAULT ? await api.clearLogLevel(service) : await api.setLogLevel(service, choice);
 			setLevels({ core: result.core, probe: result.probe });
-		} catch (err) {
-			setError((err as Error).message);
-		} finally {
-			setBusy(null);
-		}
+			changed.current.add(service);
+			return outcome(result[service]);
+		});
 	}
 
 	return (
-		<Card title="Logging">
-			{levels === null && !error && <div className="sw-set-help">Loading log levels…</div>}
+		<Card title="Logging" id="logging" meta={APPLIES_NOW}>
+			{levels === null &&
+				(loadFailed ? (
+					<RequestError retry={() => void load()}>Could not load log levels</RequestError>
+				) : (
+					<div className="sw-set-help">Loading log levels…</div>
+				))}
 			{levels &&
-				ROWS.map(({ service, label, help }) => {
-					const selected: Choice = levels[service].stored ?? DEFAULT;
-					return (
-						<div key={service} className="sw-set-row">
-							<div>
-								<div className="sw-set-label">{label}</div>
-								<div className="sw-set-help">
-									{help} {levelHelp(levels[service])}
-								</div>
-							</div>
-							<div className="sw-set-control" role="group" aria-label={label}>
-								{([DEFAULT, ...LOG_LEVEL_NAMES] as Choice[]).map(choice => (
-									<Button
-										key={choice}
-										variant={selected === choice ? 'primary' : 'secondary'}
-										aria-pressed={selected === choice}
-										title={choice === DEFAULT ? "Use the container's LOG_LEVEL" : undefined}
-										disabled={busy !== null}
-										onClick={() => choose(service, choice)}
-									>
-										{choice}
-									</Button>
-								))}
+				ROWS.map(({ service, label, help }) => (
+					<div key={service} className="sw-set-row">
+						<div>
+							<div className="sw-set-label">{label}</div>
+							<div className="sw-set-help">
+								{help} {levelHelp(levels[service])}
 							</div>
 						</div>
-					);
-				})}
-			{error && <ActionError>{error}</ActionError>}
+						<div className="sw-set-control">
+							<Segmented
+								label={label}
+								options={OPTIONS}
+								value={levels[service].stored ?? DEFAULT}
+								busy={busy}
+								onChange={choice => void choose(service, choice)}
+							/>
+						</div>
+					</div>
+				))}
+			{error && <ActionError>Not changed: {error}</ActionError>}
 		</Card>
 	);
 }

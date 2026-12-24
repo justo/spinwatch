@@ -125,6 +125,11 @@ export function PlatformCard({
 		if (status) onCredentialChange?.(status.credential !== null);
 	}, [status, onCredentialChange]);
 
+	function editForm(patch: Partial<typeof EMPTY_FORM>) {
+		setNotice(null);
+		setForm(f => ({ ...f, ...patch }));
+	}
+
 	async function save() {
 		if (busy) return;
 		setBusy(true);
@@ -196,6 +201,9 @@ export function PlatformCard({
 	const probeState = status?.probe ? describe(status.probe.state) : null;
 	const canSave = form.username.trim() !== '' && form.api_key !== '' && !busy;
 	const stored = status?.credential;
+	const unsaved =
+		!busy &&
+		(form.api_key !== '' || form.username !== (stored?.username ?? '') || form.host !== (stored?.host ?? DEFAULT_HOST));
 	const showHost =
 		askHost ||
 		form.host.trim() !== DEFAULT_HOST ||
@@ -272,7 +280,7 @@ export function PlatformCard({
 							type="text"
 							value={form.host}
 							placeholder="192.0.2.10:8443"
-							onChange={e => setForm(f => ({ ...f, host: e.target.value }))}
+							onChange={e => editForm({ host: e.target.value })}
 						/>
 					</label>
 				)}
@@ -284,7 +292,7 @@ export function PlatformCard({
 						type="text"
 						value={form.username}
 						placeholder="spinwatch"
-						onChange={e => setForm(f => ({ ...f, username: e.target.value }))}
+						onChange={e => editForm({ username: e.target.value })}
 					/>
 				</label>
 
@@ -296,7 +304,7 @@ export function PlatformCard({
 						autoComplete="off"
 						value={form.api_key}
 						placeholder="1-…"
-						onChange={e => setForm(f => ({ ...f, api_key: e.target.value }))}
+						onChange={e => editForm({ api_key: e.target.value })}
 						onKeyDown={e => e.key === 'Enter' && canSave && void save()}
 					/>
 				</label>
@@ -305,8 +313,13 @@ export function PlatformCard({
 					<Button variant="primary" onClick={save} disabled={!canSave}>
 						{busy ? 'Testing…' : status?.credential ? 'Replace and test' : 'Save and test'}
 					</Button>
-					{notice && <span className={`sw-set-status sw-set-status--${notice.tone}`}>{notice.text}</span>}
-					{error && <ActionError>{error}</ActionError>}
+					{error ? (
+						<ActionError>{error}</ActionError>
+					) : notice ? (
+						<span className={`sw-set-status sw-set-status--${notice.tone}`}>{notice.text}</span>
+					) : (
+						unsaved && <span className="sw-set-status sw-set-status--warn">Key not saved yet</span>
+					)}
 				</div>
 			</div>
 
