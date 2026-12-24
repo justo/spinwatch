@@ -281,7 +281,7 @@ test('includes real names only on request, and never secrets', async () => {
 	expect(invalid.status).toBe(400);
 });
 
-test('accepts release and edge version strings and drops anything else', async () => {
+test('accepts release and commit-suffixed version strings and drops anything else', async () => {
 	const app = apiRoutes(db, new EventStream());
 	const original = process.env.SPINWATCH_VERSION;
 	try {
