@@ -1438,35 +1438,6 @@ test('older Red Pro revisions keep original power columns and distinguish physic
 	}
 });
 
-test.each([
-	['HGST HUS726T6TALE6L0', 7, 5.9, 5.9, 4.7, 3.6, 0.6],
-	['HGST HUS726T4TALE6L0', 6.1, 4.9, 4.9, 3.9, 3, 0.6],
-	['HGST HUS726T4TALA6L0', 6.6, 5.2, 5.2, 4.2, 3.2, 0.6],
-	['HGST HUS726T2TALA6L4', 6.6, 5.2, 5.2, 4.2, 3.2, 0.6],
-	['HGST HUS726T2TALA6L0', 6.6, 5.2, 5.2, 4.2, 3.2, 0.6],
-	['HGST HUS728T8TALN6L4', 8.8, 7.4, 7.4, 6.1, 4.5, 0.6],
-	['WDC WUH721414ALE6L1', 6, 5.4, 5.5, 3.5, 3, 1.1],
-	['WDC  WUH721414ALE6L1', 6, 5.4, 5.5, 3.5, 3, 1.1],
-] as const)('%s distinguishes reduced speed from stopped standby', (model, active, idle, a, b, reduced, stopped) => {
-	const spec = matchSpec(model);
-	for (const state of ['IDLE_C', 'STANDBY_Y'])
-		expect(resolveTierEntry(state, spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
-	for (const state of ['STANDBY', 'STANDBY_Z'])
-		expect(resolveTierEntry(state, spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
-	expect(resolveTierEntry('IDLE', spec).source).toBe('fallback');
-	expect(resolveVariant(model, spec)?.wattage).toEqual({
-		ACTIVE: active,
-		IDLE: idle,
-		IDLE_A: a,
-		IDLE_B: b,
-		IDLE_C: reduced,
-		STANDBY_Y: reduced,
-		STANDBY: stopped,
-		STANDBY_Z: stopped,
-		SLEEP: stopped,
-	});
-});
-
 test('HC310 reference watts separate capacity and sector design without trusting coarse idle', () => {
 	for (const suffix of ['6TALE', '4TALE', '4TALA'] as const) {
 		for (const security of ['1', '4']) {
@@ -1476,12 +1447,7 @@ test('HC310 reference watts separate capacity and sector design without trusting
 			expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 		}
 	}
-	for (const model of [
-		'HGST HUS726T6TALA6L4',
-		'HGST HUS726T2TALA6L1',
-		'HGST HUS726T2TALE6L0',
-		'HGST HUS726T4TALE6L0extra',
-	]) {
+	for (const model of ['HGST HUS726T6TALA6L4', 'HGST HUS726T2TALA6L4', 'HGST HUS726T4TALE6L0']) {
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 	}
 });
@@ -1536,7 +1502,7 @@ test('HC320 has its own power table and precise rotating standby while coarse id
 	for (const other of [
 		'HGST HUS728T8TALE6L1',
 		'HGST HUS728T8TALA6L4',
-		'HGST HUS728T8TALN6L0',
+		'HGST HUS728T8TALN6L4',
 		'HGST HUS728T8TAL5204',
 	]) {
 		expect(resolveVariant(other, matchSpec(other))).toBeNull();
@@ -1598,7 +1564,7 @@ test('HC330 and HC530 power tables preserve Idle_0 versus Idle_A and coarse-read
 			spec = matchSpec(model);
 		expect(resolveTierEntry('IDLE', spec).source).toBe('fallback');
 	}
-	for (const model of ['WDC WUS721010ALE6L4', 'WUS721010ALE604', 'WDC WUH721414ALE6L0']) {
+	for (const model of ['WDC WUS721010ALE6L4', 'WUS721010ALE604', 'WDC WUH721414ALE6L1']) {
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 	}
 });

@@ -40,15 +40,7 @@ change every overlay that uses it. The build warns when a scoped overlay can nev
 be selected — its `model_match` misses the family pattern or an earlier rule
 shadows it.
 
-For an unrecognized model in an existing upstream family, list each exact device
-string under `additional_models`, keyed by the upstream family name. These are
-case-insensitive literals, including spaces. Extend the applicable overlay and
-variant only where the specification supports them. This keeps the family's
-position and avoids adding another copy of its watts to the typical drive.
-The build rejects duplicates, ambiguous families and strings already matched.
-When upstream adds a model, remove the redundant string and check its profile.
-
-When a documented family is missing or a model is captured by an earlier upstream pattern,
+When a documented model is missing or captured by an earlier upstream pattern,
 add a narrow `matches` entry with a `name` and anchored `match` in the curated
 file. These entries precede upstream and receive overlays with the same scope
 intersection and first-match rules. An unknown family name fails the build unless
@@ -85,9 +77,6 @@ The command reads source YAML directly, needs no build or network, and writes
 only to stdout. JSON includes individual model inputs, family totals and
 diagnostics. Capture counts in a PR description when useful; do not maintain
 another hand-edited progress document.
-
-See the [schema proposal](../../../docs/2026-12-24-hdddb-schema.md) for the
-next steps and the limits of the current format.
 
 - An **individual model** is a distinct manufacturer model code with some real
   RPM, watts, command capability or physical-state data. Prefixes, part/firmware

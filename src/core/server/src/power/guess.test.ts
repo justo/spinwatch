@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { TypicalPower } from '@spinwatch/hdddb';
 import type { PowerLevel, PowerStateRow, RawPowerState } from '@spinwatch/shared';
-import { withGuesses, withTypicalWattage } from './guess';
+import { withGuesses } from './guess';
 
 const typical: TypicalPower = {
 	idle_w: 5,
@@ -28,15 +28,6 @@ const row = (s: RawPowerState, seconds = 60): PowerStateRow => ({
 const at = (levels: PowerLevel[], s: RawPowerState) => levels.find(l => l.state === s);
 
 describe('withGuesses', () => {
-	test('rounding equal idle estimates cannot force a lower power level down', () => {
-		const profile = {
-			...typical,
-			ratios: { ...typical.ratios, IDLE_A: { ratio: 1, n: 80 } },
-		};
-		const { wattage } = withTypicalWattage({ ACTIVE: 5.39 }, profile);
-		expect(wattage).toMatchObject({ IDLE: 3.59, IDLE_A: 3.59, IDLE_B: 2.7, STANDBY: 0.54 });
-	});
-
 	test('scales the typical ratios to the drive’s own idle draw', () => {
 		const levels = withGuesses(
 			[

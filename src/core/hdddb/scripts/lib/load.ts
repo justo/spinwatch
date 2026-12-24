@@ -39,31 +39,6 @@ function familyMatches(value: unknown, ctx: string): FamilyMatch[] {
 	return value as FamilyMatch[];
 }
 
-// Extending a family in place keeps both its precedence and its weight in typical power estimates.
-export function extendFamilies(upstream: FamilyMatch[], additions: unknown, local: FamilyMatch[] = []): FamilyMatch[] {
-	if (additions === undefined) return upstream;
-	assert(isObject(additions), 'additional_models must be a mapping');
-	const result = [...upstream];
-	const existing = [...local, ...upstream].map(entry => new RegExp(entry.match, 'i'));
-	const seen = new Set<string>();
-	for (const [name, models] of Object.entries(additions)) {
-		const ctx = `additional_models[${name}]`;
-		const families = upstream.filter(entry => entry.name === name);
-		assert(families.length === 1, `${ctx} must name exactly one upstream family`);
-		assert(Array.isArray(models) && models.length > 0, `${ctx} must list model strings`);
-		const family = families[0]!;
-		const literals = models.map(model => {
-			assert(typeof model === 'string' && model.length > 0 && model.trim() === model, `${ctx} invalid model`);
-			assert(!seen.has(model.toUpperCase()), `${ctx} duplicate model ${model}`);
-			seen.add(model.toUpperCase());
-			assert(!existing.some(re => re.test(model)), `${ctx} already matched: ${model}`);
-			return model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-		});
-		result[upstream.indexOf(family)] = { name, match: `(?:${family.match})|^(?:${literals.join('|')})$` };
-	}
-	return result;
-}
-
 function filter25Inch<T extends FamilyMatch>(entries: T[], exclusions: unknown): T[] {
 	const ctx = 'hdddb.curated.yaml exclude_2_5_inch';
 	assert(isObject(exclusions), `${ctx} must be a mapping`);
@@ -105,7 +80,7 @@ export function loadSources(): Sources {
 		if (overlay.model_match !== undefined) assertRegex(overlay.model_match, `overlay[${i}].model_match`);
 	}
 	return {
-		upstream: filter25Inch(extendFamilies(upstream, curated.additional_models, matches), curated.exclude_2_5_inch),
+		upstream: filter25Inch(upstream, curated.exclude_2_5_inch),
 		overlays: overlays as Overlay[],
 		matches: filter25Inch(matches, curated.exclude_2_5_inch),
 		generic: curated.generic,
