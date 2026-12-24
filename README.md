@@ -91,9 +91,8 @@ still name an app that wrote files in the same flush, though a zvol may have cau
 To update, open the running app under **Apps → Installed → Edit** and save the
 YAML. This pulls newer images and keeps the data volume.
 
-`latest` tracks the newest stable release. Set
-`SPINWATCH_TAG=edge` to follow every build instead. **To pin a version**, set
-`SPINWATCH_TAG` to a version or `sha-<short>` tag ([`docs/RELEASING.md`](docs/RELEASING.md)).
+`latest` tracks the newest stable release. **To pin a version**, set `SPINWATCH_TAG`
+to a version or `sha-<short>` tag ([`docs/RELEASING.md`](docs/RELEASING.md)).
 
 Optional settings are listed in [`.env.example`](.env.example): the port, HTTPS, a
 dedicated IP, and `AUTH_RESET` for a forgotten password ([`docs/AUTH.md`](docs/AUTH.md)).
