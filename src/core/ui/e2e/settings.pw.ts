@@ -180,3 +180,36 @@ test('at 400% zoom a tall changes bar leaves the form and its own links reachabl
 	await tabToVisible(page, panel.getByRole('link', { name: 'Poll interval' }));
 	await tabToVisible(page, panel.getByRole('button', { name: 'Save 1 change' }));
 });
+
+test('after a failed save the error and focused Save button stay visible at 400% zoom', async ({ page }) => {
+	await page.setViewportSize({ width: 320, height: 256 });
+	await stub(page);
+	await page.route(/\/api\/config$/, r =>
+		r.request().method() === 'PATCH'
+			? r.fulfill({ status: 500, json: { error: 'the database is locked' } })
+			: r.fallback(),
+	);
+	await page.goto('/settings', { waitUntil: 'domcontentloaded' });
+	await page.getByRole('spinbutton', { name: 'Poll interval' }).fill('60');
+	const panel = page.getByRole('region', { name: 'Changes' });
+	const save = panel.getByRole('button', { name: 'Save 1 change' });
+	await tabToVisible(page, save);
+	await page.keyboard.press('Enter');
+	await expect(panel.getByRole('alert')).toBeInViewport({ ratio: 1 });
+	await expect(save).toBeFocused();
+	await expect(save).toBeInViewport({ ratio: 1 });
+});
+
+test('tabbing to a log level clears the changes bar in the tablet layout', async ({ page }) => {
+	await page.setViewportSize({ width: 1152, height: 720 });
+	await stub(page);
+	await page.goto('/settings', { waitUntil: 'domcontentloaded' });
+	await page.getByRole('spinbutton', { name: 'Poll interval' }).fill('60');
+	await page
+		.getByRole('navigation', { name: 'Settings sections' })
+		.getByRole('link', { name: 'Diagnostics' })
+		.press('Enter');
+	const level = page.getByRole('radiogroup', { name: 'Core log level' }).getByRole('radio').first();
+	await tabToVisible(page, level);
+	await expect.poll(() => clearOfPanel(page, level)).toBe(true);
+});

@@ -2134,7 +2134,13 @@ a:focus-visible {
 .sw-set-nav a,
 .sw-set-main :is(input, button, a[href], [tabindex="0"]) {
 	/* Clear of the pinned top bar, and of the changes bar, whose height the page measures. */
-	scroll-margin-block: 90px calc(var(--sw-chg-height, 0px) + 24px);
+	scroll-margin-block: 90px calc(var(--sw-chg-height, 0px) + var(--sw-chg-clearance, 24px));
+}
+@media (min-width: 769px) and (max-width: 1179px) {
+	/* The changes bar sits above the padded content scroller on tablets. */
+	.sw-settings {
+		--sw-chg-clearance: 40px;
+	}
 }
 
 /* ── Logs ───────────────────────────────────────────── */

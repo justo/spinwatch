@@ -105,6 +105,14 @@ export default function Settings() {
 		// `ready` because a number field cannot take focus until its value has loaded.
 	}, [anchor, visit, ready]);
 
+	// At high zoom the error can push Save out of view without resizing the bar.
+	useEffect(() => {
+		const control = document.activeElement;
+		if (config.saveError && control && panel.current?.contains(control)) {
+			control.scrollIntoView({ block: 'nearest' });
+		}
+	}, [config.saveError]);
+
 	// The bar grows as changes are listed, and late content pushes rows down: either can hide the
 	// control in use. One already scrolled off is left alone, so the page never jumps back to it.
 	useEffect(() => {
