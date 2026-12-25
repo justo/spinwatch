@@ -3,15 +3,13 @@ import { SYSTEM_CHANGES_KEY, systemChangesEnabled } from '@spinwatch/shared';
 import { setSystemChangesEnabled } from '../../hooks/useSystemChangesEnabled';
 import { api } from '../../api';
 import { useStore } from '../../store';
-import type { Outcome } from './changes';
+import { message, writeOrReadBack, type Outcome } from './changes';
 import { NUMBER_KEYS, NUMBER_SETTINGS, parseNumber, type NumberKey } from './numberSettings';
 
 // `from` is null until the stored values have loaded.
 export type UnsavedEdit = { key: NumberKey; from: string | null; to: string; valid: boolean };
 
 export type SettingsConfig = ReturnType<typeof useSettingsConfig>;
-
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const storedValue = (cfg: Record<string, string>, key: NumberKey) => cfg[key] ?? NUMBER_SETTINGS[key].fallback;
 
@@ -73,21 +71,18 @@ export function useSettingsConfig() {
 	// Core can commit some or all fields before a request fails. Read back only the
 	// submitted keys so a concurrent switch or numeric save keeps its own result.
 	const write = useCallback(async (patch: Record<string, string>) => {
-		try {
-			await api.patchConfig(patch);
-			setSaved(prev => prev && { ...prev, ...patch });
-			return { confirmed: patch, error: null };
-		} catch (e) {
-			const current = await api.getConfig().catch(() => null);
-			if (!current) {
-				setSaved(null);
-				return { confirmed: null, error: message(e) };
-			}
-			const values = Object.fromEntries(Object.keys(patch).map(key => [key, current[key]]));
-			setSaved(prev => prev && { ...prev, ...values });
-			const confirmed = Object.fromEntries(Object.entries(patch).filter(([key, value]) => current[key] === value));
-			return { confirmed, error: message(e) };
+		const { current, error } = await writeOrReadBack(
+			() => api.patchConfig(patch).then(() => patch),
+			() => api.getConfig(),
+		);
+		if (!current) {
+			setSaved(null);
+			return { confirmed: null, error };
 		}
+		const values = Object.fromEntries(Object.keys(patch).map(key => [key, current[key]]));
+		setSaved(prev => prev && { ...prev, ...values });
+		const confirmed = Object.fromEntries(Object.entries(patch).filter(([key, value]) => current[key] === value));
+		return { confirmed, error };
 	}, []);
 
 	const save = useCallback(async (): Promise<Partial<Record<NumberKey, string>> | null> => {

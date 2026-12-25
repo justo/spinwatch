@@ -10,7 +10,7 @@ import { api } from '../api';
 import { Card } from './ui/Card';
 import { Segmented } from './ui/Segmented';
 import { ActionError, RequestError } from './ui/RequestError';
-import { APPLIES_NOW, useImmediateChange, type Outcome } from './settings/changes';
+import { APPLIES_NOW, useImmediateChange, writeOrReadBack, type Outcome } from './settings/changes';
 
 const ROWS: Array<{ service: LogService; label: string; help: string }> = [
 	{ service: 'core', label: 'Core log level', help: 'Web service.' },
@@ -54,6 +54,13 @@ export function levelHelp({ stored, current, boot, applied }: ServiceLogLevel): 
 	return stored ? `Running at ${current}. Overrides ${env}.` : `Running at ${current}, from ${env}.`;
 }
 
+async function readLevels(): Promise<LogLevels> {
+	const body = await api.getLogLevels();
+	// Settings must not white-screen on a malformed body.
+	if (!body?.core || !body?.probe) throw new Error('unexpected response');
+	return body;
+}
+
 export function LogLevelCard() {
 	const [levels, setLevels] = useState<LogLevels | null>(null);
 	const [loadFailed, setLoadFailed] = useState(false);
@@ -65,11 +72,9 @@ export function LogLevelCard() {
 		const current = revision.current;
 		setLoadFailed(false);
 		try {
-			const body = await api.getLogLevels();
+			const body = await readLevels();
 			// Asked before the latest choice, so it would put the old level back.
 			if (revision.current !== current) return;
-			// Settings must not white-screen on a malformed body.
-			if (!body?.core || !body?.probe) throw new Error('unexpected response');
 			setLevels(body);
 			for (const service of changed.current) {
 				report({ ...change(service, body[service].stored ?? DEFAULT), ...outcome(body[service]) }, 'refresh');
@@ -92,10 +97,18 @@ export function LogLevelCard() {
 		changed.current.delete(service);
 		revision.current += 1;
 		return apply(change(service, choice), async () => {
-			const result = choice === DEFAULT ? await api.clearLogLevel(service) : await api.setLogLevel(service, choice);
-			setLevels({ core: result.core, probe: result.probe });
+			const { current, error } = await writeOrReadBack<LogLevels>(
+				() => (choice === DEFAULT ? api.clearLogLevel(service) : api.setLogLevel(service, choice)),
+				readLevels,
+			);
+			setLevels(current && { core: current.core, probe: current.probe });
+			if (error !== undefined && current && (current[service].stored ?? DEFAULT) !== choice) throw new Error(error);
 			changed.current.add(service);
-			return outcome(result[service]);
+			if (!current) {
+				setLoadFailed(true);
+				return { state: 'unconfirmed', note: error };
+			}
+			return outcome(current[service]);
 		});
 	}
 

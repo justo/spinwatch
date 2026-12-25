@@ -59,6 +59,8 @@ type Props = {
 	unsaved: UnsavedEdit[];
 	keyState: KeyState;
 	saving: boolean;
+	/** Enter was pressed while another section had edits, so nothing was saved. */
+	heldBack?: boolean;
 	saveError: string | null;
 	/** How many edits the last Save wrote, until something else changes. */
 	lastSaved: number | null;
@@ -73,6 +75,7 @@ export function ChangesPanel({
 	unsaved,
 	keyState,
 	saving,
+	heldBack = false,
 	saveError,
 	lastSaved,
 	changes,
@@ -100,10 +103,17 @@ export function ChangesPanel({
 			className={'sw-chg' + (pending ? ' is-pending' : changes.length === 0 ? ' is-idle' : '')}
 		>
 			<div className="sw-chg__head">
-				<p className="sw-chg__headline" role="status">
-					{headline}
-					{numberStatus && keyPending && <span className="sw-visually-hidden"> · {keyStatus}</span>}
-				</p>
+				<div role="status">
+					<p className="sw-chg__headline">
+						{headline}
+						{numberStatus && keyPending && <span className="sw-visually-hidden"> · {keyStatus}</span>}
+					</p>
+					{heldBack && (
+						<p className="sw-chg__held">
+							Not saved yet: some changes are in other sections. Check the list, then press Save.
+						</p>
+					)}
+				</div>
 				{!pending && changes.length > 0 && <CloseButton aria-label="Clear list" onClick={onClear} />}
 			</div>
 

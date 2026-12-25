@@ -23,6 +23,19 @@ export function mergeChange(list: VisitChange[], change: VisitChange): VisitChan
 	return list.map(c => (c.id === change.id ? change : c));
 }
 
+export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+// Core can store a change and then lose the reply, so a failed write is read back before it is
+// called a failure. `current` is null when the readback fails too.
+export async function writeOrReadBack<T>(write: () => Promise<T>, read: () => Promise<T>) {
+	try {
+		return { current: await write(), error: undefined };
+	} catch (e) {
+		const current = await read().catch(() => null);
+		return { current, error: message(e) };
+	}
+}
+
 type Target = Pick<VisitChange, 'id' | 'label' | 'value' | 'anchor'>;
 
 // For a control that saves on use. Runs the change, reports it to the changes panel, and keeps the
@@ -41,9 +54,8 @@ export function useImmediateChange() {
 				const outcome = (await run()) ?? { state: 'applied' as const };
 				report({ ...target, ...outcome });
 			} catch (err) {
-				const message = err instanceof Error ? err.message : String(err);
-				setError(message);
-				report({ ...target, state: 'failed', note: message });
+				setError(message(err));
+				report({ ...target, state: 'failed', note: message(err) });
 			} finally {
 				setBusy(false);
 			}

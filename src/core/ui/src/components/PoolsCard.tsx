@@ -5,7 +5,7 @@ import { useStore } from '../store';
 import { Card } from './ui/Card';
 import { Toggle } from './ui/Toggle';
 import { ActionError, RequestError } from './ui/RequestError';
-import { APPLIES_NOW, useImmediateChange } from './settings/changes';
+import { APPLIES_NOW, useImmediateChange, writeOrReadBack } from './settings/changes';
 
 export function poolHelp(p: PoolMonitoring): string {
 	if (p.state === 'flash_only') return 'No spinning drives. SSD pools are never monitored';
@@ -38,7 +38,17 @@ export function PoolsCard() {
 				anchor: 'pools',
 			},
 			async () => {
-				setPools(await api.setPoolMonitored(pool, monitored));
+				const { current, error } = await writeOrReadBack(
+					() => api.setPoolMonitored(pool, monitored),
+					() => api.getPoolMonitoring(),
+				);
+				setPools(current);
+				if (!current) {
+					setLoadFailed(true);
+					return { state: 'unconfirmed', note: error };
+				}
+				const stored = current.find(p => p.pool === pool)?.state === 'monitored';
+				if (error !== undefined && stored !== monitored) throw new Error(error);
 				// The drive list hides a switched-off pool, and the app loads it once.
 				void useStore.getState().loadDrives();
 			},

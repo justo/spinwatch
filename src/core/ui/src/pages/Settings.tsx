@@ -19,7 +19,7 @@ import { ChangesPanel } from '../components/settings/ChangesPanel';
 import { ConfigToggle } from '../components/settings/ConfigToggle';
 import { formatNumber, NUMBER_SETTINGS, type NumberKey } from '../components/settings/numberSettings';
 import { NumberRow } from '../components/settings/NumberRow';
-import { useSettingsConfig } from '../components/settings/useSettingsConfig';
+import { useSettingsConfig, type UnsavedEdit } from '../components/settings/useSettingsConfig';
 
 const SAVE_TO_APPLY = 'Save to apply';
 
@@ -75,6 +75,8 @@ export default function Settings() {
 	);
 	const [changes, setChanges] = useState<VisitChange[]>([]);
 	const [lastSaved, setLastSaved] = useState<number | null>(null);
+	// The edits Enter last left unsaved. Changing or saving them makes a new list, which drops the note.
+	const [heldBack, setHeldBack] = useState<UnsavedEdit[] | null>(null);
 	const onKeyStateChange = useCallback((state: KeyState) => {
 		setKeyState(state);
 		// Clearing a key draft must not announce an earlier numeric save again.
@@ -188,6 +190,17 @@ export default function Settings() {
 		panel.current?.focus();
 	}
 
+	// Enter must not save an edit that is off screen, such as a shorter retention that deletes history.
+	function saveOnEnter() {
+		if (config.saving) return;
+		if (unsaved.every(e => active.numbers.includes(e.key))) {
+			void save();
+			return;
+		}
+		setHeldBack(unsaved);
+		panel.current?.focus();
+	}
+
 	const numbers = (...keys: NumberKey[]) =>
 		keys.map(key => (
 			<NumberRow
@@ -199,7 +212,7 @@ export default function Settings() {
 					(key === 'continuous_sample_interval_seconds' || key === 'session_gap_seconds') &&
 					saved?.continuous_attribution_enabled !== 'true'
 				}
-				onEnter={() => void save()}
+				onEnter={saveOnEnter}
 			/>
 		));
 
@@ -360,6 +373,7 @@ export default function Settings() {
 					unsaved={unsaved}
 					keyState={keyState}
 					saving={config.saving}
+					heldBack={heldBack === unsaved && !config.saving}
 					saveError={config.saveError}
 					lastSaved={lastSaved}
 					changes={changes.filter(c => !unsaved.some(e => e.key === c.id))}

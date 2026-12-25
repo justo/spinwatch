@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { PoolMonitoring } from '@spinwatch/shared';
 import { PoolsCard, poolHelp } from './PoolsCard';
 import { api } from '../api';
+import { ReportChangeContext, type VisitChange } from './settings/changes';
 
 const pools: PoolMonitoring[] = [
 	{ pool: 'boot-pool', state: 'flash_only', drives: 0, health: 'ONLINE' },
@@ -44,6 +45,42 @@ describe('PoolsCard', () => {
 		render(<PoolsCard />);
 		await userEvent.click(await screen.findByRole('switch', { name: 'Monitor tank' }));
 		expect(await screen.findByText('Not changed: tank has no spinning drives to monitor')).toBeInTheDocument();
+	});
+
+	describe('when the reply to a switch is lost', () => {
+		const off = pools.map(p => (p.pool === 'tank' ? { ...p, state: 'disabled' as const } : p));
+		const report = vi.fn<(change: VisitChange) => void>();
+
+		async function switchTankOff() {
+			vi.spyOn(api, 'setPoolMonitored').mockRejectedValue(new TypeError('Failed to fetch'));
+			render(
+				<ReportChangeContext value={report}>
+					<PoolsCard />
+				</ReportChangeContext>,
+			);
+			await userEvent.click(await screen.findByRole('switch', { name: 'Monitor tank' }));
+		}
+
+		test('a stored change shows as applied, not as an error', async () => {
+			vi.mocked(api.getPoolMonitoring).mockResolvedValueOnce(pools).mockResolvedValue(off);
+			await switchTankOff();
+			await waitFor(() =>
+				expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ value: 'not monitored', state: 'applied' })),
+			);
+			expect(screen.getByRole('switch', { name: 'Monitor tank' })).toHaveAttribute('aria-checked', 'false');
+			expect(screen.queryByRole('alert')).toBeNull();
+		});
+
+		test('a failed readback is unconfirmed, and Retry loads the stored state', async () => {
+			vi.mocked(api.getPoolMonitoring)
+				.mockResolvedValueOnce(pools)
+				.mockRejectedValueOnce(new Error('unreachable'))
+				.mockResolvedValue(off);
+			await switchTankOff();
+			await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+			expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'unconfirmed' }));
+			expect(await screen.findByRole('switch', { name: 'Monitor tank' })).toHaveAttribute('aria-checked', 'false');
+		});
 	});
 });
 

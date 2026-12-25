@@ -74,6 +74,45 @@ describe('LogLevelCard', () => {
 	});
 });
 
+describe('when the reply to a new level is lost', () => {
+	const debug: LogLevels = { ...fresh, core: { ...atBoot, stored: 'debug', current: 'debug' } };
+	const report = vi.fn<(change: VisitChange) => void>();
+
+	async function chooseDebug() {
+		vi.spyOn(api, 'setLogLevel').mockRejectedValue(new TypeError('Failed to fetch'));
+		render(
+			<ReportChangeContext value={report}>
+				<LogLevelCard />
+			</ReportChangeContext>,
+		);
+		const group = await screen.findByRole('radiogroup', { name: 'Core log level' });
+		await userEvent.click(within(group).getByRole('radio', { name: 'debug' }));
+	}
+
+	test('a stored level shows as applied, not as an error', async () => {
+		vi.mocked(api.getLogLevels).mockResolvedValueOnce(fresh).mockResolvedValue(debug);
+		await chooseDebug();
+		await waitFor(() =>
+			expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ value: 'debug', state: 'applied' })),
+		);
+		expect(chosen('Core log level')).toBe('debug');
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
+
+	test('a failed readback is unconfirmed until Retry finds the level stored', async () => {
+		vi.mocked(api.getLogLevels)
+			.mockResolvedValueOnce(fresh)
+			.mockResolvedValueOnce([] as unknown as LogLevels)
+			.mockResolvedValue(debug);
+		await chooseDebug();
+		const retry = await screen.findByRole('button', { name: 'Retry' });
+		expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'unconfirmed' }));
+		await userEvent.click(retry);
+		await waitFor(() => expect(chosen('Core log level')).toBe('debug'));
+		expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ value: 'debug', state: 'applied' }), 'refresh');
+	});
+});
+
 describe('a level the probe has not taken yet', () => {
 	afterEach(() => vi.useRealTimers());
 

@@ -148,6 +148,29 @@ describe('Settings: what has been saved and what has not (#719)', () => {
 		);
 	});
 
+	test('Enter saves nothing while another section has edits, and says to check the list', async () => {
+		const patch = vi.spyOn(api, 'patchConfig').mockResolvedValue({ ok: true });
+		page('#data');
+		await type('Drive history', '30');
+		await open('Monitoring');
+		const poll = await type('Poll interval', '45');
+		const status = within(panel()).getByRole('status');
+
+		await userEvent.type(poll, '{Enter}');
+		expect(patch).not.toHaveBeenCalled();
+		expect(panel()).toHaveFocus();
+		expect(status).toHaveTextContent('Not saved yet: some changes are in other sections.');
+
+		await type('Poll interval', '60');
+		expect(status).not.toHaveTextContent('Not saved yet');
+
+		await userEvent.type(poll, '{Enter}');
+		expect(status).toHaveTextContent('Not saved yet');
+		await userEvent.click(screen.getByRole('button', { name: 'Save 2 changes' }));
+		expect(patch).toHaveBeenCalledExactlyOnceWith({ poll_interval_seconds: '60', retention_days: '30' });
+		await waitFor(() => expect(status).toHaveTextContent(/^Saved 2 changes$/));
+	});
+
 	test('typing the stored value back leaves nothing to save', async () => {
 		page();
 		await type('Poll interval', '60');

@@ -1398,6 +1398,11 @@ a:focus-visible {
 .is-pending .sw-chg__headline {
 	color: var(--warn);
 }
+.sw-chg__held {
+	margin-top: 6px;
+	color: var(--fg-1);
+	line-height: 1.5;
+}
 .sw-chg__list {
 	list-style: none;
 	display: flex;
