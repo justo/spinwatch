@@ -1,7 +1,8 @@
 import type { Database } from 'bun:sqlite';
 import type { InspectionCheck, InspectionFact } from '@spinwatch/shared';
+import { LIKELY_WRITER_LOOKBACK_MS } from '../poller/attribution/ebpf';
 
-// #77: a configuration insight, not an alert. Evidence is an extra line and never gates the finding.
+// #77: a configuration insight, not an alert. relatime softens it to info until a wake is counted (#711).
 
 export const EVIDENCE_WINDOW_SECONDS = 7 * 86_400;
 
@@ -38,8 +39,8 @@ export function readAtimeFacts(raw: string | undefined): AtimeFact[] | null {
 }
 
 export type AtimeDataset = AtimeFact & { pool: string };
-// readWakes: per pool, wakes whose eBPF primary was a disk read miss. A read miss names no dataset.
-export type AtimeObservations = { reported: boolean; datasets: AtimeDataset[]; readWakes: Map<string, number> };
+type DatasetWakes = { pool: string; dataset: string; n: number };
+export type AtimeObservations = { reported: boolean; datasets: AtimeDataset[]; wakes: DatasetWakes[] };
 
 const poolOf = (dataset: string) => dataset.split('/')[0]!;
 
@@ -48,30 +49,41 @@ export function observeAtime(
 	raw: string | undefined,
 	now: number,
 	monitored: Set<string>,
-	systemDataset: Set<string>,
 ): AtimeObservations {
 	const facts = readAtimeFacts(raw);
-	if (facts === null) return { reported: false, datasets: [], readWakes: new Map() };
+	if (facts === null) return { reported: false, datasets: [], wakes: [] };
 	const reported = facts.filter(f => monitored.has(poolOf(f.dataset)));
-	const needsEvidence = reported.some(f => f.atime === 'on' && !systemDataset.has(poolOf(f.dataset)));
 	return {
 		reported: true,
 		datasets: reported.map(f => ({ ...f, pool: poolOf(f.dataset) })),
-		readWakes: needsEvidence ? readMissWakes(db, now - EVIDENCE_WINDOW_SECONDS) : new Map(),
+		wakes: accessTimeWakes(db, now - EVIDENCE_WINDOW_SECONDS),
 	};
 }
 
-function readMissWakes(db: Database, from: number): Map<string, number> {
-	const rows = db
+// A verified writer that made no write call committed inside a read: an access-time update. A write call, other
+// cause or lost activity near the flush leaves the wake out. The stored setting is only current, so it is not used.
+function accessTimeWakes(db: Database, from: number): DatasetWakes[] {
+	return db
 		.prepare(`
-      SELECT we.pool AS pool, COUNT(DISTINCT we.id) AS n
+      SELECT we.pool AS pool, wa.dataset AS dataset, COUNT(*) AS n
         FROM wake_events we
         JOIN wake_attributions wa ON wa.wake_event_id = we.id AND wa.is_primary = 1
-       WHERE we.woken_at >= ? AND wa.source = 'disk_read' AND we.pool IS NOT NULL
-       GROUP BY we.pool
+       WHERE we.woken_at >= ?1 AND wa.source = 'txg_writer' AND wa.dataset IS NOT NULL
+         AND EXISTS (SELECT 1 FROM io_sessions s
+                      WHERE s.capture_kind <> 'ebpf_io' AND s.identity_id = wa.identity_id AND s.pool = we.pool
+                        AND s.started_at <= wa.last_event_at AND s.ended_at >= wa.first_event_at)
+         AND NOT EXISTS (SELECT 1 FROM io_sessions s
+                          WHERE s.capture_kind <> 'ebpf_io' AND s.pool = we.pool AND s.write_count > 0
+                            AND s.started_at <= we.woken_at AND s.ended_at >= wa.first_event_at - ?2)
+         AND NOT EXISTS (SELECT 1 FROM wake_attributions x
+                          WHERE x.wake_event_id = we.id AND x.source NOT IN ('txg_writer', 'txg', 'journal'))
+         AND NOT EXISTS (SELECT 1 FROM capture_loss_spans l
+                          WHERE l.pool = we.pool AND l.stream = 'activity'
+                            AND l.started_at <= we.woken_at AND l.last_at >= wa.first_event_at - ?2)
+       GROUP BY we.pool, wa.dataset
+       ORDER BY n DESC, wa.dataset
     `)
-		.all(from) as { pool: string; n: number }[];
-	return new Map(rows.map(r => [r.pool, r.n]));
+		.all(from, LIKELY_WRITER_LOOKBACK_MS / 1_000) as DatasetWakes[];
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -91,12 +103,16 @@ type Finding = {
 	relatime: string;
 };
 
+function setOn(d: AtimeDataset): string {
+	return d.atime_source === 'inherited' && d.atime_inherited_from !== undefined ? d.atime_inherited_from : d.dataset;
+}
+
 function group(on: AtimeDataset[]): Finding[] {
 	const byKey = new Map<string, Finding>();
 	for (const d of on) {
 		const inherited = d.atime_source === 'inherited' && d.atime_inherited_from !== undefined;
 		const byDefault = d.atime_source === 'default';
-		const root = inherited ? d.atime_inherited_from! : byDefault ? '' : d.dataset;
+		const root = byDefault ? '' : setOn(d);
 		const key = `${root}\0${d.relatime}`;
 		const f = byKey.get(key) ?? { root, defaults: [], inheriting: [], relatime: d.relatime };
 		if (inherited) f.inheriting.push(d);
@@ -138,7 +154,7 @@ function headline(f: Finding): string {
 const MECHANISM_OFF =
 	'Reading a file also records when it was read, so even a read served from cache writes to the pool and will wake it.';
 const MECHANISM_RELATIME =
-	"relatime is on, so each file's access time is written at most once a day. But a scan that opens every file still writes once per file per day, and can wake the pool.";
+	"relatime is on, so an unchanged file's access time is written at most once a day. But each file counts separately, so reading different files can still wake the pool several times a day.";
 
 function finding(f: Finding, explain: boolean): string {
 	const parts = [headline(f)];
@@ -162,18 +178,28 @@ export function atimeCheck(obs: AtimeObservations, pool: string, systemDataset: 
 	if (!obs.reported)
 		return { ...base, verdict: 'unknown', summary: 'The probe has not reported atime, so it is not known.' };
 	const datasets = obs.datasets.filter(d => d.pool === pool);
+	const wakes = obs.wakes.filter(w => w.pool === pool);
+	const total = wakes.reduce((sum, w) => sum + w.n, 0);
+	const evidence =
+		total > 0
+			? `${plural(total, 'wake')} of ${pool} in the last 7 days followed access-time updates in ${names(wakes.map(w => w.dataset))}`
+			: null;
+	const wakeFacts = wakes.map(w => ({ label: `Access-time wakes in 7d, ${w.dataset}`, value: String(w.n) }));
 	const on = datasets.filter(d => d.atime === 'on');
 	if (datasets.length === 0)
 		return { ...base, verdict: 'none', summary: 'No mounted dataset on this pool was reported.' };
-	if (on.length === 0)
+	if (on.length === 0) {
+		const off =
+			datasets.length === 1
+				? `atime is off on ${datasets[0]!.dataset}.`
+				: `atime is off on all ${datasets.length} mounted datasets.`;
 		return {
 			...base,
 			verdict: 'ok',
-			summary:
-				datasets.length === 1
-					? `atime is off on ${datasets[0]!.dataset}.`
-					: `atime is off on all ${datasets.length} mounted datasets.`,
+			summary: evidence ? `${off} While it was on, ${evidence}.` : off,
+			facts: wakeFacts,
 		};
+	}
 	if (systemDataset.has(pool))
 		return {
 			...base,
@@ -188,19 +214,22 @@ export function atimeCheck(obs: AtimeObservations, pool: string, systemDataset: 
 		explained.add(f.relatime);
 		return finding(f, explain);
 	});
-	const readWakes = obs.readWakes.get(pool) ?? 0;
-	if (readWakes > 0)
-		sentences.push(`${plural(readWakes, 'wake')} of ${pool} in the last 7 days began with a disk read.`);
+	const counted = on.filter(d => wakes.some(w => w.dataset === d.dataset));
+	const change = [...new Set(counted.map(setOn))];
+	// Named again only when it differs from the datasets the wakes were in.
+	let advice = '';
+	if (change.length === 0) advice = ', where atime is no longer on';
+	else if (wakes.some(w => !change.includes(w.dataset)))
+		advice = `, so the ${change.length === 1 ? 'dataset to change is' : 'datasets to change are'} ${names(change)}`;
+	if (evidence) sentences.push(`${evidence}${advice}.`);
+	const flagged = counted.length > 0 || findings.some(f => f.relatime !== 'on');
 	return {
 		...base,
-		verdict: findings.some(f => f.relatime !== 'on') ? 'flag' : 'info',
+		verdict: flagged ? 'flag' : 'info',
 		summary: `${sentences.join(' ')} TrueNAS creates pools with atime off.`,
-		...(findings.some(f => f.relatime !== 'on')
+		...(flagged
 			? { remedy: { text: 'Turn atime off where it is set (Datasets → Edit → Advanced Options → Enable Atime).' } }
 			: {}),
-		facts: [
-			...on.map(d => ({ label: d.dataset, value: `${sourceFact(d)} · relatime ${d.relatime}` })),
-			...(readWakes > 0 ? [{ label: 'Read-miss wakes in 7d', value: String(readWakes) }] : []),
-		],
+		facts: [...on.map(d => ({ label: d.dataset, value: `${sourceFact(d)} · relatime ${d.relatime}` })), ...wakeFacts],
 	};
 }

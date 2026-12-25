@@ -238,7 +238,7 @@ export function buildSleepInspection(
 		standby: { covered: standby.covered, reasons: new Map(standby.members.map(m => [m.diskId, m.reason])) },
 		peers: new Map(observePeers(actx, true).map(o => [o.diskId, o])),
 		busy: busy.identities,
-		atime: observeAtime(db, config.dataset_atime, now, monitored, busy.systemDataset),
+		atime: observeAtime(db, config.dataset_atime, now, monitored),
 		systemDataset: busy.systemDataset,
 		tasks: loadScheduledTasks(db, now).filter(t => t.retiredAt === null),
 		covered24h: coveredSeconds(db, now - DAY, now),
