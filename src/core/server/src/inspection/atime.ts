@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import type { InspectionCheck, InspectionFact } from '@spinwatch/shared';
 import { LIKELY_WRITER_LOOKBACK_MS } from '../poller/attribution/ebpf';
+import { SMART_TEST_PROCESS } from '../schedules/smartTest';
 
 // #77: a configuration insight, not an alert. relatime softens it to info until a wake is counted (#711).
 
@@ -61,29 +62,39 @@ export function observeAtime(
 }
 
 // A verified writer that made no write call committed inside a read: an access-time update. A write call, other
-// cause or lost activity near the flush leaves the wake out. The stored setting is only current, so it is not used.
+// cause, disk read or lost activity leaves the wake out. The stored setting is only current, so it is not used.
+// Writes reach each wake as a running maximum: probing sessions per wake reads the pool's whole history every time.
 function accessTimeWakes(db: Database, from: number): DatasetWakes[] {
 	return db
 		.prepare(`
-      SELECT we.pool AS pool, wa.dataset AS dataset, COUNT(*) AS n
-        FROM wake_events we
-        JOIN wake_attributions wa ON wa.wake_event_id = we.id AND wa.is_primary = 1
-       WHERE we.woken_at >= ?1 AND wa.source = 'txg_writer' AND wa.dataset IS NOT NULL
-         AND EXISTS (SELECT 1 FROM io_sessions s
-                      WHERE s.capture_kind <> 'ebpf_io' AND s.identity_id = wa.identity_id AND s.pool = we.pool
-                        AND s.started_at <= wa.last_event_at AND s.ended_at >= wa.first_event_at)
-         AND NOT EXISTS (SELECT 1 FROM io_sessions s
-                          WHERE s.capture_kind <> 'ebpf_io' AND s.pool = we.pool AND s.write_count > 0
-                            AND s.started_at <= we.woken_at AND s.ended_at >= wa.first_event_at - ?2)
-         AND NOT EXISTS (SELECT 1 FROM wake_attributions x
-                          WHERE x.wake_event_id = we.id AND x.source NOT IN ('txg_writer', 'txg', 'journal'))
-         AND NOT EXISTS (SELECT 1 FROM capture_loss_spans l
-                          WHERE l.pool = we.pool AND l.stream = 'activity'
-                            AND l.started_at <= we.woken_at AND l.last_at >= wa.first_event_at - ?2)
-       GROUP BY we.pool, wa.dataset
-       ORDER BY n DESC, wa.dataset
+      WITH wakes AS MATERIALIZED (
+        SELECT we.id AS id, we.pool AS pool, wa.dataset AS dataset, we.woken_at AS woken_at, wa.first_event_at AS wrote_at
+          FROM wake_events we
+          JOIN wake_attributions wa ON wa.wake_event_id = we.id AND wa.is_primary = 1
+         WHERE we.woken_at >= ?1 AND wa.source = 'txg_writer' AND wa.dataset IS NOT NULL
+           AND EXISTS (SELECT 1 FROM io_sessions s
+                        WHERE s.capture_kind <> 'ebpf_io' AND s.identity_id = wa.identity_id AND s.pool = we.pool
+                          AND s.started_at <= wa.last_event_at AND s.ended_at >= wa.first_event_at)
+           AND NOT EXISTS (SELECT 1 FROM wake_event_disks d WHERE d.wake_event_id = we.id AND d.io_reads > 0)
+           AND NOT EXISTS (SELECT 1 FROM wake_attributions x
+                            WHERE x.wake_event_id = we.id
+                              AND (x.source NOT IN ('txg_writer', 'txg', 'journal') OR x.process_name = ?3))
+           AND NOT EXISTS (SELECT 1 FROM capture_loss_spans l
+                            WHERE l.pool = we.pool AND l.stream = 'activity'
+                              AND l.started_at <= we.woken_at AND l.last_at >= wa.first_event_at - ?2)
+      ), timeline AS (
+        SELECT id, pool, dataset, wrote_at, MAX(call_at) OVER (PARTITION BY pool ORDER BY at) AS last_call_at
+          FROM (SELECT id, pool, dataset, wrote_at, woken_at AS at, NULL AS call_at FROM wakes
+                UNION ALL
+                SELECT NULL, s.pool, NULL, NULL, s.started_at, s.ended_at FROM io_sessions s
+                 WHERE s.capture_kind <> 'ebpf_io' AND s.write_count > 0 AND s.pool IN (SELECT pool FROM wakes))
+      )
+      SELECT pool, dataset, COUNT(*) AS n FROM timeline
+       WHERE id IS NOT NULL AND (last_call_at IS NULL OR last_call_at < wrote_at - ?2)
+       GROUP BY pool, dataset
+       ORDER BY n DESC, dataset
     `)
-		.all(from, LIKELY_WRITER_LOOKBACK_MS / 1_000) as DatasetWakes[];
+		.all(from, LIKELY_WRITER_LOOKBACK_MS / 1_000, SMART_TEST_PROCESS) as DatasetWakes[];
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -218,7 +229,7 @@ export function atimeCheck(obs: AtimeObservations, pool: string, systemDataset: 
 	const change = [...new Set(counted.map(setOn))];
 	// Named again only when it differs from the datasets the wakes were in.
 	let advice = '';
-	if (change.length === 0) advice = ', where atime is no longer on';
+	if (change.length === 0) advice = ', where SpinWatch no longer sees atime on';
 	else if (wakes.some(w => !change.includes(w.dataset)))
 		advice = `, so the ${change.length === 1 ? 'dataset to change is' : 'datasets to change are'} ${names(change)}`;
 	if (evidence) sentences.push(`${evidence}${advice}.`);

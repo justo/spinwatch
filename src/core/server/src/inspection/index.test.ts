@@ -307,11 +307,37 @@ describe('buildSleepInspection', () => {
 			const c = atime(db);
 			expect(c.verdict).toBe('info');
 			expect(c.remedy).toBeUndefined();
-			expect(c.summary).toContain('followed access-time updates in tank/share, where atime is no longer on.');
+			expect(c.summary).toContain(
+				'followed access-time updates in tank/share, where SpinWatch no longer sees atime on.',
+			);
 
 			wake(db, { at: NOW - 2 * H, dataset: 'tank/media' });
 			expect(atime(db).verdict).toBe('flag');
 			expect(atime(db).summary).toContain('in tank/media and tank/share, so the dataset to change is tank/media.');
+		});
+
+		test('a wake whose drives completed a read is not counted: the read can start before the last standby check', () => {
+			const db = withAtimeOn();
+			wake(db);
+			const measure = (reads: number) =>
+				db
+					.prepare(
+						`INSERT OR REPLACE INTO wake_event_disks (wake_event_id, disk_id, io_sampled, io_reads, io_writes)
+             VALUES ((SELECT id FROM wake_events), (SELECT id FROM disks), 1, ?, 9)`,
+					)
+					.run(reads);
+			measure(0);
+			expect(counted(db)).toEqual(['tank/share: 1']);
+			measure(1);
+			expect(counted(db)).toEqual([]);
+		});
+
+		test('a SMART test beside the flush leaves the wake out; other journal lines do not', () => {
+			const db = withAtimeOn();
+			wake(db, { also: 'journal' });
+			expect(counted(db)).toEqual(['tank/share: 1']);
+			db.exec("UPDATE wake_attributions SET process_name = 'SMART test' WHERE source = 'journal'");
+			expect(counted(db)).toEqual([]);
 		});
 
 		test('counts wakes after a read-only program was the verified writer, per dataset (#711)', () => {
