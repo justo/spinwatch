@@ -7,6 +7,11 @@ tasks:
     sources:
       - data/hdddb.upstream.yaml
       - data/hdddb.curated.yaml
+      - data/hdddb.v2.yaml
+      - scripts/build.ts
+      - scripts/lib/*.ts
+      - ../shared/src/power.ts
+      - ../shared/src/drivePower.ts
     generates:
       - data/generated/hdddb.ts
     cmds:

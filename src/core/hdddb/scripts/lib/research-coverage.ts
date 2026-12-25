@@ -113,7 +113,7 @@ const PART_TAILS = [
 	['[A-Z0-9]{8}LEN', 'EXAMPLE1LEN'],
 ] as const;
 
-function inputsFor(pattern: string): { input: string; base: string }[] {
+export function inputsFor(pattern: string): { input: string; base: string }[] {
 	let body = pattern.replace(/^\^/, '').replace(/\$$/, '');
 	let suffix = '';
 	for (const [tail, representative] of PART_TAILS) {

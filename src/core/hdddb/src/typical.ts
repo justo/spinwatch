@@ -19,7 +19,7 @@ const median = (xs: number[]) => {
 	return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
 };
 
-export function typicalPower(variants: DriveVariant[]): TypicalPower {
+export function typicalPower(variants: Partial<DriveVariant>[]): TypicalPower {
 	const refs: number[] = [];
 	const byState = new Map<RawPowerState, number[]>();
 	for (const v of variants) {

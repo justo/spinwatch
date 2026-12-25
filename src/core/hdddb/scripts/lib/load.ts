@@ -2,16 +2,21 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parse } from 'yaml';
 import type { FamilyMatch, LocalMatch, Overlay } from './merge';
+import { addedNames, assertSoleAuthority, lower } from './v2';
+import { type Doc, parseDoc } from './v2-schema';
 
 const ROOT = resolve(import.meta.dir, '../..');
 export const UPSTREAM_PATH = resolve(ROOT, 'data/hdddb.upstream.yaml');
 export const CURATED_PATH = resolve(ROOT, 'data/hdddb.curated.yaml');
+export const V2_PATH = resolve(ROOT, 'data/hdddb.v2.yaml');
 
 export type Sources = {
 	upstream: FamilyMatch[];
 	overlays: Overlay[];
 	matches: LocalMatch[];
 	generic: Record<string, unknown>;
+	// The v2 records, the overlays they became, and a copy of those split only where tiers differ.
+	v2: { doc: Doc; overlays: Overlay[]; tierOverlays: Overlay[] };
 };
 
 function assert(cond: unknown, msg: string): asserts cond {
@@ -87,13 +92,13 @@ function filter25Inch<T extends FamilyMatch>(entries: T[], exclusions: unknown):
 
 // Curated notes and state maps are shared through YAML anchors; the default
 // alias budget (100) is a billion-laughs guard sized for untrusted input.
-const readYaml = (path: string): unknown => parse(readFileSync(path, 'utf8'), { maxAliasCount: -1 });
+const readYaml = (yaml: string): unknown => parse(yaml, { maxAliasCount: -1 });
 
-export function loadSources(): Sources {
-	const upstream = familyMatches(readYaml(UPSTREAM_PATH), 'hdddb.upstream.yaml');
+export function loadSources(yaml: { curated?: string; v2?: string } = {}): Sources {
+	const upstream = familyMatches(readYaml(readFileSync(UPSTREAM_PATH, 'utf8')), 'hdddb.upstream.yaml');
 	assert(upstream.length > 0, 'hdddb.upstream.yaml must be a non-empty array');
 
-	const curated = readYaml(CURATED_PATH);
+	const curated = readYaml(yaml.curated ?? readFileSync(CURATED_PATH, 'utf8'));
 	assert(isObject(curated), 'hdddb.curated.yaml must be a mapping');
 	assert(isObject(curated.generic), 'hdddb.curated.yaml: missing generic entry');
 	const matches = familyMatches(curated.matches ?? [], 'hdddb.curated.yaml matches');
@@ -104,10 +109,19 @@ export function loadSources(): Sources {
 		assertRegex(overlay.name_match, `overlay[${i}].name_match`);
 		if (overlay.model_match !== undefined) assertRegex(overlay.model_match, `overlay[${i}].model_match`);
 	}
+	const doc = parseDoc(yaml.v2 ?? readFileSync(V2_PATH, 'utf8'));
+	assert(
+		curated.additional_models === undefined || isObject(curated.additional_models),
+		'additional_models must be a mapping',
+	);
+	assertSoleAuthority(doc, overlays, curated);
+	const additions = { ...(curated.additional_models ?? {}), ...addedNames(doc, upstream, matches) };
+	const v2 = { doc, overlays: lower(doc, 'facts'), tierOverlays: lower(doc, 'tiers') };
 	return {
-		upstream: filter25Inch(extendFamilies(upstream, curated.additional_models, matches), curated.exclude_2_5_inch),
-		overlays: overlays as Overlay[],
+		upstream: filter25Inch(extendFamilies(upstream, additions, matches), curated.exclude_2_5_inch),
+		overlays: [...v2.overlays, ...overlays],
 		matches: filter25Inch(matches, curated.exclude_2_5_inch),
 		generic: curated.generic,
+		v2,
 	};
 }

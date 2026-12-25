@@ -1,9 +1,9 @@
 # Changing drive profiles safely
 
-Design for [#745](https://github.com/justo/spinwatch/issues/745). The current
-change adds `additional_models` to the existing authoring format. The versioned
-format below is a proposal. The running app still reads the same generated
-`DriveSpec` objects.
+Design for [#745](https://github.com/justo/spinwatch/issues/745). The pilot
+moves 20 models in three families to `data/hdddb.v2.yaml`. The running app
+still reads the same generated `DriveSpec` objects. The build keeps the global
+estimator's samples separate from the rules that match device names.
 
 ## What went wrong
 
@@ -18,7 +18,7 @@ Another failure is harder to see. A narrow overlay can win the first match
 and hide a broader overlay's state map and watts. A maintainer adding APM
 timing should be able to change that fact alone.
 
-## Proposed authoring format
+## Authoring format
 
 Keep the upstream import intact. Resolve an exact device string to one model.
 Let each model reference independent records by stable IDs. Models can share
@@ -73,7 +73,10 @@ unknown keys or versions, invalid states and non-finite or negative watts.
 Preserve optional state notes and model notes through compilation. Keep
 evidence and document revisions in the research record and PR per #410.
 
-Count each referenced power table once per applicable estimation group.
+New tables contribute once to the global estimate. Migrated tables keep their
+previous weight through `samples`. The family and RPM estimates still use
+distinct wattage profiles. A future change could count each referenced power
+table once per applicable estimation group.
 Two distinct measurements can agree numerically. Comparing watts alone
 cannot establish that two samples are the same. Keep the existing five-sample
 threshold and report when a newly added table changes the estimate basis.

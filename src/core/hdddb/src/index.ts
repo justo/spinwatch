@@ -1,7 +1,7 @@
 // Drive spec system — maps drive model strings to power management type and
 // translates raw smartctl power state strings to normalized display tiers.
 //
-// Data source: ../data/hdddb.upstream.yaml + ../data/hdddb.curated.yaml
+// Data source: ../data/*.yaml
 // (compiled to ../data/generated/hdddb.ts by scripts/build.ts — run
 // `bun scripts/build.ts` after edits).
 //
@@ -15,7 +15,7 @@
 
 import type { DriveProfile, DriveSpec, DriveVariant, ProfileStateSource, RawPowerState, Tier } from '@spinwatch/shared';
 import { defaultPowerTier, normalizeRawPowerState } from '@spinwatch/shared';
-import { HDDDB, TIER_FINGERPRINT } from '../data/generated/hdddb';
+import { HDDDB, POWER_SAMPLES, TIER_FINGERPRINT } from '../data/generated/hdddb';
 import { comparablePower, distinctPowerProfiles, type TypicalPower, typicalPower } from './typical';
 
 export type { DriveProfile, DriveSpec, DriveVariant, Tier };
@@ -121,7 +121,7 @@ export function describeDrive(model: string | null | undefined): DriveProfile {
 export { type TypicalPower, typicalPower };
 let typicalCache: TypicalPower | null = null;
 export function typicalDrivePower(): TypicalPower {
-	typicalCache ??= typicalPower(HDDDB.flatMap(spec => spec.variants ?? []));
+	typicalCache ??= typicalPower(POWER_SAMPLES);
 	return typicalCache;
 }
 

@@ -1,0 +1,295 @@
+# Facts for families moved out of hdddb.curated.yaml. A family lives in one file or the other.
+schema_version: 2
+models:
+  hus726t6tale6l0:
+    names: ['HGST HUS726T6TALE6L0']
+    family: HGST Ultrastar HC310/320
+    rpm: 7200
+    power_mgmt: both
+    states: ultrastar-reduced-y
+    watts: hc310-6tb
+    apm: hc310-sata
+    notes: &hc310-notes >-
+      APM and EPC are alternatives: enabling APM disables EPC. APM levels 128-191 allow
+      parked heads at full RPM; 1-127 allow reduced-RPM idle; 192-254 restrict deeper idle.
+      These settings do not prove that the spindle has stopped. CHECK POWER MODE leaves EPC
+      timers running. Media-access commands stop them until completion; background work can
+      pause them. With EPC disabled, a coarse active/idle report can hide reduced-RPM idle
+      selected by APM; its full-speed tier remains an unverified estimate. Reference power
+      separates 6TB/4TB 4k-sector designs from 4TB 512n models. The 2TB and 4TB 512n models
+      share one table. Idle_0 is separate from Idle_A even where their published watts
+      agree. Operating watts use random 8KB QD1 at 40 IOPS, write cache disabled,
+      40-degree-C enclosure and a 6Gb/s SATA link. Published watts do not remove the
+      ambiguity of coarse ACTIVE/IDLE readings. Only listed model numbers receive these
+      data; 6TB ALA, HC320 and SAS are excluded.
+  hus726t6tale6l1:
+    names: ['HGST HUS726T6TALE6L1']
+    family: HGST Ultrastar HC310/320
+    rpm: 7200
+    power_mgmt: both
+    states: ultrastar-reduced-y
+    watts: hc310-6tb
+    apm: hc310-sata
+    notes: *hc310-notes
+  hus726t6tale6l4:
+    names: ['HGST HUS726T6TALE6L4']
+    family: HGST Ultrastar HC310/320
+    rpm: 7200
+    power_mgmt: both
+    states: ultrastar-reduced-y
+    watts: hc310-6tb
+    apm: hc310-sata
+    notes: *hc310-notes
+  hus726t4tale6l0:
+    names: ['HGST HUS726T4TALE6L0']
+    family: HGST Ultrastar HC310/320
+    rpm: 7200
+    power_mgmt: both
+    states: ultrastar-reduced-y
+    watts: hc310-4tb
+    apm: hc310-sata
+    notes: *hc310-notes
+  hus726t4tale6l1:
+    names: ['HGST HUS726T4TALE6L1']
+    family: HGST Ultrastar HC310/320
+    rpm: 7200
+    power_mgmt: both
+    states: ultrastar-reduced-y
+    watts: hc310-4tb
+    apm: hc310-sata
+    notes: *hc310-notes
+  hus726t4tale6l4:
+    names: ['HGST HUS726T4TALE6L4']
+    family: HGST Ultrastar HC310/320
+    rpm: 7200
+    power_mgmt: both
+    states: ultrastar-reduced-y
+    watts: hc310-4tb
+    apm: hc310-sata
+    notes: *hc310-notes
+  hus726t4tala6l0:
+    names: ['HGST HUS726T4TALA6L0']
+    family: HGST Ultrastar HC310/320
+    rpm: 7200
+    power_mgmt: both
+    states: ultrastar-reduced-y
+    watts: hc310-512n
+    apm: hc310-sata
+    notes: *hc310-notes
+  hus726t4tala6l1:
+    names: ['HGST HUS726T4TALA6L1']
+    family: HGST Ultrastar HC310/320
+    rpm: 7200
+    power_mgmt: both
+    states: ultrastar-reduced-y
+    watts: hc310-512n
+    apm: hc310-sata
+    notes: *hc310-notes
+  hus726t4tala6l4:
+    names: ['HGST HUS726T4TALA6L4']
+    family: HGST Ultrastar HC310/320
+    rpm: 7200
+    power_mgmt: both
+    states: ultrastar-reduced-y
+    watts: hc310-512n
+    apm: hc310-sata
+    notes: *hc310-notes
+  hus726t2tala6l4:
+    names: ['HGST HUS726T2TALA6L4']
+    family: HGST Ultrastar HC310/320
+    rpm: 7200
+    power_mgmt: both
+    states: ultrastar-reduced-y
+    watts: hc310-512n
+    apm: hc310-sata
+    notes: *hc310-notes
+  hus726t2tala6l0:
+    names: ['HGST HUS726T2TALA6L0']
+    family: HGST Ultrastar HC310/320
+    rpm: 7200
+    power_mgmt: both
+    states: ultrastar-reduced-y
+    watts: hc310-512n
+    apm: hc310-sata
+    notes: *hc310-notes
+  hus728t8tale6l4:
+    names: ['HGST HUS728T8TALE6L4']
+    family: HGST Ultrastar HC310/320
+    rpm: 7200
+    power_mgmt: both
+    states: ultrastar-reduced-y
+    watts: hc320-8tb
+    notes: &hc320-notes >-
+      Both listed 8TB HC320 SATA models support mutually exclusive APM and EPC. B parks
+      heads at full 7200 RPM; C/Y reduce spindle speed to about 6300 RPM; Z and sleep stop
+      the motor. Sleep exit requires a reset. Typical recovery is B 1 s, C/Y 4 s and Z 15 s,
+      maximum 30 s. APM levels 1-63 allow reduced-RPM idle after 10 min; 64-127 use 10-73
+      min, while 128-191 allow head unloading at full RPM and 192-254 restrict deeper idle.
+      These are APM delays, not EPC factory timers or current settings. Coarse ACTIVE/IDLE
+      remains unverified because EPC-disabled idle can include APM reduced-RPM idle. CHECK
+      POWER MODE leaves EPC timers running; media commands stop them and background work can
+      pause them. Reference watts are specific to HC320, with random 8KB QD1 at 40 IOPS,
+      write cache disabled and a 40-degree-C enclosure. Do not borrow HC310 or SAS
+      measurements. Other security and sector-format suffixes remain unverified.
+  hus728t8taln6l4:
+    names: ['HGST HUS728T8TALN6L4']
+    family: HGST Ultrastar HC310/320
+    rpm: 7200
+    power_mgmt: both
+    states: ultrastar-reduced-y
+    watts: hc320-8tb
+    notes: *hc320-notes
+  hus728t8tale6l0:
+    names:
+      - 'HUS728T8TALE6L0'
+      - 'HGST HUS728T8TALE6L0'
+      - 'WDC HUS728T8TALE6L0'
+      - 'WDC  HUS728T8TALE6L0'
+    family: HGST Ultrastar HC310/320
+    rpm: 7200
+    rpm_source: datasheet
+    notes: >-
+      Dell identifies this 8TB 3.5-inch SATA ISE model at 7200 RPM. The base ALE6L4 power
+      table does not establish wattage or command behaviour for this variant.
+  wuh721414ale6l1:
+    names:
+      - 'WDC WUH721414ALE6L1'
+      - 'WDC  WUH721414ALE6L1'
+    family: Western Digital Ultrastar DC HC530
+    rpm: 7200
+    power_mgmt: both
+    states: ultrastar-reduced-y
+    watts: hc530-14tb
+    notes: &hc530-notes >-
+      APM and EPC are alternatives: enabling APM disables EPC. APM levels 128-191 allow
+      parked heads at full RPM; 1-127 allow reduced-RPM idle; 192-254 restrict deeper idle.
+      These settings do not prove that the spindle has stopped. CHECK POWER MODE leaves EPC
+      timers running. Media-access commands stop them until completion; background work can
+      pause them. With EPC disabled, a coarse active/idle report can hide reduced-RPM idle
+      selected by APM; its full-speed tier remains an unverified estimate. Both listed 14TB
+      SATA models have separate reference measurements for normal Idle_0 and Idle_A: their
+      watts differ. Operating watts use random 8KB QD1 at 40 IOPS, write cache disabled and
+      a 40-degree-C drive enclosure. Precise C/Y remain reduced-RPM rotation, while Z/sleep
+      stop the spindle. The published power averages do not remove coarse ACTIVE/IDLE
+      ambiguity. Unlisted power-disable/security suffixes and SAS do not inherit these
+      figures.
+  wuh721414ale6l4:
+    names:
+      - 'WDC WUH721414ALE6L4'
+      - 'WDC  WUH721414ALE6L4'
+    family: Western Digital Ultrastar DC HC530
+    rpm: 7200
+    power_mgmt: both
+    states: ultrastar-reduced-y
+    watts: hc530-14tb
+    notes: *hc530-notes
+  wuh721414ale604:
+    names:
+      - 'WDC WUH721414ALE604'
+      - 'WDC  WUH721414ALE604'
+    family: Western Digital Ultrastar DC HC530
+    rpm: 7200
+    rpm_source: datasheet
+    notes: >-
+      This exact 14TB 512e SATA SE model is listed in the manufacturer storage-platform
+      compatibility matrix and has nominal physical 7200 RPM. It is distinct from the ALE6L4
+      model with a documented full power table. The required upstream WDC prefix is
+      retained; 4Kn and unlisted security model codes are not added by this profile. These
+      are documented Power Disable pin-3 configurations. The corresponding legacy-pin OEM
+      manuals do not establish their precise APM/EPC state mappings, so those mappings and
+      per-state watts are not inherited. Model-number confirmation and physical RPM do not
+      prove current power-management settings.
+  st4000dx001:
+    patterns: ['^ST4000DX001-.+$']
+    family: Seagate Desktop SSHD
+    rpm: 5900
+    states: stops-in-standby
+    watts: desktop-sshd-4tb
+    notes: &sshd-notes >-
+      These 3.5-inch Desktop SSHDs retain rotation at idle. Standby and sleep stop the
+      spindle. Seagate specifies 5900 RPM for the 4TB model and 7200 RPM for 1TB and 2TB.
+      Operating power uses a mixed seek, read/write and idle workload at 25°C. The 1TB
+      operating watts disagree with the reported rail currents. The 1TB and 2TB manuals use
+      a distinct Idle2 measurement. APM information differs across manual revisions and EPC
+      is unverified.
+  st2000dx001:
+    patterns: ['^ST2000DX001-.+$']
+    family: Seagate Desktop SSHD
+    rpm: 7200
+    states: stops-in-standby
+    watts: desktop-sshd-2tb
+    notes: *sshd-notes
+  st1000dx001:
+    patterns: ['^ST1000DX001-.+$']
+    family: Seagate Desktop SSHD
+    rpm: 7200
+    states: stops-in-standby
+    watts: desktop-sshd-1tb
+    notes: *sshd-notes
+state_maps:
+  ultrastar-reduced-y:
+    IDLE_A:
+      tier: spinning
+      note: >-
+        Full spindle speed with reduced electronics. Transitions to head-unloaded modes contribute to
+        Load_Cycle_Count.
+    IDLE_B:
+      tier: spinning
+      note: >-
+        Heads unloaded; spindle remains at full speed. The manual calls this low-power idle; the name
+        does not mean reduced RPM.
+    IDLE_C: { tier: low_power, note: Heads unloaded and spindle turning at reduced speed. }
+    STANDBY_Y: { tier: low_power, note: Heads unloaded and spindle turning at reduced speed. }
+    STANDBY: sleep
+    STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+    SLEEP:
+      tier: sleep
+      note: >-
+        Spindle stopped. Leaving sleep requires a reset; stopped-spindle standby can resume on a
+        media-access command.
+  stops-in-standby: { ACTIVE: spinning, IDLE: spinning, STANDBY: sleep, SLEEP: sleep }
+# samples: how often the typical-power estimate counts a table, kept from before the move. New tables omit it.
+power_tables:
+  hc310-6tb:
+    source: datasheet
+    samples: 2
+    watts: { ACTIVE: 7, IDLE: 5.9, IDLE_A: 5.9, IDLE_B: 4.7, IDLE_C: 3.6, STANDBY_Y: 3.6, STANDBY: 0.6, STANDBY_Z: 0.6, SLEEP: 0.6 }
+  hc310-4tb:
+    source: datasheet
+    samples: 2
+    watts: { ACTIVE: 6.1, IDLE: 4.9, IDLE_A: 4.9, IDLE_B: 3.9, IDLE_C: 3, STANDBY_Y: 3, STANDBY: 0.6, STANDBY_Z: 0.6, SLEEP: 0.6 }
+  hc310-512n:
+    source: datasheet
+    samples: 2
+    watts: { ACTIVE: 6.6, IDLE: 5.2, IDLE_A: 5.2, IDLE_B: 4.2, IDLE_C: 3.2, STANDBY_Y: 3.2, STANDBY: 0.6, STANDBY_Z: 0.6, SLEEP: 0.6 }
+  hc320-8tb:
+    source: datasheet
+    samples: 2
+    watts: { ACTIVE: 8.8, IDLE: 7.4, IDLE_A: 7.4, IDLE_B: 6.1, IDLE_C: 4.5, STANDBY_Y: 4.5, STANDBY: 0.6, STANDBY_Z: 0.6, SLEEP: 0.6 }
+  hc530-14tb:
+    source: datasheet
+    watts: { ACTIVE: 6, IDLE: 5.4, IDLE_A: 5.5, IDLE_B: 3.5, IDLE_C: 3, STANDBY_Y: 3, STANDBY: 1.1, STANDBY_Z: 1.1, SLEEP: 1.1 }
+  desktop-sshd-4tb: { source: datasheet, samples: 2, watts: { ACTIVE: 7.5, IDLE: 6.2, STANDBY: 0.75, SLEEP: 0.75 } }
+  desktop-sshd-2tb: { source: datasheet, samples: 2, watts: { ACTIVE: 6.7, STANDBY: 0.75, SLEEP: 0.75 } }
+  desktop-sshd-1tb: { source: datasheet, samples: 2, watts: { STANDBY: 0.63, SLEEP: 0.63 } }
+apm_policies:
+  # HC310 SATA manual, revision 1.92, PDF page 263. Only the 11 parts on the cover use this policy.
+  # Reduced RPM describes the spindle. It does not determine the reported ATA power mode.
+  hc310-sata:
+    exclusive_with_epc: true
+    bands:
+      - { min: 1, max: 63, deepest: reduced_rpm, delay: { at_min_s: 600 } }
+      - { min: 64, max: 127, deepest: reduced_rpm, delay: { at_min_s: 600, step_s: 60 } }
+      - { min: 128, max: 191, deepest: heads_unloaded_full_rpm, delay: { at_min_s: 120, step_s: 5 } }
+      - { min: 192, max: 254, deepest: normal_idle }
+# Routing text from before the move. It only keeps the tier fingerprint unchanged. New families omit it.
+legacy_scopes:
+  HGST Ultrastar HC310/320:
+    - 'HGST HUS726T((6TALE|4TAL[AE])6L[014]|2TALA6L[04])'
+    - '(HGST |WDC  ?)?HUS728T8TALE6L0'
+    - 'HGST HUS728T8TAL[EN]6L4'
+  Western Digital Ultrastar DC HC530:
+    - 'WDC  ?WUH721414ALE6L[14]'
+    - 'WDC  ?WUH721414ALE604'
+  Seagate Desktop SSHD:
+    - 'ST[124]000DX001-.+'

@@ -3,6 +3,7 @@
 `data/hdddb.upstream.yaml` supplies model patterns from smartmontools.
 `data/hdddb.curated.yaml` supplies researched power data, local matching
 corrections, and exact model matches for documented local families.
+`data/hdddb.v2.yaml` holds the families moved to one record per model.
 Both published specifications and observations on real drives can establish a
 mapping. They use the same data model and are treated equally by SpinWatch.
 
@@ -64,6 +65,27 @@ or pretend to be a hardware capture; any upstream submission needs its own revie
 
 After editing data, run `bun scripts/build.ts` and `bun test` here, then format
 the generated output with the workspace's pinned Biome.
+
+## Families in hdddb.v2.yaml
+
+Move a family as a unit. The build rejects leftover power data, model-specific
+overlays, `additional_models` and 2.5-inch exclusions for that family in the
+curated file. Keep family-wide fallback notes there. The two files each have
+an Ultrastar state map while older families still depend on the curated one.
+
+- `names` are exact, case-insensitive device strings, including spaces. The
+  build adds those the family pattern does not match. `patterns` accept a part
+  number with an open tail such as `-.+`, and need an upstream or `matches`
+  rule that reaches them.
+- `states`, `watts` and `apm` refer to records in the same file. Editing a
+  shared record affects every model using it. To change just one model, give
+  it a separate record. Only the build reads APM policies in this pilot.
+- `samples` and `legacy_scopes` preserve estimates and the tier fingerprint
+  from before a move. Leave both out for new tables and families.
+
+The build checks that each model resolves to its own record. For an open tail it
+also tries part numbers it can enumerate from other rules. Some upstream rules
+match text anywhere in a device string, so other suffixes can still collide.
 
 ## Research records and coverage
 
