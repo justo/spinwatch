@@ -44,7 +44,6 @@ export type Doc = {
 	stateMaps: Map<string, StateMap>;
 	powerTables: Map<string, PowerTable>;
 	apmPolicies: Map<string, ApmPolicy>;
-	legacyScopes: Map<string, string[]>;
 };
 
 type Raw = Record<string, unknown>;
@@ -236,7 +235,6 @@ export function parseDoc(yaml: string): Doc {
 		'state_maps',
 		'power_tables',
 		'apm_policies',
-		'legacy_scopes',
 	]);
 	assert(root.schema_version === 2, `hdddb v2: unsupported schema_version '${root.schema_version}'`);
 	const doc: Doc = {
@@ -244,12 +242,6 @@ export function parseDoc(yaml: string): Doc {
 		stateMaps: records(root.state_maps, 'state_maps', readStates),
 		powerTables: records(root.power_tables, 'power_tables', readTable),
 		apmPolicies: records(root.apm_policies, 'apm_policies', readApm),
-		legacyScopes: new Map(
-			Object.entries(mapping(root.legacy_scopes ?? {}, 'legacy_scopes')).map(([family, scopes]) => [
-				family,
-				strings(scopes, `legacy_scopes[${family}]`),
-			]),
-		),
 	};
 	assert(doc.models.size > 0, 'models: must define at least one model');
 	const models = [...doc.models.values()];
@@ -268,11 +260,6 @@ export function parseDoc(yaml: string): Doc {
 				`${kind}.${id}: no model uses it`,
 			);
 	}
-	for (const family of doc.legacyScopes.keys())
-		assert(
-			models.some(model => model.family === family),
-			`legacy_scopes: no model belongs to '${family}'`,
-		);
 	const owners = models.flatMap(model => model.spellings.map(spelling => ({ model, spelling })));
 	for (const [i, a] of owners.entries())
 		for (const b of owners.slice(i + 1))
@@ -281,8 +268,4 @@ export function parseDoc(yaml: string): Doc {
 				`'${a.spelling.text}' (${a.model.id}) and '${b.spelling.text}' (${b.model.id}) claim the same device string`,
 			);
 	return doc;
-}
-
-export function findModel(doc: Doc, device: string): Model | undefined {
-	return [...doc.models.values()].find(model => model.spellings.some(spelling => spelling.re.test(device)));
 }

@@ -290,14 +290,3 @@ apm_policies:
   hc320-sata: *reduced-rpm-from-10-min
   # HC530 SATA manual, revision 1.4, PDF page 268. Same bands and timers, for the two parts on its cover.
   hc530-sata: *reduced-rpm-from-10-min
-# Routing text from before the move. It only keeps the tier fingerprint unchanged. New families omit it.
-legacy_scopes:
-  HGST Ultrastar HC310/320:
-    - 'HGST HUS726T((6TALE|4TAL[AE])6L[014]|2TALA6L[04])'
-    - '(HGST |WDC  ?)?HUS728T8TALE6L0'
-    - 'HGST HUS728T8TAL[EN]6L4'
-  Western Digital Ultrastar DC HC530:
-    - 'WDC  ?WUH721414ALE6L[14]'
-    - 'WDC  ?WUH721414ALE604'
-  Seagate Desktop SSHD:
-    - 'ST[124]000DX001-.+'

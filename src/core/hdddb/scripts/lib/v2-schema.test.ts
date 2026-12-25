@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { findModel, parseDoc } from './v2-schema';
+import { parseDoc } from './v2-schema';
 
 const DOC = `
 schema_version: 2
@@ -34,7 +34,7 @@ test('reads references, shorthand tiers, notes, exact aliases and part-number ta
 		['A2', undefined],
 		['A2-', undefined],
 	] as const)
-		expect(findModel(doc, device)?.id).toBe(id!);
+		expect([...doc.models.values()].find(({ spellings }) => spellings.some(({ re }) => re.test(device)))?.id).toBe(id!);
 	expect(doc.models.get('drive-2')).toMatchObject({ power_mgmt: 'unknown', rpm_source: 'datasheet' });
 	expect(doc.models.get('drive-2')).not.toHaveProperty('watts');
 });
@@ -58,12 +58,6 @@ describe('rejects', () => {
 		['an unknown source', 'source: datasheet, watts', 'source: forum, watts', "invalid value 'forum'"],
 		['a fractional sample count', 'watts: { IDLE: 5', 'samples: 1.5, watts: { IDLE: 5', 'samples: must be a positive'],
 		['a blank sample count', 'watts: { IDLE: 5', 'samples: null, watts: { IDLE: 5', 'samples: must be a positive'],
-		[
-			'a scope without models',
-			'state_maps:',
-			'legacy_scopes: { Other: [A1] }\nstate_maps:',
-			"no model belongs to 'Other'",
-		],
 		['a zero rpm', 'rpm: 5400', 'rpm: 0', 'positive integer'],
 		['a dangling state map', 'states: map', 'states: other', "no state_maps record 'other'"],
 		['a dangling power table', 'watts: table', 'watts: other', "no power_tables record 'other'"],

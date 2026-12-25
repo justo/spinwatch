@@ -14,7 +14,6 @@ type RawDoc = {
 	state_maps: Record<string, Record<string, string | { tier: string; note?: string }>>;
 	power_tables: Record<string, { samples?: number; watts: Record<string, number> }>;
 	apm_policies: Record<string, { bands: { delay?: { at_min_s: number } }[] }>;
-	legacy_scopes: Record<string, string[]>;
 };
 type RawCurated = {
 	overlays: Record<string, unknown>[];
@@ -84,18 +83,16 @@ test.each(Object.keys(reorder))('reordering %s changes no entry, sample or finge
 	expect(after.samples).toEqual(shipped.samples);
 });
 
-test('added names preserve legacy scope order and drop names upstream now supplies', () => {
+test('added names are sorted and drop names upstream now supplies', () => {
 	const doc = parseDoc(`
 schema_version: 2
 models:
   later: { names: [B1, B3, B2], family: Example }
   first: { names: [A1, A2], family: Example }
   extra: { names: [C1], family: Example }
-legacy_scopes:
-  Example: ['A[12]', 'B[123]']
 `);
 	const names = addedNames(doc, [{ name: 'Example', match: '^B2$' }], []);
-	expect(names.Example).toEqual(['A2', 'A1', 'B3', 'B1', 'C1']);
+	expect(names.Example).toEqual(['A1', 'A2', 'B1', 'B3', 'C1']);
 });
 
 test('a tier edit moves the fingerprint to the same value in any order', () => {
@@ -187,16 +184,12 @@ test('a new alias reaches its record and adds no sample', () => {
 	expect(after.samples).toEqual(shipped.samples);
 });
 
-test('legacy scopes change routing text only', () => {
-	const after = compile(raw => (raw.legacy_scopes = {}));
-	expect(after.fingerprint).not.toBe(shipped.fingerprint);
-	expect(after.samples).toEqual(shipped.samples);
-	for (const device of [HC310, 'WDC  HUS728T8TALE6L0', 'WDC WUH721414ALE604', 'ST4000DX001-1CE168']) {
-		const { match: _, ...facts } = after.find(device).variant!;
-		const { match: __, ...was } = shipped.find(device).variant!;
-		expect(facts).toEqual(was);
-		expect(after.find(device).spec?.states).toEqual(shipped.find(device).spec?.states);
-	}
+test('a part number no model lists gets no model facts', () => {
+	const device = 'HGST HUS726T6TALE6L1';
+	expect(shipped.find(device).variant).toBeDefined();
+	const { spec } = compile(raw => delete raw.models.hus726t6tale6l1).find(device);
+	expect(spec?.states).toBeUndefined();
+	expect(spec?.variants).toBeUndefined();
 });
 
 test.each<[string, (raw: RawDoc) => void, ((raw: RawCurated) => void) | undefined, string]>([
@@ -211,12 +204,6 @@ test.each<[string, (raw: RawDoc) => void, ((raw: RawCurated) => void) | undefine
 		() => {},
 		raw => Object.assign(raw, { additional_models: [] }),
 		'additional_models must be a mapping',
-	],
-	[
-		'scope that accepts unlisted models',
-		raw => delete raw.models.hus726t6tale6l1,
-		undefined,
-		'accepts unlisted models',
 	],
 	[
 		"name inside another model's tail",

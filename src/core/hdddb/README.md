@@ -80,11 +80,10 @@ an Ultrastar state map while older families still depend on the curated one.
 - `states`, `watts` and `apm` refer to records in the same file. Editing a
   shared record affects every model using it. To change just one model, give
   it a separate record. Only the build reads APM policies in this pilot.
-- `samples` and `legacy_scopes` preserve estimates and the tier fingerprint
-  from before a move. Leave both out for new tables and families. Keep each
-  legacy list in its original order because it determines rule precedence.
+- `samples` preserves estimates from before a move. Leave it out for new tables.
 - Reordering model records, aliases or tables preserves the tier fingerprint.
-  A real change to a tier mapping triggers the normal history scan.
+  Moving a family or changing a tier mapping triggers the normal history scan.
+  A move that keeps every tier updates no readings.
 
 The build checks that each model resolves to its own record. For an open tail it
 also tries part numbers it can enumerate from other rules. Some upstream rules
