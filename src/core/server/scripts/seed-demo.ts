@@ -214,6 +214,14 @@ st('/dev/sdh', 'spinning', 'ACTIVE', 9);
 st('/dev/sdh', 'sleep', 'STANDBY', 8.4);
 st('/dev/sdh', 'spinning', 'ACTIVE', 1.5);
 st('/dev/sdh', 'sleep', 'STANDBY', 0.9);
+// A week of the same job at shifting hours, each time in standby about 10 minutes after it, not 30.
+const spareJobs: number[] = [];
+for (let t = minuteOf(now - 6.5 * 24 * H), i = 0; t < now - 27 * H; t += (7 + (i++ % 4) * 1.3) * H) {
+	const at = minuteOf(t);
+	spareJobs.push(at);
+	insertState(db, '/dev/sdh', 'ACTIVE', 'spinning', at + 20);
+	insertState(db, '/dev/sdh', 'STANDBY', 'sleep', at + 25 * 60 + (i % 5) * 9);
+}
 
 // backup-1: sleeps most of the day.
 st('/dev/sdd', 'spinning', 'IDLE', 24);
@@ -734,6 +742,22 @@ db.prepare('UPDATE disks SET last_seen_at = ? WHERE serial = ?').run(hoursAgo(8)
 				sampled_to: t + B - 2,
 			});
 		}
+	}
+	const spare = members.find(m => m.device === '/dev/sdh')!.disk_id;
+	for (let t = minuteOf(now - 6.5 * DAY); t < minuteOf(now - 24 * H); t += B) {
+		const busy = spareJobs.some(at => t >= at && t < at + 15 * 60);
+		rows.push({
+			bucket_start: t,
+			disk_id: spare,
+			reset: false,
+			reads: busy ? 300 : 0,
+			writes: 0,
+			sectors_read: busy ? 76_800 : 0,
+			sectors_written: 0,
+			io_ticks: busy ? 40_000 : 0,
+			sampled_from: t - 2,
+			sampled_to: t + B - 2,
+		});
 	}
 	insertPlatterIo(db, rows);
 }

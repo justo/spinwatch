@@ -74,13 +74,14 @@ describe('buildSleepInspection', () => {
 			'atime',
 		]);
 		expect(find(tank.checks, 'atime')).toMatchObject({ verdict: 'unknown' });
-		expect(tank.disks.map(d => d.checks.length)).toEqual([6, 6]);
+		expect(tank.disks.map(d => d.checks.length)).toEqual([7, 7]);
 		expect(tank.disks[0]!.checks.map(c => c.id)).toEqual([
 			'sleep',
 			'restart',
 			'peers',
 			'always_on',
 			'timer_reset',
+			'early_standby',
 			'power_config',
 		]);
 	});
