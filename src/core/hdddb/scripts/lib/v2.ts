@@ -18,6 +18,8 @@ const membersOf = (doc: Doc, family: string): Member[] =>
 
 const byText = (a: Member, b: Member) => (a.spelling.text < b.spelling.text ? -1 : 1);
 
+const scopeRegex = (scope: string) => new RegExp(`^(?:${scope})$`, 'i');
+
 function groupBy<T>(items: T[], key: (item: T) => string): T[][] {
 	const groups = new Map<string, T[]>();
 	for (const item of items) groups.set(key(item), [...(groups.get(key(item)) ?? []), item]);
@@ -45,20 +47,28 @@ export function assertSoleAuthority(doc: Doc, overlays: Overlay[], curated: Reco
 	}
 }
 
-// Names no family row matches yet, in document order. That order reaches the tier fingerprint.
+// Names no family row matches yet. The tier fingerprint hashes their order, so it never follows the document.
+// By legacy scope, then descending text, is the order they had before the move.
 export function addedNames(doc: Doc, upstream: FamilyMatch[], matches: FamilyMatch[]): Record<string, string[]> {
 	const added: Record<string, string[]> = {};
 	const all = [...matches, ...upstream];
 	for (const family of familiesOf(doc)) {
 		const rows = all.filter(row => row.name === family).map(row => new RegExp(row.match, 'i'));
+		const scopes = (doc.legacyScopes.get(family) ?? []).map(scopeRegex);
+		const rank = (name: string) => {
+			const index = scopes.findIndex(re => re.test(name));
+			return index < 0 ? scopes.length : index;
+		};
+		const names: string[] = [];
 		assert(rows.length > 0, `hdddb.v2.yaml: no upstream family or matches rule is named '${family}'`);
 		for (const { model, spelling } of membersOf(doc, family)) {
 			if (spelling.samples.every(sample => rows.some(re => re.test(sample)))) continue;
 			assert(!spelling.tail, `models.${model.id}: '${spelling.text}' needs a matches rule to reach ${family}`);
 			const owner = all.find(row => new RegExp(row.match, 'i').test(spelling.text));
 			assert(!owner, `models.${model.id}: '${spelling.text}' already belongs to ${owner?.name}`);
-			added[family] = [...(added[family] ?? []), spelling.text];
+			names.push(spelling.text);
 		}
+		if (names.length) added[family] = names.sort((a, b) => rank(a) - rank(b) || (a < b ? 1 : -1));
 	}
 	return added;
 }
@@ -74,7 +84,7 @@ function alternatives(members: Member[]): string {
 
 // Within a legacy scope, the largest group that shares one entry keeps the text. Exceptions go first, by name.
 function route(members: Member[], scopes: string[], head: (model: Model) => string): Group[] {
-	const frozen = scopes.map(scope => ({ scope, re: new RegExp(`^(?:${scope})$`, 'i'), members: [] as Member[] }));
+	const frozen = scopes.map(scope => ({ scope, re: scopeRegex(scope), members: [] as Member[] }));
 	const added: Member[] = [];
 	for (const member of members)
 		(frozen.find(({ re }) => member.spelling.samples.every(sample => re.test(sample)))?.members ?? added).push(member);

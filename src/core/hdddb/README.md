@@ -41,7 +41,7 @@ change every overlay that uses it. The build warns when a scoped overlay can nev
 be selected — its `model_match` misses the family pattern or an earlier rule
 shadows it.
 
-For an unrecognized model in an existing upstream family, list each exact device
+For a model missing from an upstream family that still uses overlays, list each exact device
 string under `additional_models`, keyed by the upstream family name. These are
 case-insensitive literals, including spaces. Extend the applicable overlay and
 variant only where the specification supports them. This keeps the family's
@@ -81,7 +81,10 @@ an Ultrastar state map while older families still depend on the curated one.
   shared record affects every model using it. To change just one model, give
   it a separate record. Only the build reads APM policies in this pilot.
 - `samples` and `legacy_scopes` preserve estimates and the tier fingerprint
-  from before a move. Leave both out for new tables and families.
+  from before a move. Leave both out for new tables and families. Keep each
+  legacy list in its original order because it determines rule precedence.
+- Reordering model records, aliases or tables preserves the tier fingerprint.
+  A real change to a tier mapping triggers the normal history scan.
 
 The build checks that each model resolves to its own record. For an open tail it
 also tries part numbers it can enumerate from other rules. Some upstream rules

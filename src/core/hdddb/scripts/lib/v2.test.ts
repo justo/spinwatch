@@ -5,7 +5,8 @@ import { parse, stringify } from 'yaml';
 import { tierFingerprint } from './fingerprint';
 import { CURATED_PATH, loadSources, V2_PATH } from './load';
 import { mergeFamilies } from './merge';
-import { compileV2 } from './v2';
+import { addedNames, compileV2 } from './v2';
+import { parseDoc } from './v2-schema';
 
 type Model = { names?: string[]; patterns?: string[]; [key: string]: unknown };
 type RawDoc = {
@@ -58,6 +59,54 @@ test.each<[string, (raw: RawDoc) => void]>([
 	expect(after.find(HC310).variant?.wattage).toEqual(shipped.find(HC310).variant?.wattage);
 	expect(after.samples).toEqual(shipped.samples);
 	expect(after.fingerprint).toBe(shipped.fingerprint);
+});
+
+const reverse = <T>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).reverse());
+const reorder: Record<string, (raw: RawDoc) => void> = {
+	models: raw => (raw.models = reverse(raw.models)),
+	aliases: raw => {
+		for (const { names } of Object.values(raw.models)) names?.reverse();
+	},
+	'power tables': raw => (raw.power_tables = reverse(raw.power_tables)),
+	'state maps': raw => {
+		raw.state_maps = reverse(raw.state_maps);
+		for (const [id, map] of Object.entries(raw.state_maps)) raw.state_maps[id] = reverse(map);
+	},
+};
+reorder.everything = raw => {
+	for (const what of ['models', 'aliases', 'power tables', 'state maps']) reorder[what]!(raw);
+};
+
+test.each(Object.keys(reorder))('reordering %s changes no entry, sample or fingerprint', what => {
+	const after = compile(reorder[what]);
+	expect(after.fingerprint).toBe(shipped.fingerprint);
+	expect(after.specs).toEqual(shipped.specs);
+	expect(after.samples).toEqual(shipped.samples);
+});
+
+test('added names preserve legacy scope order and drop names upstream now supplies', () => {
+	const doc = parseDoc(`
+schema_version: 2
+models:
+  later: { names: [B1, B3, B2], family: Example }
+  first: { names: [A1, A2], family: Example }
+  extra: { names: [C1], family: Example }
+legacy_scopes:
+  Example: ['A[12]', 'B[123]']
+`);
+	const names = addedNames(doc, [{ name: 'Example', match: '^B2$' }], []);
+	expect(names.Example).toEqual(['A2', 'A1', 'B3', 'B1', 'C1']);
+});
+
+test('a tier edit moves the fingerprint to the same value in any order', () => {
+	const change = (raw: RawDoc) => ownMap(raw, 'low_power');
+	const { fingerprint } = compile(change);
+	expect(fingerprint).not.toBe(shipped.fingerprint);
+	const reordered = compile(raw => {
+		change(raw);
+		reorder.everything!(raw);
+	});
+	expect(reordered.fingerprint).toBe(fingerprint);
 });
 
 test('a tier edit moves the fingerprint and no samples', () => {
