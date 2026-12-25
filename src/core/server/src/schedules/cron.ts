@@ -144,9 +144,15 @@ export function cronMatches(c: CompiledCron, t: LocalTime): boolean {
 
 // The latest minute in (at - lagSeconds, at] the schedule fired on, in epoch
 // seconds, or null.
-export function firedBefore(c: CompiledCron, timezone: string, at: number, lagSeconds: number): number | null {
+export function firedBefore(
+	c: CompiledCron,
+	timezone: string,
+	at: number,
+	lagSeconds: number,
+	localAt: typeof localTime = localTime,
+): number | null {
 	for (let m = Math.floor(at / 60) * 60; m > at - lagSeconds; m -= 60) {
-		const local = localTime(m, timezone);
+		const local = localAt(m, timezone);
 		if (!local) return null;
 		if (cronMatches(c, local)) return m;
 	}

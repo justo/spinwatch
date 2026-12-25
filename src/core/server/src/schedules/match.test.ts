@@ -102,6 +102,23 @@ describe('ScheduleMatcher', () => {
 		).toBeNull();
 	});
 
+	test('one matcher judges each repeat of the same activity by its own time', () => {
+		const at = SUNDAY_MIDNIGHT_LA;
+		const nightly = { minute: '0', hour: '0', dom: '*', month: '*', dow: '*' };
+		const m = new ScheduleMatcher([
+			task({ kind: 'rsync', taskId: 1, name: 'LA', schedule: nightly, retiredAt: at + 2 * 86_400 }),
+			task({ kind: 'rsync', taskId: 2, name: 'UTC', schedule: nightly, timezone: 'UTC' }),
+		]);
+		const run = (startedAt: number) => m.match(activity({ source: 'activity', process: 'rsync', startedAt }))?.name;
+		expect([at + 5, at + 3600, at + 17 * 3600, at + 86_400, at + 3 * 86_400].map(run)).toEqual([
+			'LA',
+			undefined,
+			'UTC',
+			'LA',
+			undefined,
+		]);
+	});
+
 	test('a cron job matches the program its command runs', () => {
 		const smart = task({
 			kind: 'cron',

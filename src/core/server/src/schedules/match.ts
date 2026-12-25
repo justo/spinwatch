@@ -1,4 +1,4 @@
-import { compileCron, describeCron, firedBefore, type CompiledCron } from './cron';
+import { compileCron, describeCron, firedBefore, localTime, type CompiledCron, type LocalTime } from './cron';
 import type { MiddlewareJob } from '../db/queries/middlewareJobs';
 import type { StoredTask } from '../db/queries/scheduledTasks';
 import { SMART_TEST_PROCESS, smartTestType } from './smartTest';
@@ -167,9 +167,14 @@ export function displaySchedule(task: StoredTask): string {
 	return task.kind === 'scrub' && task.thresholdDays !== null ? `${when}, threshold ${task.thresholdDays} days` : when;
 }
 
-// Built once per request over the tasks loaded for its window.
+type CompiledTask = { task: StoredTask; cron: CompiledCron };
+
+// Built once per request over the tasks loaded for its window. A week of activity repeats
+// the same few processes and minutes thousands of times, so both lookups are kept.
 export class ScheduleMatcher {
-	private readonly compiled: { task: StoredTask; cron: CompiledCron }[];
+	private readonly compiled: CompiledTask[];
+	private readonly fitting = new Map<string, CompiledTask[]>();
+	private readonly localTimes = new Map<string, Map<number, LocalTime | null>>();
 
 	constructor(tasks: StoredTask[]) {
 		this.compiled = tasks.flatMap(task => {
@@ -182,21 +187,35 @@ export class ScheduleMatcher {
 		return this.compiled.length === 0;
 	}
 
+	private readonly localTimeAt = (minute: number, timezone: string): LocalTime | null => {
+		let zone = this.localTimes.get(timezone);
+		if (!zone) this.localTimes.set(timezone, (zone = new Map()));
+		let local = zone.get(minute);
+		if (local === undefined) zone.set(minute, (local = localTime(minute, timezone)));
+		return local;
+	};
+
+	private fits(a: Activity): CompiledTask[] {
+		const key = JSON.stringify([a.pool, a.dataset, a.process, a.rawProcess, a.source, a.operation]);
+		let tasks = this.fitting.get(key);
+		if (!tasks) this.fitting.set(key, (tasks = this.compiled.filter(({ task }) => kindFits(task, a))));
+		return tasks;
+	}
+
 	// A task retired before the activity started cannot have started it. Of the
 	// rest, the version that was current at the time wins over a later rename.
 	match(a: Activity, runningReplication?: MiddlewareJob): ScheduledMatchDTO | null {
 		let best: { task: StoredTask; firedAt: number } | null = null;
-		for (const { task, cron } of this.compiled) {
+		for (const { task, cron } of runningReplication === undefined ? this.fits(a) : this.compiled) {
 			if (task.retiredAt !== null && task.retiredAt < a.startedAt) continue;
-			if (runningReplication !== undefined) {
-				if (
-					task.kind !== 'replication' ||
+			if (
+				runningReplication !== undefined &&
+				(task.kind !== 'replication' ||
 					task.taskId !== runningReplication.taskId ||
-					task.firstSeenAt > runningReplication.startedAt
-				)
-					continue;
-			} else if (!kindFits(task, a)) continue;
-			const firedAt = firedBefore(cron, task.timezone, a.startedAt, MATCH_LAG_SECONDS);
+					task.firstSeenAt > runningReplication.startedAt)
+			)
+				continue;
+			const firedAt = firedBefore(cron, task.timezone, a.startedAt, MATCH_LAG_SECONDS, this.localTimeAt);
 			// An unfinished job from an earlier schedule cannot confirm a later one.
 			if (firedAt === null || (runningReplication && runningReplication.startedAt < firedAt)) continue;
 			if (!best || preferred({ task, firedAt }, best, a.startedAt)) best = { task, firedAt };
