@@ -88,8 +88,17 @@ reported states and sleep tiers.
   Deskstar 7K4000 table covers HDS724040ALE640, a different part.
 - The **IronWolf Pro ST18000NT001**
   [manual](https://www.seagate.com/content/dam/seagate/migrated-assets/www-content/product-content/ironwolf/en-us/docs/204570100a_Ironwolf_Pro_12-14-16-18.pdf)
-  (204570100 Rev A) lists IDENTIFY fields on pp. 35 and 40 but gives no
-  delay by APM level. Its EPC defaults on p. 14 describe separate timers.
+  (204570100 Rev A) gives conflicting APM support flags. Its log table on
+  p. 35 says supported, but IDENTIFY word 83 on p. 30 is `7561H`, with
+  bit 3 clear. A [public smartctl report](https://github.com/smartmontools/smartmontools/issues/186)
+  for this part shows APM as unavailable. The manual gives no delay by APM
+  level. Its EPC defaults on p. 14 describe separate timers.
+- The [Exos X20 SATA manual](https://www.seagate.com/content/dam/seagate/migrated-assets/www-content/product-content/enterprise-hdd-fam/exos-x20-channel/en-us/docs/200562700b.pdf)
+  has the same conflict on pp. 33 and 38. The
+  [ACS-3 draft](https://people.freebsd.org/~imp/asiabsdcon2015/works/d2161r5-ATAATAPI_Command_Set_-_3.pdf)
+  (p. 155) describes bit 3 of word 83 as a copy of the log's APM support bit.
+  Keep the documented EPC support for both families and leave APM timing
+  unspecified.
 - Several **Seagate** manuals say APM is unsupported,
   including [ST16000DM001, ST20000DM001 and ST24000DM001](https://www.seagate.com/content/dam/seagate/migrated-assets/www-content/product-content/barracuda-fam/barracuda-new/en-us/docs/Seagate_BarraCuda_SATA_Product_Manual_210203200.pdf)
   (p. 24). The schema has no value for this, so it stays in the notes.
