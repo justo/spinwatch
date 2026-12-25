@@ -86,6 +86,8 @@ Whatever its access, **no token** reaches these. They need a signed-in browser:
 - the TrueNAS connection key (`PUT`/`DELETE /api/platform/credential`)
 - the remedy write key, apply and undo (any write under `/api/remedies/`)
 - turning enhanced eBPF tracing on or off (`PUT`/`DELETE /api/enhanced-tracing`)
+- alert notifications: the topic URL, minimum severity and Send test (any write under
+  `/api/notifications`)
 
 A refused request is **403** with the reason. The rule is one function,
 `tokenRefusal` in `src/core/server/src/auth/index.ts`, applied by the auth
@@ -137,6 +139,18 @@ before it dies rather than after. SpinWatch reads the expiry from the NAS with
 `API_KEY_READ`, which `READONLY_ADMIN` includes; a key without it still works,
 and simply has no expiry to warn about. A key created without an expiry — the
 default — shows nothing.
+
+## The notification topic URL
+
+Anyone who has the ntfy topic URL can read and post to the topic, so SpinWatch
+treats it as a credential. It is stored in the database, left out of downloaded
+backups, and never returned by the API or written to logs. Internal safety
+backups do contain it. An import keeps this installation's URL and a reset
+forgets it.
+
+SpinWatch sends each alert's title and detail to that address, which can be on
+the LAN, and does not follow redirects. For a protected topic, put the login in
+the URL: `https://user:password@ntfy.example/topic`.
 
 ## Writing to the NAS
 

@@ -21,6 +21,7 @@ import { debugRoutes } from './debug';
 import { CaptureHealthHub } from '../../captureHealth';
 import { streamRoutes } from './stream';
 import { alertsRoutes } from './alerts';
+import { notificationsRoutes } from './notifications';
 import { knowledgeRoutes } from './knowledge';
 import { causesRoutes } from './causes';
 import { identitiesRoutes } from './identities';
@@ -71,6 +72,7 @@ export function apiRoutes(
 	app.route('/', debugRoutes(captureHealth, auth));
 	app.route('/', streamRoutes(stream, auth));
 	app.route('/', alertsRoutes(db, stream));
+	app.route('/', notificationsRoutes(db));
 	app.route('/', knowledgeRoutes(db));
 	app.route('/', identitiesRoutes(db));
 	app.route('/', causesRoutes(db));

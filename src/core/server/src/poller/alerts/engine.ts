@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import type { Alert } from '@spinwatch/shared';
 import type { EventStream } from '../../stream';
 import { getConfig, raiseAlert, clearAlert } from '../../db';
 import { getAlert, getAlertByKey, activeAlertsForRule } from '../../db/queries/alerts';
@@ -10,6 +11,7 @@ type Logger = { warn: (msg: string, fields?: Record<string, unknown>) => void };
 
 export type RunAlertsOptions = {
 	stream?: EventStream; // emits an 'alert' event on every raise/change/clear
+	onRaised?: (alert: Alert) => void; // only when an alert becomes active, not when its content changes
 	rules?: AlertRule[]; // override for tests; defaults to the registry
 	now?: number; // unix seconds; defaults to wall clock
 	log?: Logger;
@@ -83,9 +85,10 @@ export function runAlertRules(db: Database, opts: RunAlertsOptions = {}): { rais
 			);
 			if (res.created || res.changed) {
 				raised++;
-				if (opts.stream) {
-					const a = getAlert(db, res.id);
-					if (a) opts.stream.emit('alert', a);
+				const a = opts.stream || opts.onRaised ? getAlert(db, res.id) : null;
+				if (a) {
+					opts.stream?.emit('alert', a);
+					if (res.created) opts.onRaised?.(a);
 				}
 			}
 		}

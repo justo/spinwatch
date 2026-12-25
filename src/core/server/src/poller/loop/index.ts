@@ -75,6 +75,7 @@ import { RemedyStatusSync } from './remedy-status';
 import { ProbeLogLevelSync } from './logLevel';
 import { EnhancedTracingSync } from '../../enhancedTracing';
 import type { CaptureFeedStats } from '../../captureHealth';
+import { AlertNotifier } from '../../notifications';
 import { errString, failureLatch, log as defaultLogger, type Logger } from '../../log';
 import { createPoolStateWatch } from './poolStateWatch';
 import { mergePoolSnapshot } from './poolSnapshot';
@@ -153,6 +154,7 @@ export type PollerOptions = {
 	probe: ProbeClient;
 	enhancedTracing?: EnhancedTracingSync;
 	captureFeed?: CaptureFeedStats;
+	notifier?: AlertNotifier;
 	// POLL_INTERVAL_SECONDS env override; 0/undef = use DB config.
 	intervalOverrideSeconds?: number;
 	// Tests only: tick this often while observations keep the configured cadence.
@@ -185,6 +187,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		log.warn('failed to stamp capture status', { err: errString(e) });
 	}
 	const ac = new AbortController();
+	const notifier = opts.notifier ?? new AlertNotifier(db, log);
 	const tracker = new StateTracker();
 	const compat = new CompatTracker(db, probe, log, ac.signal);
 	const platform = new PlatformCredentialSync(db, probe, log, ac.signal);
@@ -245,7 +248,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 	const watchPoolState = createPoolStateWatch(() => {
 		try {
-			runAlertRules(db, { stream, log, pollIntervalSeconds: pollIntervalSec() });
+			runAlertRules(db, { stream, onRaised: notifier.raised, log, pollIntervalSeconds: pollIntervalSec() });
 		} catch (e) {
 			log.warn('alert rule pass failed', { err: errString(e) });
 		}
@@ -292,7 +295,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		if (stopped) return;
 		alertsTimer = setTimeout(() => {
 			try {
-				runAlertRules(db, { stream, log, pollIntervalSeconds: pollIntervalSec() });
+				runAlertRules(db, { stream, onRaised: notifier.raised, log, pollIntervalSeconds: pollIntervalSec() });
 			} catch (e) {
 				log.warn('alert rule pass failed', { err: errString(e) });
 			}
@@ -596,7 +599,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			});
 			if ((res.created || res.changed) && res.id) {
 				const alert = getAlert(db, res.id);
-				if (alert) stream.emit('alert', alert);
+				if (alert) {
+					stream.emit('alert', alert);
+					if (res.created) notifier.raised(alert);
+				}
 			}
 		} catch (e) {
 			log.warn('failed to raise topology-change alert', { err: errString(e) });
@@ -1316,6 +1322,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		if (stopped) return;
 		stopped = true;
 		ac.abort();
+		notifier.stop();
 		// Finalize live io_sessions before the DB closes (#84). The DB may already
 		// be closing, so every teardown step tolerates a throw.
 		if (sampler) {

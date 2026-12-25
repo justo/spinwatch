@@ -10,6 +10,7 @@ import { PlatformCard } from '../components/PlatformCard';
 import { DatabaseCard } from '../components/DatabaseCard';
 import { DiagnosticsCard } from '../components/DiagnosticsCard';
 import { PoolsCard } from '../components/PoolsCard';
+import { NotificationsCard } from '../components/NotificationsCard';
 import { EnhancedTracingCard } from '../components/EnhancedTracingCard';
 import { LogLevelCard } from '../components/LogLevelCard';
 import { StoredWriteKey } from '../components/remedies/StoredWriteKey';
@@ -376,6 +377,7 @@ export default function Settings() {
 
 			<EnhancedTracingCard />
 			<PoolsCard />
+			<NotificationsCard />
 			<PlatformCard onConnectionChange={() => setConnectionRevision(revision => revision + 1)} />
 			<LogLevelCard />
 			<AccountCard />

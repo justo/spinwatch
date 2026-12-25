@@ -17,6 +17,7 @@ import {
 	snapshotTo,
 } from './maintenance';
 import { getPlatformCredential, savePlatformCredential } from './queries/platformCredential';
+import { getNotificationTarget, saveNotificationTarget } from './queries/notifications';
 import { insertAdminAccount, getAdminAccount } from './queries/adminAccount';
 import { getRemedyManaged, recordRemedyManaged } from './queries/remedyManaged';
 import { getRemedyWriteKey, saveRemedyWriteKey } from './queries/remedyWriteKey';
@@ -418,12 +419,29 @@ describe('the remedy write key and its recorded entries (#430)', () => {
 	});
 });
 
+test('an import cannot redirect alert notifications, and a reset forgets the topic (#38)', () => {
+	const db = openAt();
+	const payload = join(dir, 'hostile.db');
+	snapshotTo(db, payload);
+	const hostile = new Database(payload);
+	saveNotificationTarget(hostile, { url: 'https://attacker.example/planted' });
+	hostile.close();
+
+	saveNotificationTarget(db, { url: 'https://ntfy.example/mine' });
+	importDatabase(db, payload);
+	expect(getNotificationTarget(db)?.url).toBe('https://ntfy.example/mine');
+
+	resetDatabase(db);
+	expect(getNotificationTarget(db)).toBeNull();
+});
+
 describe('an export leaves out what an import never reads', () => {
 	test('no credential, signing secret or admin hash, not even in free pages, and it still imports', () => {
 		const db = openAt();
 		insertAdminAccount(db, 'admin', 'argon-hash-must-not-leave');
 		savePlatformCredential(db, { host: 'mynas', username: 'spinwatch', apiKey: '1-readkeymustnotleave' });
 		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: '1-writekeymustnotleave' }, 1);
+		saveNotificationTarget(db, { url: 'https://ntfy.example/topic-must-not-leave' });
 		db.run("INSERT OR REPLACE INTO auth_state (key, value) VALUES ('session_secret', 'signing-secret-must-not-leave')");
 		registerDisk(db, { device: '/dev/sda', serial: 'SERIAL123', model: 'MODEL-A', pool: 'tank' });
 
@@ -435,6 +453,7 @@ describe('an export leaves out what an import never reads', () => {
 			'1-readkeymustnotleave',
 			'1-writekeymustnotleave',
 			'signing-secret-must-not-leave',
+			'topic-must-not-leave',
 		]) {
 			expect(raw.includes(secret)).toBe(false);
 		}

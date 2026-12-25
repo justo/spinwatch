@@ -1,4 +1,5 @@
 import type {
+	AlertSeverity,
 	CaptureCoverage,
 	ChangeComparison,
 	DiagnosticReportRequest,
@@ -12,6 +13,7 @@ import type {
 	LogLevels,
 	LogLevelSaveResult,
 	LogService,
+	NotificationSettings,
 	PlatterIoResponse,
 	PoolMonitoring,
 	SleepInspection,
@@ -393,6 +395,16 @@ export const api = {
 		}),
 	deletePlatformCredential: () =>
 		requestWithReason<PlatformClearResult>('/api/platform/credential', { method: 'DELETE' }),
+	// The topic URL goes in and is never read back (#38). An absent url keeps the stored one.
+	getNotifications: () => request<NotificationSettings>('/api/notifications'),
+	saveNotifications: (body: { url?: string; min_severity: AlertSeverity }) =>
+		requestWithReason<NotificationSettings>('/api/notifications', {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body),
+		}),
+	deleteNotifications: () => requestWithReason<NotificationSettings>('/api/notifications', { method: 'DELETE' }),
+	testNotification: () => requestWithReason<{ ok: true }>('/api/notifications/test', { method: 'POST' }),
 	// Core and probe lines merged newest-first (#34); `source` narrows to one.
 	getLogs: (params?: { limit?: number; cursor?: string; level?: string; search?: string; source?: LogService }) => {
 		const q = new URLSearchParams();

@@ -117,6 +117,7 @@ describe('the consolidated baseline', () => {
 			'log_levels',
 			'maintenance_spans',
 			'middleware_jobs',
+			'notification_target',
 			'platform_credential',
 			'platter_busy_hourly',
 			'platter_io',
@@ -716,9 +717,12 @@ describe('migration 41: app version tracking', () => {
 			migrations.filter(m => m.id < 41),
 		);
 		const before = recorded(db);
-		runMigrations(db);
-		expect(recorded(db)).toEqual(all);
+		runMigrations(
+			db,
+			migrations.filter(m => m.id <= 41),
+		);
 		expect(recorded(db).slice(0, -1)).toEqual(before);
+		expect(recorded(db).at(-1)).toEqual({ id: 41, name: 'app version tracking' });
 		addVersion(db);
 		runMigrations(db);
 		expect(db.query('SELECT * FROM app_version_state').all()).toEqual([VERSION]);

@@ -44,7 +44,7 @@ nothing on the NAS unless you ask it to.
   sleep time and wakes per day on each side of it.
 - **Alerts** for a drive or pool that never sleeps or has stopped sleeping, a drive set to
   *Always On*, a process waking drives for the first time, and a degraded pool or
-  missing drive.
+  missing drive. Settings can send new alerts to an [ntfy](https://ntfy.sh) topic.
 - **A fix for TrueNAS 25.10 and 27**, where temperature polling and SMART alert checks keep
   drives from spinning down. SpinWatch gives you the steps, or applies and removes the
   workaround for you if you give it a second, write-capable API key. The cost is no SATA

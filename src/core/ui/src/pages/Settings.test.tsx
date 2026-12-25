@@ -12,6 +12,7 @@ vi.mock('../components/AccountCard', () => ({ AccountCard: () => null }));
 beforeEach(() => {
 	vi.restoreAllMocks();
 	resetSystemChangesEnabledForTests();
+	vi.spyOn(api, 'getNotifications').mockResolvedValue({ configured: false, min_severity: 'warn' });
 });
 
 describe('Settings: Patches kill switch', () => {

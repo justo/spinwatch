@@ -30,6 +30,10 @@ const CASES: [string, string, [boolean, boolean, boolean]][] = [
 	['GET', '/api/enhanced-tracing', [true, true, true]],
 	['PUT', '/api/enhanced-tracing', [true, false, false]],
 	['DELETE', '/api/enhanced-tracing', [true, false, false]],
+	['GET', '/api/notifications', [true, true, true]],
+	['PUT', '/api/notifications', [true, false, false]],
+	['DELETE', '/api/notifications', [true, false, false]],
+	['POST', '/api/notifications/test', [true, false, false]],
 	['GET', '/api/keysmith', [true, true, true]],
 ];
 

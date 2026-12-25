@@ -54,6 +54,9 @@ const messages = {
 		'failed to stamp platform status',
 		'could not install the platform credential on the probe',
 		'remedy action failed',
+		'alert notification failed',
+		'alert notification dropped; too many are waiting',
+		'alert notifications are being delivered again',
 		...ATTRIBUTION_ENDPOINTS.flatMap(([endpoint, kind]) => [
 			`probe ${endpoint} failed; ${kind} attribution skipped`,
 			`probe ${endpoint} returned unusable data; ${kind} attribution skipped`,

@@ -739,6 +739,20 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 42,
+		name: 'where to send alert notifications (#38)',
+		up(db) {
+			// Its own table because `config` is exported and served by GET /api/config; the URL is a secret.
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS notification_target (
+          id           INTEGER PRIMARY KEY CHECK (id = 1),
+          url          TEXT NOT NULL,
+          min_severity TEXT NOT NULL
+        );
+      `);
+		},
+	},
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations

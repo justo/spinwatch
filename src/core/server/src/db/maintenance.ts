@@ -30,6 +30,7 @@ const IMPORT_PRESERVED = new Set([
 	'platform_credential',
 	'remedy_write_credential',
 	'remedy_managed',
+	'notification_target',
 	'schema_migrations',
 ]);
 
