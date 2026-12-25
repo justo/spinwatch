@@ -14,7 +14,6 @@ type RawDoc = {
 	state_maps: Record<string, Record<string, string | { tier: string; note?: string }>>;
 	power_tables: Record<string, { samples?: number; watts: Record<string, number> }>;
 	apm_policies: Record<string, { bands: { delay?: { at_min_s: number } }[] }>;
-	legacy_scopes: Record<string, string[]>;
 };
 type RawCurated = {
 	overlays: Record<string, unknown>[];
@@ -84,18 +83,16 @@ test.each(Object.keys(reorder))('reordering %s changes no entry, sample or finge
 	expect(after.samples).toEqual(shipped.samples);
 });
 
-test('added names preserve legacy scope order and drop names upstream now supplies', () => {
+test('added names are sorted and drop names upstream now supplies', () => {
 	const doc = parseDoc(`
 schema_version: 2
 models:
   later: { names: [B1, B3, B2], family: Example }
   first: { names: [A1, A2], family: Example }
   extra: { names: [C1], family: Example }
-legacy_scopes:
-  Example: ['A[12]', 'B[123]']
 `);
 	const names = addedNames(doc, [{ name: 'Example', match: '^B2$' }], []);
-	expect(names.Example).toEqual(['A2', 'A1', 'B3', 'B1', 'C1']);
+	expect(names.Example).toEqual(['A1', 'A2', 'B1', 'B3', 'C1']);
 });
 
 test('a tier edit moves the fingerprint to the same value in any order', () => {
@@ -140,16 +137,12 @@ test('a new alias reaches its record and adds no sample', () => {
 	expect(after.samples).toEqual(shipped.samples);
 });
 
-test('legacy scopes change routing text only', () => {
-	const after = compile(raw => (raw.legacy_scopes = {}));
-	expect(after.fingerprint).not.toBe(shipped.fingerprint);
-	expect(after.samples).toEqual(shipped.samples);
-	for (const device of [HC310, 'WDC  HUS728T8TALE6L0', 'WDC WUH721414ALE604', 'ST4000DX001-1CE168']) {
-		const { match: _, ...facts } = after.find(device).variant!;
-		const { match: __, ...was } = shipped.find(device).variant!;
-		expect(facts).toEqual(was);
-		expect(after.find(device).spec?.states).toEqual(shipped.find(device).spec?.states);
-	}
+test('a part number no model lists gets no model facts', () => {
+	const device = 'HGST HUS726T6TALE6L1';
+	expect(shipped.find(device).variant).toBeDefined();
+	const { spec } = compile(raw => delete raw.models.hus726t6tale6l1).find(device);
+	expect(spec?.states).toBeUndefined();
+	expect(spec?.variants).toBeUndefined();
 });
 
 test.each<[string, (raw: RawDoc) => void, ((raw: RawCurated) => void) | undefined, string]>([
@@ -164,12 +157,6 @@ test.each<[string, (raw: RawDoc) => void, ((raw: RawCurated) => void) | undefine
 		() => {},
 		raw => Object.assign(raw, { additional_models: [] }),
 		'additional_models must be a mapping',
-	],
-	[
-		'scope that accepts unlisted models',
-		raw => delete raw.models.hus726t6tale6l1,
-		undefined,
-		'accepts unlisted models',
 	],
 	[
 		"name inside another model's tail",
@@ -222,54 +209,4 @@ test.each<[string, (raw: RawDoc) => void, ((raw: RawCurated) => void) | undefine
 	],
 ])('refuses a %s', (_what, v2, curated, message) => {
 	expect(() => compile(v2, curated)).toThrow(message);
-});
-
-const SSHD = 'Seagate Desktop SSHD';
-const rescope =
-	(scope: string, change: (raw: RawDoc) => void = () => {}) =>
-	(raw: RawDoc) => {
-		raw.legacy_scopes[SSHD] = [scope];
-		change(raw);
-	};
-const drop1tb = (raw: RawDoc) => {
-	delete raw.models.st1000dx001;
-	delete raw.power_tables['desktop-sshd-1tb'];
-};
-
-test.each([
-	'(?:ST[12]000DX001-.+)|(?:ST4000DX001-.+)',
-	'ST1000DX001-.+|(?:ST(2000|4000)DX001-.+)',
-	'(?:(?:ST1000DX001-.+)|(?:ST[24]000DX001-.+))',
-])('a legacy scope may end each branch in its own tail: %s', scope => {
-	const after = compile(rescope(scope));
-	expect(after.samples).toEqual(shipped.samples);
-	for (const device of ['ST1000DX001-1NS162', 'ST2000DX001-1CM164', 'ST4000DX001-1CE168']) {
-		expect(after.find(device).spec?.states).toEqual(shipped.find(device).spec?.states);
-		expect(after.find(device).variant?.wattage).toEqual(shipped.find(device).variant?.wattage);
-	}
-});
-
-test.each<[string, (raw: RawDoc) => void, string]>([
-	[
-		'an unlisted part number in one branch',
-		rescope('(?:ST[12]000DX001-.+)|(?:ST4000DX001-.+)', drop1tb),
-		'unlisted models: ST1000DX001-.+',
-	],
-	['a wildcard in the part number', rescope('ST.000DX001-.+', drop1tb), 'cannot be enumerated'],
-	['a wildcard in one branch', rescope('(?:ST.000DX001-.+)|(?:ST4000DX001-.+)', drop1tb), 'cannot be enumerated'],
-	['text after a nested tail', rescope('(?:(?:ST1000DX001-.+)2)|(?:ST[24]000DX001-.+)'), 'cannot be enumerated'],
-	['a second tail', rescope('(?:ST1000DX001-.+-.+)|(?:ST[24]000DX001-.+)'), 'cannot be enumerated'],
-	['a tail v2 patterns lack', rescope('(?:ST1000DX001-3..103)|(?:ST[24]000DX001-.+)'), 'cannot be enumerated'],
-	['a branch with no tail', rescope('ST1000DX001-|ST[124]000DX001-.+'), 'unlisted models: ST1000DX001-'],
-	['an empty suffix no pattern lists', rescope('ST[124]000DX001-.*'), 'unlisted models: ST1000DX001-'],
-	[
-		'an open tail covered only by an exact name',
-		raw => {
-			const { patterns: _, ...facts } = raw.models.st1000dx001!;
-			raw.models.st1000dx001 = { ...facts, names: ['ST1000DX001-example'] };
-		},
-		'unlisted models: ST1000DX001-.+',
-	],
-])('a legacy scope refuses %s', (_what, change, message) => {
-	expect(() => compile(change)).toThrow(message);
 });

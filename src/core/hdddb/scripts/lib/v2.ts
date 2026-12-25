@@ -3,10 +3,9 @@ import type { DriveSpec, DriveVariant } from '@spinwatch/shared';
 import type { Sources } from './load';
 import { type FamilyMatch, mergeFamilies, type Overlay } from './merge';
 import { inputsFor } from './research-coverage';
-import { assert, type Doc, escapeRegex, findModel, type Model, type Spelling, TAILS } from './v2-schema';
+import { assert, type Doc, escapeRegex, type Model, type Spelling } from './v2-schema';
 
 type Member = { model: Model; spelling: Spelling };
-type Group = { scope: string; members: Member[] };
 type Entry = ReturnType<typeof mergeFamilies>[number];
 
 const familiesOf = (doc: Doc) => [...new Set([...doc.models.values()].map(model => model.family))];
@@ -17,8 +16,6 @@ const membersOf = (doc: Doc, family: string): Member[] =>
 		.flatMap(model => model.spellings.map(spelling => ({ model, spelling })));
 
 const byText = (a: Member, b: Member) => (a.spelling.text < b.spelling.text ? -1 : 1);
-
-const scopeRegex = (scope: string) => new RegExp(`^(?:${scope})$`, 'i');
 
 function groupBy<T>(items: T[], key: (item: T) => string): T[][] {
 	const groups = new Map<string, T[]>();
@@ -47,18 +44,12 @@ export function assertSoleAuthority(doc: Doc, overlays: Overlay[], curated: Reco
 	}
 }
 
-// Names no family row matches yet. The tier fingerprint hashes their order, so it never follows the document.
-// By legacy scope, then descending text, is the order they had before the move.
+// Names no family row matches yet, sorted because the tier fingerprint hashes their order.
 export function addedNames(doc: Doc, upstream: FamilyMatch[], matches: FamilyMatch[]): Record<string, string[]> {
 	const added: Record<string, string[]> = {};
 	const all = [...matches, ...upstream];
 	for (const family of familiesOf(doc)) {
 		const rows = all.filter(row => row.name === family).map(row => new RegExp(row.match, 'i'));
-		const scopes = (doc.legacyScopes.get(family) ?? []).map(scopeRegex);
-		const rank = (name: string) => {
-			const index = scopes.findIndex(re => re.test(name));
-			return index < 0 ? scopes.length : index;
-		};
 		const names: string[] = [];
 		assert(rows.length > 0, `hdddb.v2.yaml: no upstream family or matches rule is named '${family}'`);
 		for (const { model, spelling } of membersOf(doc, family)) {
@@ -68,7 +59,7 @@ export function addedNames(doc: Doc, upstream: FamilyMatch[], matches: FamilyMat
 			assert(!owner, `models.${model.id}: '${spelling.text}' already belongs to ${owner?.name}`);
 			names.push(spelling.text);
 		}
-		if (names.length) added[family] = names.sort((a, b) => rank(a) - rank(b) || (a < b ? 1 : -1));
+		if (names.length) added[family] = names.sort();
 	}
 	return added;
 }
@@ -80,30 +71,6 @@ function alternatives(members: Member[]): string {
 	if (rest.every(spelling => spelling.tail === first!.tail))
 		return `(?:${[first!, ...rest].map(spelling => spelling.stem).join('|')})${first!.tail}`;
 	return `(?:${[first!, ...rest].map(spelling => spelling.stem + spelling.tail).join('|')})`;
-}
-
-// Within a legacy scope, the largest group that shares one entry keeps the text. Exceptions go first, by name.
-function route(members: Member[], scopes: string[], head: (model: Model) => string): Group[] {
-	const frozen = scopes.map(scope => ({ scope, re: scopeRegex(scope), members: [] as Member[] }));
-	const added: Member[] = [];
-	for (const member of members)
-		(frozen.find(({ re }) => member.spelling.samples.every(sample => re.test(sample)))?.members ?? added).push(member);
-
-	const groups = frozen.flatMap(({ scope, members: inside }): Group[] => {
-		assert(inside.length > 0, `legacy_scopes: no model matches ${scope}`);
-		const split = groupBy(inside.sort(byText), member => head(member.model));
-		const main = split.reduce((most, part) => (part.length > most.length ? part : most));
-		const exceptions = split.filter(part => part !== main);
-		return [...exceptions.map(part => ({ scope: alternatives(part), members: part })), { scope, members: main }];
-	});
-	for (const part of groupBy(added.sort(byText), member => head(member.model))) {
-		const host = groups.find(group => head(group.members[0]!.model) === head(part[0]!.model));
-		if (host) {
-			host.scope = `${host.scope}|${alternatives(part)}`;
-			host.members.push(...part);
-		} else groups.push({ scope: alternatives(part), members: part });
-	}
-	return groups;
 }
 
 // 'tiers' splits entries only where the state-to-tier map differs, which is all the fingerprint covers.
@@ -128,13 +95,13 @@ export function lower(doc: Doc, detail: 'facts' | 'tiers'): Overlay[] {
 		];
 	};
 	return familiesOf(doc).flatMap(family =>
-		route(membersOf(doc, family), doc.legacyScopes.get(family) ?? [], head).map(({ scope, members }): Overlay => {
+		groupBy(membersOf(doc, family).sort(byText), ({ model }) => head(model)).map((members): Overlay => {
 			const { power_mgmt, states, notes } = members[0]!.model;
 			const parts = groupBy(members, ({ model }) => JSON.stringify([model.rpm, model.rpm_source, model.watts]));
 			const variants = parts.flatMap(variantFor);
 			return {
 				name_match: `^${escapeRegex(family)}$`,
-				model_match: scope,
+				model_match: alternatives(members),
 				power_mgmt,
 				...(states && { states: doc.stateMaps.get(states)! }),
 				...(notes && { notes }),
@@ -167,54 +134,7 @@ function enumerate(match: string): string[] | null {
 	}
 }
 
-// Top-level alternatives, or null when a bracket closes a group opened outside the text.
-function splitAlternatives(text: string): string[] | null {
-	const parts = [''];
-	let depth = 0;
-	for (const token of text.match(/\\.|\[(?:\\.|[^\]])*\]|[^]/g) ?? []) {
-		if (token === '(') depth++;
-		if (token === ')' && --depth < 0) return null;
-		if (token === '|' && depth === 0) parts.push('');
-		else parts[parts.length - 1] += token;
-	}
-	return parts;
-}
-
-// Split first, so a tail counts only for the branch it ends.
-function branchesOf(scope: string): string[] {
-	const parts = splitAlternatives(scope) ?? [];
-	if (parts.length > 1) return parts.flatMap(branchesOf);
-	const inner = /^\(\?:(.+)\)$/.exec(scope)?.[1];
-	return inner && splitAlternatives(inner) ? branchesOf(inner) : [scope];
-}
-
-// The exact device strings a legacy scope accepts, and the part numbers it accepts with any suffix.
-function readScope(scope: string): { exact: string[]; open: string[] } | null {
-	const exact: string[] = [];
-	const open: string[] = [];
-	try {
-		for (const branch of branchesOf(scope)) {
-			const tail = Object.keys(TAILS).find(candidate => branch.endsWith(candidate)) ?? '';
-			const ends = ['', '-'].filter(end => new RegExp(`^${tail}$`).test(end));
-			for (const { input, base } of inputsFor(branch)) {
-				if (!tail && input !== base) return null;
-				exact.push(...ends.map(end => base + end));
-				if (tail) open.push(base);
-			}
-		}
-	} catch {
-		return null;
-	}
-	return { exact, open };
-}
-
-// A sample suffix could be a listed name, so only an open pattern covers an open part number.
-const coversTail = (doc: Doc, base: string) =>
-	[...doc.models.values()].some(({ spellings }) =>
-		spellings.some(({ stem, tail }) => tail && `${base}-`.toUpperCase().startsWith(`${stem}-`.toUpperCase())),
-	);
-
-// Every v2 model must resolve to its own record, and no legacy scope may reach an unlisted one.
+// Every v2 model must resolve to its own record.
 function verify({ upstream, matches, v2: { doc } }: Sources, entries: Entry[], tierEntries: DriveSpec[]): void {
 	const finder = (specs: DriveSpec[]) => {
 		const compiled = specs.map(spec => ({ spec, re: new RegExp(spec.match, 'i') }));
@@ -259,16 +179,6 @@ function verify({ upstream, matches, v2: { doc } }: Sources, entries: Entry[], t
 	for (const input of open.length ? [...matches, ...upstream].flatMap(row => enumerate(row.match) ?? []) : [])
 		for (const { model } of open.filter(({ re }) => re.test(input)))
 			assert(find(input)?.name === model.family, `models.${model.id}: ${find(input)?.name} already answers '${input}'`);
-	for (const [family, scopes] of doc.legacyScopes)
-		for (const scope of scopes) {
-			const accepted = readScope(scope);
-			assert(accepted, `legacy_scopes: ${scope} cannot be enumerated, so its models cannot be checked`);
-			const unlisted = [
-				...accepted.exact.filter(name => find(name)?.name === family && !findModel(doc, name)),
-				...accepted.open.filter(base => !coversTail(doc, base)).map(base => `${base}-.+`),
-			];
-			assert(!unlisted.length, `legacy_scopes: ${scope} accepts unlisted models: ${unlisted.join(', ')}`);
-		}
 }
 
 // tierEntries are split only where tiers differ, so a note or power_mgmt edit never triggers a re-derive.

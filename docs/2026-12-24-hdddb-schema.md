@@ -108,10 +108,10 @@ policy. Timing cannot turn an ordinary standby reading into Standby Y.
    neighbors, excluded 2.5-inch models and the generic fallback. Compare
    selected profiles, source labels, raw-state tiers, watts and estimate bases.
 2. Convert one family at a time. Give each model one authoritative definition.
-   Fail the build on unexpected differences or unreachable records. Keep the
-   current ordered match and tier representation for the #512 fingerprint
-   during format-only conversions. Reordering equivalent regexes can trigger a
-   history scan even when the sampled results agree.
+   Fail the build on unexpected differences or unreachable records. A move
+   rewrites the match text in the #512 fingerprint, so the next upgrade scans
+   history once. A move that keeps every tier updates no readings and shows no
+   notice.
 3. Review changes to estimator weighting separately. Show before and after
    counts, medians and affected models before switching the estimator to table
    IDs. An alias-only edit must leave those results unchanged.
