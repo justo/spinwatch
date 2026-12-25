@@ -223,3 +223,53 @@ test.each<[string, (raw: RawDoc) => void, ((raw: RawCurated) => void) | undefine
 ])('refuses a %s', (_what, v2, curated, message) => {
 	expect(() => compile(v2, curated)).toThrow(message);
 });
+
+const SSHD = 'Seagate Desktop SSHD';
+const rescope =
+	(scope: string, change: (raw: RawDoc) => void = () => {}) =>
+	(raw: RawDoc) => {
+		raw.legacy_scopes[SSHD] = [scope];
+		change(raw);
+	};
+const drop1tb = (raw: RawDoc) => {
+	delete raw.models.st1000dx001;
+	delete raw.power_tables['desktop-sshd-1tb'];
+};
+
+test.each([
+	'(?:ST[12]000DX001-.+)|(?:ST4000DX001-.+)',
+	'ST1000DX001-.+|(?:ST(2000|4000)DX001-.+)',
+	'(?:(?:ST1000DX001-.+)|(?:ST[24]000DX001-.+))',
+])('a legacy scope may end each branch in its own tail: %s', scope => {
+	const after = compile(rescope(scope));
+	expect(after.samples).toEqual(shipped.samples);
+	for (const device of ['ST1000DX001-1NS162', 'ST2000DX001-1CM164', 'ST4000DX001-1CE168']) {
+		expect(after.find(device).spec?.states).toEqual(shipped.find(device).spec?.states);
+		expect(after.find(device).variant?.wattage).toEqual(shipped.find(device).variant?.wattage);
+	}
+});
+
+test.each<[string, (raw: RawDoc) => void, string]>([
+	[
+		'an unlisted part number in one branch',
+		rescope('(?:ST[12]000DX001-.+)|(?:ST4000DX001-.+)', drop1tb),
+		'unlisted models: ST1000DX001-.+',
+	],
+	['a wildcard in the part number', rescope('ST.000DX001-.+', drop1tb), 'cannot be enumerated'],
+	['a wildcard in one branch', rescope('(?:ST.000DX001-.+)|(?:ST4000DX001-.+)', drop1tb), 'cannot be enumerated'],
+	['text after a nested tail', rescope('(?:(?:ST1000DX001-.+)2)|(?:ST[24]000DX001-.+)'), 'cannot be enumerated'],
+	['a second tail', rescope('(?:ST1000DX001-.+-.+)|(?:ST[24]000DX001-.+)'), 'cannot be enumerated'],
+	['a tail v2 patterns lack', rescope('(?:ST1000DX001-3..103)|(?:ST[24]000DX001-.+)'), 'cannot be enumerated'],
+	['a branch with no tail', rescope('ST1000DX001-|ST[124]000DX001-.+'), 'unlisted models: ST1000DX001-'],
+	['an empty suffix no pattern lists', rescope('ST[124]000DX001-.*'), 'unlisted models: ST1000DX001-'],
+	[
+		'an open tail covered only by an exact name',
+		raw => {
+			const { patterns: _, ...facts } = raw.models.st1000dx001!;
+			raw.models.st1000dx001 = { ...facts, names: ['ST1000DX001-example'] };
+		},
+		'unlisted models: ST1000DX001-.+',
+	],
+])('a legacy scope refuses %s', (_what, change, message) => {
+	expect(() => compile(change)).toThrow(message);
+});

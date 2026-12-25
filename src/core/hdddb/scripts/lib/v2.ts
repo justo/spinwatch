@@ -3,7 +3,7 @@ import type { DriveSpec, DriveVariant } from '@spinwatch/shared';
 import type { Sources } from './load';
 import { type FamilyMatch, mergeFamilies, type Overlay } from './merge';
 import { inputsFor } from './research-coverage';
-import { assert, type Doc, escapeRegex, findModel, type Model, type Spelling } from './v2-schema';
+import { assert, type Doc, escapeRegex, findModel, type Model, type Spelling, TAILS } from './v2-schema';
 
 type Member = { model: Model; spelling: Spelling };
 type Group = { scope: string; members: Member[] };
@@ -167,6 +167,53 @@ function enumerate(match: string): string[] | null {
 	}
 }
 
+// Top-level alternatives, or null when a bracket closes a group opened outside the text.
+function splitAlternatives(text: string): string[] | null {
+	const parts = [''];
+	let depth = 0;
+	for (const token of text.match(/\\.|\[(?:\\.|[^\]])*\]|[^]/g) ?? []) {
+		if (token === '(') depth++;
+		if (token === ')' && --depth < 0) return null;
+		if (token === '|' && depth === 0) parts.push('');
+		else parts[parts.length - 1] += token;
+	}
+	return parts;
+}
+
+// Split first, so a tail counts only for the branch it ends.
+function branchesOf(scope: string): string[] {
+	const parts = splitAlternatives(scope) ?? [];
+	if (parts.length > 1) return parts.flatMap(branchesOf);
+	const inner = /^\(\?:(.+)\)$/.exec(scope)?.[1];
+	return inner && splitAlternatives(inner) ? branchesOf(inner) : [scope];
+}
+
+// The exact device strings a legacy scope accepts, and the part numbers it accepts with any suffix.
+function readScope(scope: string): { exact: string[]; open: string[] } | null {
+	const exact: string[] = [];
+	const open: string[] = [];
+	try {
+		for (const branch of branchesOf(scope)) {
+			const tail = Object.keys(TAILS).find(candidate => branch.endsWith(candidate)) ?? '';
+			const ends = ['', '-'].filter(end => new RegExp(`^${tail}$`).test(end));
+			for (const { input, base } of inputsFor(branch)) {
+				if (!tail && input !== base) return null;
+				exact.push(...ends.map(end => base + end));
+				if (tail) open.push(base);
+			}
+		}
+	} catch {
+		return null;
+	}
+	return { exact, open };
+}
+
+// A sample suffix could be a listed name, so only an open pattern covers an open part number.
+const coversTail = (doc: Doc, base: string) =>
+	[...doc.models.values()].some(({ spellings }) =>
+		spellings.some(({ stem, tail }) => tail && `${base}-`.toUpperCase().startsWith(`${stem}-`.toUpperCase())),
+	);
+
 // Every v2 model must resolve to its own record, and no legacy scope may reach an unlisted one.
 function verify({ upstream, matches, v2: { doc } }: Sources, entries: Entry[], tierEntries: DriveSpec[]): void {
 	const finder = (specs: DriveSpec[]) => {
@@ -214,9 +261,12 @@ function verify({ upstream, matches, v2: { doc } }: Sources, entries: Entry[], t
 			assert(find(input)?.name === model.family, `models.${model.id}: ${find(input)?.name} already answers '${input}'`);
 	for (const [family, scopes] of doc.legacyScopes)
 		for (const scope of scopes) {
-			const inputs = enumerate(scope);
-			assert(inputs, `legacy_scopes: ${scope} cannot be enumerated, so its models cannot be checked`);
-			const unlisted = inputs.filter(input => find(input)?.name === family && !findModel(doc, input));
+			const accepted = readScope(scope);
+			assert(accepted, `legacy_scopes: ${scope} cannot be enumerated, so its models cannot be checked`);
+			const unlisted = [
+				...accepted.exact.filter(name => find(name)?.name === family && !findModel(doc, name)),
+				...accepted.open.filter(base => !coversTail(doc, base)).map(base => `${base}-.+`),
+			];
 			assert(!unlisted.length, `legacy_scopes: ${scope} accepts unlisted models: ${unlisted.join(', ')}`);
 		}
 }

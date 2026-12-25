@@ -94,7 +94,7 @@ function literal(name: string, ctx: string): Spelling {
 
 // Tails are limited to forms whose overlap with every other spelling can be decided.
 // Sample a suffix and, where permitted, an absent or empty suffix.
-const TAILS: Record<string, string[]> = {
+export const TAILS: Record<string, string[]> = {
 	'-.+': ['-example'],
 	'-.*': ['-example', '-'],
 	'(?:-.+)?': ['-example', ''],
