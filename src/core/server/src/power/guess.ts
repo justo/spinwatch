@@ -43,18 +43,18 @@ export function withGuesses(levels: PowerLevel[], states: PowerStateRow[], typic
 		const below = sorted.find(k => k.watts !== null && rank(k.state) > rank(l.state));
 		const hi = above ? (above.watts ?? above.guess)! : Number.POSITIVE_INFINITY;
 		const lo = below?.watts ?? 0;
-		// A guess that would cross a known neighbour sits between them instead; with
-		// none above, just clear of the one below.
+		// A guess that would cross a neighbour takes its wattage: published tables often
+		// give adjacent states equal draw. With none above, just clear of the one below.
 		const unbounded = g;
 		if (!Number.isFinite(hi)) g = Math.max(g, lo * 1.1);
-		else if (g > hi || g < lo) g = (hi + lo) / 2;
+		else g = Math.min(Math.max(g, lo), hi);
 		l.guess = g;
 		const sample = typical.ratios[l.state]!;
 		const cohort = sample.family ? (typical.familyName ?? 'same family') : 'global';
 		l.estimate_source = sample.family ? `${cohort} median` : `Global ${l.state} median`;
 		l.estimate_basis = `${cohort} ratio ${r.toFixed(3)} (${sample.n} profiles), scaled from ${idleBasis}${g !== unbounded ? ', adjusted to preserve state order' : ''}.`;
 	}
-	// Compare neighbours at full precision so a rounded-down estimate cannot halve the next equal level.
+	// Compare neighbours at full precision so a rounded-down estimate cannot pull the next equal level down.
 	for (const level of sorted) {
 		if (level.guess != null) level.guess = Math.round(level.guess * 100) / 100;
 	}

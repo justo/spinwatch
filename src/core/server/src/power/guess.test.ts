@@ -59,7 +59,7 @@ describe('withGuesses', () => {
 		]);
 	});
 
-	test('a guess never crosses a known neighbour', () => {
+	test('a guess that would cross a known neighbour takes its wattage', () => {
 		const levels = withGuesses(
 			[
 				{ state: 'IDLE', watts: 5, used: true },
@@ -69,7 +69,54 @@ describe('withGuesses', () => {
 			[row('IDLE_B')],
 			typical,
 		);
-		expect(at(levels, 'IDLE_B')!.guess).toBe(4.75);
+		expect(at(levels, 'IDLE_B')!.guess).toBe(4.5);
+	});
+
+	describe('with low-power ratios out of order', () => {
+		const profile: TypicalPower = {
+			...typical,
+			ratios: {
+				...typical.ratios,
+				IDLE_C: { ratio: 0.53, n: 98 },
+				STANDBY_Y: { ratio: 0.58, n: 30 },
+				STANDBY_Z: { ratio: 0.18, n: 104 },
+				SLEEP: { ratio: 0.16, n: 90 },
+			},
+		};
+
+		test('the states below a conflict do not shrink', () => {
+			expect(withTypicalWattage(null, profile).wattage).toMatchObject({
+				IDLE_C: 2.65,
+				STANDBY_Y: 2.65,
+				STANDBY: 0.75,
+				STANDBY_Z: 0.75,
+				SLEEP: 0.75,
+			});
+			const { wattage, details } = withTypicalWattage({ IDLE: 5.5, IDLE_C: 3.1, STANDBY_Z: 1.3 }, profile);
+			expect(wattage).toMatchObject({ IDLE_C: 3.1, STANDBY_Y: 3.1, STANDBY: 1.3, STANDBY_Z: 1.3 });
+			expect(details.STANDBY_Y?.estimate_basis).toContain('adjusted to preserve state order');
+			expect(details.STANDBY_Z).toBeUndefined();
+		});
+
+		test('a guess from a window that saw few states stays near the full estimate', () => {
+			const states = Object.keys(profile.ratios) as RawPowerState[];
+			const complete = withTypicalWattage(null, profile).wattage!;
+			for (let bits = 1; bits < 1 << states.length; bits++) {
+				const seen = states.filter((_, i) => (bits >> i) & 1);
+				for (const { state, guess } of withGuesses(
+					[],
+					seen.map(s => row(s)),
+					profile,
+				)) {
+					// Only a conflict with an unseen state may separate them, and only by the ratios' own gap.
+					expect(guess!).toBeGreaterThanOrEqual(complete[state]!);
+					expect(guess!).toBeLessThanOrEqual(
+						Math.max(complete[state]!, profile.ratios[state]!.ratio * profile.idle_w) + 0.005,
+					);
+					expect(guess! - complete[state]!).toBeLessThanOrEqual(0.26);
+				}
+			}
+		});
 	});
 
 	test('guessed levels keep their order among themselves', () => {
