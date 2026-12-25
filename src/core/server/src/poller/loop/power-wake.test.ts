@@ -392,6 +392,46 @@ test('a new drive is one row before and after smartctl names it', async () => {
 	});
 });
 
+test('drives that trade bays while resting each get the state read under their new name', async () => {
+	const a = (state: string, seconds: number) => drive('a', state, base + seconds * 1000);
+	const b = (state: string, seconds: number) => drive('b', state, base + seconds * 1000);
+	await replay(
+		[
+			[a('IDLE_A', 0), b('STANDBY', 0)],
+			// TrueNAS' table still has the old names: each reading goes to the other drive.
+			[a('STANDBY', 30), b('IDLE_A', 30)],
+			[unidentified(at(b('STANDBY', 60), 'a')), unidentified(at(a('IDLE_A', 60), 'b'))],
+		],
+		db =>
+			expect(history(db)).toEqual([
+				{ serial: 'FICTITIOUS-a', states: 'IDLE_A STANDBY IDLE_A' },
+				{ serial: 'FICTITIOUS-b', states: 'STANDBY IDLE_A STANDBY' },
+			]),
+	);
+});
+
+test('a stale TrueNAS serial that smartctl read on another drive credits nothing', async () => {
+	const a = (state: string, seconds: number) => drive('a', state, base + seconds * 1000);
+	const b = (state: string, seconds: number) => at(drive('b', state, base + seconds * 1000), 'a');
+	const stale = (state: string, seconds: number) => unidentified(drive('b', state, base + seconds * 1000));
+	await replay(
+		[
+			[b('ACTIVE', 0), stale('IDLE_A', 0)],
+			[b('ACTIVE', 30), stale('STANDBY', 30)],
+			[b('ACTIVE', 60), unidentified(at(a('STANDBY', 60), 'b'))],
+		],
+		db => {
+			expect(history(db)).toEqual([
+				{ serial: 'FICTITIOUS-a', states: 'STANDBY' },
+				{ serial: 'FICTITIOUS-b', states: 'ACTIVE' },
+			]);
+			expect(db.query('SELECT COUNT(*) AS n FROM pool_memberships').get()).toEqual({ n: 4 });
+		},
+		[],
+		[drive('a', 'IDLE_A'), drive('b', 'IDLE_A')],
+	);
+});
+
 test('a TrueNAS serial smartctl spells differently never stops the pool', async () => {
 	const seen = drive('a', 'ACTIVE', base + 30_000);
 	await replay([[{ ...unidentified(seen), platform_serial: 'FICTITIOUS_a' }], [seen], [asleep]], db => {

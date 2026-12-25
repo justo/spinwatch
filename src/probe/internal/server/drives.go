@@ -247,8 +247,8 @@ func (s *Server) readDrive(device string, identity map[string]platform.DiskIdent
 		ATAStatus: reading.Registers,
 		Transport: transport,
 	}
-	// UNVALIDATED(#355): equal to smartctl's on libata; if a SAS HBA respells it, the
-	// drive gets a second row until smartctl reads it, silently.
+	// UNVALIDATED(#355): equal to smartctl's on libata; if a SAS HBA respells it, every
+	// restart silently puts the drive on a second row, wakes included, until smartctl reads it.
 	if drive.Serial == "" && !sharedSerial(identity, known.Serial) {
 		drive.PlatformSerial = known.Serial
 	}

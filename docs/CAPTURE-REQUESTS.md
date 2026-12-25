@@ -290,7 +290,7 @@ counter-example the rule needs.
   `midclt call disk.query` with `serial_number` from
   `smartctl --json --nocheck=standby --device=sat --info /dev/sdX`. `GET /drives`
   sends the first as `platform_serial` until smartctl reads the drive (#618), and
-  a different spelling gives the drive a second row. Run smartctl on a drive that
+  a different spelling puts the drive on a second row after every restart. Run smartctl on a drive that
   is already awake, since it sends IDENTIFY DEVICE. Say only whether they match.
 - **Fixed-format sense**. On a drive or HBA where sg_raw prints `Fixed format`,
   send the full output of

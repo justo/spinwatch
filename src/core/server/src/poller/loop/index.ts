@@ -673,6 +673,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			log.warn('registerDisk failed', { device: drive.device, err: errString(e) });
 			return null;
 		}
+		if (tracker.changedDisk(drive.device, registeredDiskId)) reliablePower.delete(drive.device);
 
 		const previous = standbyChecks.get(drive.device);
 		const standby = previous?.diskId === registeredDiskId && previous.pool === drive.pool ? previous : undefined;
@@ -851,7 +852,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		// Re-read: a pool switched off during the awaits above must not get a state
 		// written after its UNMONITORED stamp. Also covers a probe ignoring exclude_pools.
 		const disabledNow = disabledPools(db);
-		drives = drives.filter(d => !d.pool || !disabledNow.has(d.pool)).map(withStoredModel);
+		// smartctl read that serial on another drive, so disk.query's names are out of date: this one is unknown.
+		const read = new Set(drives.map(d => d.serial).filter(Boolean));
+		drives = drives
+			.filter(d => (!d.pool || !disabledNow.has(d.pool)) && (d.serial || !read.has(d.platform_serial ?? '')))
+			.map(withStoredModel);
 
 		// Forget devices that vanished between ticks so a re-appearance produces a
 		// fresh first-observation Transition rather than firing on stale state.
