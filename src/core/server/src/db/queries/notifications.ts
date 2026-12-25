@@ -25,10 +25,22 @@ export function getNotificationSettings(db: Database): NotificationSettings {
 function parseTopicUrl(input: unknown): string {
 	if (typeof input !== 'string' || !input.trim()) throw new NotificationSettingsError('Enter a topic URL.');
 	if (input.length > MAX_URL_LENGTH) throw new NotificationSettingsError('The topic URL is too long.');
-	const url = URL.parse(input.trim());
-	if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
-		throw new NotificationSettingsError('The topic URL must start with http:// or https://.');
+	const text = input.trim();
+	const authority = /^https?:\/\/[^/\\?#]+/i.exec(text);
+	if (!authority) throw new NotificationSettingsError('The topic URL must start with http:// or https://.');
+	// In reader:12/3@ntfy.example/topic the browser treats reader as the host. Check the raw
+	// text before URL parsing normalizes backslashes and removes path segments like "..".
+	if (text.slice(authority[0].length).includes('@')) {
+		throw new NotificationSettingsError(
+			'Check the server address. Encode special characters in the login and use %40 for @ after the server address.',
+		);
 	}
+	// Bun can silently omit the login if a percent escape is malformed.
+	if (/%(?![0-9a-f]{2})/i.test(text)) {
+		throw new NotificationSettingsError('Invalid URL escape. Write a literal % as %25.');
+	}
+	const url = URL.parse(text);
+	if (!url) throw new NotificationSettingsError('Check the topic URL and encode special characters in the login.');
 	if (url.pathname === '/') {
 		throw new NotificationSettingsError('The topic URL needs a topic after the server address.');
 	}

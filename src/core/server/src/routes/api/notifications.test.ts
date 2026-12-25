@@ -58,12 +58,49 @@ describe('notification settings (#38)', () => {
 		{ url: `https://ntfy.example/${'secret'.repeat(500)}` },
 		{ url: URL_, min_severity: 'loud' },
 		[],
-	])('refuses %j without repeating it or storing it', async body => {
+		// Unescaped logins. A slash can turn the username into the destination host.
+		{ url: 'https://reader:12/secret@ntfy.example/topic', min_severity: 'info' },
+		{ url: 'https://reader:12\\secret@ntfy.example/topic' },
+		{ url: 'https://reader:12/secret@ntfy.example/../../topic' },
+		{ url: 'https://reader:12/secret?3@ntfy.example/topic' },
+		{ url: 'https://reader:12/secret#3@[2001:db8::10]:8080/topic' },
+		{ url: 'https://reader/secret@ntfy.example' },
+		{ url: 'https://reader:12/secret?x@ntfy.example' },
+		{ url: 'https://reader:12/secret?x=y@ntfy.example' },
+		{ url: 'https://reader:12/secret#x@ntfy.example' },
+		{ url: 'https://reader:secret/3@ntfy.example/topic' },
+		{ url: 'https://reader:secret%@ntfy.example/topic' },
+		{ url: 'https://reader:secret%zz@ntfy.example/topic' },
+	])('refuses %j without repeating it or changing what is stored', async body => {
 		const { db, call } = setup();
-		const res = await call('PUT', '', body);
-		expect(res.status).toBe(400);
-		expect(res.text).not.toContain('secret');
+		const refused = async () => {
+			const res = await call('PUT', '', body);
+			expect(res.status).toBe(400);
+			expect(res.text).not.toContain('secret');
+		};
+		await refused();
 		expect(getNotificationTarget(db)).toBeNull();
+		await call('PUT', '', { url: URL_, min_severity: 'critical' });
+		await refused();
+		expect(getNotificationTarget(db)).toEqual({ url: URL_, minSeverity: 'critical' });
+	});
+
+	test.each([
+		'http://ntfy/topic',
+		'http://ntfy.lan:8080/topic',
+		'http://192.0.2.10/topic',
+		'http://[2001:db8::10]:8080/topic',
+		'http://reader:demo@[2001:db8::10]:8080/topic',
+		'https://home.example/apps/ntfy/topic',
+		'https://home.example/%40me/topic',
+		'https://me%40home.example:p%40s%2Fs%5C%3A%23%3F100%25@ntfy.example/topic',
+		'https://:tk_demo@ntfy.example/topic',
+		'https://ntfy.example/topic?auth=demo&title=100%25',
+		'https://ntfy.example/topic?email=me%40home.example&click=https://nas.example/ui',
+	])('keeps %s as typed', async url => {
+		const { db, call } = setup();
+		expect((await call('PUT', '', { url })).status).toBe(200);
+		expect(getNotificationTarget(db)!.url).toBe(url);
 	});
 
 	test('turning it off forgets the URL', async () => {

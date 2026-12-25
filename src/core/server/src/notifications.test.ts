@@ -241,6 +241,8 @@ describe('the request, against a local server', () => {
 	test('a login in the URL is sent as basic auth', async () => {
 		await send({}, `reader:demo@127.0.0.1:${server.port}`);
 		expect(requests[0]!.headers.get('authorization')).toBe(`Basic ${btoa('reader:demo')}`);
+		await send({}, `reader:p%40s%2Fs%5C%3A%23%3F100%25@127.0.0.1:${server.port}`);
+		expect(requests[1]!.headers.get('authorization')).toBe(`Basic ${btoa('reader:p@s/s\\:#?100%')}`);
 	});
 
 	test('a title with line breaks or non-ASCII text still goes out', async () => {

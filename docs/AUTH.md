@@ -149,8 +149,10 @@ backups do contain it. An import keeps this installation's URL and a reset
 forgets it.
 
 SpinWatch sends each alert's title and detail to that address, which can be on
-the LAN, and does not follow redirects. For a protected topic, put the login in
-the URL: `https://user:password@ntfy.example/topic`.
+the LAN, and does not follow redirects. Protected topics accept a login in
+the URL, as in `https://user:password@ntfy.example/topic`. Percent-encode
+special characters in the login, such as `%25` for `%` and `%2F` for `/`.
+Use `%40` for an `@` in a path or query so the destination is unambiguous.
 
 ## Writing to the NAS
 
