@@ -1781,6 +1781,15 @@ components:
             Drive serial, sourced like `model`; `disk.query` reads it from VPD,
             which never wakes a drive.
           example: WD-ABC123
+        platform_serial:
+          type: string
+          description: >-
+            `disk.query`'s serial for a drive whose `serial` is empty because
+            smartctl has not read it yet (#618). Kernel names can move across a
+            reboot, so this is what says which drive `device` means until then.
+            Omitted once `serial` is set, and when `disk.query` has no serial or
+            reports the same one for two disks.
+          example: WD-ABC123
         transport:
           type: string
           enum: [ata, scsi, nvme, unknown]

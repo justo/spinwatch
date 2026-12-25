@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { matchSpec } from '@spinwatch/hdddb';
 import { openMemoryDb, registerDisk } from '../../db';
 import { upsertConfig } from '../../db/queries/config';
 import { listWakeEvents } from '../../db/queries/events';
@@ -23,7 +24,8 @@ async function replay(
 	knownDrives: Drive[] = [],
 ) {
 	const db = openMemoryDb();
-	for (const { device, pool, serial } of knownDrives) registerDisk(db, { device, pool, serial }, base / 1000 - 1);
+	for (const { device, pool, serial, model, hdd_standby } of knownDrives)
+		registerDisk(db, { device, pool, serial, model, spec_id: matchSpec(model).match, hdd_standby }, base / 1000 - 1);
 	upsertConfig(db, { attribution_window_seconds: '90', poll_interval_seconds: '30' });
 	const stream = new EventStream();
 	const wakeEvents: unknown[] = [];
@@ -281,6 +283,121 @@ test('a late serial after a restart restores the missing member to the original 
 		[],
 		[asleep, peer],
 	);
+});
+
+// A drive smartctl has not read, as the probe sends it: only TrueNAS names it (#618).
+const unidentified = (d: Drive): Drive => ({ ...d, model: '', serial: '', platform_serial: d.serial });
+const at = (d: Drive, device: string): Drive => ({ ...d, device: `/dev/sd${device}` });
+const history = (db: ReturnType<typeof openMemoryDb>) =>
+	db
+		.query(
+			`SELECT d.serial, GROUP_CONCAT(s.raw_state, ' ' ORDER BY s.id) AS states
+       FROM disks d LEFT JOIN disk_states s ON s.disk_id = d.id GROUP BY d.id ORDER BY d.serial`,
+		)
+		.all();
+const openMembers = (db: ReturnType<typeof openMemoryDb>) =>
+	db
+		.query(
+			`SELECT d.serial, m.pool, m.device FROM pool_memberships m JOIN disks d ON d.id = m.disk_id
+       WHERE m.left_at IS NULL ORDER BY d.serial`,
+		)
+		.all();
+
+test('drives whose names moved across a reboot keep their own first reading, pool and standby setting', async () => {
+	const a = { ...drive('a', 'ACTIVE', base), hdd_standby: '60' };
+	const b = { ...drive('b', 'IDLE_A', base), pool: 'pool2', hdd_standby: '30' };
+	const later = { checked_at: base + 30_000 };
+	await replay(
+		[
+			[at(unidentified(b), 'a'), at(unidentified(a), 'b')],
+			[at(unidentified({ ...b, ...later }), 'a'), at({ ...a, ...later }, 'b')],
+		],
+		db => {
+			expect(history(db)).toEqual([
+				{ serial: 'FICTITIOUS-a', states: 'ACTIVE' },
+				{ serial: 'FICTITIOUS-b', states: 'IDLE_A' },
+			]);
+			expect(openMembers(db)).toEqual([
+				{ serial: 'FICTITIOUS-a', pool: 'tank', device: '/dev/sdb' },
+				{ serial: 'FICTITIOUS-b', pool: 'pool2', device: '/dev/sda' },
+			]);
+			expect(db.query('SELECT label FROM change_markers').all()).toEqual([]);
+		},
+		[],
+		[a, b],
+	);
+});
+
+test('a drive resting out of smartctl reach after a reboot keeps its sleep and its wake', async () => {
+	const a = (state: string, seconds: number) => at(drive('a', state, base + seconds * 1000), 'b');
+	const b = (state: string, seconds: number) => at(drive('b', state, base + seconds * 1000), 'a');
+	await replay(
+		[
+			[unidentified(b('IDLE_A', 0)), unidentified(a('IDLE_B', 0))],
+			[unidentified(b('IDLE_A', 30)), unidentified(a('STANDBY', 30))],
+			[unidentified(b('IDLE_A', 60)), unidentified(at(drive('a', 'UNREADABLE'), 'b'))],
+			[unidentified(b('IDLE_A', 90)), unidentified(a('IDLE_A', 90))],
+			[unidentified(b('IDLE_A', 120)), unidentified(a('ACTIVE', 120))],
+			[unidentified(b('IDLE_A', 150)), a('ACTIVE', 150)],
+		],
+		db => {
+			expect(history(db)).toEqual([
+				{ serial: 'FICTITIOUS-a', states: 'IDLE_B STANDBY UNREADABLE IDLE_A ACTIVE' },
+				{ serial: 'FICTITIOUS-b', states: 'IDLE_A' },
+			]);
+			expect(listWakeEvents(db, {})).toMatchObject([{ woken_at: base / 1000 + 90, disks: [{ disk_id: 1 }] }]);
+		},
+		[],
+		[drive('a', 'IDLE_A'), drive('b', 'IDLE_A')],
+	);
+});
+
+// The generic profile reads Standby Y as sleep; this model keeps its platters turning there.
+const ultrastar = (state: string, seconds: number): Drive => ({
+	...drive('a', state, base + seconds * 1000),
+	model: 'WDC WUH721414ALE6L4',
+});
+for (const [label, frames, tiers] of [
+	['until smartctl reads it', [], ['low_power']],
+	['once smartctl reads it', [[ultrastar('ACTIVE', 30)]], ['low_power', 'spinning']],
+] as [string, Frame[], string[]][]) {
+	test('a known drive resting in Standby Y after a restart keeps its own profile ' + label, async () => {
+		await replay(
+			[[unidentified(ultrastar('STANDBY_Y', 0))], ...frames],
+			db =>
+				expect({
+					tiers: db.query('SELECT tier FROM disk_states ORDER BY id').values().flat(),
+					wakes: listWakeEvents(db, {}).length,
+					specs: db.query('SELECT spec_id FROM disks').values().flat(),
+				}).toEqual({ tiers, wakes: 0, specs: [matchSpec('WDC WUH721414ALE6L4').match] }),
+			[],
+			[ultrastar('ACTIVE', 0)],
+		);
+	});
+}
+
+test('a drive named by neither source borrows no model from the device name', async () => {
+	await replay(
+		[[cold({ ...ultrastar('STANDBY_Y', 0), model: '' })]],
+		db => expect(db.query('SELECT tier FROM disk_states').all()).toEqual([{ tier: 'sleep' }]),
+		[],
+		[ultrastar('ACTIVE', 0)],
+	);
+});
+
+test('a new drive is one row before and after smartctl names it', async () => {
+	await replay([[unidentified(drive('a', 'ACTIVE', base))], [drive('a', 'ACTIVE', base + 30_000)]], db => {
+		expect(history(db)).toEqual([{ serial: 'FICTITIOUS-a', states: 'ACTIVE' }]);
+		expect(db.query('SELECT model FROM disks').all()).toEqual([{ model: 'WD' }]);
+	});
+});
+
+test('a TrueNAS serial smartctl spells differently never stops the pool', async () => {
+	const seen = drive('a', 'ACTIVE', base + 30_000);
+	await replay([[{ ...unidentified(seen), platform_serial: 'FICTITIOUS_a' }], [seen], [asleep]], db => {
+		expect(db.query("SELECT 1 FROM alerts WHERE rule = 'topology_change'").all()).toEqual([]);
+		expect(openMembers(db)).toEqual([{ serial: 'FICTITIOUS-a', pool: 'tank', device: '/dev/sda' }]);
+	});
 });
 
 for (const [label, after] of [
