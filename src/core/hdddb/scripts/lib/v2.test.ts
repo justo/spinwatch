@@ -123,6 +123,53 @@ test('APM timing is authoring data only and never changes how a reading is price
 	expect(after.samples).toEqual(shipped.samples);
 });
 
+test('HC310, HC320 and HC530 SATA policies match their manuals and stay on the documented parts', () => {
+	const doc = parseDoc(readFileSync(V2_PATH, 'utf8'));
+	const users = (policy: string) =>
+		[...doc.models.values()]
+			.filter(({ apm }) => apm === policy)
+			.map(({ id }) => id)
+			.sort();
+	expect(users('hc310-sata')).toEqual([
+		'hus726t2tala6l0',
+		'hus726t2tala6l4',
+		'hus726t4tala6l0',
+		'hus726t4tala6l1',
+		'hus726t4tala6l4',
+		'hus726t4tale6l0',
+		'hus726t4tale6l1',
+		'hus726t4tale6l4',
+		'hus726t6tale6l0',
+		'hus726t6tale6l1',
+		'hus726t6tale6l4',
+	]);
+	expect(users('hc320-sata')).toEqual(['hus728t8tale6l4', 'hus728t8taln6l4']);
+	expect(users('hc530-sata')).toEqual(['wuh721414ale6l1', 'wuh721414ale6l4']);
+	for (const id of ['hc310-sata', 'hc320-sata', 'hc530-sata']) {
+		const { exclusive_with_epc, bands } = doc.apmPolicies.get(id)!;
+		expect(exclusive_with_epc).toBe(true);
+		const at = (level: number) => {
+			const band = bands.find(({ min, max }) => min <= level && level <= max);
+			if (!band?.delay) return [band?.deepest];
+			return [band.deepest, band.delay.at_min_s + (level - band.min) * (band.delay.step_s ?? 0)];
+		};
+		expect([0, 1, 63, 64, 65, 127, 128, 129, 191, 192, 254, 255].map(level => [level, ...at(level)])).toEqual([
+			[0, undefined],
+			[1, 'reduced_rpm', 600],
+			[63, 'reduced_rpm', 600],
+			[64, 'reduced_rpm', 600],
+			[65, 'reduced_rpm', 660],
+			[127, 'reduced_rpm', 4380],
+			[128, 'heads_unloaded_full_rpm', 120],
+			[129, 'heads_unloaded_full_rpm', 125],
+			[191, 'heads_unloaded_full_rpm', 435],
+			[192, 'normal_idle'],
+			[254, 'normal_idle'],
+			[255, undefined],
+		]);
+	}
+});
+
 test('a watt edit keeps the table weight and the fingerprint', () => {
 	const after = compile(raw => (raw.power_tables['hc310-6tb']!.watts.IDLE = 6.1));
 	expect(after.fingerprint).toBe(shipped.fingerprint);
