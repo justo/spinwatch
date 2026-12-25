@@ -84,14 +84,15 @@ function drive(db: Db, s: Scenario = {}): number {
 	return id;
 }
 
-async function look(db: Db, id: number, o: { recording?: boolean; unsupported?: boolean; now?: number } = {}) {
+type Look = { recording?: boolean; unsupported?: boolean; now?: number; poll?: number };
+async function look(db: Db, id: number, o: Look = {}) {
 	const now = o.now ?? NOW;
 	const d = db.prepare('SELECT hdd_standby, hdd_standby_changed_at AS at FROM disks WHERE id = ?').get(id) as {
 		hdd_standby: string | null;
 		at: number | null;
 	};
 	const member = { diskId: id, standby: d.hdd_standby, standbyChangedAt: d.at, unsupported: o.unsupported ?? false };
-	const opts = { pollIntervalSeconds: 30, recording: o.recording ?? true };
+	const opts = { pollIntervalSeconds: o.poll ?? 30, recording: o.recording ?? true };
 	const seen = (await observeEarlyStandby(db, [member], now, opts)).get(id)!;
 	const check = earlyStandbyCheck(seen, now);
 	return { ...seen, check, fact: (label: string) => check.facts.find(f => f.label === label)?.value };
@@ -110,33 +111,43 @@ describe('early standby', () => {
 		expect(r.check).toMatchObject({ id: 'early_standby', verdict: 'info', issues: [], alerts: [] });
 		expect(r.check.remedy).toBeUndefined();
 		expect(r.check.summary).toBe(
-			`In the last 5 days, ${CYCLES} of ${CYCLES} timed standbys were reported 8–12 min after the last I/O. HDD Standby is ${standby} min. SpinWatch cannot tell if the drive, a script or a schedule set this timing, or if the motor stopped.`,
+			`Usually reports standby 8–12 min after the last I/O, not the ${standby} min set in TrueNAS. SpinWatch can’t tell whether the drive, a script or a schedule is behind it.`,
 		);
 		expect(r.fact(`Early (under ${standby === '30' ? 20 : 40} min)`)).toBe(`${CYCLES}, all with similar timing`);
 	});
 
 	test('the copy claims neither a motor state nor a cause', async () => {
 		const { summary } = (await run({})).check;
-		expect(summary).toContain(
-			'SpinWatch cannot tell if the drive, a script or a schedule set this timing, or if the motor stopped.',
-		);
-		expect(summary).not.toMatch(/APM|EPC|RPM|spun|spinn/i);
+		expect(summary).not.toMatch(/APM|EPC|RPM|spun|spinn|motor|asleep|stopped/i);
 	});
 
-	test('some longer quiet periods are named beside the pattern', async () => {
-		const r = await run({ sleepAfter: i => (i % 8 === 7 ? null : 10) });
-		expect(r).toMatchObject({ outcome: 'repeated_early', timing: { periods: { longer: 4 } } });
-		expect(r.check.summary).toContain(
-			'It also stayed awake through 4 longer quiet periods, so this does not always hold.',
-		);
-	});
+	// `fit` standbys after 10 min and `other` after 2, then quiet periods the drive stayed awake through.
+	const mix = (every: number, fit: number, other: number, longer: number) =>
+		run({
+			standby: '60',
+			start: i => i * every + 5,
+			cycles: fit + other + longer,
+			sleepAfter: i => (i < fit ? 10 : i < fit + other ? 2 : null),
+		});
 
-	test('many longer quiet periods mean the timing does not hold', async () => {
-		const r = await run({ sleepAfter: i => (i % 2 ? null : 10) });
-		expect(r.outcome).toBe('regular_onsets_only');
+	test('most quiet periods ending early is a pattern, naming the ones that did not', async () => {
+		const r = await mix(150, 35, 4, 8);
+		expect(r).toMatchObject({ outcome: 'repeated_early', timing: { fitting: 35, compared: 39, longer: 8 } });
 		expect(r.check).toMatchObject({ verdict: 'info' });
-		expect(r.check.summary).toContain('It also stayed awake through 16 longer quiet periods');
-		expect(r.fact('Quiet over 16 min, still awake')).toBe('16 times');
+		expect(r.check.summary).toContain('set in TrueNAS. It also stayed awake through 8 longer quiet periods. SpinWatch');
+	});
+
+	test.each([
+		['a few among many', 28, 247],
+		['an even split', 225, 5],
+	])('%s longer quiet periods is not a pattern', async (_, every, longer) => {
+		const r = await mix(every, 5, 0, longer);
+		expect(r).toMatchObject({ outcome: 'regular_onsets_only', timing: { fitting: 5, compared: 5, longer } });
+		expect(r.check.verdict).toBe('unknown');
+		expect(r.check.summary).toBe(
+			`Reported standby 8–12 min after the last I/O 5 times in the last 5 days, but stayed awake through ${longer} longer quiet periods, so this is not its usual timing.`,
+		);
+		expect(r.fact('Quiet over 16 min, still awake')).toBe(`${longer} times`);
 	});
 
 	test('one interrupted quiet period counts once, however many pieces it is in', async () => {
@@ -145,20 +156,26 @@ describe('early standby', () => {
 			sleepAfter: i => (i === 9 ? null : 10),
 			rows: (x, m) => (Math.floor(m / CYCLE) === 9 && cut(m) ? null : x),
 		});
-		expect(r).toMatchObject({ outcome: 'repeated_early', timing: { periods: { longer: 1 } } });
-	});
-
-	test('quiet periods hidden by gaps make it less certain, and it says so', async () => {
-		const r = await run({
-			sleepAfter: i => (i % 3 === 0 ? null : 10),
-			rows: (x, m) => (Math.floor(m / CYCLE) % 3 === 0 && m % 7 === 0 ? null : x),
-		});
-		expect(r).toMatchObject({ outcome: 'repeated_early', timing: { periods: { longer: 0, incomplete: 11 } } });
-		expect(r.check.summary).toContain('Gaps in 11 other quiet periods could hide exceptions.');
+		expect(r).toMatchObject({ outcome: 'repeated_early', timing: { longer: 1 } });
 	});
 });
 
+test('with slow polling, a regular early standby is not called irregular', async () => {
+	const db = world();
+	const r = await look(db, drive(db, { standby: '60' }), { poll: 300 });
+	expect(r).toMatchObject({ outcome: 'some_early', check: { verdict: 'unknown' } });
+	expect(r.check.summary).toContain('too far apart to tell if the timing is regular');
+	expect(r.check.summary).not.toContain('without a regular pattern');
+});
+
 describe('not early', () => {
+	test('a standby 15 minutes early is not called on time', async () => {
+		const r = await run({ standby: '60', sleepAfter: () => 45 });
+		expect(r.check.summary).toBe(
+			`None of ${CYCLES} timed standbys in the last 5 days clearly came within 40 min of the last I/O. HDD Standby is 60 min.`,
+		);
+	});
+
 	test.each([
 		['on time', '30', 30],
 		['a 10 minute timer kept', '10', 10],
@@ -179,19 +196,18 @@ describe('not early', () => {
 	test('scattered early standbys are not a pattern', async () => {
 		const r = await run({ sleepAfter: i => [1, 4, 7, 10, 13, 16][i % 6]! });
 		expect(r).toMatchObject({ outcome: 'some_early', check: { verdict: 'unknown' } });
-	});
-
-	test('a scheduled job that parks the drive is not read as a timer', async () => {
-		const daily = await run({ start: i => i * 1440 + 200, cycles: DAYS });
-		expect(daily).toMatchObject({ outcome: 'one_clock_time', check: { verdict: 'unknown' } });
-		expect(daily.check.summary).toContain('A scheduled job could explain that.');
+		expect(r.check.summary).toContain('without a regular pattern');
 	});
 
 	// The evidence is the same as a drive timer's on regular use, so the copy has to carry the doubt.
-	test('a job at two times of day is reported, naming a schedule as one explanation', async () => {
-		const r = await run({ start: i => Math.floor(i / 2) * 1440 + (i % 2 ? 900 : 200), cycles: 2 * DAYS });
+	test.each([
+		['once', [200]],
+		['twice', [200, 900]],
+	])('use %s a day is reported, naming a schedule as one explanation', async (_, at) => {
+		const start = (i: number) => Math.floor(i / at.length) * 1440 + at[i % at.length]!;
+		const r = await run({ start, cycles: at.length * DAYS });
 		expect(r).toMatchObject({ outcome: 'repeated_early', check: { verdict: 'info' } });
-		expect(r.check.summary).toContain('a schedule set this timing');
+		expect(r.check.summary).toContain('a schedule is behind it');
 	});
 
 	test('hdparm-style SLEEP and Standby Y are not the HDD Standby timer', async () => {
@@ -225,7 +241,7 @@ describe('missing evidence', () => {
 	test('a few timed standbys do not speak for the rest', async () => {
 		const r = await run({ rows: (x, m) => (Math.floor(m / CYCLE) % 5 > 1 && idleMinute(m) === 5 ? null : x) });
 		expect(r).toMatchObject({ outcome: 'few_timed', timing: { pattern: 'repeated_early' } });
-		expect(r.fact('Typical standby')).toBeUndefined();
+		expect(r.fact('Early standby')).toBeUndefined();
 	});
 
 	test('a restart gap costs only the standby it falls in', async () => {
@@ -325,32 +341,6 @@ test('the window ignores older history', async () => {
 });
 
 describe('recency', () => {
-	test('later standbys that no longer fit are counted, with the latest one’s age and range', async () => {
-		const r = await run({ sleepAfter: i => (i < 28 ? 10 : 30) });
-		expect(r).toMatchObject({ outcome: 'repeated_early', timing: { fitting: 28, differedSince: 4 } });
-		expect(r.check.summary).toContain('HDD Standby is 30 min. 4 later ones differed. SpinWatch cannot');
-		// The last fit is cycle 27 and the latest standby is cycle 31, the last of 32.
-		expect(r.fact('Last one that fit')).toBe('18h ago');
-		expect(r.fact('Latest timed standby')).toBe('3h ago, 28–32 min after the last I/O');
-	});
-
-	test('while the latest still fits, only its age is given', async () => {
-		const r = await run({ sleepAfter: i => (i === 3 ? 30 : 10) });
-		expect(r.timing).toMatchObject({ differedSince: 0 });
-		expect(r.check.summary).not.toContain('differed');
-		expect(r.fact('Last one that fit')).toBe('3h ago');
-		expect(r.fact('Latest timed standby')).toBeUndefined();
-	});
-
-	test('a later standby too loosely timed to compare is shown but not called different', async () => {
-		const last = CYCLES - 1;
-		const r = await run({
-			rows: (x, m) => (Math.floor(m / CYCLE) === last && idleMinute(m) === 7 ? { ...x, io_ticks: 9 } : x),
-		});
-		expect(r.timing).toMatchObject({ fitting: last, differedSince: 0 });
-		expect(r.fact('Latest timed standby')).toBe('3h ago, within 12 min of the last I/O');
-	});
-
 	test('a drive that stops reaching standby shows how old the pattern is', async () => {
 		const r = await run({ cycles: 16 });
 		expect(r.check.verdict).toBe('info');
@@ -358,38 +348,26 @@ describe('recency', () => {
 	});
 
 	test.each([
-		[7 * D - 90, 'In the last 7 days, '],
-		[7 * D - 2 * H, 'In the last 6 days, '],
-		[30 * H + 5 * M, 'In the last 30h, '],
+		[7 * D - 90, 'in the last 7 days'],
+		[7 * D - 2 * H, 'in the last 6 days'],
+		[30 * H + 5 * M, 'in the last 30h'],
 	])('a window of %p seconds is stated as it is', async (span, expected) => {
 		const seen = await run({});
 		const o = { ...seen, window: { from: NOW - 90 - span, to: NOW - 90 } };
-		expect(earlyStandbyCheck(o, NOW).summary).toStartWith(expected);
+		const timed = earlyStandbyCheck(o, NOW).facts.find(f => f.label === 'Standbys timed')!;
+		expect(timed.value).toBe(`${CYCLES} of ${CYCLES} ${expected}`);
 	});
 
-	test('a window cut by a timer change says so', async () => {
+	test('a window cut by the HDD Standby stamp states its length, since a first report stamps it too', async () => {
 		const r = await run({ changedAt: START + 2 * D });
-		expect(r.check.summary).toStartWith('Since HDD Standby changed 3 days ago, ');
+		expect(r.fact('Standbys timed')).toEndWith('in the last 3 days');
 	});
 });
 
 describe('the page', () => {
-	const row = async (page: ReturnType<typeof loadSleepInspection>, id: number, check = 'early_standby') =>
-		(await page).pools[0]!.disks.find(d => d.disk_id === id)!.checks.find(c => c.id === check)!;
+	const row = async (page: ReturnType<typeof loadSleepInspection>, id: number) =>
+		(await page).pools[0]!.disks.find(d => d.disk_id === id)!.checks.find(c => c.id === 'early_standby')!;
 	const load = (db: Db) => loadSleepInspection(db, NOW, { pollIntervalSeconds: 30 });
-
-	test('beside a timer-reset warning, it says both can be true', async () => {
-		const db = world();
-		const [both, early] = [drive(db, { sleepAfter: i => (i === CYCLES - 2 ? 120 : 10) }), drive(db)];
-		const page = load(db);
-		expect(await row(page, both, 'timer_reset')).toMatchObject({ verdict: 'flag' });
-		const { verdict, summary } = await row(page, both);
-		expect(verdict).toBe('info');
-		expect(summary).toContain(
-			'The “Possible idle timer resets” row covers a time it stayed awake longer. Both can be true.',
-		);
-		expect((await row(page, early)).summary).not.toContain('Possible idle timer resets');
-	});
 
 	test('a timer changed while the page was loading is not judged on the old one', async () => {
 		const db = world();

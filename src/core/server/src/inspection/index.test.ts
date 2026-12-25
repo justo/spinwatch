@@ -3,7 +3,7 @@ import { openMemoryDb, registerDisk, insertState } from '../db';
 import { insertPlatterIo } from '../db/queries/platterIo';
 import { recordMarker } from '../db/queries/changeMarkers';
 import { recordCaptureDrain } from '../db/queries/captureSpans';
-import { buildSleepInspection } from '.';
+import { buildSleepInspection as build } from '.';
 
 const NOW = Math.floor(Date.now() / 1000);
 const H = 3600;
@@ -34,6 +34,7 @@ function setup(): Db {
 	return db;
 }
 
+const buildSleepInspection = (db: Db, now: number) => build(db, new Map(), now);
 const find = <T extends { id: string }>(checks: T[], id: string): T => checks.find(c => c.id === id)!;
 
 describe('buildSleepInspection', () => {

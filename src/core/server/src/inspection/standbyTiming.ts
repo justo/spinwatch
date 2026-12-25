@@ -107,12 +107,10 @@ function gapsBetween({ minutes, states, observed }: History, a: number, here: nu
 	return [...gaps].sort();
 }
 
-const DAY = 86_400;
 // Tolerances, not measured firmware limits.
 export const MARGIN_SECONDS = 300;
 export const MIN_REPEATS = 5;
 const MIN_SHARE = 0.8;
-const ONE_CLOCK_TIME_SECONDS = 600;
 
 export const holds = (fitting: number, outOf: number) => fitting >= MIN_REPEATS && fitting / outOf >= MIN_SHARE;
 
@@ -136,57 +134,18 @@ export function fitTo(early: Measured[]): { at: number; onsets: Measured[] } {
 	return { at, onsets: narrow.filter(o => o.idle.min <= at && at <= o.idle.max) };
 }
 
-// Whether nearly all of them fall within ten minutes of one time of day.
-export function oneClockTime(onsets: Measured[]): boolean {
-	const t = onsets.map(o => o.at % DAY).sort((a, b) => a - b);
-	const wrapped = [...t, ...t.map(x => x + DAY)];
-	let most = 0;
-	let first = 0;
-	wrapped.forEach((x, i) => {
-		while (x - wrapped[first]! > ONE_CLOCK_TIME_SECONDS) first++;
-		most = Math.max(most, i - first + 1);
-	});
-	return t.length > 0 && Math.min(most, t.length) / t.length >= MIN_SHARE;
-}
-
-export type IdlePeriods = {
-	// Measured quiet and awake past the limit, at least once.
-	longer: number;
-	// Long enough to have been, but a gap or busy time hides whether they were.
-	incomplete: number;
-};
-
-// One idle period runs from a transfer or a standby reading to the next, and is
-// counted once however many pieces gaps cut it into. Periods already `compared` are skipped.
-export function countIdlePeriods(h: History, window: Interval, limit: number, compared: Measured[]): IdlePeriods {
+// How many idle periods were measured quiet and awake past the limit. One runs from a transfer or a
+// standby reading to the next and counts once, however many pieces gaps cut it into. Those `compared` are skipped.
+export function countLongerPeriods(h: History, window: Interval, limit: number, compared: Measured[]): number {
 	const starts = [
 		...h.minutes.filter(m => m.transfer).map(m => m.from),
 		...h.states.filter(s => s.tier === 'sleep').map(s => s.at),
 	].sort((a, b) => a - b);
 	const periodOf = (t: number) => lastAtOrBefore(starts, t, x => x);
-	const skip = new Set(compared.map(o => periodOf(o.anchor)));
-
-	const { stretches, unresolved } = scanQuietStretches({ window, ...h });
-	const periods = new Map<number, { longer: boolean; seconds: number }>();
-	const add = (from: number, longer: boolean, seconds: number) => {
-		const key = periodOf(from);
-		if (skip.has(key)) return;
-		const p = periods.get(key) ?? { longer: false, seconds: 0 };
-		periods.set(key, { longer: p.longer || longer, seconds: p.seconds + seconds });
-	};
-	for (const u of unresolved) add(u.from, false, u.seconds);
-	for (const s of stretches) {
-		const run = unresolved[lastAtOrBefore(unresolved, (s.from + s.to) / 2, u => u.from)];
-		const inRun = run !== undefined && (s.from + s.to) / 2 < run.to;
-		add(s.from, s.seconds > limit, inRun ? 0 : s.seconds);
-	}
-
-	const out = { longer: 0, incomplete: 0 };
-	for (const p of periods.values()) {
-		if (p.longer) out.longer++;
-		else if (p.seconds > limit) out.incomplete++;
-	}
-	return out;
+	const longer = scanQuietStretches({ window, ...h }).stretches.filter(s => s.seconds > limit);
+	const periods = new Set(longer.map(s => periodOf(s.from)));
+	for (const o of compared) periods.delete(periodOf(o.anchor));
+	return periods.size;
 }
 
 // Below this, standby came early whatever happened inside the sampled minutes.
@@ -197,7 +156,6 @@ export function earlyBar(timerSeconds: number): number {
 export type Pattern =
 	| 'repeated_early'
 	| 'regular_onsets_only'
-	| 'one_clock_time'
 	| 'some_early'
 	| 'undecided'
 	| 'none_early'
@@ -211,14 +169,13 @@ export type StandbyTiming = {
 	undecided: number;
 	// Early standbys whose idle times agree, and the span of those times.
 	fitting: number;
+	// Early, but with a range too wide to fit any pattern, as slow polls or busy time leave it.
+	loose: number;
 	typical: Interval | null;
-	// The last standby that fit, the last one timed, and how many timed since the fit clearly differ.
 	lastFit: number | null;
-	latest: Measured | null;
-	differedSince: number;
 	// Idle periods past `longerThan`, where this timing would have predicted standby.
 	longerThan: number;
-	periods: IdlePeriods;
+	longer: number;
 };
 
 // An ATA standby timer cannot produce SLEEP, and STANDBY_Y has a timer of its own.
@@ -240,12 +197,11 @@ export function judgeTiming(onsets: Onset[], timerSeconds: number, h: History, w
 		late,
 		undecided: compared.length - early.length - late,
 		fitting,
+		loose: early.filter(o => o.idle.max - o.idle.min > MARGIN_SECONDS).length,
 		typical: null,
 		lastFit: null,
-		latest: compared[compared.length - 1] ?? null,
-		differedSince: 0,
 		longerThan: fit.at + MARGIN_SECONDS,
-		periods: { longer: 0, incomplete: 0 },
+		longer: 0,
 	};
 	if (compared.length === 0) return { ...out, pattern: 'nothing_compared' };
 	if (early.length === 0) return { ...out, pattern: late > 0 ? 'none_early' : 'undecided' };
@@ -255,15 +211,8 @@ export function judgeTiming(onsets: Onset[], timerSeconds: number, h: History, w
 		from: Math.min(...fit.onsets.map(o => o.idle.min)),
 		to: Math.max(...fit.onsets.map(o => o.idle.max)),
 	};
-	const lastFit = fit.onsets[fitting - 1]!.at;
-	// A range that is wide but contains the shared time neither fits nor differs.
-	const differedSince = compared.filter(o => o.at > lastFit && (o.idle.max < fit.at || o.idle.min > fit.at)).length;
 	// Fitting ranges are at most a margin wide, which already covers one poll of slack here.
-	const periods = countIdlePeriods(h, window, out.longerThan, compared);
-	const pattern = oneClockTime(fit.onsets)
-		? 'one_clock_time'
-		: holds(fitting, compared.length + periods.longer)
-			? 'repeated_early'
-			: 'regular_onsets_only';
-	return { ...out, pattern, typical, lastFit, differedSince, periods };
+	const longer = countLongerPeriods(h, window, out.longerThan, compared);
+	const pattern = fitting * 2 > compared.length + longer ? 'repeated_early' : 'regular_onsets_only';
+	return { ...out, pattern, typical, lastFit: fit.onsets[fitting - 1]!.at, longer };
 }

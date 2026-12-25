@@ -3,7 +3,7 @@ import type { RecordedMinute, StateReading } from '../db/queries/standbyEvidence
 import type { Interval } from './quietStretch';
 import {
 	agreement,
-	countIdlePeriods,
+	countLongerPeriods,
 	earlyBar,
 	fitTo,
 	type History,
@@ -11,7 +11,6 @@ import {
 	judgeTiming,
 	type Measured,
 	observeOnsets,
-	oneClockTime,
 } from './standbyTiming';
 
 const M = 60;
@@ -112,7 +111,7 @@ describe('bounds', () => {
 describe('one idle period is one piece of evidence', () => {
 	const periods = (p: string, limit = 15 * M) => {
 		const c = history(p);
-		return countIdlePeriods(c.h, c.window, limit, onsets(c).filter(isMeasured));
+		return countLongerPeriods(c.h, c.window, limit, onsets(c).filter(isMeasured));
 	};
 
 	test.each([
@@ -123,56 +122,50 @@ describe('one idle period is one piece of evidence', () => {
 		['cut by busy time', `i${q(20)}t${q(20)}i`],
 		['cut every way', `i${q(20)}.${q(20)}r${q(20)}t${q(20)}UW${q(20)}i`],
 	])('a long quiet period %s counts once', (_, p) => {
-		expect(periods(p)).toEqual({ longer: 1, incomplete: 0 });
+		expect(periods(p)).toBe(1);
 	});
 
 	test('separate periods count separately', () => {
-		expect(periods(`i${q(20)}i${q(20)}.${q(20)}i${q(5)}i`)).toEqual({ longer: 2, incomplete: 0 });
+		expect(periods(`i${q(20)}i${q(20)}.${q(20)}i${q(5)}i`)).toBe(2);
 	});
 
 	test('standby ends a period, so a long one after a wake without I/O is its own', () => {
-		expect(periods(`i${q(10)}SW${q(20)}i`)).toEqual({ longer: 1, incomplete: 0 });
+		expect(periods(`i${q(10)}SW${q(20)}i`)).toBe(1);
 	});
 
 	test('a period cut at either end of the window still counts by what was measured', () => {
-		expect(periods(q(20))).toMatchObject({ longer: 1 });
-		expect(periods(`${q(10)}i${q(10)}`)).toMatchObject({ longer: 0, incomplete: 0 });
+		expect(periods(q(20))).toBe(1);
+		expect(periods(`${q(10)}i${q(10)}`)).toBe(0);
 	});
 
-	test('pieces too short to decide add up to one incomplete period', () => {
-		expect(periods(`i${q(8)}.${q(8)}t${q(8)}.i`)).toEqual({ longer: 0, incomplete: 1 });
-		expect(periods(`i${q(9)}t${q(9)}i`)).toMatchObject({ longer: 0, incomplete: 1 });
+	test('pieces each too short to decide do not add up', () => {
+		expect(periods(`i${q(8)}.${q(8)}t${q(8)}.i`)).toBe(0);
 	});
 
-	test('a gap too short to hide a long period is nothing', () => {
-		expect(periods(`i${q(5)}.${q(5)}i`)).toMatchObject({ longer: 0, incomplete: 0 });
-	});
-
-	test('time not watched is incomplete, not awake', () => {
+	test('time not watched is not awake', () => {
 		const c = history(`i${q(5)}S${q(40)}Wi`, [{ from: 10 * M, to: 40 * M }]);
-		expect(countIdlePeriods(c.h, c.window, 15 * M, [])).toMatchObject({ longer: 0, incomplete: 1 });
+		expect(countLongerPeriods(c.h, c.window, 15 * M, [])).toBe(0);
 	});
 
 	test('a compared onset’s own period is not counted again', () => {
 		const late = history(`${TEN.repeat(6)}i${q(25)}t${q(10)}SWi`);
-		expect(judge(late)).toMatchObject({ pattern: 'repeated_early', fitting: 6, periods: { longer: 0, incomplete: 0 } });
+		expect(judge(late)).toMatchObject({ pattern: 'repeated_early', fitting: 6, longer: 0 });
 		expect(judge(late).undecided).toBe(1);
 	});
 
 	test('an unresolved onset’s period can still be a measured counterexample', () => {
 		const c = judge(history(`${TEN.repeat(6)}i${q(25)}.${q(3)}SWi`));
-		expect(c).toMatchObject({ fitting: 6, periods: { longer: 1, incomplete: 0 } });
+		expect(c).toMatchObject({ fitting: 6, longer: 1 });
 	});
 });
 
 describe('regular onsets and predicted idle periods are separate', () => {
 	const long = `i${q(25)}`;
 
-	test('the 80% bar applies to each', () => {
-		const regular = history(`${TEN.repeat(8)}${long.repeat(2)}i`);
-		expect(judge(regular)).toMatchObject({ pattern: 'repeated_early', fitting: 8, periods: { longer: 2 } });
-		const partial = history(`${TEN.repeat(8)}${long.repeat(3)}i`);
-		expect(judge(partial)).toMatchObject({ pattern: 'regular_onsets_only', fitting: 8, periods: { longer: 3 } });
+	test('80% of the timed standbys must agree, and explain more than half of the idle periods', () => {
+		const partial = (longer: number) => judge(history(`${TEN.repeat(8)}${long.repeat(longer)}i`));
+		expect(partial(7)).toMatchObject({ pattern: 'repeated_early', fitting: 8, longer: 7 });
+		expect(partial(8)).toMatchObject({ pattern: 'regular_onsets_only', fitting: 8, longer: 8 });
 		const scattered = [2, 5, 8, 11, 14, 17].map(n => `i${q(n)}SW`).join('');
 		expect(judge(history(scattered)).pattern).toBe('some_early');
 	});
@@ -184,16 +177,7 @@ describe('regular onsets and predicted idle periods are separate', () => {
 
 	test('fragments of one long period no longer outweigh the onsets', () => {
 		const c = judge(history(`${TEN.repeat(6)}i${q(20)}.${q(20)}.${q(20)}i`));
-		expect(c).toMatchObject({ pattern: 'repeated_early', periods: { longer: 1 } });
-	});
-
-	test('incomplete periods never change the pattern, only how sure it is', () => {
-		const hidden = `i${q(9)}.${q(9)}`;
-		expect(judge(history(`${TEN.repeat(8)}${hidden}i`))).toMatchObject({ pattern: 'repeated_early' });
-		expect(judge(history(`${TEN.repeat(8)}${hidden.repeat(5)}i`))).toMatchObject({
-			pattern: 'repeated_early',
-			periods: { longer: 0, incomplete: 5 },
-		});
+		expect(c).toMatchObject({ pattern: 'repeated_early', longer: 1 });
 	});
 
 	test('an undecided onset still counts against regularity', () => {
@@ -242,14 +226,6 @@ describe('agreement', () => {
 		expect(fitTo([onset(T0, 0, 301)]).onsets).toEqual([]);
 		expect(fitTo([onset(T0, 0, 300)]).onsets).toHaveLength(1);
 	});
-});
-
-test('one odd standby does not hide a daily one', () => {
-	const daily = Array.from({ length: 9 }, (_, i) => onset(T0 + i * 86_400 + i * 30, 500, 600));
-	expect(oneClockTime([...daily, onset(T0 + 40_000, 500, 600)])).toBe(true);
-	expect(oneClockTime(daily.map((o, i) => ({ ...o, at: o.at + i * 3600 })))).toBe(false);
-	const midnight = Math.ceil(T0 / 86_400) * 86_400;
-	expect(oneClockTime([-200, 86_400 + 200, 172_800 - 100].map(d => onset(midnight + d, 500, 600)))).toBe(true);
 });
 
 function prng(seed: number) {
@@ -322,9 +298,9 @@ test('against simulated drives, the true timer is always inside the range and ne
 		}
 		const own = judgeTiming(all, seconds, c.h, c.window);
 		expect(own.early).toBe(0);
-		// Every period a drive's own timer governs is either compared or incomplete.
+		// Every period a drive's own timer governs is either compared or cut short by a gap.
 		const fit = all.filter(isMeasured);
-		expect(countIdlePeriods(c.h, c.window, seconds + 300, fit).longer).toBe(0);
+		expect(countLongerPeriods(c.h, c.window, seconds + 300, fit)).toBe(0);
 	}
 	expect(measured).toBeGreaterThan(1000);
 	expect(unresolved).toBeGreaterThan(100);

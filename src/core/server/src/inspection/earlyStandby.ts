@@ -147,7 +147,6 @@ const UNMEASURED_COPY: Record<Unresolved, string> = {
 	io_in_standby_minute: 'I/O in the same minute',
 };
 
-const LIMITS = 'SpinWatch cannot tell if the drive, a script or a schedule set this timing, or if the motor stopped.';
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const times = (n: number) => plural(n, 'time');
 
@@ -165,19 +164,10 @@ function days(seconds: number): string {
 }
 const ago = (now: number, t: number) => `${days(Math.max(60, now - t))} ago`;
 
-function period(o: EarlyStandbyObservation, now: number): string {
-	const changed = o.standbyChangedAt;
-	return changed !== null && changed === o.window.from
-		? `since HDD Standby changed ${ago(now, changed)}`
-		: `in the last ${days(o.window.to - o.window.from)}`;
-}
+// Never worded as a settings change: a drive's first report stamps `standbyChangedAt` too.
+const period = (o: EarlyStandbyObservation) => `in the last ${days(o.window.to - o.window.from)}`;
 
-// `resetFlagged`: the drive's timer-reset row is a warning, which could read as contradicting this one.
-export function earlyStandbyCheck(
-	o: EarlyStandbyObservation | undefined,
-	now: number,
-	resetFlagged = false,
-): InspectionCheck {
+export function earlyStandbyCheck(o: EarlyStandbyObservation | undefined, now: number): InspectionCheck {
 	const facts: InspectionFact[] = [];
 	const verdict = (v: InspectionCheck['verdict'], summary: string): InspectionCheck => ({
 		id: 'early_standby',
@@ -192,22 +182,16 @@ export function earlyStandbyCheck(
 		return verdict('unknown', 'This drive’s settings or history changed while they were being read. Reload the page.');
 
 	const t = o.timing;
+	const when = period(o);
 	const shape = o.outcome === 'few_timed' ? null : t?.typical;
+	const range = shape ? `${minuteRange({ min: shape.from, max: shape.to })} the last I/O` : '';
 	if (t && o.timerSeconds !== null) {
 		facts.push({ label: 'HDD Standby', value: standbyLabel(o.standby!) });
 		if (shape) {
-			facts.push(
-				{ label: 'Typical standby', value: `${minuteRange({ min: shape.from, max: shape.to })} the last I/O` },
-				{ label: 'Last one that fit', value: ago(now, t.lastFit!) },
-			);
-			if (t.latest!.at !== t.lastFit)
-				facts.push({
-					label: 'Latest timed standby',
-					value: `${ago(now, t.latest!.at)}, ${minuteRange(t.latest!.idle)} the last I/O`,
-				});
+			facts.push({ label: 'Early standby', value: range }, { label: 'Last one that fit', value: ago(now, t.lastFit!) });
 		}
 		facts.push(
-			{ label: 'Standbys timed', value: `${t.compared} of ${o.standbys}` },
+			{ label: 'Standbys timed', value: `${t.compared} of ${o.standbys} ${when}` },
 			{
 				label: `Early (under ${elapsed(earlyBar(o.timerSeconds))})`,
 				value: `${t.early}${t.fitting > 1 ? `, ${t.fitting === t.early ? 'all' : t.fitting} with similar timing` : ''}`,
@@ -218,10 +202,8 @@ export function earlyStandbyCheck(
 		if (shape) {
 			facts.push({
 				label: `Quiet over ${Math.round(t.longerThan / 60)} min, still awake`,
-				value: times(t.periods.longer),
+				value: times(t.longer),
 			});
-			if (t.periods.incomplete > 0)
-				facts.push({ label: 'Quiet periods with gaps', value: `${t.periods.incomplete}, which could hide more` });
 		}
 		if (o.unmeasured.count > 0) {
 			const why = o.unmeasured.why.map(w => UNMEASURED_COPY[w]);
@@ -233,7 +215,6 @@ export function earlyStandbyCheck(
 	}
 
 	const timer = o.standby === null ? '' : standbyLabel(o.standby);
-	const when = period(o, now);
 	switch (o.outcome) {
 		case 'unsupported':
 			return verdict('unknown', NOT_READ);
@@ -265,40 +246,26 @@ export function earlyStandbyCheck(
 		case 'undecided':
 			return verdict('unknown', `Cannot tell: every standby timed ${when} was too close to call against ${timer}.`);
 		case 'none_early':
-			return verdict('none', `No early standby ${when}, of ${t!.compared} timed.`);
+			return verdict(
+				'none',
+				`None of ${plural(t!.compared, 'timed standby')} ${when} clearly came within ${elapsed(earlyBar(o.timerSeconds!))} of the last I/O. HDD Standby is ${timer}.`,
+			);
 		case 'some_early':
 			return verdict(
 				'unknown',
-				`${t!.early} of ${plural(t!.compared, 'timed standby')} ${when} came sooner than ${timer}, but without a regular pattern.`,
-			);
-		case 'one_clock_time':
-			return verdict(
-				'unknown',
-				`${t!.fitting} of ${t!.compared} timed standbys ${when} came sooner than ${timer}, nearly all at one time of day. A scheduled job could explain that.`,
+				`${t!.early} of ${plural(t!.compared, 'timed standby')} ${when} came sooner than ${timer}, but ${holds(t!.fitting + t!.loose, t!.compared) ? 'the readings are too far apart to tell if the timing is regular' : 'without a regular pattern'}.`,
 			);
 		case 'regular_onsets_only':
-		case 'repeated_early':
-			return verdict('info', patternSummary(t!, timer, when, resetFlagged));
+			return verdict(
+				'unknown',
+				`Reported standby ${range} ${times(t!.fitting)} ${when}, but stayed awake through ${plural(t!.longer, 'longer quiet period')}, so this is not its usual timing.`,
+			);
+		case 'repeated_early': {
+			const awake = t!.longer > 0 ? ` It also stayed awake through ${plural(t!.longer, 'longer quiet period')}.` : '';
+			return verdict(
+				'info',
+				`Usually reports standby ${range}, not the ${timer} set in TrueNAS.${awake} SpinWatch can’t tell whether the drive, a script or a schedule is behind it.`,
+			);
+		}
 	}
-}
-
-function patternSummary(t: StandbyTiming, timer: string, when: string, resetFlagged: boolean): string {
-	const { longer, incomplete } = t.periods;
-	const range = minuteRange({ min: t.typical!.from, max: t.typical!.to });
-	const parts = [
-		`${when[0]!.toUpperCase()}${when.slice(1)}, ${t.fitting} of ${t.compared} timed standbys were reported ${range} the last I/O. HDD Standby is ${timer}.`,
-	];
-	if (t.differedSince > 0) {
-		parts.push(`${plural(t.differedSince, 'later one')} differed.`);
-	}
-	if (longer > 0) {
-		parts.push(`It also stayed awake through ${plural(longer, 'longer quiet period')}, so this does not always hold.`);
-	}
-	// Said only when quiet periods that could not be followed might overturn the pattern.
-	if (!holds(t.fitting, t.compared + longer + incomplete) && incomplete > 0) {
-		parts.push(`Gaps in ${plural(incomplete, 'other quiet period')} could hide exceptions.`);
-	}
-	if (resetFlagged)
-		parts.push('The “Possible idle timer resets” row covers a time it stayed awake longer. Both can be true.');
-	return [...parts, LIMITS].join(' ');
 }

@@ -233,14 +233,14 @@ export async function loadSleepInspection(
 		},
 	);
 	// A restore or reset between slices swaps the history under the same handle.
-	return buildSleepInspection(db, now, opts, dataEpoch() === epoch ? observed : new Map());
+	return buildSleepInspection(db, dataEpoch() === epoch ? observed : new Map(), now, opts);
 }
 
 export function buildSleepInspection(
 	db: Database,
+	earlyStandby: Map<number, EarlyStandbyObservation>,
 	now = Math.floor(Date.now() / 1000),
 	opts: InspectionOptions = {},
-	earlyStandby = new Map<number, EarlyStandbyObservation>(),
 ): SleepInspection {
 	const config = getConfig(db);
 	const actx: AlertContext = { db, config, now };
@@ -737,16 +737,16 @@ function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[], data: 
 		diskPeers(ctx, pool, m, members),
 		diskAlwaysOn(ctx, pool, m, members),
 		timerReset,
-		diskEarlyStandby(ctx, m, timerReset.verdict === 'flag'),
+		diskEarlyStandby(ctx, m),
 		powerConfig(m),
 	]);
 }
 
 // The observation was read moments earlier, so one for a since-changed timer is dropped.
-function diskEarlyStandby(ctx: Ctx, m: Member, resetFlagged: boolean): InspectionCheck {
+function diskEarlyStandby(ctx: Ctx, m: Member): InspectionCheck {
 	const o = ctx.earlyStandby.get(m.diskId);
 	const current = o?.standby === m.standby && o.standbyChangedAt === m.standbyChangedAt;
-	return earlyStandbyCheck(current ? o : undefined, ctx.now, resetFlagged);
+	return earlyStandbyCheck(current ? o : undefined, ctx.now);
 }
 
 const CONFIGURED = 'Configured in TrueNAS';
