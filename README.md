@@ -196,21 +196,21 @@ Check the preview before sharing.
 
 ## Development
 
-Requires Go 1.26.11+, Bun, and [Task](https://taskfile.dev).
+For local development, use Bun, Node.js (20.19+ on 20.x or 22.12+), and
+[Task](https://taskfile.dev). Run these commands from the repository root.
 
 ```bash
 (cd src/core && bun install --frozen-lockfile)
-task build
-task test
-task server:seed    # demo database with fictional data, no NAS needed
-
-# server and UI, in separate terminals
-(cd src/core/server && DB_PATH=./demo.db bun run --watch src/index.ts)
-(cd src/core/ui && bun run dev)
+task server:seed
+task dev
 ```
 
-Sign in to the demo with `admin` / `spinwatch`. Formatting, linting and per-service
-details are in the `AGENTS.md` files.
+Open [http://localhost:5173](http://localhost:5173) and sign in with
+`admin` / `spinwatch`. The demo uses fictional data and runs without a NAS.
+To reset the demo database, stop `task dev` before running `task server:seed` again.
+
+Building or testing the probe requires Go 1.26.11+. See [AGENTS.md](AGENTS.md)
+for build, test, and formatting commands.
 
 ## License
 
