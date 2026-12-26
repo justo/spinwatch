@@ -1,34 +1,23 @@
-import type { DriveProfile, PowerMgmt, ProfileState } from '@spinwatch/shared';
+import { Link } from 'react-router';
+import type { DriveProfile, ProfileState } from '@spinwatch/shared';
+import {
+	driveDatabasePath,
+	entryKind,
+	isDefault,
+	POWER_MGMT_LABEL,
+	profileStates,
+	SOURCE_TEXT,
+	TIER_TEXT,
+} from '../drives/profile';
 import { InfoPopover } from '../ui/InfoPopover';
 
-const POWER_MGMT_LABEL: Record<PowerMgmt, string> = {
-	epc: 'EPC',
-	apm: 'APM',
-	both: 'EPC + APM',
-	unknown: 'unknown',
+const TIER_COLOR: Record<ProfileState['tier'], string> = {
+	spinning: 'var(--accent)',
+	low_power: 'var(--fg-1)',
+	sleep: 'var(--fg-2)',
+	unreadable: 'var(--fg-3)',
+	unsupported: 'var(--fg-3)',
 };
-
-const TIER_LABEL: Record<ProfileState['tier'], { text: string; color: string }> = {
-	spinning: { text: 'spinning', color: 'var(--accent)' },
-	low_power: { text: 'low power', color: 'var(--fg-1)' },
-	sleep: { text: 'asleep', color: 'var(--fg-2)' },
-	unreadable: { text: 'unreadable', color: 'var(--fg-3)' },
-	unsupported: { text: 'unsupported', color: 'var(--fg-3)' },
-};
-
-const SOURCE_LABEL: Record<ProfileState['source'], string> = {
-	researched: '',
-	base: 'unverified default',
-	fallback: 'unverified default',
-	probe: 'not a power level',
-	unrecognised: 'unrecognised reading',
-};
-
-function entryKind(p: DriveProfile): string {
-	if (p.generic) return 'no match · generic fallback';
-	if (p.researched) return 'model-specific entry';
-	return 'smartmontools entry · unverified defaults';
-}
 
 function InfoIcon() {
 	return (
@@ -53,24 +42,20 @@ function InfoIcon() {
 const sectionLabel = { fontSize: 9, color: 'var(--fg-3)', letterSpacing: '0.08em', marginBottom: 4 } as const;
 
 export function DriveProfileButton({
+	diskId,
 	profile,
 	model,
 	currentState,
 }: {
+	diskId: number;
 	profile: DriveProfile;
 	model: string | null;
 	currentState: string | null;
 }) {
 	// An omitted state is often deliberate (an APM drive has no IDLE_A); one the
 	// drive is actually reporting is evidence the entry is incomplete.
-	const currentFallback = profile.states.find(
-		s => s.state === currentState && (s.source === 'fallback' || s.source === 'base'),
-	);
-	const shownStates = profile.states.map(s =>
-		s.state === 'UNKNOWN' && currentState?.startsWith('UNKNOWN 0x')
-			? { ...s, state: currentState as ProfileState['state'] }
-			: s,
-	);
+	const currentFallback = profile.states.find(s => s.state === currentState && isDefault(s));
+	const shownStates = profileStates(profile, currentState);
 	const watts = profile.variant?.wattage;
 	const hasWatts = watts && Object.keys(watts).length > 0;
 
@@ -85,6 +70,7 @@ export function DriveProfileButton({
 			<div>
 				<div style={{ fontWeight: 600, color: 'var(--fg-0)' }}>{profile.name}</div>
 				<div style={{ fontSize: 10, color: 'var(--fg-3)', userSelect: 'all' }}>{model ?? 'model unknown'}</div>
+				<Link to={driveDatabasePath(diskId)}>Full details on Power →</Link>
 			</div>
 
 			<div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '3px 10px', fontSize: 10.5 }}>
@@ -106,7 +92,6 @@ export function DriveProfileButton({
 					<tbody>
 						{shownStates.map(s => {
 							const current = currentState === s.state;
-							const tier = TIER_LABEL[s.tier];
 							const w = watts?.[s.state];
 							return (
 								<tr
@@ -123,15 +108,15 @@ export function DriveProfileButton({
 										{s.state}
 										{s.note ? ' *' : ''}
 									</td>
-									<td style={{ padding: '2px 4px', color: tier.color }}>{tier.text}</td>
+									<td style={{ padding: '2px 4px', color: TIER_COLOR[s.tier] }}>{TIER_TEXT[s.tier]}</td>
 									<td
 										style={{
 											padding: '2px 4px',
-											color: s.source === 'fallback' || s.source === 'base' ? 'var(--warn)' : 'var(--fg-3)',
+											color: isDefault(s) ? 'var(--warn)' : 'var(--fg-3)',
 											fontSize: 9.5,
 										}}
 									>
-										{SOURCE_LABEL[s.source]}
+										{s.source === 'researched' ? '' : SOURCE_TEXT[s.source]}
 									</td>
 									{hasWatts && (
 										<td

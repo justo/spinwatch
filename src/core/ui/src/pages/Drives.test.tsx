@@ -602,7 +602,7 @@ describe('below the timeline', () => {
 	});
 
 	test('the drive’s alerts and drive database notes are listed', async () => {
-		const d = disk({ profile: { ...GENERIC_PROFILE, notes: 'A drive database note.' } });
+		const d = disk({ profile: { ...GENERIC_PROFILE, generic: false, notes: 'A drive database note.' } });
 		mockApi([d]);
 		useStore.getState().setAlerts([
 			{

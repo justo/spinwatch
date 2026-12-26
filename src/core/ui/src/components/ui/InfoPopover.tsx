@@ -96,7 +96,12 @@ export function InfoPopover({
 							tabIndex={-1}
 							onKeyDown={e => {
 								if (e.key === 'Escape') close();
-								else if (e.key === 'Tab') e.preventDefault();
+								else if (e.key === 'Tab') {
+									e.preventDefault();
+									const stops = [...e.currentTarget.querySelectorAll<HTMLElement>('a[href], button')];
+									const i = stops.indexOf(document.activeElement as HTMLElement);
+									(e.shiftKey ? (stops[i - 1] ?? stops.at(-1)) : (stops[i + 1] ?? stops[0]))?.focus();
+								}
 							}}
 							className="sw-info-pop"
 							style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width, maxHeight: pos.maxHeight }}

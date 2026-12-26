@@ -7,6 +7,7 @@ import type { Disk } from '../api';
 import { useStore } from '../store';
 import { useNow } from '../hooks/useNow';
 import { FleetStrip } from '../components/drives/FleetStrip';
+import { DriveDatabase } from '../components/drives/DriveDatabase';
 import { DriveHead } from '../components/drives/DriveHead';
 import { DriveTimeline } from '../components/drives/DriveTimeline';
 import { getDriveActivity } from '../components/drives/activity';
@@ -14,13 +15,7 @@ import { PowerDateForm } from '../components/drives/PowerDateForm';
 import { PowerSection } from '../components/drives/PowerSection';
 import { SystemPower } from '../components/drives/SystemPower';
 import { IoAttribution } from '../components/drives/IoAttribution';
-import {
-	AlertsPanel,
-	IdentityPanel,
-	InspectionPanel,
-	NotesPanel,
-	PowerConfigPanel,
-} from '../components/drives/DrivePanels';
+import { AlertsPanel, IdentityPanel, InspectionPanel, PowerConfigPanel } from '../components/drives/DrivePanels';
 import {
 	type DriveRange,
 	dateKey,
@@ -39,6 +34,7 @@ import {
 import '../components/drives/drives.css';
 import { RequestError } from '../components/ui/RequestError';
 import { useRequest } from '../hooks/useRequest';
+import { useScrollToHash } from '../hooks/useScrollToHash';
 import { useWakeCorrections } from '../hooks/useWakeCorrections';
 
 const REFRESH_MS = 60_000;
@@ -268,6 +264,8 @@ export default function Drives() {
 	);
 	const powerRequest = useRequest(readPower, { key: [currentId, rangeKey, estimate].join(':'), revision: fetchSec });
 	const shown = powerRequest.data?.disk_id === currentId ? powerRequest.data : null;
+	// Both sit above the linked section, so scrolling before they settle would land short.
+	useScrollToHash((!!shown || !!powerRequest.error) && (!!fleet || !!fleetRequest.error));
 	const liveDrivesStale = useStore(s => s.drivesError !== null);
 
 	const corrections = useWakeCorrections(
@@ -485,6 +483,7 @@ export default function Drives() {
 							!powerRequest.error && <div className="sw-dd__loading">Loading…</div>
 						)}
 						{shown && <PowerSection power={shown} range={range} windowLabel={fixed?.label} />}
+						<DriveDatabase disk={current} />
 						<IoAttribution
 							key={`io:${current.id}:${rangeKey}`}
 							diskId={current.id}
@@ -508,7 +507,6 @@ export default function Drives() {
 								<PowerConfigPanel inspection={inspected} />
 								<IdentityPanel disk={current} createdAt={createdAt} />
 								<AlertsPanel alerts={driveAlerts} inspection={inspected} />
-								<NotesPanel disk={current} />
 							</div>
 						</div>
 					</section>

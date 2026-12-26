@@ -699,6 +699,31 @@
 	color: var(--fg-2);
 	max-width: 760px;
 }
+.sw-dd__db {
+	scroll-margin-block-start: 16px;
+}
+@media (max-width: 768px) {
+	/* The document scrolls here, under the sticky top bar and range controls. */
+	.sw-dd__db {
+		scroll-margin-block-start: 168px;
+	}
+}
+@media (max-width: 700px) {
+	.sw-dd__db td:empty {
+		display: none;
+	}
+}
+.sw-dd__db .sw-insp__facts {
+	margin: 0;
+}
+.sw-dd__db td.sw-dd__warm {
+	color: var(--warn);
+}
+.sw-table td.sw-dd__db-note {
+	white-space: normal;
+	min-width: 220px;
+	color: var(--fg-2);
+}
 .sw-dd__headline {
 	display: flex;
 	flex-wrap: wrap;

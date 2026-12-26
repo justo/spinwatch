@@ -548,6 +548,7 @@ export function PoolTimelinePanel({
 															</span>
 														)}
 														<DriveProfileButton
+															diskId={m.drive.id}
 															profile={m.drive.profile}
 															model={m.drive.model}
 															currentState={m.drive.current_raw_state}
