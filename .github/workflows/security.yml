@@ -8,11 +8,7 @@ run-name: "Scan dependencies · ${{ inputs.ref || github.ref_name }}"
 # untouched dependencies, so a release can go red here with no code change.
 on:
   workflow_dispatch:
-    inputs:
-      ref:
-        description: Branch or commit to check. Blank = the branch selected above.
-        type: string
-        default: ""
+    # No ref input: code from elsewhere could poison this branch's cache.
   workflow_call:
     inputs:
       ref:

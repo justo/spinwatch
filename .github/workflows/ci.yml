@@ -6,11 +6,7 @@ run-name: "Run checks · ${{ inputs.ref || github.ref_name }}"
 # run by hand checks everything Release's gate does except the image build.
 on:
   workflow_dispatch:
-    inputs:
-      ref:
-        description: Branch or commit to check. Blank = the branch selected above.
-        type: string
-        default: ""
+    # No ref input: code from elsewhere could poison this branch's cache.
   workflow_call:
     inputs:
       ref:
