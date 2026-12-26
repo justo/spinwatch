@@ -61,9 +61,8 @@ export function observeAtime(
 	};
 }
 
-// A verified writer that made no write call committed inside a read: an access-time update. A write call, other
-// cause, disk read or lost activity leaves the wake out. The stored setting is only current, so it is not used.
-// Writes reach each wake as a running maximum: probing sessions per wake reads the pool's whole history every time.
+// UNVALIDATED(#649): a cached read with sync=always may write even with atime off and be counted here.
+// Search sessions newest first to avoid walking a writer's entire history for each wake.
 function accessTimeWakes(db: Database, from: number): DatasetWakes[] {
 	return db
 		.prepare(`
@@ -72,10 +71,12 @@ function accessTimeWakes(db: Database, from: number): DatasetWakes[] {
           FROM wake_events we
           JOIN wake_attributions wa ON wa.wake_event_id = we.id AND wa.is_primary = 1
          WHERE we.woken_at >= ?1 AND wa.source = 'txg_writer' AND wa.dataset IS NOT NULL
-           AND EXISTS (SELECT 1 FROM io_sessions s
-                        WHERE s.capture_kind <> 'ebpf_io' AND s.identity_id = wa.identity_id AND s.pool = we.pool
-                          AND s.started_at <= wa.last_event_at AND s.ended_at >= wa.first_event_at)
-           AND NOT EXISTS (SELECT 1 FROM wake_event_disks d WHERE d.wake_event_id = we.id AND d.io_reads > 0)
+           AND (SELECT 1 FROM io_sessions s
+                 WHERE s.capture_kind <> 'ebpf_io' AND s.identity_id = wa.identity_id AND s.pool = we.pool
+                   AND s.started_at <= wa.last_event_at AND s.ended_at >= wa.first_event_at
+                 ORDER BY s.started_at DESC LIMIT 1) IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM wake_event_disks d WHERE d.wake_event_id = we.id
+                              AND (d.io_sampled = 0 OR d.io_reset = 1 OR d.io_reads > 0 OR d.io_sectors_read > 0))
            AND NOT EXISTS (SELECT 1 FROM wake_attributions x
                             WHERE x.wake_event_id = we.id
                               AND (x.source NOT IN ('txg_writer', 'txg', 'journal') OR x.process_name = ?3))
@@ -207,7 +208,7 @@ export function atimeCheck(obs: AtimeObservations, pool: string, systemDataset: 
 		return {
 			...base,
 			verdict: 'ok',
-			summary: evidence ? `${off} While it was on, ${evidence}.` : off,
+			summary: evidence ? `${off} ${evidence}.` : off,
 			facts: wakeFacts,
 		};
 	}

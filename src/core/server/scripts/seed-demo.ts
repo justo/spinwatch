@@ -524,6 +524,8 @@ const cycles: {
 	capture: (at: number) => Capture;
 	context?: (at: number) => Attribution[];
 	smb?: boolean;
+	// Measured write-only drive I/O; other demo wakes have none sampled.
+	writeOnly?: boolean;
 }[] = [
 	{ sleep: 23.5, wake: 21.5, capture: flushOnly('tank', 48190, 12_288, 8_192) },
 	// A resilver's reads bypass the ARC, so capture saw nothing to name.
@@ -573,7 +575,7 @@ const cycles: {
 			},
 		],
 	},
-	{ sleep: 10.6, wake: 10, capture: verifiedWrite('tank', 'tank/shared', NFSD_PROC, 48302) },
+	{ sleep: 10.6, wake: 10, capture: verifiedWrite('tank', 'tank/shared', NFSD_PROC, 48302), writeOnly: true },
 	{ sleep: 9.8, wake: 9, capture: readMiss('tank', 'tank/shared', [SMBD_PROC], 48), smb: true },
 	{ sleep: 8.5, wake: 7, capture: verifiedWrite('tank', 'tank/nextcloud', NEXTCLOUD_PROC, 48360) },
 	{
@@ -626,7 +628,21 @@ for (const [i, c] of cycles.entries()) {
 	const { wakeEventId } = insertWake(db, {
 		pool: 'tank',
 		woken_at: at,
-		disks: woken.map(device => ({ device })),
+		disks: woken.map(device => ({
+			device,
+			io: c.writeOnly
+				? {
+						reads: 0,
+						writes: 12,
+						sectors_read: 0,
+						sectors_written: 96,
+						io_ticks: 80,
+						reset: false,
+						from: at - 30,
+						to: at,
+					}
+				: null,
+		})),
 		attributions: [...attrs, ...(c.context?.(at) ?? [])],
 		attributionStatus: status,
 	});

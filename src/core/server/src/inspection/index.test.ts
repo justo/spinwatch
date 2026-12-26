@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { openMemoryDb, registerDisk, insertState } from '../db';
+import { openMemoryDb, registerDisk, insertState, type WakeDiskIo } from '../db';
 import { insertPlatterIo } from '../db/queries/platterIo';
 import { recordMarker } from '../db/queries/changeMarkers';
 import { recordCaptureDrain } from '../db/queries/captureSpans';
@@ -179,6 +179,10 @@ describe('buildSleepInspection', () => {
 			);
 			attribute.run(id, pool, at - 30, at - 30, source, 1, dataset, identity);
 			attribute.run(id, pool, at - 25, at - 25, 'txg', 0, null, null);
+			db.prepare(
+				`INSERT INTO wake_event_disks (wake_event_id, disk_id, io_sampled, io_reads, io_writes, io_sectors_read)
+         SELECT ?, id, 1, 0, 9, 0 FROM disks ORDER BY id LIMIT 1`,
+			).run(id);
 			if (o.also) attribute.run(id, pool, at - 30, at - 30, o.also, 0, null, null);
 			if (session) logical(db, { pool, from: at - 31, to: at - 30, reads, writes, identity: Number(identity) });
 			return at;
@@ -316,20 +320,25 @@ describe('buildSleepInspection', () => {
 			expect(atime(db).summary).toContain('in tank/media and tank/share, so the dataset to change is tank/media.');
 		});
 
-		test('a wake whose drives completed a read is not counted: the read can start before the last standby check', () => {
+		test('a wake counts only when every woken drive measured no reads', () => {
 			const db = withAtimeOn();
+			member(db, '/dev/sdb', 'tank');
 			wake(db);
-			const measure = (reads: number) =>
-				db
-					.prepare(
-						`INSERT OR REPLACE INTO wake_event_disks (wake_event_id, disk_id, io_sampled, io_reads, io_writes)
-             VALUES ((SELECT id FROM wake_events), (SELECT id FROM disks), 1, ?, 9)`,
-					)
-					.run(reads);
-			measure(0);
-			expect(counted(db)).toEqual(['tank/share: 1']);
-			measure(1);
-			expect(counted(db)).toEqual([]);
+			// The second woken drive, beside the first one's measured zero.
+			const second = (io: Partial<WakeDiskIo> | null) => {
+				db.prepare(
+					`INSERT OR REPLACE INTO wake_event_disks
+             (wake_event_id, disk_id, io_sampled, io_reset, io_reads, io_writes, io_sectors_read)
+           SELECT (SELECT id FROM wake_events), MAX(id), ?, ?, ?, ?, ? FROM disks`,
+				).run(io ? 1 : 0, io?.reset ? 1 : 0, io?.reads ?? null, io?.writes ?? null, io?.sectors_read ?? null);
+				return counted(db);
+			};
+			const zero = { reads: 0, writes: 9, sectors_read: 0 };
+			expect(second(zero)).toEqual(['tank/share: 1']);
+			expect(second(null)).toEqual([]);
+			expect(second({ reads: 0, writes: 0, sectors_read: 0, reset: true })).toEqual([]);
+			expect(second({ ...zero, reads: 1 })).toEqual([]);
+			expect(second({ ...zero, sectors_read: 8 })).toEqual([]);
 		});
 
 		test('a SMART test beside the flush leaves the wake out; other journal lines do not', () => {
@@ -376,7 +385,7 @@ describe('buildSleepInspection', () => {
 			expect(atime(db)).toMatchObject({
 				verdict: 'ok',
 				summary:
-					'atime is off on tank/share. While it was on, 1 wake of tank in the last 7 days followed access-time updates in tank/share.',
+					'atime is off on tank/share. 1 wake of tank in the last 7 days followed access-time updates in tank/share.',
 			});
 			expect(counted(db)).toEqual(['tank/share: 1']);
 		});
