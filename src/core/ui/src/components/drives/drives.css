@@ -699,31 +699,6 @@
 	color: var(--fg-2);
 	max-width: 760px;
 }
-.sw-dd__db {
-	scroll-margin-block-start: 16px;
-}
-@media (max-width: 768px) {
-	/* The document scrolls here, under the sticky top bar and range controls. */
-	.sw-dd__db {
-		scroll-margin-block-start: 168px;
-	}
-}
-@media (max-width: 700px) {
-	.sw-dd__db td:empty {
-		display: none;
-	}
-}
-.sw-dd__db .sw-insp__facts {
-	margin: 0;
-}
-.sw-dd__db td.sw-dd__warm {
-	color: var(--warn);
-}
-.sw-table td.sw-dd__db-note {
-	white-space: normal;
-	min-width: 220px;
-	color: var(--fg-2);
-}
 .sw-dd__headline {
 	display: flex;
 	flex-wrap: wrap;
@@ -1010,4 +985,76 @@
 }
 .sw-dd__stats.sw-stat-row {
 	margin-bottom: 0;
+}
+
+/* Drive models page */
+.sw-models {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+.sw-model {
+	scroll-margin-block-start: 16px;
+}
+@media (max-width: 768px) {
+	/* The document scrolls here, under the sticky top bar. */
+	.sw-model {
+		scroll-margin-block-start: 88px;
+	}
+}
+.sw-model__head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 16px;
+	padding: 12px 14px;
+	border-bottom: var(--border-1);
+}
+.sw-model__name {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 600;
+	color: var(--fg-0);
+	overflow-wrap: anywhere;
+}
+.sw-model__number {
+	font-family: var(--font-mono);
+	font-size: 11px;
+	color: var(--fg-3);
+	overflow-wrap: anywhere;
+}
+.sw-model__body {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 14px;
+}
+.sw-model__body .sw-insp__facts {
+	margin: 0;
+}
+.sw-model__drives {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 20px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-size: 12px;
+}
+.sw-model__drives a {
+	margin-right: 8px;
+}
+.sw-model td.sw-dd__warm {
+	color: var(--warn);
+}
+.sw-table td.sw-model__note {
+	white-space: normal;
+	min-width: 220px;
+	color: var(--fg-2);
+}
+@media (max-width: 700px) {
+	.sw-model td:empty {
+		display: none;
+	}
 }

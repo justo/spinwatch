@@ -1,0 +1,56 @@
+import { act, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { modelPath } from '../components/drives/profile';
+import { useStore } from '../store';
+import { makeDisk } from '../test/diskFixture';
+import { GENERIC_PROFILE } from '../test/profileFixture';
+import DriveModels from './DriveModels';
+
+const show = (at = '/models') =>
+	render(
+		<MemoryRouter initialEntries={[at]}>
+			<DriveModels />
+		</MemoryRouter>,
+	);
+
+beforeEach(() => useStore.setState({ drives: {}, lastUpdated: null, drivesError: null, drivesPending: false }));
+afterEach(() => vi.restoreAllMocks());
+
+test('groups drives into one entry per model, unknown models last', () => {
+	useStore
+		.getState()
+		.setDrives([
+			makeDisk({ id: 1, model: null, label: 'mystery', profile: GENERIC_PROFILE }),
+			makeDisk({ id: 2, model: 'UNLISTED-9', profile: GENERIC_PROFILE }),
+			makeDisk({ id: 3, label: 'tank-10' }),
+			makeDisk({ id: 4, label: 'tank-2' }),
+		]);
+	show();
+	expect(screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual([
+		'Example NAS',
+		'UNLISTED-9',
+		'Model not reported',
+	]);
+	expect(screen.getAllByRole('link').map(a => a.textContent)).toEqual(['tank-2', 'tank-10', 'sda', 'mystery']);
+});
+
+test('a link to a model scrolls to its entry once the drives load', () => {
+	const scrolled: string[] = [];
+	vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+		scrolled.push(this.id);
+	});
+	show(modelPath('WDC WD80/X'));
+	expect(scrolled).toEqual([]);
+	act(() => useStore.getState().setDrives([makeDisk(), makeDisk({ id: 2, model: 'WDC WD80/X' })]));
+	expect(scrolled).toEqual(['model-wdc-wd80-x']);
+});
+
+test('loading, failure and no drives each say which', () => {
+	show();
+	expect(screen.getByText('Loading…')).toBeInTheDocument();
+	act(() => useStore.setState({ drivesError: 'x' }));
+	expect(screen.getByRole('alert')).toHaveTextContent('Could not load drives.');
+	act(() => useStore.getState().setDrives([]));
+	expect(screen.getByText('No monitored drives yet.')).toBeInTheDocument();
+});

@@ -465,6 +465,7 @@ const POOL_DRIVES: Disk[] = [
 		serial: DTP_SERIAL,
 		spec_id: null,
 		current_raw_state: 'ACTIVE',
+		observed_states: ['ACTIVE', 'STANDBY_Z'],
 		current_tier: 'spinning',
 		last_state_change: null,
 		last_seen_at: null,

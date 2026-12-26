@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { isPresent } from '../../presence';
 import { describeDrive } from '@spinwatch/hdddb';
+import { normalizeRawPowerState } from '@spinwatch/shared';
 import { type PoolLeaf, memberLeaves } from './pools';
 
 // Active disks: those with an open pool membership (left_at IS NULL) in a pool
@@ -39,6 +40,22 @@ export function listActiveDisks(db: Database, presenceCutoff: number | null): un
 		present: isPresent(r.last_seen_at, presenceCutoff),
 		profile: describeDrive(r.model),
 	}));
+}
+
+const OBSERVED_WINDOW_S = 30 * 86_400;
+
+// The power levels a drive was in during the last 30 days, including the one it
+// was already in when they began. Failed and unsupported reads name no level.
+export function observedStates(db: Database, diskId: number, now: number): string[] {
+	const from = now - OBSERVED_WINDOW_S;
+	const rows = db
+		.prepare(`
+    SELECT DISTINCT raw_state FROM disk_states
+    WHERE disk_id = ?1 AND tier IN ('spinning', 'low_power', 'sleep') AND recorded_at >= COALESCE(
+      (SELECT recorded_at FROM disk_states WHERE disk_id = ?1 AND recorded_at <= ?2 ORDER BY recorded_at DESC LIMIT 1), ?2)
+  `)
+		.all(diskId, from) as { raw_state: string }[];
+	return [...new Set(rows.map(r => normalizeRawPowerState(r.raw_state)))];
 }
 
 // The drive's role and vdev in its pool (#310), read from the last `/pools`

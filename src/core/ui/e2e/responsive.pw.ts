@@ -23,6 +23,7 @@ const ROUTES = [
 	'/inspection',
 	'/changes',
 	'/settings',
+	'/models',
 	'/system',
 	'/logs',
 ];

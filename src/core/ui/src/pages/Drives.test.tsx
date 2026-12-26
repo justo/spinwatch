@@ -601,8 +601,8 @@ describe('below the timeline', () => {
 		expect(screen.getByRole('dialog')).toHaveTextContent(/busy time is priced at the idle wattage/);
 	});
 
-	test('the drive’s alerts and drive database notes are listed', async () => {
-		const d = disk({ profile: { ...GENERIC_PROFILE, generic: false, notes: 'A drive database note.' } });
+	test('the drive’s alerts are listed', async () => {
+		const d = disk();
 		mockApi([d]);
 		useStore.getState().setAlerts([
 			{
@@ -622,22 +622,12 @@ describe('below the timeline', () => {
 		]);
 		renderAt();
 		expect(await screen.findByText('An alert about this drive')).toBeInTheDocument();
-		expect(screen.getByText('A drive database note.')).toBeInTheDocument();
 	});
 
-	test('the model name scrolls to the database entry on plain clicks only', async () => {
+	test('the model name links to its Drive models entry', async () => {
 		mockApi([disk()]);
 		renderAt();
-		await screen.findByText('36 Wh');
-		const scroll = vi.spyOn(screen.getByRole('region', { name: 'Drive database' }), 'scrollIntoView');
-		const link = screen.getByRole('link', { name: 'MODEL-A' });
-		for (const key of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey']) fireEvent.click(link, { [key]: true });
-		expect(scroll).not.toHaveBeenCalled();
-		fireEvent.click(link);
-		expect(scroll).toHaveBeenCalled();
-		scroll.mockClear();
-		fireEvent.click(link);
-		expect(scroll).toHaveBeenCalledTimes(1);
+		expect(await screen.findByRole('link', { name: 'MODEL-A' })).toHaveAttribute('href', '/models#model-model-a');
 	});
 });
 

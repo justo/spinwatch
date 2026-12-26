@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'bun:test';
-import { openMemoryDb, registerDisk, insertWake } from '../index';
-import { getDiskById, listActiveDisks } from './disks';
+import { openMemoryDb, registerDisk, insertState, insertWake } from '../index';
+import { getDiskById, listActiveDisks, observedStates } from './disks';
 import type { DriveProfile } from '@spinwatch/shared';
 
 const NOW = Math.floor(Date.now() / 1000);
@@ -156,5 +156,41 @@ describe('vdev role', () => {
 		);
 		const rows = listActiveDisks(db, null) as { device: string; vdev_class: string | null }[];
 		expect(rows.find(r => r.device === '/dev/sdc')?.vdev_class).toBeNull();
+	});
+});
+
+describe('observedStates', () => {
+	const DAY = 86_400;
+	const drive = () => {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' });
+		return db;
+	};
+
+	test('lists each power level from the last 30 days once', () => {
+		const db = drive();
+		insertState(db, '/dev/sda', 'STANDBY_Z', 'sleep', NOW - 50 * DAY);
+		insertState(db, '/dev/sda', 'ACTIVE', 'spinning', NOW - 40 * DAY);
+		insertState(db, '/dev/sda', 'IDLE_B', 'spinning', NOW - 5 * DAY);
+		insertState(db, '/dev/sda', 'ACTIVE or IDLE', 'spinning', NOW - 4 * DAY);
+		insertState(db, '/dev/sda', 'IDLE_B', 'spinning', NOW - 3 * DAY);
+		// ACTIVE was still in force when the window opened; STANDBY_Z had ended.
+		expect(observedStates(db, 1, NOW).sort()).toEqual(['ACTIVE', 'IDLE_B']);
+	});
+
+	test('a drive asleep since before the window still lists that level', () => {
+		const db = drive();
+		insertState(db, '/dev/sda', 'STANDBY', 'sleep', NOW - 90 * DAY);
+		expect(observedStates(db, 1, NOW)).toEqual(['STANDBY']);
+	});
+
+	test('leaves out readings that name no power level, and other drives', () => {
+		const db = drive();
+		registerDisk(db, { device: '/dev/sdb', pool: 'tank', serial: 'SERIAL456' });
+		insertState(db, '/dev/sdb', 'ACTIVE', 'spinning', NOW - DAY);
+		insertState(db, '/dev/sda', 'UNREADABLE', 'unreadable', NOW - 3 * DAY);
+		insertState(db, '/dev/sda', 'UNMONITORED', 'unreadable', NOW - 2 * DAY);
+		insertState(db, '/dev/sda', 'UNSUPPORTED', 'unsupported', NOW - DAY);
+		expect(observedStates(db, 1, NOW)).toEqual([]);
 	});
 });

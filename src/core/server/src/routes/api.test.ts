@@ -332,8 +332,10 @@ describe('GET /api/disks', () => {
 			device: string;
 			current_raw_state: string;
 			current_tier: string;
+			observed_states: string[];
 		}>;
 		const sdb = disks.find(d => d.device === '/dev/sdb');
+		expect(sdb?.observed_states).toContain('STANDBY_Z');
 		expect(sdb?.current_raw_state).toBe('STANDBY_Z');
 		expect(sdb?.current_tier).toBe('sleep');
 	});
