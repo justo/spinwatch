@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useBeforeUnload, useLocation, useNavigate } from 'react-router';
 import { SYSTEM_CHANGES_KEY, systemChangesEnabled } from '@spinwatch/shared';
 import { useTimeFormat } from '../hooks/useTimeFormat';
+import { useStore } from '../store';
 import { Card } from '../components/ui/Card';
 import { Segmented } from '../components/ui/Segmented';
 import { RequestError } from '../components/ui/RequestError';
@@ -68,7 +69,7 @@ export default function Settings() {
 	useBeforeUnload(
 		useCallback(
 			(event: BeforeUnloadEvent) => {
-				if (keyPending) event.preventDefault();
+				if (keyPending && !useStore.getState().settingsReplaced) event.preventDefault();
 			},
 			[keyPending],
 		),

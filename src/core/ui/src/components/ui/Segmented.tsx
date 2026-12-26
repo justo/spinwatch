@@ -23,7 +23,7 @@ export function Segmented<T extends string>({
 					aria-disabled={busy || undefined}
 					title={o.title}
 					className={'sw-dset-seg-btn' + (value === o.key ? ' is-on' : '')}
-					onClick={() => !busy && onChange(o.key)}
+					onClick={() => !busy && value !== o.key && onChange(o.key)}
 				>
 					{o.label}
 				</button>

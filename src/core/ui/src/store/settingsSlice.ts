@@ -8,14 +8,18 @@ export type SettingsSlice = {
 	settingsEdits: SettingsEdits;
 	settingsSaving: boolean;
 	settingsSwitchesPending: number;
+	// An import or reset replaced the database, so the reload that follows must not stop to ask.
+	settingsReplaced: boolean;
 	setSettingsEdit: (key: NumberKey, value: string) => void;
 	dropSettingsEdits: (keys?: NumberKey[]) => void;
+	replaceSettings: () => void;
 };
 
 export const createSettingsSlice: StateCreator<SettingsSlice, [], [], SettingsSlice> = set => ({
 	settingsEdits: {},
 	settingsSaving: false,
 	settingsSwitchesPending: 0,
+	settingsReplaced: false,
 
 	setSettingsEdit: (key, value) => {
 		set(s => ({ settingsEdits: { ...s.settingsEdits, [key]: value } }));
@@ -28,6 +32,10 @@ export const createSettingsSlice: StateCreator<SettingsSlice, [], [], SettingsSl
 			for (const key of keys) delete rest[key];
 			return { settingsEdits: rest };
 		});
+	},
+
+	replaceSettings: () => {
+		set({ settingsEdits: {}, settingsReplaced: true });
 	},
 });
 

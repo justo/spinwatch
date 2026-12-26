@@ -78,9 +78,9 @@ export function DatabaseCard() {
 		});
 	}
 
-	// Unsaved Settings edits were made against the database that is now gone.
+	// Unsaved Settings input was made against the database that is now gone.
 	function reloadEverything() {
-		useStore.getState().dropSettingsEdits();
+		useStore.getState().replaceSettings();
 		window.location.reload();
 	}
 

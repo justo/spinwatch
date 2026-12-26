@@ -19,6 +19,7 @@ beforeEach(() => {
 	vi.restoreAllMocks();
 	resetSystemChangesEnabledForTests();
 	useStore.getState().dropSettingsEdits();
+	useStore.setState({ settingsReplaced: false });
 	Element.prototype.scrollIntoView = vi.fn();
 	vi.spyOn(api, 'getConfig').mockResolvedValue({
 		poll_interval_seconds: '30',
@@ -279,6 +280,19 @@ describe('Settings: what has been saved and what has not (#719)', () => {
 });
 
 describe('Settings: switches apply on use', () => {
+	test('pressing the option already selected changes and reports nothing', async () => {
+		const clear = vi.spyOn(api, 'clearLogLevel');
+		page('#account');
+		const time = within(screen.getByRole('radiogroup', { name: 'Time format' }));
+		await userEvent.click(time.getByRole('radio', { checked: true }));
+		await open('Diagnostics');
+		const level = await screen.findByRole('radiogroup', { name: 'Core log level' });
+		await userEvent.click(within(level).getByRole('radio', { name: 'default' }));
+
+		expect(clear).not.toHaveBeenCalled();
+		expect(list('Changed this visit')).toBeNull();
+	});
+
 	test('System Patches switched off is stored and hides the section at once', async () => {
 		const patch = vi.spyOn(api, 'patchConfig').mockResolvedValue({ ok: true });
 		const shared = renderHook(() => useSystemChangesEnabled());
@@ -427,6 +441,37 @@ describe('Settings: stored write key follows the connection', () => {
 		await userEvent.clear(input);
 		expect(within(panel()).getByRole('status')).toHaveTextContent('No unsaved changes');
 		expect(asks()).toBe(false);
+	});
+
+	test.each([
+		{ open: 'Reset', confirm: 'Erase everything', method: 'resetDatabase' as const },
+		{ open: 'Import', confirm: 'Replace database', method: 'importDatabase' as const },
+	])('$open reloads past a key draft only once it has succeeded', async ({ open: button, confirm, method }) => {
+		vi.mocked(api.getPlatformStatus).mockResolvedValue(connected);
+		HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
+			this.open = true;
+		});
+		const operation = vi.spyOn(api, method).mockRejectedValueOnce(new Error('busy'));
+		const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+		const askedOnReload: boolean[] = [];
+		vi.spyOn(window.location, 'reload').mockImplementation(() => void askedOnReload.push(asks()));
+		page('#truenas');
+		await screen.findByText('Connected');
+		await userEvent.type(screen.getByLabelText('API key'), 'example-only');
+
+		await open('Data');
+		await userEvent.click(screen.getByRole('button', { name: button }));
+		const dialog = within(document.querySelector('dialog[open]') as HTMLElement);
+		if (method === 'importDatabase') {
+			await userEvent.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File(['x'], 'a.db'));
+		}
+		await userEvent.click(dialog.getByRole('button', { name: confirm }));
+		await dialog.findByText('busy');
+		expect(asks()).toBe(true);
+
+		operation.mockResolvedValue({ ok: true } as never);
+		await userEvent.click(dialog.getByRole('button', { name: confirm }));
+		await waitFor(() => expect(askedOnReload).toEqual([false]));
 	});
 
 	test('testing a key never replays a previous numeric save, even on rejection and retry', async () => {
