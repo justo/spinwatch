@@ -33,7 +33,10 @@ export function DriveHead({ disk, now, nowSec }: { disk: Disk; now: PowerNow | n
 						to={{ search, hash: DRIVE_DATABASE_ID }}
 						title="Drive database entry"
 						// The hash is unchanged on a second click, so the page's own scroll would not run.
-						onClick={() => document.getElementById(DRIVE_DATABASE_ID)?.scrollIntoView()}
+						onClick={e => {
+							if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey)
+								document.getElementById(DRIVE_DATABASE_ID)?.scrollIntoView();
+						}}
 					>
 						{[disk.profile.generic ? null : disk.profile.name, disk.model].filter(Boolean).join(' · ') ||
 							'unknown model'}

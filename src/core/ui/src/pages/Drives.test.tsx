@@ -624,6 +624,21 @@ describe('below the timeline', () => {
 		expect(await screen.findByText('An alert about this drive')).toBeInTheDocument();
 		expect(screen.getByText('A drive database note.')).toBeInTheDocument();
 	});
+
+	test('the model name scrolls to the database entry on plain clicks only', async () => {
+		mockApi([disk()]);
+		renderAt();
+		await screen.findByText('36 Wh');
+		const scroll = vi.spyOn(screen.getByRole('region', { name: 'Drive database' }), 'scrollIntoView');
+		const link = screen.getByRole('link', { name: 'MODEL-A' });
+		for (const key of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey']) fireEvent.click(link, { [key]: true });
+		expect(scroll).not.toHaveBeenCalled();
+		fireEvent.click(link);
+		expect(scroll).toHaveBeenCalled();
+		scroll.mockClear();
+		fireEvent.click(link);
+		expect(scroll).toHaveBeenCalledTimes(1);
+	});
 });
 
 test('pool activity follows the range and labels activity estimates and wake counts', async () => {
