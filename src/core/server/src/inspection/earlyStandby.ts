@@ -250,11 +250,18 @@ export function earlyStandbyCheck(o: EarlyStandbyObservation | undefined, now: n
 				'none',
 				`None of ${plural(t!.compared, 'timed standby')} ${when} clearly came within ${elapsed(earlyBar(o.timerSeconds!))} of the last I/O. HDD Standby is ${timer}.`,
 			);
-		case 'some_early':
-			return verdict(
-				'unknown',
-				`${t!.early} of ${plural(t!.compared, 'timed standby')} ${when} came sooner than ${timer}, but ${holds(t!.fitting + t!.loose, t!.compared) ? 'the readings are too far apart to tell if the timing is regular' : 'without a regular pattern'}.`,
-			);
+		case 'some_early': {
+			const { early, compared, fitting, loose } = t!;
+			const count = `${early} of ${plural(compared, 'timed standby')} ${when} came sooner than ${timer}`;
+			if (holds(fitting + loose, compared))
+				return verdict('unknown', `${count}, but the readings are too far apart to tell if the timing is regular.`);
+			if (fitting === early && fitting < MIN_REPEATS)
+				return verdict(
+					'unknown',
+					`${count}. A pattern needs at least ${MIN_REPEATS} early standbys with similar timing.`,
+				);
+			return verdict('unknown', `${count}, but without a regular pattern.`);
+		}
 		case 'regular_onsets_only':
 			return verdict(
 				'unknown',

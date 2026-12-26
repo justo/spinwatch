@@ -160,6 +160,13 @@ describe('early standby', () => {
 	});
 });
 
+test('four matching early standbys are too few to establish a pattern', async () => {
+	const r = await run({ cycles: 5, rows: (x, m) => (m < CYCLE && idleMinute(m) === 5 ? null : x) });
+	expect(r).toMatchObject({ outcome: 'some_early', timing: { compared: 4, fitting: 4 } });
+	expect(r.fact('Early (under 20 min)')).toBe('4, all with similar timing');
+	expect(r.check.summary).toContain('A pattern needs at least 5 early standbys with similar timing.');
+});
+
 test('with slow polling, a regular early standby is not called irregular', async () => {
 	const db = world();
 	const r = await look(db, drive(db, { standby: '60' }), { poll: 300 });
