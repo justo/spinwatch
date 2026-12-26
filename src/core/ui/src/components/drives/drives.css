@@ -1045,8 +1045,15 @@
 .sw-model__drives a {
 	margin-right: 8px;
 }
-.sw-model td.sw-dd__warm {
-	color: var(--warn);
+/* The colour and slant estimates have on the Power page. */
+.sw-model__est {
+	font-style: italic;
+	color: var(--info);
+}
+.sw-model__key {
+	margin: 0;
+	font-size: 11px;
+	color: var(--fg-3);
 }
 .sw-table td.sw-model__note {
 	white-space: normal;

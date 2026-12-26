@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 import { normalizeRawPowerState } from '@spinwatch/shared';
 import type { ProfileState } from '@spinwatch/shared';
 import type { Disk } from '../../api';
-import { isDefault, modelPath, POWER_MGMT_LABEL, TIER_TEXT } from '../drives/profile';
+import { ASSUMED_TITLE, isAssumed, modelPath, POWER_MGMT_LABEL, TIER_TEXT } from '../drives/profile';
 import { InfoPopover } from '../ui/InfoPopover';
 
 const TIER_COLOR: Record<ProfileState['tier'], string> = {
@@ -91,8 +91,11 @@ export function DriveProfileButton({ disk }: { disk: Disk }) {
 									</td>
 									<td style={{ ...cell, color: TIER_COLOR[s.tier] }}>
 										{TIER_TEXT[s.tier]}
-										{isDefault(s) && !profile.generic && (
-											<div style={{ fontSize: 9.5, color: 'var(--warn)' }}>unverified default</div>
+										{isAssumed(s) && !profile.generic && (
+											<span title={ASSUMED_TITLE} style={{ color: 'var(--fg-3)' }}>
+												{' '}
+												· assumed
+											</span>
 										)}
 									</td>
 									<td style={{ ...cell, textAlign: 'right', color: 'var(--fg-2)', whiteSpace: 'nowrap' }}>
@@ -108,7 +111,7 @@ export function DriveProfileButton({ disk }: { disk: Disk }) {
 			{reading === 'UNSUPPORTED' && <div>SpinWatch cannot read this drive’s power state.</div>}
 			{profile.generic && (
 				<div style={{ color: 'var(--warn)' }}>
-					Not in the drive database{states.length > 0 && ', so these power levels are unverified defaults'}.
+					Not in the drive database{states.length > 0 && ', so these power levels are assumed'}.
 				</div>
 			)}
 			<Link to={modelPath(model)}>Full details →</Link>

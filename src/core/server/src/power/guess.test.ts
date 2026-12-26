@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { TypicalPower } from '@spinwatch/hdddb';
 import type { PowerLevel, PowerStateRow, RawPowerState } from '@spinwatch/shared';
-import { withGuesses, withTypicalWattage } from './guess';
+import { wattEstimates, withGuesses, withTypicalWattage } from './guess';
 
 const typical: TypicalPower = {
 	idle_w: 5,
@@ -135,4 +135,14 @@ describe('withGuesses', () => {
 		const levels = withGuesses([{ state: 'IDLE', watts: 5, used: true }], [row('IDLE_C')], typical);
 		expect(at(levels, 'IDLE_C')!.guess).toBeNull();
 	});
+});
+
+test('watt estimates cover only the levels a model has no published figure for', () => {
+	const model = 'WDC WD80EFAX-68KNBN0';
+	const out = wattEstimates([model, null]);
+	expect(Object.keys(out[model]!).sort()).toEqual(['IDLE_A', 'IDLE_B', 'IDLE_C', 'STANDBY_Y', 'STANDBY_Z']);
+	expect(out[model]!.IDLE_B!.watts).toBeLessThan(5.3);
+	expect(out[model]!.IDLE_B!.basis).toContain('profiles');
+	// A drive that reports no model still gets the global figures.
+	expect(out['']!.ACTIVE!.watts).toBeGreaterThan(out['']!.STANDBY!.watts);
 });

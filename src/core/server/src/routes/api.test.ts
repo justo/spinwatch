@@ -354,6 +354,17 @@ describe('GET /api/disks', () => {
 	});
 });
 
+describe('GET /api/drive-database/estimates', () => {
+	test('is keyed by each model in the database, empty when a drive reports none', async () => {
+		const { app, db } = makeApp();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'A', model: 'ST16000NM001G-2KK103' });
+		registerDisk(db, { device: '/dev/sdb', pool: 'tank', serial: 'B' });
+		const body = (await (await get(app, '/api/drive-database/estimates')).json()) as Record<string, object>;
+		expect(Object.keys(body).sort()).toEqual(['', 'ST16000NM001G-2KK103']);
+		expect(Object.keys(body['ST16000NM001G-2KK103']!)).not.toContain('ACTIVE');
+	});
+});
+
 describe('GET /api/memberships', () => {
 	test('returns membership intervals overlapping the window for pool-time attribution', async () => {
 		const { app, db } = makeApp();

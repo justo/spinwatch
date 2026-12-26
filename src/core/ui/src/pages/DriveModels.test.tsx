@@ -1,6 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { api } from '../api';
 import { modelPath } from '../components/drives/profile';
 import { useStore } from '../store';
 import { makeDisk } from '../test/diskFixture';
@@ -14,7 +15,10 @@ const show = (at = '/models') =>
 		</MemoryRouter>,
 	);
 
-beforeEach(() => useStore.setState({ drives: {}, lastUpdated: null, drivesError: null, drivesPending: false }));
+beforeEach(() => {
+	useStore.setState({ drives: {}, lastUpdated: null, drivesError: null, drivesPending: false });
+	vi.spyOn(api, 'getWattEstimates').mockResolvedValue({ 'EXAMPLE-1': { IDLE_C: { watts: 3.94, basis: 'x' } } });
+});
 afterEach(() => vi.restoreAllMocks());
 
 test('groups drives into one entry per model, unknown models last', () => {
@@ -44,6 +48,17 @@ test('a link to a model scrolls to its entry once the drives load', () => {
 	expect(scrolled).toEqual([]);
 	act(() => useStore.getState().setDrives([makeDisk(), makeDisk({ id: 2, model: 'WDC WD80/X' })]));
 	expect(scrolled).toEqual(['model-wdc-wd80-x']);
+});
+
+test('each model gets its own wattage estimates, and a failure to load them is said', async () => {
+	useStore.getState().setDrives([makeDisk(), makeDisk({ id: 2, model: 'OTHER-1' })]);
+	const { unmount } = show();
+	expect(await screen.findAllByText('~3.9 W')).toHaveLength(1);
+	unmount();
+	vi.mocked(api.getWattEstimates).mockRejectedValue(new Error('x'));
+	show();
+	expect(await screen.findByText('Could not load wattage estimates.')).toBeInTheDocument();
+	expect(screen.getAllByRole('table')).toHaveLength(2);
 });
 
 test('loading, failure and no drives each say which', () => {

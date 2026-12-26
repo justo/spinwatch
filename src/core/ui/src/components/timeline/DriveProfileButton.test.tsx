@@ -27,7 +27,7 @@ test('lists only the levels this drive was seen in, with watts, and marks the cu
 	expect(screen.getByTestId('profile-state-IDLE_C')).toHaveTextContent('now');
 	expect(screen.getByTestId('profile-state-ACTIVE')).not.toHaveTextContent('now');
 	expect(pop).toHaveTextContent('EXAMPLE-1 · 7200 rpm · EPC');
-	expect(pop).not.toHaveTextContent('unverified default');
+	expect(pop).not.toHaveTextContent('assumed');
 	// Both belong to the Drive models page.
 	expect(pop).not.toHaveTextContent('A note about the whole entry.');
 	expect(pop).not.toHaveTextContent('datasheet');
@@ -46,8 +46,8 @@ test('a missing drive has no current level', () => {
 
 test('marks a listed level the entry does not cover', () => {
 	open({ observed_states: ['STANDBY_Y'] });
-	expect(screen.getByTestId('profile-state-STANDBY_Y')).toHaveTextContent('unverified default');
-	expect(screen.getByTestId('profile-state-IDLE_C')).not.toHaveTextContent('unverified default');
+	expect(screen.getByTestId('profile-state-STANDBY_Y')).toHaveTextContent('assumed');
+	expect(screen.getByTestId('profile-state-IDLE_C')).not.toHaveTextContent('assumed');
 });
 
 test('failed and unknown reads are listed only while current', () => {
@@ -66,8 +66,8 @@ test('a model with no entry says so once, not on every row', () => {
 		profile: { ...GENERIC_PROFILE, states: RESEARCHED_PROFILE.states.map(s => ({ ...s, source: 'base' as const })) },
 		observed_states: ['ACTIVE'],
 	});
-	expect(pop).toHaveTextContent('Not in the drive database, so these power levels are unverified defaults.');
-	expect(pop.textContent!.match(/unverified/g)).toHaveLength(1);
+	expect(pop).toHaveTextContent('Not in the drive database, so these power levels are assumed.');
+	expect(pop.textContent!.match(/assumed/g)).toHaveLength(1);
 });
 
 test('links to the model’s full entry, and Tab reaches the link', () => {

@@ -1,11 +1,20 @@
 import { Link } from 'react-router';
 import { normalizeRawPowerState } from '@spinwatch/shared';
-import type { ProfileState } from '@spinwatch/shared';
+import type { ProfileState, WattEstimates } from '@spinwatch/shared';
 import type { Disk } from '../../api';
 import { Badge } from '../ui/Badge';
 import { driveName, stateWord } from './FleetStrip';
-import { type Coverage, coverage, isDefault, modelAnchor, POWER_MGMT_LABEL, SOURCE_TEXT, TIER_TEXT } from './profile';
-import { powerPath } from './range';
+import {
+	ASSUMED_TITLE,
+	type Coverage,
+	coverage,
+	isAssumed,
+	modelAnchor,
+	POWER_MGMT_LABEL,
+	SOURCE_TEXT,
+	TIER_TEXT,
+} from './profile';
+import { fmtWatts, powerPath } from './range';
 
 const DOT: Record<ProfileState['tier'], string> = {
 	spinning: 'awake',
@@ -20,17 +29,17 @@ const COVERAGE: Record<Coverage, { label: string; tone: 'ok' | 'info' | 'neutral
 	partial: {
 		label: 'Partly researched',
 		tone: 'info',
-		note: 'The power levels below are ATA defaults, not verified for this model.',
+		note: 'The power levels below are the standard ATA meanings, not confirmed for this model.',
 	},
 	recognised: {
 		label: 'Recognised only',
 		tone: 'neutral',
-		note: 'The drive database knows this family’s name and nothing more. The power levels below are ATA defaults, not verified for this model.',
+		note: 'The drive database knows this family’s name and nothing more. The power levels below are the standard ATA meanings, not confirmed for this model.',
 	},
 	missing: {
 		label: 'Not in database',
 		tone: 'warn',
-		note: 'The drive database has no entry for this model. The power levels below are unverified ATA defaults.',
+		note: 'The drive database has no entry for this model. The power levels below are the standard ATA meanings.',
 	},
 };
 
@@ -50,8 +59,26 @@ function DriveLink({ disk }: { disk: Disk }) {
 	);
 }
 
+function Watts({ published, estimate }: { published?: number; estimate?: { watts: number; basis: string } }) {
+	if (published !== undefined) return `${published} W`;
+	if (!estimate) return '—';
+	return (
+		<span className="sw-model__est" title={estimate.basis}>
+			~{fmtWatts(estimate.watts)}
+		</span>
+	);
+}
+
 /** One model's drive database entry, and the drives here that use it. */
-export function DriveModelCard({ model, disks }: { model: string | null; disks: Disk[] }) {
+export function DriveModelCard({
+	model,
+	disks,
+	estimates = {},
+}: {
+	model: string | null;
+	disks: Disk[];
+	estimates?: WattEstimates[string];
+}) {
 	const p = disks[0]!.profile;
 	const id = modelAnchor(model);
 	const cover = COVERAGE[coverage(p)];
@@ -60,6 +87,7 @@ export function DriveModelCard({ model, disks }: { model: string | null; disks: 
 	const unsupported = disks.every(d => d.current_tier === 'unsupported');
 	const states =
 		unsupported && p.generic ? [] : p.states.filter(s => s.source !== 'probe' && s.source !== 'unrecognised');
+	const hasEstimates = states.some(s => watts[s.state] === undefined && estimates[s.state]);
 	const hasNotes = states.some(s => s.note);
 	const title = p.generic ? (model ?? 'Model not reported') : p.name;
 	const facts: [string, string][] = [
@@ -99,7 +127,7 @@ export function DriveModelCard({ model, disks }: { model: string | null; disks: 
 						</div>
 					))}
 				</dl>
-				{note && <p className="sw-dd__para sw-dd__warm">{note}</p>}
+				{note && <p className={`sw-dd__para${p.generic || unsupported ? ' sw-dd__warm' : ''}`}>{note}</p>}
 				{p.notes && !p.generic && <p className="sw-dd__para">{p.notes}</p>}
 				{states.length > 0 && (
 					<div className="sw-table-wrap">
@@ -108,8 +136,8 @@ export function DriveModelCard({ model, disks }: { model: string | null; disks: 
 								<tr>
 									<th>State</th>
 									<th>Power level</th>
-									<th className="sw-table__num">Watts</th>
 									<th>Basis</th>
+									<th className="sw-table__num">Watts</th>
 									{hasNotes && <th>Note</th>}
 								</tr>
 							</thead>
@@ -123,11 +151,17 @@ export function DriveModelCard({ model, disks }: { model: string | null; disks: 
 												{TIER_TEXT[s.tier]}
 											</span>
 										</td>
-										<td className="sw-table__num" data-label="Watts">
-											{watts[s.state] === undefined ? '—' : `${watts[s.state]} W`}
+										<td data-label="Basis">
+											{isAssumed(s) ? (
+												<span className="sw-fg-3" title={ASSUMED_TITLE}>
+													{SOURCE_TEXT[s.source]}
+												</span>
+											) : (
+												SOURCE_TEXT[s.source]
+											)}
 										</td>
-										<td data-label="Basis" className={isDefault(s) ? 'sw-dd__warm' : undefined}>
-											{SOURCE_TEXT[s.source]}
+										<td className="sw-table__num" data-label="Watts">
+											<Watts published={watts[s.state]} estimate={estimates[s.state]} />
 										</td>
 										{hasNotes && (
 											<td data-label="Note" className="sw-model__note">
@@ -139,6 +173,12 @@ export function DriveModelCard({ model, disks }: { model: string | null; disks: 
 							</tbody>
 						</table>
 					</div>
+				)}
+				{hasEstimates && (
+					<p className="sw-model__key">
+						<span className="sw-model__est">~</span> Estimated from similar drives, where this model has no published
+						figure.
+					</p>
 				)}
 			</div>
 		</section>

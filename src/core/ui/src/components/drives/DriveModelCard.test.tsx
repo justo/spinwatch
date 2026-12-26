@@ -25,8 +25,24 @@ test('shows every power level with its watts, basis and note', () => {
 	expect(row('ACTIVE')).toHaveTextContent('7.25 W');
 	expect(row('IDLE_C')).toHaveTextContent('Reduced speed.');
 	expect(row('IDLE_C')).toHaveTextContent('—');
-	expect(row('STANDBY_Y')).toHaveTextContent('unverified default');
+	expect(row('STANDBY_Y')).toHaveTextContent('assumed');
 	for (const s of ['UNKNOWN', 'UNREADABLE', 'UNSUPPORTED']) expect(screen.queryByText(s)).toBeNull();
+});
+
+test('a level with no published watts shows a marked estimate, and says how it was made', () => {
+	render(
+		<MemoryRouter>
+			<DriveModelCard
+				model="EXAMPLE-1"
+				disks={[makeDisk()]}
+				estimates={{ ACTIVE: { watts: 9, basis: 'unused' }, IDLE_C: { watts: 3.94, basis: 'How it was made' } }}
+			/>
+		</MemoryRouter>,
+	);
+	expect(row('ACTIVE')).toHaveTextContent('7.25 W');
+	expect(within(row('IDLE_C')).getByTitle('How it was made')).toHaveTextContent('~3.9 W');
+	expect(row('STANDBY_Y')).toHaveTextContent('—');
+	expect(screen.getByRole('region')).toHaveTextContent('Estimated from similar drives');
 });
 
 test('lists its drives with their own state, each linked to Power', () => {
@@ -45,7 +61,7 @@ test('lists its drives with their own state, each linked to Power', () => {
 });
 
 test.each([
-	['Partly researched', 'not verified for this model', { ...RESEARCHED_PROFILE, researched: false }],
+	['Partly researched', 'not confirmed for this model', { ...RESEARCHED_PROFILE, researched: false }],
 	[
 		'Recognised only',
 		'name and nothing more',

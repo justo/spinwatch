@@ -67,3 +67,7 @@ export type DriveProfile = {
 	states: ProfileState[];
 	variant: DriveVariant | null;
 };
+
+// Estimated watts for the levels a model has no datasheet figure for, by model
+// ('' where a drive reports none) and state. The Power page's Estimate mode uses the same figures.
+export type WattEstimates = Record<string, Partial<Record<RawPowerState, { watts: number; basis: string }>>>;

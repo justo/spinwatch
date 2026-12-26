@@ -22,13 +22,15 @@ export const TIER_TEXT: Record<ProfileState['tier'], string> = {
 
 export const SOURCE_TEXT: Record<ProfileState['source'], string> = {
 	researched: 'researched',
-	base: 'unverified default',
-	fallback: 'unverified default',
+	base: 'assumed',
+	fallback: 'assumed',
 	probe: 'not a power level',
 	unrecognised: 'unrecognised reading',
 };
 
-export const isDefault = (s: ProfileState): boolean => s.source === 'fallback' || s.source === 'base';
+export const ASSUMED_TITLE = 'The standard ATA meaning of this state. Not confirmed for this model.';
+
+export const isAssumed = (s: ProfileState): boolean => s.source === 'fallback' || s.source === 'base';
 
 export type Coverage = 'researched' | 'partial' | 'recognised' | 'missing';
 
