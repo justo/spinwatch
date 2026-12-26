@@ -523,6 +523,7 @@ const hoursAgo = (h: number) => now - Math.round(h * H);
 const WAKE_PHP_1 = hoursAgo(7);
 const WAKE_PHP_2 = hoursAgo(4.2);
 const WAKE_SMBD = hoursAgo(9);
+const WAKE_NFSD = hoursAgo(10);
 const WAKE_SMART_TEST = hoursAgo(10.8);
 // Builder output carries its own flush and tie marks; `context` rows are the other sensors.
 const cycles: {
@@ -531,6 +532,8 @@ const cycles: {
 	capture: (at: number) => Capture;
 	context?: (at: number) => Attribution[];
 	smb?: boolean;
+	// Measured write-only drive I/O; other demo wakes have none sampled.
+	writeOnly?: boolean;
 }[] = [
 	{ sleep: 23.5, wake: 21.5, capture: flushOnly('tank', 48190, 12_288, 8_192) },
 	// A resilver's reads bypass the ARC, so capture saw nothing to name.
@@ -580,8 +583,7 @@ const cycles: {
 			},
 		],
 	},
-	{ sleep: 10.6, wake: 10, capture: verifiedWrite('tank', 'tank/shared', NFSD_PROC, 48302) },
-	// All reads: atime is on for tank/shared (#77).
+	{ sleep: 10.6, wake: 10, capture: verifiedWrite('tank', 'tank/shared', NFSD_PROC, 48302), writeOnly: true },
 	{ sleep: 9.8, wake: 9, capture: readMiss('tank', 'tank/shared', [SMBD_PROC], 48), smb: true },
 	{ sleep: 8.5, wake: 7, capture: verifiedWrite('tank', 'tank/nextcloud', NEXTCLOUD_PROC, 48360) },
 	{
@@ -634,7 +636,21 @@ for (const [i, c] of cycles.entries()) {
 	const { wakeEventId } = insertWake(db, {
 		pool: 'tank',
 		woken_at: at,
-		disks: woken.map(device => ({ device })),
+		disks: woken.map(device => ({
+			device,
+			io: c.writeOnly
+				? {
+						reads: 0,
+						writes: 12,
+						sectors_read: 0,
+						sectors_written: 96,
+						io_ticks: 80,
+						reset: false,
+						from: at - 30,
+						to: at,
+					}
+				: null,
+		})),
 		attributions: [...attrs, ...(c.context?.(at) ?? [])],
 		attributionStatus: status,
 	});
@@ -838,14 +854,15 @@ setKbState(db, {
 	[KB_CONTENT_FINGERPRINT]: contentFingerprint,
 });
 
-// eBPF IO sessions (#84) for the PROCESS track. The apache2 writer straddles its wake so the track
-// paints that run as the waker; read-miss wakes stand as their own bars.
+// eBPF IO sessions (#84) for the PROCESS track. The apache2 and nfsd writers straddle their wakes so
+// the track paints those runs as the waker; read-miss wakes stand as their own bars.
 const ses = (
 	p: IoCaptureProcess,
 	pool: string,
 	dataset: string | null,
 	started_at: number,
 	ended_at: number | null,
+	write_count = 96,
 ): IoSession => {
 	const actor = actorOf(p, pool, dataset);
 	const end = ended_at ?? now;
@@ -859,7 +876,7 @@ const ses = (
 		started_at,
 		ended_at: end,
 		read_count: 340,
-		write_count: 96,
+		write_count,
 		sample_count: Math.max(1, Math.round((end - started_at) / 10)),
 		active_seconds: Math.round((end - started_at) * 0.4),
 		open: ended_at === null,
@@ -872,6 +889,8 @@ flushIoSessions(db, [
 	ses(NEXTCLOUD_PROC, 'tank', 'tank/nextcloud', WAKE_PHP_1 - 20, WAKE_PHP_1 + 300),
 	ses(NEXTCLOUD_PROC, 'tank', 'tank/nextcloud', WAKE_PHP_2 + 5, WAKE_PHP_2 + 120),
 	ses(SMBD_PROC, 'tank', 'tank/shared', WAKE_SMBD + 10, WAKE_SMBD + 600),
+	// All reads, so the write that woke tank was an access-time update (#711).
+	ses(NFSD_PROC, 'tank', 'tank/shared', WAKE_NFSD - 20, WAKE_NFSD + 300, 0),
 	ses(
 		proc('Plex Media Serv', {
 			container_id: 'c_plex',
@@ -1070,7 +1089,7 @@ upsertJobs(
 	}),
 );
 
-// atime (#77): on for tank/shared and inherited by tank/shared/scans; the smbd wake there was all reads.
+// atime (#77): on for tank/shared and inherited by tank/shared/scans.
 upsertConfig(db, {
 	dataset_atime: JSON.stringify([
 		{ dataset: 'tank', atime: 'off', atime_source: 'local', relatime: 'on', relatime_source: 'default' },

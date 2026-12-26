@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { openMemoryDb, registerDisk, insertState } from '../db';
+import { openMemoryDb, registerDisk, insertState, type WakeDiskIo } from '../db';
 import { insertPlatterIo } from '../db/queries/platterIo';
 import { recordMarker } from '../db/queries/changeMarkers';
 import { recordCaptureDrain } from '../db/queries/captureSpans';
@@ -155,13 +155,60 @@ describe('buildSleepInspection', () => {
 		const report = (db: Db, facts: Fact[]) =>
 			db.prepare("INSERT INTO config (key, value) VALUES ('dataset_atime', ?)").run(JSON.stringify(facts));
 		const atime = (db: Db) => find(buildSleepInspection(db, NOW).pools[0]!.checks, 'atime');
-		function wake(db: Db, source: string, at = NOW - H, pool = 'tank') {
+		type Wake = {
+			source?: string;
+			at?: number;
+			pool?: string;
+			dataset?: string;
+			reads?: number;
+			writes?: number;
+			session?: boolean;
+			also?: string;
+		};
+		let identities = 0;
+		// One wake with its primary cause and the logical session of the program behind it.
+		function wake(db: Db, o: Wake = {}): number {
+			const { source = 'txg_writer', at = NOW - H, pool = 'tank', reads = 2, writes = 0, session = true } = o;
+			const dataset = o.dataset ?? `${pool}/share`;
+			const identity = db
+				.prepare('INSERT INTO attribution_identities (identity_hash, first_seen, last_seen) VALUES (?, ?, ?)')
+				.run(`identity-${++identities}`, at, at).lastInsertRowid;
 			const id = db.prepare('INSERT INTO wake_events (woken_at, pool) VALUES (?, ?)').run(at, pool).lastInsertRowid;
-			db.prepare(
+			const attribute = db.prepare(
 				`INSERT INTO wake_attributions (wake_event_id, process_name, pool, write_count, read_count, first_event_at,
-                                        last_event_at, source, is_primary)
-         VALUES (?, 'plex', ?, 0, 1, ?, ?, ?, 1)`,
-			).run(id, pool, at - 5, at - 1, source);
+                                        last_event_at, source, is_primary, dataset, identity_id)
+         VALUES (?, 'indexer', ?, 1, 0, ?, ?, ?, ?, ?, ?)`,
+			);
+			attribute.run(id, pool, at - 30, at - 30, source, 1, dataset, identity);
+			attribute.run(id, pool, at - 25, at - 25, 'txg', 0, null, null);
+			db.prepare(
+				`INSERT INTO wake_event_disks (wake_event_id, disk_id, io_sampled, io_reads, io_writes, io_sectors_read)
+         SELECT ?, id, 1, 0, 9, 0 FROM disks ORDER BY id LIMIT 1`,
+			).run(id);
+			if (o.also) attribute.run(id, pool, at - 30, at - 30, o.also, 0, null, null);
+			if (session) logical(db, { pool, from: at - 31, to: at - 30, reads, writes, identity: Number(identity) });
+			return at;
+		}
+		function logical(
+			db: Db,
+			s: { pool?: string; from: number; to: number; reads: number; writes: number; identity?: number; kind?: string },
+		) {
+			db.prepare(
+				`INSERT INTO io_sessions (process_name, pool, started_at, ended_at, read_count, write_count, open,
+                                  capture_kind, identity_id)
+         VALUES ('indexer', ?, ?, ?, ?, ?, 0, ?, ?)`,
+			).run(s.pool ?? 'tank', s.from, s.to, s.reads, s.writes, s.kind ?? 'ebpf_activity', s.identity ?? null);
+		}
+		function counted(db: Db): string[] {
+			return atime(db)
+				.facts.filter(f => f.label.startsWith('Access-time wakes'))
+				.map(f => `${f.label.split(', ')[1]}: ${f.value}`);
+		}
+		function withAtimeOn(): Db {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			report(db, [on('tank/share')]);
+			return db;
 		}
 
 		test('unknown, never a finding, before the probe reports', () => {
@@ -233,34 +280,166 @@ describe('buildSleepInspection', () => {
 			report(db, [on('tank/media', { relatime: 'on' })]);
 			const c = atime(db);
 			expect(c.verdict).toBe('info');
+			expect(c.remedy).toBeUndefined();
 			expect(c.summary).toContain('at most once a day');
 			expect(c.summary).not.toContain('served from cache');
 		});
 
-		test('evidence counts the pool’s wakes whose primary was a disk read miss', () => {
+		test('a counted wake raises relatime to a warning and names the dataset that sets atime (#711)', () => {
 			const db = setup();
 			member(db, '/dev/sda', 'tank');
-			report(db, [on('tank/media'), on('tank/backup')]);
-			wake(db, 'disk_read');
-			wake(db, 'disk_read', NOW - 2 * H);
-			wake(db, 'txg_writer');
-			wake(db, 'disk_read', NOW - 8 * D);
-			wake(db, 'disk_read', NOW - H, 'pool2');
+			report(db, [
+				on('tank/media', { relatime: 'on' }),
+				on('tank/media/photos', { relatime: 'on', atime_source: 'inherited', atime_inherited_from: 'tank/media' }),
+				on('tank/share', { relatime: 'on' }),
+			]);
+			wake(db, { dataset: 'tank/media/photos' });
 			const c = atime(db);
-			expect(c.summary).toContain('2 wakes of tank in the last 7 days began with a disk read.');
+			expect(c.verdict).toBe('flag');
+			expect(c.remedy?.text).toStartWith('Turn atime off where it is set');
+			expect(c.summary).toContain(
+				'1 wake of tank in the last 7 days followed access-time updates in tank/media/photos, so the dataset to change is tank/media.',
+			);
+
+			wake(db, { at: NOW - 2 * H, dataset: 'tank/share' });
+			expect(atime(db).summary).toContain('so the datasets to change are tank/media and tank/share.');
+		});
+
+		test('wakes only on datasets where atime is now off do not raise the ones still on', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			report(db, [on('tank/media', { relatime: 'on' }), on('tank/share', { atime: 'off' })]);
+			wake(db);
+			const c = atime(db);
+			expect(c.verdict).toBe('info');
+			expect(c.remedy).toBeUndefined();
+			expect(c.summary).toContain(
+				'followed access-time updates in tank/share, where SpinWatch no longer sees atime on.',
+			);
+
+			wake(db, { at: NOW - 2 * H, dataset: 'tank/media' });
+			expect(atime(db).verdict).toBe('flag');
+			expect(atime(db).summary).toContain('in tank/media and tank/share, so the dataset to change is tank/media.');
+		});
+
+		test('a wake counts only when every woken drive measured no reads', () => {
+			const db = withAtimeOn();
+			member(db, '/dev/sdb', 'tank');
+			wake(db);
+			// The second woken drive, beside the first one's measured zero.
+			const second = (io: Partial<WakeDiskIo> | null) => {
+				db.prepare(
+					`INSERT OR REPLACE INTO wake_event_disks
+             (wake_event_id, disk_id, io_sampled, io_reset, io_reads, io_writes, io_sectors_read)
+           SELECT (SELECT id FROM wake_events), MAX(id), ?, ?, ?, ?, ? FROM disks`,
+				).run(io ? 1 : 0, io?.reset ? 1 : 0, io?.reads ?? null, io?.writes ?? null, io?.sectors_read ?? null);
+				return counted(db);
+			};
+			const zero = { reads: 0, writes: 9, sectors_read: 0 };
+			expect(second(zero)).toEqual(['tank/share: 1']);
+			expect(second(null)).toEqual([]);
+			expect(second({ reads: 0, writes: 0, sectors_read: 0, reset: true })).toEqual([]);
+			expect(second({ ...zero, reads: 1 })).toEqual([]);
+			expect(second({ ...zero, sectors_read: 8 })).toEqual([]);
+		});
+
+		test('a SMART test beside the flush leaves the wake out; other journal lines do not', () => {
+			const db = withAtimeOn();
+			wake(db, { also: 'journal' });
+			expect(counted(db)).toEqual(['tank/share: 1']);
+			db.exec("UPDATE wake_attributions SET process_name = 'SMART test' WHERE source = 'journal'");
+			expect(counted(db)).toEqual([]);
+		});
+
+		test('counts wakes after a read-only program was the verified writer, per dataset (#711)', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			report(db, [on('tank/share'), on('tank/media')]);
+			wake(db);
+			wake(db, { at: NOW - 2 * D });
+			wake(db, { at: NOW - 3 * D, dataset: 'tank/media' });
+			wake(db, { at: NOW - 8 * D });
+			wake(db, { pool: 'pool2' });
+			const c = atime(db);
+			expect(c.summary).toContain(
+				'3 wakes of tank in the last 7 days followed access-time updates in tank/share and tank/media. TrueNAS',
+			);
 			expect(c.facts).toEqual([
+				{ label: 'tank/share', value: 'on, set here · relatime off' },
 				{ label: 'tank/media', value: 'on, set here · relatime off' },
-				{ label: 'tank/backup', value: 'on, set here · relatime off' },
-				{ label: 'Read-miss wakes in 7d', value: '2' },
+				{ label: 'Access-time wakes in 7d, tank/share', value: '2' },
+				{ label: 'Access-time wakes in 7d, tank/media', value: '1' },
 			]);
 		});
 
-		test('read-miss evidence is never a finding on its own', () => {
+		test('a wake that began with a disk read is not evidence: it happens with atime on or off', () => {
+			const db = withAtimeOn();
+			wake(db, { source: 'disk_read' });
+			expect(counted(db)).toEqual([]);
+			expect(atime(db).summary).not.toContain('in the last 7 days');
+		});
+
+		test('wakes from before atime was turned off are still recognised', () => {
 			const db = setup();
 			member(db, '/dev/sda', 'tank');
-			report(db, [on('tank/media', { atime: 'off' })]);
-			wake(db, 'disk_read');
-			expect(atime(db)).toMatchObject({ verdict: 'ok', facts: [] });
+			report(db, [on('tank/share', { atime: 'off' })]);
+			wake(db);
+			expect(atime(db)).toMatchObject({
+				verdict: 'ok',
+				summary:
+					'atime is off on tank/share. 1 wake of tank in the last 7 days followed access-time updates in tank/share.',
+			});
+			expect(counted(db)).toEqual(['tank/share: 1']);
+		});
+
+		test('a writer that made any write call is not counted', () => {
+			const db = withAtimeOn();
+			wake(db, { writes: 1 });
+			wake(db, { at: NOW - 2 * H, reads: 0, writes: 8 });
+			expect(counted(db)).toEqual([]);
+		});
+
+		test('without a verified writer, or once its session expired, nothing is claimed', () => {
+			const db = withAtimeOn();
+			wake(db, { source: 'txg' });
+			wake(db, { source: 'txg_candidate', at: NOW - 2 * H });
+			wake(db, { session: false, at: NOW - 3 * H });
+			expect(counted(db)).toEqual([]);
+		});
+
+		test('another program writing to the pool by the wake leaves it out; a flush record or another pool does not', () => {
+			const near = (o: Partial<Parameters<typeof logical>[1]>, from = -38, to = -36) => {
+				const db = withAtimeOn();
+				const at = wake(db);
+				logical(db, { from: at + from, to: at + to, reads: 0, writes: 3, ...o });
+				return counted(db);
+			};
+			expect(near({})).toEqual([]);
+			expect(near({}, -300, -20)).toEqual([]);
+			expect(near({}, -60, -41)).toEqual(['tank/share: 1']);
+			expect(near({}, 1, 5)).toEqual(['tank/share: 1']);
+			expect(near({ pool: 'pool2' })).toEqual(['tank/share: 1']);
+			expect(near({ kind: 'ebpf_io' })).toEqual(['tank/share: 1']);
+		});
+
+		test('another recorded cause leaves the wake out, but a journal line is only context', () => {
+			const db = withAtimeOn();
+			wake(db, { also: 'zfs' });
+			wake(db, { also: 'disk_read', at: NOW - 2 * H });
+			expect(counted(db)).toEqual([]);
+			wake(db, { also: 'journal', at: NOW - 3 * H });
+			expect(counted(db)).toEqual(['tank/share: 1']);
+		});
+
+		test('lost activity around the update could hide a write, so the wake is left out', () => {
+			const db = withAtimeOn();
+			const at = wake(db);
+			const lose = db.prepare('INSERT INTO capture_loss_spans (pool, stream, started_at, last_at) VALUES (?, ?, ?, ?)');
+			lose.run('tank', 'reads', at - 35, at - 28);
+			lose.run('pool2', 'activity', at - 35, at - 28);
+			expect(counted(db)).toEqual(['tank/share: 1']);
+			lose.run('tank', 'activity', at - 35, at - 28);
+			expect(counted(db)).toEqual([]);
 		});
 
 		test('a pool hosting the system dataset gets no finding', () => {
@@ -270,7 +449,7 @@ describe('buildSleepInspection', () => {
 				JSON.stringify([{ kind: 'system_dataset', pool: 'tank', dataset: 'tank/.system', source: 'platform' }]),
 			);
 			report(db, [on('tank/media')]);
-			wake(db, 'disk_read');
+			wake(db);
 			const c = atime(db);
 			expect(c).toMatchObject({ verdict: 'info', facts: [] });
 			expect(c.summary).toContain('system dataset');
