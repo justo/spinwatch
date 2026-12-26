@@ -48,7 +48,9 @@ describe('ScheduleMatcher', () => {
 	});
 
 	test('a scrub on another pool is not this schedule', () => {
-		expect(new ScheduleMatcher([task({})]).match(activity({ pool: 'pool2' }))).toBeNull();
+		const matcher = new ScheduleMatcher([task({})]);
+		expect(matcher.match(activity({}))?.task_id).toBe(1);
+		expect(matcher.match(activity({ pool: 'pool2' }))).toBeNull();
 	});
 
 	test('the same scrub started by hand at another time is not scheduled', () => {
@@ -72,13 +74,12 @@ describe('ScheduleMatcher', () => {
 		});
 		const at = Date.parse('2026-10-04T09:30:20Z') / 1000; // 02:30 PDT
 		const base = { startedAt: at, source: 'activity', operation: undefined, dataset: 'tank/shared/photos' };
-		const m = new ScheduleMatcher([cloud]).match(activity({ ...base, process: 'rclone' }));
+		const matcher = new ScheduleMatcher([cloud]);
+		const m = matcher.match(activity({ ...base, process: 'rclone' }));
 		expect(m?.name).toBe('Offsite nightly');
 		expect(m?.schedule).toBe('daily 02:30');
-		expect(new ScheduleMatcher([cloud]).match(activity({ ...base, process: 'smbd' }))).toBeNull();
-		expect(
-			new ScheduleMatcher([cloud]).match(activity({ ...base, process: 'rclone', dataset: 'tank/docs' })),
-		).toBeNull();
+		expect(matcher.match(activity({ ...base, process: 'smbd' }))).toBeNull();
+		expect(matcher.match(activity({ ...base, process: 'rclone', dataset: 'tank/docs' }))).toBeNull();
 	});
 
 	test('cloud backup matches restic on its source dataset, not the rclone listing 27 runs first (#323)', () => {
