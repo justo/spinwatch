@@ -3,7 +3,7 @@ import { openMemoryDb, registerDisk, insertState } from '../db';
 import { insertPlatterIo } from '../db/queries/platterIo';
 import { recordMarker } from '../db/queries/changeMarkers';
 import { recordCaptureDrain } from '../db/queries/captureSpans';
-import { buildSleepInspection } from '.';
+import { buildSleepInspection as build } from '.';
 
 const NOW = Math.floor(Date.now() / 1000);
 const H = 3600;
@@ -34,6 +34,7 @@ function setup(): Db {
 	return db;
 }
 
+const buildSleepInspection = (db: Db, now: number) => build(db, new Map(), now);
 const find = <T extends { id: string }>(checks: T[], id: string): T => checks.find(c => c.id === id)!;
 
 describe('buildSleepInspection', () => {
@@ -74,13 +75,14 @@ describe('buildSleepInspection', () => {
 			'atime',
 		]);
 		expect(find(tank.checks, 'atime')).toMatchObject({ verdict: 'unknown' });
-		expect(tank.disks.map(d => d.checks.length)).toEqual([6, 6]);
+		expect(tank.disks.map(d => d.checks.length)).toEqual([7, 7]);
 		expect(tank.disks[0]!.checks.map(c => c.id)).toEqual([
 			'sleep',
 			'restart',
 			'peers',
 			'always_on',
 			'timer_reset',
+			'early_standby',
 			'power_config',
 		]);
 	});

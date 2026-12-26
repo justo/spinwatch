@@ -78,7 +78,7 @@ describe('gatherEvidence', () => {
 		// Unmeasured hours before the 90 minutes leave it unresolved, which is no offer either.
 		expect(byDisk.get(busy)).toMatchObject({ outcome: 'unresolved', qualifyingSeconds: null, summary: '' });
 
-		const page = buildSleepInspection(db, NOW, { pollIntervalSeconds: 30 });
+		const page = buildSleepInspection(db, new Map(), NOW, { pollIntervalSeconds: 30 });
 		const verdicts = new Map(
 			page.pools.flatMap(p => p.disks.map(d => [d.disk_id, d.checks.find(c => c.id === 'timer_reset')!.verdict])),
 		);
@@ -91,7 +91,7 @@ describe('gatherEvidence', () => {
 		recording(db);
 		quiet(db, drive(db, '/dev/sda', 'tank'));
 		const row = () =>
-			buildSleepInspection(db, NOW, { pollIntervalSeconds: 30 }).pools[0]!.disks[0]!.checks.find(
+			buildSleepInspection(db, new Map(), NOW, { pollIntervalSeconds: 30 }).pools[0]!.disks[0]!.checks.find(
 				c => c.id === 'timer_reset',
 			)!;
 		const stamp = (state: 'applied_by_spinwatch' | 'lapsed', in_effect: boolean) =>

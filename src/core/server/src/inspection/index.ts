@@ -59,9 +59,11 @@ import { NOT_READ, PAUSED } from './copy';
 import { POWER_POLL_SINCE_KEY } from '../db/queries/powerPolls';
 import { readConfig } from '../poller/loop/config';
 import { parseIntOr } from '../presence';
+import { type EarlyStandbyObservation, earlyStandbyCheck, observeEarlyStandby } from './earlyStandby';
 import { observeTimerReset, type TimerResetObservation, timerResetCheck } from './timerReset';
 import { listMarkers } from '../db/queries/changeMarkers';
 import { affectsDrive } from '../changes/comparison';
+import { dataEpoch } from '../timeline/epoch';
 
 // #220's inputs, except the dropped #76 and #229/#530. Checks render their rule's own observe step,
 // so a verdict here is the rule's, including why it stayed silent.
@@ -106,6 +108,7 @@ type Ctx = {
 	covered24h: number;
 	unsupported: Set<number>;
 	timerReset: Map<number, TimerResetObservation>;
+	earlyStandby: Map<number, EarlyStandbyObservation>;
 };
 
 type PoolData = { primaries: Scheduled<PrimaryRow>[] };
@@ -211,8 +214,31 @@ export function observeMembersTimerReset(
 	);
 }
 
+// The page: its early-standby evidence is a week long, so it is read in slices before the synchronous rest.
+export async function loadSleepInspection(
+	db: Database,
+	now = Math.floor(Date.now() / 1000),
+	opts: InspectionOptions = {},
+): Promise<SleepInspection> {
+	const unsupported = unsupportedDiskIds(db);
+	const members = [...monitoredMembers(db).values()].flat();
+	const epoch = dataEpoch();
+	const observed = await observeEarlyStandby(
+		db,
+		members.map(m => ({ ...m, unsupported: unsupported.has(m.diskId) })),
+		now,
+		{
+			pollIntervalSeconds: opts.pollIntervalSeconds ?? readConfig(db).pollIntervalSeconds,
+			recording: probeIsRecording({ db, config: getConfig(db), now }),
+		},
+	);
+	// A restore or reset between slices swaps the history under the same handle.
+	return buildSleepInspection(db, dataEpoch() === epoch ? observed : new Map(), now, opts);
+}
+
 export function buildSleepInspection(
 	db: Database,
+	earlyStandby: Map<number, EarlyStandbyObservation>,
 	now = Math.floor(Date.now() / 1000),
 	opts: InspectionOptions = {},
 ): SleepInspection {
@@ -244,6 +270,7 @@ export function buildSleepInspection(
 		covered24h: coveredSeconds(db, now - DAY, now),
 		unsupported,
 		timerReset,
+		earlyStandby,
 	};
 
 	const markers = listMarkers(db, now - CHANGES_WINDOW, now).filter(m => m.kind !== 'app_version_changed');
@@ -710,8 +737,16 @@ function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[], data: 
 		diskPeers(ctx, pool, m, members),
 		diskAlwaysOn(ctx, pool, m, members),
 		timerReset,
+		diskEarlyStandby(ctx, m),
 		powerConfig(m),
 	]);
+}
+
+// The observation was read moments earlier, so one for a since-changed timer is dropped.
+function diskEarlyStandby(ctx: Ctx, m: Member): InspectionCheck {
+	const o = ctx.earlyStandby.get(m.diskId);
+	const current = o?.standby === m.standby && o.standbyChangedAt === m.standbyChangedAt;
+	return earlyStandbyCheck(current ? o : undefined, ctx.now);
 }
 
 const CONFIGURED = 'Configured in TrueNAS';
