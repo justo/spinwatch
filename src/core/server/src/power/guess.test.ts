@@ -98,23 +98,18 @@ describe('withGuesses', () => {
 			expect(details.STANDBY_Z).toBeUndefined();
 		});
 
-		test('a guess from a window that saw few states stays near the full estimate', () => {
+		test('a sparse window shows the same guesses as estimate mode, only for states it saw', () => {
 			const states = Object.keys(profile.ratios) as RawPowerState[];
 			const complete = withTypicalWattage(null, profile).wattage!;
 			for (let bits = 1; bits < 1 << states.length; bits++) {
 				const seen = states.filter((_, i) => (bits >> i) & 1);
-				for (const { state, guess } of withGuesses(
+				const levels = withGuesses(
 					[],
 					seen.map(s => row(s)),
 					profile,
-				)) {
-					// Only a conflict with an unseen state may separate them, and only by the ratios' own gap.
-					expect(guess!).toBeGreaterThanOrEqual(complete[state]!);
-					expect(guess!).toBeLessThanOrEqual(
-						Math.max(complete[state]!, profile.ratios[state]!.ratio * profile.idle_w) + 0.005,
-					);
-					expect(guess! - complete[state]!).toBeLessThanOrEqual(0.26);
-				}
+				);
+				expect(levels).toHaveLength(seen.length);
+				for (const state of seen) expect(at(levels, state)?.guess).toBe(complete[state]);
 			}
 		});
 	});

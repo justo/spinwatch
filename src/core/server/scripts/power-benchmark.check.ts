@@ -1,7 +1,7 @@
 // Measures the shipped catalog, so new vendor data can move it. Kept out of `bun test`:
 //   bun test ./scripts/power-benchmark.check.ts
 import { describe, expect, test } from 'bun:test';
-import { comparableDrivePower, matchSpec, resolveVariant } from '@spinwatch/hdddb';
+import { comparableDrivePower, matchSpec, resolveVariant, typicalDrivePower } from '@spinwatch/hdddb';
 import { POWER_DRAW_ORDER, type RawPowerState } from '@spinwatch/shared';
 import { loadSources } from '../../hdddb/scripts/lib/load';
 import { countResearchCoverage } from '../../hdddb/scripts/lib/research-coverage';
@@ -10,6 +10,7 @@ import {
 	accuracy,
 	Cohorts,
 	compare,
+	estimateWith,
 	makerOf,
 	modelsPerVariant,
 	publishedTables,
@@ -48,7 +49,13 @@ describe('holdout', () => {
 			const hit = byVariant.get(resolveVariant(example, matchSpec(example))!);
 			if (!hit) continue;
 			const { familyName: _, ...shipped } = comparableDrivePower(example);
-			expect(cohorts.for(hit.t, hit.entry, 'none').comparable).toEqual(shipped);
+			const cohort = cohorts.for(hit.t, hit.entry, 'none');
+			expect(cohort.comparable).toEqual(shipped);
+			expect(cohort.global).toEqual(typicalDrivePower());
+			const known = withIdle(hit.t.watts);
+			expect(estimateWith({ bound: 'clamp' }, known, cohort, hit.entry.spec)).toEqual(
+				withTypicalWattage(known, shipped).wattage ?? {},
+			);
 			checked++;
 		}
 		expect(checked).toBeGreaterThan(500);
