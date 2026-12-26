@@ -23,8 +23,8 @@ Per-service commands, key files, and env vars are in subdirectory AGENTS.md file
 ## Linting & formatting
 
 Run the relevant checks below **before every commit**. CI
-(`.github/workflows/ci.yml`) no longer runs on PRs — it runs manually or as the
-Release workflow's gate — so an unformatted or unlinted file fails the release.
+(`.github/workflows/ci.yml`) runs on every PR to `develop` and as the Release
+workflow's gate, so an unformatted or unlinted file fails both.
 All `task` commands are run from the repo root; `task` sets the working directory.
 
 **TypeScript / JS / JSON / CSS — anything under `src/core/`** (server, ui, shared, hdddb): Biome.

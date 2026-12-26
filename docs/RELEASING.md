@@ -16,7 +16,7 @@ release an older commit. Then:
 | Job | What it does | If it fails |
 | --- | --- | --- |
 | `resolve` | Checks the ref fast-forwards `main`; if versioned, checks the notes exist and the tag does not, and commits the `VERSION` bump to a temporary `release/vX.Y.Z` branch; pins the SHA | Nothing published, `develop` untouched |
-| `ci` | Tests (including the `core (e2e)` Playwright suite in Chromium), lint and dependency audits (CI calls Security) on that SHA. A manual CI run checks the same | `main` and `develop` untouched, nothing published |
+| `ci` | Tests (including the `core (e2e)` Playwright suite in Chromium), lint and dependency audits (CI calls Security) on that SHA. Every PR to `develop` gets the same checks | `main` and `develop` untouched, nothing published |
 | `build` | Checks existing pins, builds missing images and [boots both](#boot-check) without pushing | `main` and `develop` untouched, nothing published |
 | `promote` | Fast-forwards `main` to that SHA — and, with a bump, `develop` too, in one atomic push | Neither moved; re-run |
 | `publish` | Publishes missing SHA pins, pulls and boots both digests, then applies the requested tags | Check the run summary and re-run before deploying |
