@@ -20,14 +20,6 @@ export const TIER_TEXT: Record<ProfileState['tier'], string> = {
 	unsupported: 'unsupported',
 };
 
-export const SOURCE_TEXT: Record<ProfileState['source'], string> = {
-	researched: 'researched',
-	base: 'assumed',
-	fallback: 'assumed',
-	probe: 'not a power level',
-	unrecognised: 'unrecognised reading',
-};
-
 export const ASSUMED_TITLE = 'The standard ATA meaning of this state. Not confirmed for this model.';
 
 export const isAssumed = (s: ProfileState): boolean => s.source === 'fallback' || s.source === 'base';

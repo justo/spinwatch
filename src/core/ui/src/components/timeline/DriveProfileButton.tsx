@@ -94,7 +94,7 @@ export function DriveProfileButton({ disk }: { disk: Disk }) {
 										{isAssumed(s) && !profile.generic && (
 											<span title={ASSUMED_TITLE} style={{ color: 'var(--fg-3)' }}>
 												{' '}
-												· assumed
+												(assumed)
 											</span>
 										)}
 									</td>

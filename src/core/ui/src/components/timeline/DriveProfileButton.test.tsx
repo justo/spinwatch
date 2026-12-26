@@ -46,7 +46,7 @@ test('a missing drive has no current level', () => {
 
 test('marks a listed level the entry does not cover', () => {
 	open({ observed_states: ['STANDBY_Y'] });
-	expect(screen.getByTestId('profile-state-STANDBY_Y')).toHaveTextContent('assumed');
+	expect(screen.getByTestId('profile-state-STANDBY_Y')).toHaveTextContent('asleep (assumed)');
 	expect(screen.getByTestId('profile-state-IDLE_C')).not.toHaveTextContent('assumed');
 });
 

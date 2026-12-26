@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { expect, test } from 'vitest';
 import type { Disk } from '../../api';
@@ -17,32 +17,56 @@ function show(...disks: Disk[]) {
 
 const row = (state: string) => screen.getByRole('cell', { name: state }).closest('tr')!;
 
-test('shows every power level with its watts, basis and note', () => {
+test('shows every power level with its watts and note', () => {
 	const card = show(makeDisk());
 	expect(card).toHaveAccessibleName('Example NAS');
-	for (const text of ['EXAMPLE-1', '7200 rpm', 'EPC', 'datasheet', 'A note about the whole entry.', 'Researched'])
+	for (const text of ['EXAMPLE-1', '7200 rpm', 'EPC', 'datasheet', 'A note about the whole entry.'])
 		expect(within(card).getByText(text)).toBeInTheDocument();
 	expect(row('ACTIVE')).toHaveTextContent('7.25 W');
 	expect(row('IDLE_C')).toHaveTextContent('Reduced speed.');
 	expect(row('IDLE_C')).toHaveTextContent('—');
-	expect(row('STANDBY_Y')).toHaveTextContent('assumed');
+	expect(card).toHaveTextContent('Levels 3 of 4 confirmed');
+	expect(card).toHaveTextContent('Watts 2 of 4 published');
 	for (const s of ['UNKNOWN', 'UNREADABLE', 'UNSUPPORTED']) expect(screen.queryByText(s)).toBeNull();
 });
 
-test('a level with no published watts shows a marked estimate, and says how it was made', () => {
+test('assumed levels and watts are marked on their own, and the first of each explains the mark', () => {
+	const profile = {
+		...RESEARCHED_PROFILE,
+		states: RESEARCHED_PROFILE.states.map(s => (s.state === 'STANDBY_Z' ? { ...s, source: 'fallback' as const } : s)),
+	};
 	render(
 		<MemoryRouter>
 			<DriveModelCard
 				model="EXAMPLE-1"
-				disks={[makeDisk()]}
-				estimates={{ ACTIVE: { watts: 9, basis: 'unused' }, IDLE_C: { watts: 3.94, basis: 'How it was made' } }}
+				disks={[makeDisk({ profile })]}
+				estimates={{
+					ACTIVE: { watts: 9, basis: 'unused' },
+					IDLE_C: { watts: 3.94, basis: 'How it was made' },
+					STANDBY_Y: { watts: 2, basis: 'Another way' },
+				}}
 			/>
 		</MemoryRouter>,
 	);
-	expect(row('ACTIVE')).toHaveTextContent('7.25 W');
+	const marked = (state: string) => [...row(state).querySelectorAll('.sw-model__assumed')].map(e => e.textContent);
+	expect(marked('ACTIVE')).toEqual([]);
+	expect(marked('IDLE_C')).toEqual(['~3.9 W?']);
+	expect(marked('STANDBY_Y')).toEqual(['asleep?', '~2.0 W']);
+	expect(marked('STANDBY_Z')).toEqual(['asleep']);
+	expect(within(row('STANDBY_Z')).getByText('0.8 W')).toBeInTheDocument();
 	expect(within(row('IDLE_C')).getByTitle('How it was made')).toHaveTextContent('~3.9 W');
+
+	fireEvent.click(within(row('STANDBY_Y')).getByRole('button', { name: 'About assumed power levels' }));
+	expect(screen.getByRole('dialog')).toHaveTextContent('standard ATA meaning');
+	fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+	fireEvent.click(within(row('IDLE_C')).getByRole('button', { name: 'About estimated watts' }));
+	expect(screen.getByRole('dialog')).toHaveTextContent('estimated from similar drives');
+});
+
+test('a level with neither a published nor an estimated figure shows a dash', () => {
+	show(makeDisk());
 	expect(row('STANDBY_Y')).toHaveTextContent('—');
-	expect(screen.getByRole('region')).toHaveTextContent('Estimated from similar drives');
+	expect(screen.queryByRole('button', { name: 'About estimated watts' })).toBeNull();
 });
 
 test('lists its drives with their own state, each linked to Power', () => {
@@ -61,9 +85,9 @@ test('lists its drives with their own state, each linked to Power', () => {
 });
 
 test.each([
-	['Partly researched', 'not confirmed for this model', { ...RESEARCHED_PROFILE, researched: false }],
+	['Levels 3 of 4 confirmed', 'not confirmed for this model', { ...RESEARCHED_PROFILE, researched: false }],
 	[
-		'Recognised only',
+		'Watts 0 of 4 published',
 		'name and nothing more',
 		{ ...RESEARCHED_PROFILE, researched: false, notes: null, variant: null, power_mgmt: 'unknown' as const },
 	],

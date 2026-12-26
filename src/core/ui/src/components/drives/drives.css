@@ -1045,15 +1045,27 @@
 .sw-model__drives a {
 	margin-right: 8px;
 }
-/* The colour and slant estimates have on the Power page. */
-.sw-model__est {
-	font-style: italic;
-	color: var(--info);
+.sw-model__counts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
 }
-.sw-model__key {
-	margin: 0;
-	font-size: 11px;
+.sw-model__assumed {
+	position: relative;
+	font-style: italic;
 	color: var(--fg-3);
+}
+/* Hung outside the text, so a marked figure still lines up with the ones below it. */
+.sw-model__assumed .sw-info-btn {
+	position: absolute;
+	bottom: 0;
+	left: 100%;
+	/* Stays inside the cell's own padding, or the last column would scroll. */
+	padding: 6px 2px;
+	font-size: 9px;
+	font-style: normal;
+	font-weight: 600;
+	line-height: 1;
 }
 .sw-table td.sw-model__note {
 	white-space: normal;
@@ -1063,5 +1075,8 @@
 @media (max-width: 700px) {
 	.sw-model td:empty {
 		display: none;
+	}
+	.sw-model__assumed .sw-info-btn {
+		padding-right: 16px;
 	}
 }

@@ -19,6 +19,7 @@ export function InfoPopover({
 	icon,
 	label,
 	dialogLabel,
+	title,
 	width = 360,
 	color = 'var(--fg-3)',
 	testId,
@@ -29,6 +30,8 @@ export function InfoPopover({
 	/** The button's accessible name. */
 	label: string;
 	dialogLabel: string;
+	/** The same words on hover, where the content is short enough. */
+	title?: string;
 	width?: number;
 	color?: string;
 	testId?: string;
@@ -76,6 +79,7 @@ export function InfoPopover({
 				aria-haspopup="dialog"
 				aria-expanded={open}
 				aria-label={label}
+				title={title}
 				onClick={() => setOpen(o => !o)}
 				className="sw-info-btn"
 				style={{ color: open ? 'var(--accent)' : color }}
