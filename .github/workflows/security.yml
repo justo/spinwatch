@@ -3,9 +3,9 @@ run-name: "Scan dependencies · ${{ inputs.ref || github.ref_name }}"
 
 # Dependency vulnerability scanning.
 #
-# Manual only, to save Actions minutes: run it from the Actions tab, and
-# Release calls it as a gate before anything is built. Advisories land against
-# untouched dependencies, so a release can go red here with no code change.
+# Run checks calls it, so it runs on every PR to `develop` and in Release's gate.
+# It can also be run by hand from the Actions tab. Advisories land against
+# untouched dependencies, so a PR or release can go red here with no code change.
 on:
   workflow_dispatch:
     inputs:
