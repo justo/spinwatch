@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { matchSpec } from '@spinwatch/hdddb';
 import { type InspectionCheck, type InspectionFact, PENDING_MS } from '@spinwatch/shared';
 import { platterRecordedTo } from '../db/queries/platterIo';
 import { powerPollSpans } from '../db/queries/powerPolls';
@@ -25,7 +26,7 @@ import {
 	type StandbyTiming,
 	type Unresolved,
 } from './standbyTiming';
-import { elapsed } from './timerReset';
+import { apmSpinsDown, driveTimer, elapsed } from './timerReset';
 
 // See the `src/inspection/earlyStandby.ts` row in src/core/server/AGENTS.md.
 
@@ -147,6 +148,9 @@ const UNMEASURED_COPY: Record<Unresolved, string> = {
 	io_in_standby_minute: 'I/O in the same minute',
 };
 
+const APM_REMEDY =
+	'To go by HDD Standby alone, set APM to Disabled (Storage → Disks → Edit → Advanced Power Management). The drive may use slightly more power.';
+
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const times = (n: number) => plural(n, 'time');
 
@@ -167,7 +171,24 @@ const ago = (now: number, t: number) => `${days(Math.max(60, now - t))} ago`;
 // Never worded as a settings change: a drive's first report stamps `standbyChangedAt` too.
 const period = (o: EarlyStandbyObservation) => `in the last ${days(o.window.to - o.window.from)}`;
 
-export function earlyStandbyCheck(o: EarlyStandbyObservation | undefined, now: number): InspectionCheck {
+// TrueNAS's APM level, when it could be behind an early standby: not on a drive known
+// for EPC alone, nor one whose own Standby Z timer is already shorter than HDD Standby.
+export function apmSuspect(m: {
+	model: string | null;
+	standby: string | null;
+	apm: string | null;
+	epc: string | null;
+}): string | null {
+	if (!apmSpinsDown(m.apm) || matchSpec(m.model).power_mgmt === 'epc') return null;
+	const z = driveTimer(m.epc);
+	return typeof z === 'number' && z < Number(m.standby) * 60 ? null : m.apm;
+}
+
+export function earlyStandbyCheck(
+	o: EarlyStandbyObservation | undefined,
+	now: number,
+	apm: string | null = null,
+): InspectionCheck {
 	const facts: InspectionFact[] = [];
 	const verdict = (v: InspectionCheck['verdict'], summary: string): InspectionCheck => ({
 		id: 'early_standby',
@@ -269,10 +290,17 @@ export function earlyStandbyCheck(o: EarlyStandbyObservation | undefined, now: n
 			);
 		case 'repeated_early': {
 			const awake = t!.longer > 0 ? ` It also stayed awake through ${plural(t!.longer, 'longer quiet period')}.` : '';
-			return verdict(
-				'info',
-				`Usually reports standby ${range}, not the ${timer} set in TrueNAS.${awake} SpinWatch can’t tell whether the drive, a script or a schedule is behind it.`,
-			);
+			const usual = `Usually reports standby ${range}, not the ${timer} set in TrueNAS.${awake}`;
+			// APM changes are not dated, so a level is named only while the latest standby still fits.
+			if (apm === null || !t!.current)
+				return verdict('info', `${usual} SpinWatch can’t tell whether the drive, a script or a schedule is behind it.`);
+			return {
+				...verdict(
+					'info',
+					`${usual} APM level ${apm} may be why: levels below 128 let a drive save power on its own timer.`,
+				),
+				remedy: { text: APM_REMEDY },
+			};
 		}
 	}
 }
