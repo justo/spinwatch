@@ -35,7 +35,7 @@ export default function DriveModels() {
 	const error = useStore(s => s.drivesError);
 	const pending = useStore(s => s.drivesPending);
 	const models = byModel(Object.values(drives));
-	const estimates = useRequest(api.getWattEstimates, { revision: models.length });
+	const estimates = useRequest(api.getWattEstimates, { revision: JSON.stringify(models.map(m => m.model)) });
 	useScrollToHash(models.length > 0);
 
 	return (

@@ -61,6 +61,18 @@ test('each model gets its own wattage estimates, and a failure to load them is s
 	expect(screen.getAllByRole('region')).toHaveLength(2);
 });
 
+test('refreshes estimates only when the models change', async () => {
+	useStore.getState().setDrives([makeDisk()]);
+	show();
+	await screen.findByText('~3.9 W');
+	act(() => useStore.getState().updateDrive({ id: 1, current_raw_state: 'ACTIVE' }));
+	expect(api.getWattEstimates).toHaveBeenCalledTimes(1);
+	vi.mocked(api.getWattEstimates).mockResolvedValue({ OTHER: { IDLE_C: { watts: 3.2, basis: 'x' } } });
+	act(() => useStore.getState().setDrives([makeDisk({ model: 'OTHER' })]));
+	expect(await screen.findByText('~3.2 W')).toBeInTheDocument();
+	expect(api.getWattEstimates).toHaveBeenCalledTimes(2);
+});
+
 test('loading, failure and no drives each say which', () => {
 	show();
 	expect(screen.getByText('Loading…')).toBeInTheDocument();

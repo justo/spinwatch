@@ -184,6 +184,15 @@ describe('observedStates', () => {
 		expect(observedStates(db, 1, NOW)).toEqual(['STANDBY']);
 	});
 
+	test('does not carry in a level from a drive missing for the whole window', () => {
+		const db = drive();
+		insertState(db, '/dev/sda', 'ACTIVE', 'spinning', NOW - 50 * DAY);
+		db.run('UPDATE disks SET last_seen_at = ?', [NOW - 45 * DAY]);
+		expect(observedStates(db, 1, NOW)).toEqual([]);
+		db.run('UPDATE disks SET last_seen_at = NULL');
+		expect(observedStates(db, 1, NOW)).toEqual(['ACTIVE']);
+	});
+
 	test('leaves out readings that name no power level, and other drives', () => {
 		const db = drive();
 		registerDisk(db, { device: '/dev/sdb', pool: 'tank', serial: 'SERIAL456' });

@@ -130,10 +130,18 @@ export function DriveModelCard({
 		<table className="sw-table sw-model__table" aria-label={label}>
 			<thead>
 				<tr>
-					<th>State</th>
-					<th>Power level</th>
-					<th className="sw-table__num">Watts</th>
-					<th>{hasNotes && 'Notes'}</th>
+					<th>
+						<span>State</span>
+					</th>
+					<th>
+						<span>Power level</span>
+					</th>
+					<th className="sw-table__num">
+						<span>Watts</span>
+					</th>
+					<th>
+						<span>{hasNotes && 'Notes'}</span>
+					</th>
 				</tr>
 			</thead>
 			<tbody>

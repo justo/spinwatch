@@ -52,7 +52,9 @@ export function observedStates(db: Database, diskId: number, now: number): strin
 		.prepare(`
     SELECT DISTINCT raw_state FROM disk_states
     WHERE disk_id = ?1 AND tier IN ('spinning', 'low_power', 'sleep') AND recorded_at >= COALESCE(
-      (SELECT recorded_at FROM disk_states WHERE disk_id = ?1 AND recorded_at <= ?2 ORDER BY recorded_at DESC LIMIT 1), ?2)
+      (SELECT recorded_at FROM disk_states WHERE disk_id = ?1 AND recorded_at <= ?2
+       AND NOT EXISTS (SELECT 1 FROM disks WHERE id = ?1 AND last_seen_at < ?2)
+       ORDER BY recorded_at DESC LIMIT 1), ?2)
   `)
 		.all(diskId, from) as { raw_state: string }[];
 	return [...new Set(rows.map(r => normalizeRawPowerState(r.raw_state)))];

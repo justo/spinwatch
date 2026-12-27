@@ -1086,7 +1086,7 @@
 	white-space: normal;
 	overflow-wrap: anywhere;
 }
-/* On both cell kinds: the first row sets the widths, and a header row can be hidden. */
+/* Fixed layout takes column widths from the header even when its text is hidden. */
 .sw-model__table tr > :nth-child(1) {
 	width: 110px;
 }
@@ -1121,9 +1121,14 @@
 .sw-model__table + .sw-model__more summary {
 	border-top: 0;
 }
-/* The columns line up with the table above, which already names them. */
-.sw-model__table ~ .sw-model__more thead {
-	display: none;
+/* Keep the headers available to screen readers and the first row in the table layout. */
+.sw-model__table ~ .sw-model__more th {
+	padding-block: 0;
+	border-bottom: 0;
+}
+.sw-model__table ~ .sw-model__more th span {
+	position: absolute;
+	clip-path: inset(50%);
 }
 @media (hover: hover) {
 	.sw-model__more summary:hover {
@@ -1136,8 +1141,13 @@
 		justify-content: space-between;
 		text-align: left;
 	}
-	.sw-model__table thead {
-		display: none;
+	.sw-model__table th {
+		padding: 0;
+		border-bottom: 0;
+	}
+	.sw-model__table th span {
+		position: absolute;
+		clip-path: inset(50%);
 	}
 	.sw-model__table td {
 		padding-inline: 6px 4px;
