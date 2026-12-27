@@ -339,7 +339,7 @@ describe('poller follower wakes', () => {
 	test.each([
 		{
 			name: 'joins a leader whose model-specific low-power state looks asleep generically',
-			leader: 'STANDBY_Y',
+			leader: 'STANDBY',
 			expectedWakes: 1,
 		},
 		{
@@ -351,7 +351,7 @@ describe('poller follower wakes', () => {
 		const model = 'ST16000NM001G-2KK103';
 		const spec = matchSpec(model);
 		const original = spec.states;
-		spec.states = { ...original, STANDBY_Y: { tier: 'low_power' }, IDLE_C: { tier: 'sleep' } };
+		spec.states = { ...original, STANDBY: { tier: 'low_power' }, IDLE_C: { tier: 'sleep' } };
 		try {
 			const a = { current: 'STANDBY_Z' };
 			const b = { current: 'STANDBY_Z' };

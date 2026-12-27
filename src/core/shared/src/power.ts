@@ -24,8 +24,8 @@ export type RawPowerState =
 
 // A drive's power band, as the UI speaks about it:
 //   spinning   = full RPM (ACTIVE / IDLE_A / IDLE_B)
-//   low_power  = reduced RPM (IDLE_C — EPC drives only)
-//   sleep      = spun down (any STANDBY / SLEEP variant)
+//   low_power  = reduced RPM (IDLE_C / STANDBY_Y — EPC drives only)
+//   sleep      = spun down (STANDBY / STANDBY_Z / SLEEP)
 //
 // `unreadable` is not a power level. It is the honest answer when the probe
 // could not determine one, and exists so "we don't know" never has to be
@@ -115,7 +115,8 @@ export const DEFAULT_POWER_TIERS = {
 	IDLE_B: 'spinning',
 	IDLE_C: 'low_power',
 	STANDBY: 'sleep',
-	STANDBY_Y: 'sleep',
+	// Reduced RPM on every drive we have a datasheet for (#761).
+	STANDBY_Y: 'low_power',
 	STANDBY_Z: 'sleep',
 	SLEEP: 'sleep',
 } as const satisfies Partial<Record<RawPowerState, Tier>>;
