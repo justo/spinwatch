@@ -146,7 +146,6 @@ export function ApiKeysCard() {
 					value={name}
 					maxLength={100}
 					onChange={e => setName(e.target.value)}
-					onKeyDown={e => e.key === 'Enter' && create()}
 				/>
 				<label className="sw-key-write">
 					<input type="checkbox" checked={write} onChange={e => setWrite(e.target.checked)} />

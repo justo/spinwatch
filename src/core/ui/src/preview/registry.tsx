@@ -20,6 +20,7 @@ import { StatPill } from '../components/ui/StatPill';
 import { AlertList } from '../components/AlertList';
 import { DatabaseCard } from '../components/DatabaseCard';
 import { ChangesPanel } from '../components/settings/ChangesPanel';
+import { describeEdit } from '../components/settings/changes';
 import { RemedyCard } from '../components/RemedyCard';
 import { remedyFixture } from '../test/remedyFixture';
 import { IdentityPanel } from '../components/IdentityPanel';
@@ -912,21 +913,34 @@ export const registry: PreviewEntry[] = [
 			<div style={{ width: 300 }}>
 				<ChangesPanel
 					keyState="idle"
-					unsaved={[{ key: 'poll_interval_seconds', from: '30', to: '60', valid: true }]}
+					unsaved={[describeEdit('poll_interval_seconds', '30', '60')]}
 					saving={false}
 					saveError="offline"
 					lastSaved={null}
 					changes={[
-						{ id: 'a', label: 'Enhanced tracing', value: 'on', anchor: 'enhanced-tracing', state: 'applied' },
 						{
-							id: 'b',
+							id: 'enhanced-tracing',
+							label: 'Enhanced tracing',
+							value: 'on',
+							anchor: 'enhanced-tracing',
+							state: 'applied',
+						},
+						{
+							id: 'log-level:probe',
 							label: 'Probe log level',
 							value: 'debug',
 							anchor: 'logging',
 							state: 'waiting',
 							note: 'the probe is not answering',
 						},
-						{ id: 'c', label: 'Pool tank', value: 'not monitored', anchor: 'pools', state: 'failed', note: 'offline' },
+						{
+							id: 'pool:tank',
+							label: 'Pool tank',
+							value: 'not monitored',
+							anchor: 'pools',
+							state: 'failed',
+							note: 'offline',
+						},
 					]}
 					onSave={() => {}}
 					onDiscard={() => {}}

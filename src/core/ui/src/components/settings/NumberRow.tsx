@@ -1,5 +1,5 @@
 import { CheckIcon } from '../ui/StatusIcons';
-import { formatNumber, MAX_SETTING_VALUE, NUMBER_SETTINGS, numberHint, type NumberKey } from './numberSettings';
+import { MAX_SETTING_VALUE, NUMBER_SETTINGS, type NumberKey } from './numberSettings';
 import type { SettingsConfig } from './useSettingsConfig';
 
 type Props = {
@@ -25,14 +25,8 @@ export function NumberRow({ name, config, justSaved, idle = false, onEnter }: Pr
 				</label>
 				<div className="sw-set-help">{help}</div>
 				<div id={noteId} className="sw-set-note">
-					{edit ? (
-						edit.valid ? (
-							<span className="sw-set-status--warn">
-								Not saved{edit.from !== null && ` · was ${formatNumber(name, edit.from)}`}
-							</span>
-						) : (
-							<span className="sw-set-status--alert">{numberHint(name)}</span>
-						)
+					{edit?.error ? (
+						<span className="sw-set-status--alert">{edit.error}</span>
 					) : (
 						justSaved && (
 							<span className="sw-set-status--ok">
@@ -53,11 +47,16 @@ export function NumberRow({ name, config, justSaved, idle = false, onEnter }: Pr
 					className={'sw-input' + (edit ? ' is-unsaved' : '')}
 					value={config.value(name)}
 					aria-describedby={noteId}
-					aria-invalid={edit && !edit.valid ? true : undefined}
+					aria-invalid={edit?.error ? true : undefined}
 					readOnly={config.saving}
 					disabled={!edit && (idle || !config.saved)}
 					onChange={e => config.edit(name, e.target.value)}
-					onKeyDown={e => e.key === 'Enter' && onEnter()}
+					onKeyDown={e => {
+						if (e.key === 'Enter' && !e.repeat) {
+							e.preventDefault();
+							onEnter();
+						}
+					}}
 				/>
 				<span className="sw-unit">{unit}</span>
 			</div>

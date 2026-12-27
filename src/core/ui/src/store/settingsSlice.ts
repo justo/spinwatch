@@ -1,24 +1,22 @@
 import type { StateCreator } from 'zustand';
-import type { NumberKey } from '../components/settings/numberSettings';
+import type { SettingKey } from '../components/settings/changes';
 
-export type SettingsEdits = Partial<Record<NumberKey, string>>;
+export type SettingsEdits = Partial<Record<SettingKey, string>>;
 
 // Unsaved Settings edits. Here rather than in the page, so leaving Settings and coming back keeps them.
 export type SettingsSlice = {
 	settingsEdits: SettingsEdits;
 	settingsSaving: boolean;
-	settingsSwitchesPending: number;
 	// An import or reset replaced the database, so the reload that follows must not stop to ask.
 	settingsReplaced: boolean;
-	setSettingsEdit: (key: NumberKey, value: string) => void;
-	dropSettingsEdits: (keys?: NumberKey[]) => void;
+	setSettingsEdit: (key: SettingKey, value: string) => void;
+	dropSettingsEdits: (keys?: SettingKey[]) => void;
 	replaceSettings: () => void;
 };
 
 export const createSettingsSlice: StateCreator<SettingsSlice, [], [], SettingsSlice> = set => ({
 	settingsEdits: {},
 	settingsSaving: false,
-	settingsSwitchesPending: 0,
 	settingsReplaced: false,
 
 	setSettingsEdit: (key, value) => {

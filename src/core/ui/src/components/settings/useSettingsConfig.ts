@@ -1,141 +1,201 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { SYSTEM_CHANGES_KEY, systemChangesEnabled } from '@spinwatch/shared';
+import { useEffect, useMemo, useState } from 'react';
+import {
+	LOG_SERVICES,
+	SYSTEM_CHANGES_KEY,
+	systemChangesEnabled,
+	type LogLevelName,
+	type LogLevels,
+} from '@spinwatch/shared';
 import { setSystemChangesEnabled } from '../../hooks/useSystemChangesEnabled';
+import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { api } from '../../api';
 import { useStore } from '../../store';
-import { message, writeOrReadBack, type Outcome } from './changes';
-import { NUMBER_KEYS, NUMBER_SETTINGS, parseNumber, type NumberKey } from './numberSettings';
-
-// `from` is null until the stored values have loaded.
-export type UnsavedEdit = { key: NumberKey; from: string | null; to: string; valid: boolean };
+import type { SettingsEdits } from '../../store/settingsSlice';
+import {
+	describeEdit,
+	isNumberKey,
+	levelOutcome,
+	tracingOutcome,
+	writeOrReadBack,
+	type SettingKey,
+	type VisitChange,
+} from './changes';
+import { NUMBER_KEYS, NUMBER_SETTINGS, parseNumber } from './numberSettings';
+import { useSettingSource } from './useSettingSource';
 
 export type SettingsConfig = ReturnType<typeof useSettingsConfig>;
 
-const storedValue = (cfg: Record<string, string>, key: NumberKey) => cfg[key] ?? NUMBER_SETTINGS[key].fallback;
+async function readLevels() {
+	const body = await api.getLogLevels();
+	if (!body?.core || !body?.probe) throw new Error('unexpected response');
+	return body;
+}
+
+const keysOf = (edits: SettingsEdits) => Object.keys(edits) as SettingKey[];
+const normalize = (key: SettingKey, raw: string) => (isNumberKey(key) ? parseNumber(key, raw) : raw);
 
 export function useSettingsConfig() {
-	const [saved, setSaved] = useState<Record<string, string> | null>(null);
-	const [loadError, setLoadError] = useState<string | null>(null);
-	const [attempt, setAttempt] = useState(0);
+	const config = useSettingSource(api.getConfig);
+	const pools = useSettingSource(api.getPoolMonitoring);
+	const tracing = useSettingSource(api.getEnhancedTracing, () => true);
+	const levels = useSettingSource(readLevels, data => !!data && !(data.core.applied && data.probe.applied));
+	const { hour12, setHour12 } = useTimeFormat();
 	const saving = useStore(s => s.settingsSaving);
-	const [saveError, setSaveError] = useState<string | null>(null);
 	const edits = useStore(s => s.settingsEdits);
+	const [saveError, setSaveError] = useState<string | null>(null);
+	const [submitted, setSubmitted] = useState<SettingsEdits>({});
 
-	// Returning while a save is in flight must not load the pre-save values.
-	const switchesPending = useStore(s => s.settingsSwitchesPending);
-	const needsLoad = !saved && !saving && switchesPending === 0;
+	const saved = useMemo(() => {
+		const values: SettingsEdits = { 'time-format': hour12 ? '12h' : '24h' };
+		if (config.data) {
+			for (const key of NUMBER_KEYS) values[key] = config.data[key] ?? NUMBER_SETTINGS[key].fallback;
+			values.continuous_attribution_enabled = String(config.data.continuous_attribution_enabled === 'true');
+			values[SYSTEM_CHANGES_KEY] = String(systemChangesEnabled(config.data));
+		}
+		for (const p of pools.data ?? []) values[`pool:${p.pool}`] = String(p.state === 'monitored');
+		if (tracing.data) values['enhanced-tracing'] = String(tracing.data.requested);
+		if (levels.data)
+			for (const service of LOG_SERVICES) values[`log-level:${service}`] = levels.data[service].stored ?? 'default';
+		return values;
+	}, [config.data, pools.data, tracing.data, levels.data, hour12]);
+
 	useEffect(() => {
-		if (!needsLoad) return;
-		let live = true;
-		api.getConfig().then(
-			cfg => {
-				if (!live) return;
-				setSaved(cfg);
-				setSystemChangesEnabled(systemChangesEnabled(cfg));
-				setLoadError(null);
-				const { settingsEdits, dropSettingsEdits } = useStore.getState();
-				dropSettingsEdits(NUMBER_KEYS.filter(k => parseNumber(k, settingsEdits[k] ?? '') === storedValue(cfg, k)));
-			},
-			e => live && setLoadError(message(e)),
-		);
-		return () => {
-			live = false;
-		};
-	}, [attempt, needsLoad]);
+		if (config.data) setSystemChangesEnabled(systemChangesEnabled(config.data));
+	}, [config.data]);
 
-	const unsaved = useMemo<UnsavedEdit[]>(
-		() =>
-			NUMBER_KEYS.flatMap(key => {
-				const to = edits[key];
-				if (to === undefined) return [];
-				return [{ key, from: saved && storedValue(saved, key), to, valid: parseNumber(key, to) !== null }];
-			}),
-		[saved, edits],
-	);
+	// A reload or a later probe refresh can confirm a write whose response was lost.
+	useEffect(() => {
+		if (saving) return;
+		const matched = keysOf(edits).filter(key => normalize(key, edits[key]!) === saved[key]);
+		if (matched.length) useStore.getState().dropSettingsEdits(matched);
+	}, [saved, edits, saving]);
 
-	const edit = useCallback(
-		(key: NumberKey, raw: string) => {
-			setSaveError(null);
-			const store = useStore.getState();
-			if (saved && parseNumber(key, raw) === storedValue(saved, key)) store.dropSettingsEdits([key]);
-			else store.setSettingsEdit(key, raw);
-		},
-		[saved],
-	);
+	const unsaved = keysOf(edits).map(key => describeEdit(key, saved[key] ?? null, edits[key]!));
 
-	const discard = useCallback(() => {
+	function edit(key: SettingKey, raw: string) {
 		setSaveError(null);
+		const store = useStore.getState();
+		if (normalize(key, raw) === saved[key]) store.dropSettingsEdits([key]);
+		else store.setSettingsEdit(key, raw);
+	}
+
+	function discard() {
+		setSaveError(null);
+		setSubmitted(previous => {
+			const kept = { ...previous };
+			for (const key of keysOf(edits)) if (previous[key] === edits[key]) delete kept[key];
+			return kept;
+		});
 		useStore.getState().dropSettingsEdits();
-	}, []);
+	}
 
-	// Core can commit some or all fields before a request fails. Read back only the
-	// submitted keys so a concurrent switch or numeric save keeps its own result.
-	const write = useCallback(async (patch: Record<string, string>) => {
-		const { current, error } = await writeOrReadBack(
-			() => api.patchConfig(patch).then(() => patch),
-			() => api.getConfig(),
-		);
-		if (!current) {
-			setSaved(null);
-			return { confirmed: null, error };
-		}
-		const values = Object.fromEntries(Object.keys(patch).map(key => [key, current[key]]));
-		setSaved(prev => prev && { ...prev, ...values });
-		const confirmed = Object.fromEntries(Object.entries(patch).filter(([key, value]) => current[key] === value));
-		return { confirmed, error };
-	}, []);
-
-	const save = useCallback(async (): Promise<Partial<Record<NumberKey, string>> | null> => {
-		const patch: Partial<Record<NumberKey, string>> = {};
-		const sent = useStore.getState().settingsEdits;
-		for (const key of Object.keys(sent) as NumberKey[]) {
-			const value = parseNumber(key, sent[key]!);
-			if (value === null) return null;
-			patch[key] = value;
-		}
+	async function save() {
+		if (useStore.getState().settingsSaving || unsaved.some(e => e.error)) return 0;
 		useStore.setState({ settingsSaving: true });
 		setSaveError(null);
+		const confirmed: SettingKey[] = [];
+		const errors = new Set<string>();
+		function check(key: SettingKey, stored: string | undefined, error?: string) {
+			if (stored === undefined) {
+				errors.add('Could not confirm the save. Check the stored values before discarding edits.');
+			} else if (stored !== normalize(key, edits[key]!)) {
+				errors.add(`Save failed: ${error ?? describeEdit(key, null, edits[key]!).label}`);
+			} else confirmed.push(key);
+		}
 		try {
-			const { confirmed, error } = await write(patch);
-			const keys = Object.keys(confirmed ?? {}) as NumberKey[];
-			if (!confirmed) setSaveError('Could not confirm the save. Check the stored values before discarding edits.');
-			else if (keys.length < Object.keys(patch).length)
-				setSaveError(`Save failed: ${error}. Your remaining edits are still here.`);
-			if (!keys.length) return null;
-			useStore.getState().dropSettingsEdits(keys);
-			return confirmed;
+			const patch: Record<string, string> = {};
+			for (const { key } of unsaved) {
+				if (isNumberKey(key) || key === SYSTEM_CHANGES_KEY || key === 'continuous_attribution_enabled')
+					patch[key] = normalize(key, edits[key]!)!;
+			}
+			if (keysOf(patch).length) {
+				const { current, error } = await writeOrReadBack<Record<string, string>>(
+					() => api.patchConfig(patch).then(() => patch),
+					api.getConfig,
+				);
+				config.update(error === undefined ? config.data && { ...config.data, ...patch } : current);
+				for (const key of keysOf(patch)) {
+					const stored = current && key === SYSTEM_CHANGES_KEY ? String(systemChangesEnabled(current)) : current?.[key];
+					check(key, stored, error);
+				}
+				if (current && SYSTEM_CHANGES_KEY in patch) setSystemChangesEnabled(systemChangesEnabled(current));
+			}
+			// Pool and log writes each return the whole collection. Keep responses in order.
+			let drivesChanged = false;
+			for (const { key } of unsaved) {
+				if (!key.startsWith('pool:')) continue;
+				const pool = key.slice('pool:'.length);
+				const { current, error } = await writeOrReadBack(
+					() => api.setPoolMonitored(pool, edits[key] === 'true'),
+					api.getPoolMonitoring,
+				);
+				pools.update(current);
+				const state = current?.find(p => p.pool === pool)?.state;
+				const stored = state === undefined || state === 'flash_only' ? undefined : String(state === 'monitored');
+				check(key, stored, error);
+				if (stored === edits[key] || !current) drivesChanged = true;
+			}
+			if (drivesChanged) void useStore.getState().loadDrives();
+			if (edits['enhanced-tracing'] !== undefined) {
+				const { current, error } = await writeOrReadBack(
+					() => (edits['enhanced-tracing'] === 'true' ? api.setEnhancedTracing(true) : api.clearEnhancedTracing()),
+					api.getEnhancedTracing,
+				);
+				tracing.update(current);
+				check('enhanced-tracing', current ? String(current.requested) : undefined, error);
+			}
+			for (const service of LOG_SERVICES) {
+				const key = `log-level:${service}` as const;
+				const choice = edits[key];
+				if (choice === undefined) continue;
+				const { current, error } = await writeOrReadBack<LogLevels>(
+					() => (choice === 'default' ? api.clearLogLevel(service) : api.setLogLevel(service, choice as LogLevelName)),
+					readLevels,
+				);
+				levels.update(current);
+				check(key, current ? (current[service].stored ?? 'default') : undefined, error);
+			}
+			if (edits['time-format'] !== undefined) {
+				setHour12(edits['time-format'] === '12h');
+				check('time-format', edits['time-format']);
+			}
+			if (errors.size) setSaveError([...errors].join(' '));
+			useStore.getState().dropSettingsEdits(confirmed);
+			setSubmitted(previous => ({ ...previous, ...edits }));
+			return confirmed.length;
 		} finally {
 			useStore.setState({ settingsSaving: false });
 		}
-	}, [write]);
+	}
 
-	const saveNow = useCallback(
-		async (key: string, value: string): Promise<Outcome | void> => {
-			useStore.setState(s => ({ settingsSwitchesPending: s.settingsSwitchesPending + 1 }));
-			try {
-				const { confirmed, error } = await write({ [key]: value });
-				if (!confirmed) return { state: 'unconfirmed', note: error };
-				if (confirmed[key] !== value) throw new Error(error ?? 'Change was not saved');
-				if (key === SYSTEM_CHANGES_KEY) setSystemChangesEnabled(systemChangesEnabled(confirmed));
-			} finally {
-				useStore.setState(s => ({ settingsSwitchesPending: s.settingsSwitchesPending - 1 }));
-			}
-		},
-		[write],
-	);
+	// Report a submitted value only while it matches Core, including after a late readback.
+	const changes: VisitChange[] = [];
+	for (const key of keysOf(submitted)) {
+		const raw = submitted[key]!;
+		if (edits[key] !== undefined || saved[key] !== normalize(key, raw)) continue;
+		const { label, anchor, to } = describeEdit(key, null, raw);
+		const change: VisitChange = { id: key, label, anchor, value: to, state: isNumberKey(key) ? 'saved' : 'applied' };
+		if (key === 'enhanced-tracing' && tracing.data) Object.assign(change, tracingOutcome(tracing.data));
+		if ((key === 'log-level:core' || key === 'log-level:probe') && levels.data)
+			Object.assign(change, levelOutcome(levels.data[key === 'log-level:core' ? 'core' : 'probe']));
+		changes.push(change);
+	}
 
 	return {
-		saved,
-		loadError,
-		retry: useCallback(() => setAttempt(n => n + 1), []),
-		edits,
+		saved: config.data,
+		loadError: config.error,
+		retry: config.retry,
+		pools,
+		levels,
+		tracing,
 		unsaved,
+		changes,
+		clear: () => setSubmitted({}),
 		edit,
 		discard,
 		save,
 		saving,
 		saveError,
-		saveNow,
-		value: (key: NumberKey) => edits[key] ?? (saved ? storedValue(saved, key) : ''),
+		value: (key: SettingKey) => edits[key] ?? saved[key] ?? '',
 	};
 }

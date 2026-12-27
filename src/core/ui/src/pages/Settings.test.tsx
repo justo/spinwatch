@@ -1,56 +1,12 @@
-import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { act, render, renderHook, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { describe, test, expect, vi } from 'vitest';
+import { act, renderHook, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Link, MemoryRouter, Route, Routes } from 'react-router';
-import Settings from './Settings';
 import { api } from '../api';
 import { useStore } from '../store';
-import { TimeFormatProvider } from '../hooks/useTimeFormat';
-import { resetSystemChangesEnabledForTests, useSystemChangesEnabled } from '../hooks/useSystemChangesEnabled';
+import { useSystemChangesEnabled } from '../hooks/useSystemChangesEnabled';
 import { useUnsavedSettingsWarning } from '../hooks/useUnsavedSettingsWarning';
+import { page, panel, list } from '../test/settings';
 
-// Needs the auth context; covered on its own in AccountCard.test.tsx.
-vi.mock('../components/AccountCard', () => ({ AccountCard: () => null }));
-
-const TRACING_OFF = { requested: false, effective: { state: 'off' as const, since_ms: null } };
-const AT_BOOT = { stored: null, current: 'info' as const, boot: 'info' as const, applied: true };
-
-beforeEach(() => {
-	vi.restoreAllMocks();
-	resetSystemChangesEnabledForTests();
-	useStore.getState().dropSettingsEdits();
-	useStore.setState({ settingsReplaced: false });
-	Element.prototype.scrollIntoView = vi.fn();
-	vi.spyOn(api, 'getConfig').mockResolvedValue({
-		poll_interval_seconds: '30',
-		retention_days: '0',
-		continuous_attribution_enabled: 'true',
-	});
-	vi.spyOn(api, 'getPoolMonitoring').mockResolvedValue([]);
-	vi.spyOn(api, 'getEnhancedTracing').mockResolvedValue(TRACING_OFF);
-	vi.spyOn(api, 'getLogLevels').mockResolvedValue({ core: AT_BOOT, probe: AT_BOOT });
-	vi.spyOn(api, 'getApiKeys').mockResolvedValue([]);
-	vi.spyOn(api, 'getPlatformStatus').mockResolvedValue({ credential: null, probe: null });
-	vi.spyOn(api, 'getRemedyWriteKey').mockResolvedValue({ configured: false });
-});
-
-function page(hash = '') {
-	return render(
-		<TimeFormatProvider>
-			<MemoryRouter initialEntries={[`/settings${hash}`]}>
-				<Link to="/elsewhere">Elsewhere</Link>
-				<Link to="/settings">Back to Settings</Link>
-				<Routes>
-					<Route path="/settings" element={<Settings />} />
-					<Route path="/elsewhere" element={<p>Another page</p>} />
-				</Routes>
-			</MemoryRouter>
-		</TimeFormatProvider>,
-	);
-}
-
-const panel = () => screen.getByRole('region', { name: 'Changes' });
-const list = (name: string) => within(panel()).queryByRole('list', { name })?.textContent ?? null;
 const open = (name: string) =>
 	userEvent.click(within(screen.getByRole('navigation', { name: 'Settings sections' })).getByRole('link', { name }));
 
@@ -76,20 +32,22 @@ describe('Settings: what has been saved and what has not (#719)', () => {
 		const patch = vi.spyOn(api, 'patchConfig').mockResolvedValue({ ok: true });
 		page();
 		await type('Poll interval', '60');
-		expect(screen.getByText('Not saved · was 30 seconds')).toBeInTheDocument();
+		expect(screen.queryByText(/Not saved · was/)).toBeNull();
 
 		await open('Attribution');
 		const tracing = await screen.findByRole('switch', { name: 'Enhanced tracing' });
 		await waitFor(() => expect(tracing).toBeEnabled());
 		await userEvent.click(tracing);
 
-		await waitFor(() => expect(list('Changed this visit')).toBe('Enhanced tracing on · applied'));
-		expect(list('Unsaved')).toBe('Poll interval 30 seconds → 60 seconds');
+		expect(list('Changed this visit')).toBeNull();
+		expect(list('Unsaved')).toBe('Poll interval 30 seconds → 60 secondsEnhanced tracing off → on');
 		expect(patch).not.toHaveBeenCalled();
+		expect(api.setEnhancedTracing).not.toHaveBeenCalled();
 		expect(screen.getByRole('link', { name: /^Monitoring.*unsaved changes/ })).toBeInTheDocument();
-
-		await userEvent.click(within(panel()).getByRole('button', { name: 'Save 1 change' }));
-		expect(await within(panel()).findByRole('status')).toHaveTextContent('Saved 1 change');
+		expect(screen.getByRole('link', { name: /^Attribution.*unsaved changes/ })).toBeInTheDocument();
+		await userEvent.click(within(panel()).getByRole('button', { name: 'Save 2 changes' }));
+		expect(await within(panel()).findByRole('status')).toHaveTextContent('Saved 2 changes');
+		expect(api.setEnhancedTracing).toHaveBeenCalledExactlyOnceWith(true);
 		expect(patch).toHaveBeenCalledExactlyOnceWith({ poll_interval_seconds: '60' });
 		expect(list('Unsaved')).toBeNull();
 		expect(list('Changed this visit')).toBe('Poll interval 60 seconds · savedEnhanced tracing on · applied');
@@ -106,6 +64,7 @@ describe('Settings: what has been saved and what has not (#719)', () => {
 			await waitFor(() => expect(toggle).toBeEnabled());
 			vi.mocked(api.getEnhancedTracing).mockResolvedValue(on);
 			await act(async () => toggle.click());
+			await act(async () => screen.getByRole('button', { name: 'Save 1 change' }).click());
 			expect(list('Changed this visit')).toContain('Enhanced tracing');
 			fireEvent.click(screen.getByRole('button', { name: 'Clear list' }));
 			await act(() => vi.advanceTimersByTimeAsync(6000));
@@ -149,27 +108,21 @@ describe('Settings: what has been saved and what has not (#719)', () => {
 		);
 	});
 
-	test('Enter saves nothing while another section has edits, and says to check the list', async () => {
+	test.each([false, true])('Enter only focuses Save, including with edits elsewhere (%s)', async elsewhere => {
 		const patch = vi.spyOn(api, 'patchConfig').mockResolvedValue({ ok: true });
 		page('#data');
-		await type('Drive history', '30');
+		if (elsewhere) await type('Drive history', '30');
 		await open('Monitoring');
 		const poll = await type('Poll interval', '45');
-		const status = within(panel()).getByRole('status');
-
 		await userEvent.type(poll, '{Enter}');
+		const save = screen.getByRole('button', { name: elsewhere ? 'Save 2 changes' : 'Save 1 change' });
+		expect(save).toHaveFocus();
+		fireEvent.keyDown(save, { key: 'Enter', repeat: true });
 		expect(patch).not.toHaveBeenCalled();
-		expect(panel()).toHaveFocus();
-		expect(status).toHaveTextContent('Not saved yet: some changes are in other sections.');
-
-		await type('Poll interval', '60');
-		expect(status).not.toHaveTextContent('Not saved yet');
-
-		await userEvent.type(poll, '{Enter}');
-		expect(status).toHaveTextContent('Not saved yet');
-		await userEvent.click(screen.getByRole('button', { name: 'Save 2 changes' }));
-		expect(patch).toHaveBeenCalledExactlyOnceWith({ poll_interval_seconds: '60', retention_days: '30' });
-		await waitFor(() => expect(status).toHaveTextContent(/^Saved 2 changes$/));
+		await userEvent.click(save);
+		expect(patch).toHaveBeenCalledExactlyOnceWith(
+			elsewhere ? { poll_interval_seconds: '45', retention_days: '30' } : { poll_interval_seconds: '45' },
+		);
 	});
 
 	test('typing the stored value back leaves nothing to save', async () => {
@@ -192,7 +145,7 @@ describe('Settings: what has been saved and what has not (#719)', () => {
 		vi.spyOn(api, 'patchConfig').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ ok: true });
 		page();
 		const input = await type('Poll interval', '60');
-		await userEvent.type(input, '{Enter}');
+		await userEvent.click(screen.getByRole('button', { name: 'Save 1 change' }));
 		expect(await within(panel()).findByRole('alert')).toHaveTextContent('Save failed: offline');
 		expect(input).toHaveValue(60);
 		expect(list('Unsaved')).toContain('Poll interval');
@@ -279,7 +232,7 @@ describe('Settings: what has been saved and what has not (#719)', () => {
 	});
 });
 
-describe('Settings: switches apply on use', () => {
+describe('Settings: switches and choices wait for Save', () => {
 	test('pressing the option already selected changes and reports nothing', async () => {
 		const clear = vi.spyOn(api, 'clearLogLevel');
 		page('#account');
@@ -293,7 +246,7 @@ describe('Settings: switches apply on use', () => {
 		expect(list('Changed this visit')).toBeNull();
 	});
 
-	test('System Patches switched off is stored and hides the section at once', async () => {
+	test('System Patches changes the shared setting only on Save', async () => {
 		const patch = vi.spyOn(api, 'patchConfig').mockResolvedValue({ ok: true });
 		const shared = renderHook(() => useSystemChangesEnabled());
 		page('#truenas');
@@ -302,6 +255,10 @@ describe('Settings: switches apply on use', () => {
 		await waitFor(() => expect(shared.result.current).toBe(true));
 
 		await userEvent.click(toggle);
+		expect(patch).not.toHaveBeenCalled();
+		expect(shared.result.current).toBe(true);
+		expect(list('Unsaved')).toBe('Show System Patches on → off');
+		await userEvent.click(screen.getByRole('button', { name: 'Save 1 change' }));
 		expect(patch).toHaveBeenCalledExactlyOnceWith({ system_changes_enabled: 'false' });
 		await waitFor(() => expect(shared.result.current).toBe(false));
 		expect(toggle).toHaveAttribute('aria-checked', 'false');
@@ -314,9 +271,14 @@ describe('Settings: switches apply on use', () => {
 		page();
 		await type('Poll interval', '60');
 		await open('TrueNAS');
-		vi.mocked(api.getConfig).mockResolvedValue({ system_changes_enabled: 'false' });
+		vi.mocked(api.getConfig).mockResolvedValue({ system_changes_enabled: 'false', poll_interval_seconds: '30' });
 		const toggle = screen.getByRole('switch', { name: 'Show System Patches' });
 		await userEvent.click(toggle);
+		await userEvent.click(screen.getByRole('button', { name: 'Save 2 changes' }));
+		expect(api.patchConfig).toHaveBeenCalledExactlyOnceWith({
+			poll_interval_seconds: '60',
+			system_changes_enabled: 'false',
+		});
 		await waitFor(() => expect(shared.result.current).toBe(false));
 		expect(toggle).toHaveAttribute('aria-checked', 'false');
 		expect(list('Changed this visit')).toBe('Show System Patches off · applied');
@@ -330,52 +292,91 @@ describe('Settings: switches apply on use', () => {
 		await waitFor(() => expect(toggle).toBeEnabled());
 		vi.mocked(api.getConfig).mockRejectedValue(new Error('unreachable'));
 		await userEvent.click(toggle);
+		await userEvent.click(screen.getByRole('button', { name: 'Save 1 change' }));
 		const retry = await screen.findByRole('button', { name: 'Retry' });
-		expect(list('Changed this visit')).toContain('could not confirm');
+		expect(within(panel()).getByRole('alert')).toHaveTextContent('Could not confirm');
 		expect(toggle).toBeDisabled();
 		vi.mocked(api.getConfig).mockResolvedValue({ continuous_attribution_enabled: 'false' });
 		await userEvent.click(retry);
 		await waitFor(() => expect(toggle).toBeEnabled());
 		expect(toggle).toHaveAttribute('aria-checked', 'false');
-		await waitFor(() => expect(list('Changed this visit')).toBe('Track pool activity off · applied'));
+		expect(list('Changed this visit')).toBe('Track pool activity off · applied');
+		expect(list('Unsaved')).toBeNull();
 	});
 
-	test('reloading after a failed number save waits for an outstanding switch write', async () => {
-		let finish!: () => void;
-		vi.spyOn(api, 'patchConfig')
-			.mockImplementationOnce(
-				() =>
-					new Promise(resolve => {
-						finish = () => resolve({ ok: true });
-					}),
-			)
-			.mockRejectedValueOnce(new Error('offline'));
+	test('a rejected switch remains a draft until Discard', async () => {
+		vi.spyOn(api, 'patchConfig').mockRejectedValue(new Error('offline'));
+		page('#pool-activity');
+		const toggle = screen.getByRole('switch', { name: 'Track pool activity' });
+		await waitFor(() => expect(toggle).toBeChecked());
+		await userEvent.click(toggle);
+		await userEvent.click(screen.getByRole('button', { name: 'Save 1 change' }));
+		expect(await screen.findByRole('alert')).toHaveTextContent('Save failed: offline');
+		expect(toggle).not.toBeChecked();
+		expect(list('Unsaved')).toBe('Track pool activity on → off');
+		await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
+		expect(toggle).toBeChecked();
+	});
+
+	test('time format survives navigation as a draft and changes the browser only on Save', async () => {
+		localStorage.removeItem('timeFormat');
+		page('#account');
+		const choose = () => userEvent.click(screen.getByRole('radio', { name: '24h' }));
+		await choose();
+		expect(localStorage.getItem('timeFormat')).toBeNull();
+		await userEvent.click(screen.getByRole('link', { name: 'Elsewhere' }));
+		await userEvent.click(screen.getByRole('link', { name: 'Back to Settings' }));
+		expect(list('Unsaved')).toBe('Time format 12h → 24h');
+		await userEvent.click(within(panel()).getByRole('link', { name: 'Time format' }));
+		expect(screen.getByRole('radio', { name: '24h' })).toBeChecked();
+		await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
+		expect(screen.getByRole('radio', { name: '12h' })).toBeChecked();
+		await choose();
+		await userEvent.click(screen.getByRole('button', { name: 'Save 1 change' }));
+		expect(localStorage.getItem('timeFormat')).toBe('24h');
+		localStorage.removeItem('timeFormat');
+	});
+
+	test('a failed service can be retried without resending confirmed edits', async () => {
+		const patch = vi.spyOn(api, 'patchConfig').mockResolvedValue({ ok: true });
+		const set = vi
+			.spyOn(api, 'setEnhancedTracing')
+			.mockRejectedValueOnce(new Error('offline'))
+			.mockResolvedValue({ requested: true, effective: null });
 		page();
 		await type('Poll interval', '60');
 		await open('Attribution');
-		const toggle = screen.getByRole('switch', { name: 'Track pool activity' });
-		await userEvent.click(toggle);
-		const read = vi.mocked(api.getConfig).mockClear().mockRejectedValueOnce(new Error('offline'));
+		const trace = screen.getByRole('switch', { name: 'Enhanced tracing' });
+		await userEvent.click(trace);
+		await userEvent.click(screen.getByRole('switch', { name: 'Track pool activity' }));
+		await userEvent.click(screen.getByRole('button', { name: 'Save 3 changes' }));
+		expect(patch).toHaveBeenCalledExactlyOnceWith({
+			poll_interval_seconds: '60',
+			continuous_attribution_enabled: 'false',
+		});
+		expect(list('Unsaved')).toBe('Enhanced tracing off → on');
+		expect(list('Changed this visit')).toContain('Track pool activity off · applied');
 		await userEvent.click(screen.getByRole('button', { name: 'Save 1 change' }));
-		expect(await within(panel()).findByRole('alert')).toHaveTextContent('Could not confirm');
-		expect(read).toHaveBeenCalledTimes(1);
-		read.mockResolvedValue({ continuous_attribution_enabled: 'false', poll_interval_seconds: '30' });
-		await act(async () => finish());
-		await waitFor(() => expect(toggle).toBeEnabled());
-		expect(toggle).toHaveAttribute('aria-checked', 'false');
-		expect(list('Changed this visit')).toBe('Track pool activity off · applied');
-		expect(list('Unsaved')).toBe('Poll interval 30 seconds → 60 seconds');
+		expect(set).toHaveBeenCalledTimes(2);
+		expect(patch).toHaveBeenCalledTimes(1);
+		expect(list('Unsaved')).toBeNull();
 	});
 
-	test('a refused switch stays where it was and says so on the card and in the panel', async () => {
-		vi.spyOn(api, 'patchConfig').mockRejectedValue(new Error('offline'));
-		page('#pool-activity');
-		const toggle = await screen.findByRole('switch', { name: 'Track pool activity' });
-		await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
+	test('an invalid number blocks every service, and reversing a switch drops its draft', async () => {
+		const patch = vi.spyOn(api, 'patchConfig');
+		const trace = vi.spyOn(api, 'setEnhancedTracing');
+		page('#attribution');
+		await type('Attribution window', '0');
+		const toggle = screen.getByRole('switch', { name: 'Enhanced tracing' });
 		await userEvent.click(toggle);
-		expect(await screen.findByRole('alert')).toHaveTextContent('Not changed: offline');
-		expect(toggle).toHaveAttribute('aria-checked', 'true');
-		expect(list('Changed this visit')).toBe('Track pool activity off · not applied (offline)');
+		await userEvent.click(screen.getByRole('button', { name: 'Save 2 changes' }));
+		expect(patch).not.toHaveBeenCalled();
+		expect(trace).not.toHaveBeenCalled();
+		expect(screen.getByRole('spinbutton', { name: 'Attribution window' })).toHaveFocus();
+		await userEvent.click(toggle);
+		expect(list('Unsaved')).not.toContain('Enhanced tracing');
+		await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
+		expect(list('Unsaved')).toBeNull();
 	});
 
 	test('with activity tracking off its intervals are idle, except one with an unsaved edit', async () => {
@@ -426,15 +427,19 @@ describe('Settings: stored write key follows the connection', () => {
 		expect(asks()).toBe(false);
 		const input = screen.getByLabelText('API key');
 		await userEvent.type(input, 'example-only');
+		const saveKey = vi.spyOn(api, 'savePlatformCredential');
+		await userEvent.type(input, '{Enter}');
+		expect(saveKey).not.toHaveBeenCalled();
 		expect(asks()).toBe(true);
 		expect(panel()).toHaveTextContent('Unsaved TrueNAS connection');
 		expect(panel()).not.toHaveTextContent('example-only');
 		await open('Monitoring');
 		expect(screen.getByRole('link', { name: /^TrueNAS.*unsaved changes/ })).toBeInTheDocument();
 		await type('Poll interval', '55');
-		expect(within(panel()).getByRole('status')).toHaveTextContent('1 unsaved number · Unsaved TrueNAS connection');
+		expect(within(panel()).getByRole('status')).toHaveTextContent('1 unsaved change · Unsaved TrueNAS connection');
 		await userEvent.click(screen.getByRole('button', { name: 'Save 1 change' }));
 		expect(patch).toHaveBeenCalledExactlyOnceWith({ poll_interval_seconds: '55' });
+		expect(saveKey).not.toHaveBeenCalled();
 		expect(panel()).toHaveTextContent('Unsaved TrueNAS connection');
 		await userEvent.click(within(panel()).getByRole('link', { name: 'TrueNAS connection' }));
 		expect(input).toHaveFocus();

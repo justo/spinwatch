@@ -1,16 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-	LOG_LEVEL_NAMES,
-	type LogLevelName,
-	type LogLevels,
-	type LogService,
-	type ServiceLogLevel,
-} from '@spinwatch/shared';
-import { api } from '../api';
+import { SAVE_TO_APPLY } from './settings/changes';
+import type { SettingsConfig } from './settings/useSettingsConfig';
+import { LOG_LEVEL_NAMES, type LogLevelName, type LogService, type ServiceLogLevel } from '@spinwatch/shared';
 import { Card } from './ui/Card';
 import { Segmented } from './ui/Segmented';
-import { ActionError, RequestError } from './ui/RequestError';
-import { APPLIES_NOW, useImmediateChange, writeOrReadBack, type Outcome } from './settings/changes';
+import { RequestError } from './ui/RequestError';
 
 const ROWS: Array<{ service: LogService; label: string; help: string }> = [
 	{ service: 'core', label: 'Core log level', help: 'Web service.' },
@@ -30,18 +23,6 @@ const OPTIONS = ([DEFAULT, ...LOG_LEVEL_NAMES] as Choice[]).map(key => ({
 	title: key === DEFAULT ? "Use the container's LOG_LEVEL" : undefined,
 }));
 
-function outcome({ applied, current }: ServiceLogLevel): Outcome {
-	if (applied) return { state: 'applied' };
-	return { state: 'waiting', note: current === null ? 'the probe is not answering' : undefined };
-}
-
-const change = (service: LogService, choice: Choice) => ({
-	id: `log-level:${service}`,
-	label: ROWS.find(r => r.service === service)!.label,
-	value: choice,
-	anchor: 'logging',
-});
-
 export function levelHelp({ stored, current, boot, applied }: ServiceLogLevel): string {
 	if (current === null)
 		return stored ? `Saved as ${stored}; the probe is not answering.` : 'The probe is not answering.';
@@ -54,66 +35,10 @@ export function levelHelp({ stored, current, boot, applied }: ServiceLogLevel): 
 	return stored ? `Running at ${current}. Overrides ${env}.` : `Running at ${current}, from ${env}.`;
 }
 
-async function readLevels(): Promise<LogLevels> {
-	const body = await api.getLogLevels();
-	// Settings must not white-screen on a malformed body.
-	if (!body?.core || !body?.probe) throw new Error('unexpected response');
-	return body;
-}
-
-export function LogLevelCard() {
-	const [levels, setLevels] = useState<LogLevels | null>(null);
-	const [loadFailed, setLoadFailed] = useState(false);
-	const { apply, report, busy, error } = useImmediateChange();
-	const changed = useRef(new Set<LogService>());
-	const revision = useRef(0);
-
-	const load = useCallback(async () => {
-		const current = revision.current;
-		setLoadFailed(false);
-		try {
-			const body = await readLevels();
-			// Asked before the latest choice, so it would put the old level back.
-			if (revision.current !== current) return;
-			setLevels(body);
-			for (const service of changed.current) {
-				report({ ...change(service, body[service].stored ?? DEFAULT), ...outcome(body[service]) }, 'refresh');
-			}
-		} catch {
-			setLoadFailed(true);
-		}
-	}, [report]);
-	useEffect(() => void load(), [load]);
-
-	// The probe picks up a stored level on a later poll, so keep looking until it has.
-	const settling = !busy && levels !== null && !(levels.core.applied && levels.probe.applied);
-	useEffect(() => {
-		if (!settling) return;
-		const timer = setInterval(() => void load(), 5000);
-		return () => clearInterval(timer);
-	}, [settling, load]);
-
-	function choose(service: LogService, choice: Choice) {
-		changed.current.delete(service);
-		revision.current += 1;
-		return apply(change(service, choice), async () => {
-			const { current, error } = await writeOrReadBack<LogLevels>(
-				() => (choice === DEFAULT ? api.clearLogLevel(service) : api.setLogLevel(service, choice)),
-				readLevels,
-			);
-			setLevels(current && { core: current.core, probe: current.probe });
-			if (error !== undefined && current && (current[service].stored ?? DEFAULT) !== choice) throw new Error(error);
-			changed.current.add(service);
-			if (!current) {
-				setLoadFailed(true);
-				return { state: 'unconfirmed', note: error };
-			}
-			return outcome(current[service]);
-		});
-	}
-
+export function LogLevelCard({ config }: { config: SettingsConfig }) {
+	const { data: levels, error: loadFailed, retry: load } = config.levels;
 	return (
-		<Card title="Logging" id="logging" meta={APPLIES_NOW}>
+		<Card title="Logging" id="logging" meta={SAVE_TO_APPLY}>
 			{levels === null &&
 				(loadFailed ? (
 					<RequestError retry={() => void load()}>Could not load log levels</RequestError>
@@ -133,14 +58,13 @@ export function LogLevelCard() {
 							<Segmented
 								label={label}
 								options={OPTIONS}
-								value={levels[service].stored ?? DEFAULT}
-								busy={busy}
-								onChange={choice => void choose(service, choice)}
+								value={config.value(`log-level:${service}`)}
+								busy={config.saving}
+								onChange={choice => config.edit(`log-level:${service}`, choice)}
 							/>
 						</div>
 					</div>
 				))}
-			{error && <ActionError>Not changed: {error}</ActionError>}
 		</Card>
 	);
 }

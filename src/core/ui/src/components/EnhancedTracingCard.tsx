@@ -1,75 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
-import type { EnhancedTracingSetting } from '@spinwatch/shared';
-import { api } from '../api';
+import { SAVE_TO_APPLY } from './settings/changes';
+import type { SettingsConfig } from './settings/useSettingsConfig';
 import { Card } from './ui/Card';
-import { ActionError } from './ui/RequestError';
 import { Toggle } from './ui/Toggle';
-import { APPLIES_NOW, useImmediateChange, type Outcome } from './settings/changes';
 
-// Core stores the request and the probe acts on it, so a saved request is not yet tracing.
-function outcome({ requested, effective }: EnhancedTracingSetting): Outcome {
-	if (!effective) return { state: 'waiting', note: 'the probe is not answering' };
-	if (requested === (effective.state === 'on')) return { state: 'applied' };
-	if (!requested || effective.state === 'off') return { state: 'waiting' };
-	const unsupported = effective.state === 'unsupported' ? 'this probe does not support it' : undefined;
-	return { state: 'failed', note: effective.reason ?? unsupported };
-}
-
-const change = (enabled: boolean) => ({
-	id: 'enhanced-tracing',
-	label: 'Enhanced tracing',
-	value: enabled ? 'on' : 'off',
-	anchor: 'enhanced-tracing',
-});
-
-export function EnhancedTracingCard() {
-	const [setting, setSetting] = useState<EnhancedTracingSetting | null>(null);
-	const [loadFailed, setLoadFailed] = useState(false);
-	const { apply, report, busy, error, clearError } = useImmediateChange();
-	const requested = useRef<boolean | null>(null);
-
-	const loaded = setting !== null;
-
-	useEffect(() => {
-		if (busy) return;
-		let cancelled = false;
-		let timer: ReturnType<typeof setTimeout>;
-		const refresh = async () => {
-			try {
-				const next = await api.getEnhancedTracing();
-				if (cancelled) return;
-				setSetting(next);
-				setLoadFailed(false);
-				if (requested.current === next.requested) {
-					clearError();
-					report({ ...change(next.requested), ...outcome(next) }, 'refresh');
-				}
-			} catch {
-				if (!cancelled) setLoadFailed(true);
-			}
-			if (!cancelled) timer = setTimeout(refresh, 5000);
-		};
-		timer = setTimeout(refresh, loaded ? 5000 : 0);
-		return () => {
-			cancelled = true;
-			clearTimeout(timer);
-		};
-	}, [busy, loaded, report, clearError]);
-
-	function choose(enabled: boolean) {
-		requested.current = enabled;
-		return apply(change(enabled), async () => {
-			const next = enabled ? await api.setEnhancedTracing(true) : await api.clearEnhancedTracing();
-			setSetting(next);
-			setLoadFailed(false);
-			return outcome(next);
-		});
-	}
-
+export function EnhancedTracingCard({ config }: { config: SettingsConfig }) {
+	const { data: setting, error: loadFailed } = config.tracing;
 	const effective = setting?.effective;
 	const since = effective?.since_ms;
 	return (
-		<Card title="Enhanced tracing" id="enhanced-tracing" meta={APPLIES_NOW}>
+		<Card title="Enhanced tracing" id="enhanced-tracing" meta={SAVE_TO_APPLY}>
 			<div className="sw-set-row sw-set-row--switch">
 				<div>
 					<div className="sw-set-label">Trace ZFS writes</div>
@@ -100,14 +39,13 @@ export function EnhancedTracingCard() {
 				<div className="sw-set-control">
 					<Toggle
 						label="Enhanced tracing"
-						checked={setting?.requested ?? false}
-						onChange={v => void choose(v)}
+						checked={config.value('enhanced-tracing') === 'true'}
+						onChange={v => config.edit('enhanced-tracing', String(v))}
 						disabled={!setting}
-						busy={busy}
+						busy={config.saving}
 					/>
 				</div>
 			</div>
-			{error && <ActionError>Not changed: {error}</ActionError>}
 		</Card>
 	);
 }

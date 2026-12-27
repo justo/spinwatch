@@ -1,32 +1,98 @@
-import { createContext, useCallback, useContext, useState } from 'react';
+import {
+	SYSTEM_CHANGES_KEY,
+	type EnhancedTracingSetting,
+	type LogService,
+	type ServiceLogLevel,
+} from '@spinwatch/shared';
+import { formatNumber, NUMBER_SETTINGS, numberHint, parseNumber, type NumberKey } from './numberSettings';
 
-export const APPLIES_NOW = 'Applies immediately';
-
-export type Outcome = { state: 'applied' | 'waiting' | 'failed' | 'unconfirmed'; note?: string };
+export const SAVE_TO_APPLY = 'Save to apply';
+export type SettingKey =
+	| NumberKey
+	| 'continuous_attribution_enabled'
+	| typeof SYSTEM_CHANGES_KEY
+	| 'time-format'
+	| 'enhanced-tracing'
+	| `pool:${string}`
+	| `log-level:${LogService}`;
 
 export type VisitChange = {
-	id: string;
+	id: SettingKey;
 	label: string;
 	value: string;
-	/** Element id of the control, for the panel's link back to it. */
 	anchor: string;
-	state: Outcome['state'] | 'applying' | 'saved';
+	state: 'applied' | 'waiting' | 'failed' | 'saved';
 	note?: string;
 };
 
-export const ReportChangeContext = createContext<(change: VisitChange, source?: 'refresh') => void>(() => {});
+export type UnsavedEdit = Pick<VisitChange, 'label' | 'anchor'> & {
+	key: SettingKey;
+	from: string | null;
+	to: string;
+	error?: string;
+};
 
-// Newest first; an update to a change already listed keeps its place.
-export function mergeChange(list: VisitChange[], change: VisitChange): VisitChange[] {
-	const listed = list.some(c => c.id === change.id);
-	if (!listed || change.state === 'applying') return [change, ...list.filter(c => c.id !== change.id)];
-	return list.map(c => (c.id === change.id ? change : c));
+export function isNumberKey(key: SettingKey): key is NumberKey {
+	return Object.hasOwn(NUMBER_SETTINGS, key);
+}
+
+export function describeEdit(key: SettingKey, from: string | null, to: string): UnsavedEdit {
+	if (isNumberKey(key)) {
+		const parsed = parseNumber(key, to);
+		return {
+			key,
+			label: NUMBER_SETTINGS[key].label,
+			anchor: key,
+			from: from === null ? null : formatNumber(key, from),
+			to: parsed === null ? to : formatNumber(key, parsed),
+			error: parsed === null ? numberHint(key) : undefined,
+		};
+	}
+	const onOff = (v: string) => (v === 'true' ? 'on' : 'off');
+	const monitoring = (v: string) => (v === 'true' ? 'monitored' : 'not monitored');
+	const describe = (label: string, anchor: string, format = (v: string) => v) => ({
+		key,
+		label,
+		anchor,
+		from: from === null ? null : format(from),
+		to: format(to),
+	});
+	switch (key) {
+		case 'continuous_attribution_enabled':
+			return describe('Track pool activity', 'pool-activity', onOff);
+		case SYSTEM_CHANGES_KEY:
+			return describe('Show System Patches', 'system-patches', onOff);
+		case 'time-format':
+			return describe('Time format', 'display');
+		case 'enhanced-tracing':
+			return describe('Enhanced tracing', key, onOff);
+		case 'log-level:core':
+			return describe('Core log level', 'logging');
+		case 'log-level:probe':
+			return describe('Probe log level', 'logging');
+		default:
+			return describe(`Pool ${key.slice('pool:'.length)}`, 'pools', monitoring);
+	}
+}
+
+type Outcome = Pick<VisitChange, 'state' | 'note'>;
+
+export function tracingOutcome({ requested, effective }: EnhancedTracingSetting): Outcome {
+	if (!effective) return { state: 'waiting', note: 'the probe is not answering' };
+	if (requested === (effective.state === 'on')) return { state: 'applied' };
+	if (!requested || effective.state === 'off') return { state: 'waiting' };
+	const unsupported = effective.state === 'unsupported' ? 'this probe does not support it' : undefined;
+	return { state: 'failed', note: effective.reason ?? unsupported };
+}
+
+export function levelOutcome({ applied, current }: ServiceLogLevel): Outcome {
+	if (applied) return { state: 'applied' };
+	return { state: 'waiting', note: current === null ? 'the probe is not answering' : undefined };
 }
 
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-// Core can store a change and then lose the reply, so a failed write is read back before it is
-// called a failure. `current` is null when the readback fails too.
+// Core can store a change and then lose the reply, so check before retrying.
 export async function writeOrReadBack<T>(write: () => Promise<T>, read: () => Promise<T>) {
 	try {
 		return { current: await write(), error: undefined };
@@ -34,34 +100,4 @@ export async function writeOrReadBack<T>(write: () => Promise<T>, read: () => Pr
 		const current = await read().catch(() => null);
 		return { current, error: message(e) };
 	}
-}
-
-type Target = Pick<VisitChange, 'id' | 'label' | 'value' | 'anchor'>;
-
-// For a control that saves on use. Runs the change, reports it to the changes panel, and keeps the
-// error for the card. `run` returns an Outcome when stored is not the same as in effect.
-export function useImmediateChange() {
-	const report = useContext(ReportChangeContext);
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-
-	const apply = useCallback(
-		async (target: Target, run: () => Promise<Outcome | void>) => {
-			setBusy(true);
-			setError(null);
-			report({ ...target, state: 'applying' });
-			try {
-				const outcome = (await run()) ?? { state: 'applied' as const };
-				report({ ...target, ...outcome });
-			} catch (err) {
-				setError(message(err));
-				report({ ...target, state: 'failed', note: message(err) });
-			} finally {
-				setBusy(false);
-			}
-		},
-		[report],
-	);
-
-	return { apply, report, busy, error, clearError: useCallback(() => setError(null), []) };
 }

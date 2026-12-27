@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useBeforeUnload, useLocation, useNavigate } from 'react-router';
-import { SYSTEM_CHANGES_KEY, systemChangesEnabled } from '@spinwatch/shared';
-import { useTimeFormat } from '../hooks/useTimeFormat';
+import { SYSTEM_CHANGES_KEY } from '@spinwatch/shared';
 import { useStore } from '../store';
 import { Card } from '../components/ui/Card';
 import { Segmented } from '../components/ui/Segmented';
@@ -15,14 +14,12 @@ import { PoolsCard } from '../components/PoolsCard';
 import { EnhancedTracingCard } from '../components/EnhancedTracingCard';
 import { LogLevelCard } from '../components/LogLevelCard';
 import { StoredWriteKey } from '../components/remedies/StoredWriteKey';
-import { APPLIES_NOW, mergeChange, ReportChangeContext, type VisitChange } from '../components/settings/changes';
+import { SAVE_TO_APPLY } from '../components/settings/changes';
 import { ChangesPanel } from '../components/settings/ChangesPanel';
 import { ConfigToggle } from '../components/settings/ConfigToggle';
-import { formatNumber, NUMBER_SETTINGS, type NumberKey } from '../components/settings/numberSettings';
+import type { NumberKey } from '../components/settings/numberSettings';
 import { NumberRow } from '../components/settings/NumberRow';
-import { useSettingsConfig, type UnsavedEdit } from '../components/settings/useSettingsConfig';
-
-const SAVE_TO_APPLY = 'Save to apply';
+import { useSettingsConfig } from '../components/settings/useSettingsConfig';
 
 type Section = { id: string; label: string; numbers: NumberKey[]; cards: string[] };
 
@@ -61,8 +58,8 @@ function sectionOf(anchor: string): Section {
 
 export default function Settings() {
 	const config = useSettingsConfig();
-	const { saved, unsaved, saveNow } = config;
-	const { hour12, setHour12 } = useTimeFormat();
+	const { saved, unsaved, changes } = config;
+	const saveRef = useRef<HTMLButtonElement>(null);
 	const [connectionRevision, setConnectionRevision] = useState(0);
 	const [keyState, setKeyState] = useState<KeyState>('idle');
 	const keyPending = keyState !== 'idle';
@@ -74,13 +71,10 @@ export default function Settings() {
 			[keyPending],
 		),
 	);
-	const [changes, setChanges] = useState<VisitChange[]>([]);
 	const [lastSaved, setLastSaved] = useState<number | null>(null);
-	// The edits Enter last left unsaved. Changing or saving them makes a new list, which drops the note.
-	const [heldBack, setHeldBack] = useState<UnsavedEdit[] | null>(null);
 	const onKeyStateChange = useCallback((state: KeyState) => {
 		setKeyState(state);
-		// Clearing a key draft must not announce an earlier numeric save again.
+		// Clearing a key draft must not announce an earlier save again.
 		setLastSaved(null);
 	}, []);
 	const panel = useRef<HTMLElement>(null);
@@ -92,14 +86,6 @@ export default function Settings() {
 	const anchor = hash.slice(1);
 	const active = sectionOf(anchor);
 	const ready = saved !== null;
-
-	const report = useCallback((change: VisitChange, source?: 'refresh') => {
-		if (!source) setLastSaved(null);
-		setChanges(list => {
-			if (source === 'refresh' && !list.some(c => c.id === change.id && c.value === change.value)) return list;
-			return mergeChange(list, change);
-		});
-	}, []);
 
 	useEffect(() => {
 		if (!anchor) return;
@@ -161,25 +147,16 @@ export default function Settings() {
 
 	async function save() {
 		if (config.saving || unsaved.length === 0) return;
-		const invalid = unsaved.find(e => !e.valid);
+		const invalid = unsaved.find(e => e.error);
 		if (invalid) {
 			void navigate({ hash: invalid.key }, { replace: true });
 			return;
 		}
 		const fromPanel = panel.current?.contains(document.activeElement);
-		const patch = await config.save();
-		if (!patch) return;
-		const keys = Object.keys(patch) as NumberKey[];
-		for (const key of keys) {
-			report({
-				id: key,
-				label: NUMBER_SETTINGS[key].label,
-				value: formatNumber(key, patch[key]!),
-				anchor: key,
-				state: 'saved',
-			});
-		}
-		setLastSaved(keys.length);
+		const count = await config.save();
+		if (!count) return;
+		setLastSaved(count);
+		if (count !== unsaved.length) return;
 		// The Save button is gone by now, and focus would fall back to the page.
 		if (fromPanel) panel.current?.focus();
 	}
@@ -188,17 +165,6 @@ export default function Settings() {
 		if (config.saving) return;
 		config.discard();
 		setLastSaved(null);
-		panel.current?.focus();
-	}
-
-	// Enter must not save an edit that is off screen, such as a shorter retention that deletes history.
-	function saveOnEnter() {
-		if (config.saving) return;
-		if (unsaved.every(e => active.numbers.includes(e.key))) {
-			void save();
-			return;
-		}
-		setHeldBack(unsaved);
 		panel.current?.focus();
 	}
 
@@ -211,9 +177,9 @@ export default function Settings() {
 				justSaved={changes.some(c => c.id === key)}
 				idle={
 					(key === 'continuous_sample_interval_seconds' || key === 'session_gap_seconds') &&
-					saved?.continuous_attribution_enabled !== 'true'
+					config.value('continuous_attribution_enabled') !== 'true'
 				}
-				onEnter={saveOnEnter}
+				onEnter={() => saveRef.current?.focus()}
 			/>
 		));
 
@@ -229,164 +195,150 @@ export default function Settings() {
 	);
 
 	return (
-		<ReportChangeContext value={report}>
-			<div className="sw-settings" ref={page}>
-				<nav className="sw-set-nav" aria-label="Settings sections" ref={nav}>
-					{SECTIONS.map(s => (
-						<Link
-							key={s.id}
-							to={{ hash: s.id }}
-							className={'sw-tab' + (s === active ? ' sw-tab--on' : '')}
-							aria-current={s === active ? 'true' : undefined}
-						>
-							{s.label}
-							{(unsaved.some(e => s.numbers.includes(e.key)) || (s.id === 'truenas' && keyPending)) && (
-								<span className="sw-unsaved-dot" title="Unsaved changes">
-									<span className="sw-visually-hidden">, unsaved changes</span>
-								</span>
-							)}
-						</Link>
-					))}
-				</nav>
+		<div className="sw-settings" ref={page}>
+			<nav className="sw-set-nav" aria-label="Settings sections" ref={nav}>
+				{SECTIONS.map(s => (
+					<Link
+						key={s.id}
+						to={{ hash: s.id }}
+						className={'sw-tab' + (s === active ? ' sw-tab--on' : '')}
+						aria-current={s === active ? 'true' : undefined}
+					>
+						{s.label}
+						{(unsaved.some(e => sectionOf(e.anchor) === s) || (s.id === 'truenas' && keyPending)) && (
+							<span className="sw-unsaved-dot" title="Unsaved changes">
+								<span className="sw-visually-hidden">, unsaved changes</span>
+							</span>
+						)}
+					</Link>
+				))}
+			</nav>
 
-				<div className="sw-set-main" ref={main}>
-					{config.loadError && !ready && (
-						<RequestError retry={config.retry}>
-							Some settings could not be loaded, so they cannot be changed yet: {config.loadError}
-						</RequestError>
-					)}
+			<div className="sw-set-main" ref={main}>
+				{config.loadError && !ready && (
+					<RequestError retry={config.retry}>
+						Some settings could not be loaded, so they cannot be changed yet: {config.loadError}
+					</RequestError>
+				)}
 
-					{section(
-						'monitoring',
-						<>
-							<PoolsCard />
-							<Card title="Polling" meta={SAVE_TO_APPLY}>
-								{numbers('poll_interval_seconds', 'epc_recheck_hours', 'ping_interval_seconds')}
-							</Card>
-						</>,
-					)}
+				{section(
+					'monitoring',
+					<>
+						<PoolsCard config={config} />
+						<Card title="Polling" meta={SAVE_TO_APPLY}>
+							{numbers('poll_interval_seconds', 'epc_recheck_hours', 'ping_interval_seconds')}
+						</Card>
+					</>,
+				)}
 
-					{section(
-						'attribution',
-						<>
-							<Card title="Wake attribution" meta={SAVE_TO_APPLY}>
-								{numbers('attribution_window_seconds')}
-							</Card>
-							<EnhancedTracingCard />
-							<Card title="Pool activity" id="pool-activity" meta="Switch applies immediately · Save the numbers">
-								<ConfigToggle
-									id="track-pool-activity"
-									label="Track pool activity"
-									help="Record what keeps each pool busy"
-									anchor="pool-activity"
-									checked={saved?.continuous_attribution_enabled === 'true'}
-									disabled={!ready}
-									onChange={v => saveNow('continuous_attribution_enabled', String(v))}
-								/>
-								{numbers('continuous_sample_interval_seconds', 'session_gap_seconds')}
-							</Card>
-						</>,
-					)}
-
-					{section(
-						'data',
-						<>
-							<Card title="Retention" meta={SAVE_TO_APPLY}>
-								{numbers('retention_days', 'continuous_retention_days', 'platter_io_retention_days')}
-								<p className="sw-set-help">Older records are deleted once a day and cannot be recovered.</p>
-							</Card>
-							<DatabaseCard />
-						</>,
-					)}
-
-					{section(
-						'truenas',
-						<>
-							<PlatformCard
-								onKeyStateChange={onKeyStateChange}
-								onConnectionChange={() => {
-									setLastSaved(null);
-									setConnectionRevision(revision => revision + 1);
-								}}
+				{section(
+					'attribution',
+					<>
+						<Card title="Wake attribution" meta={SAVE_TO_APPLY}>
+							{numbers('attribution_window_seconds')}
+						</Card>
+						<EnhancedTracingCard config={config} />
+						<Card title="Pool activity" id="pool-activity" meta={SAVE_TO_APPLY}>
+							<ConfigToggle
+								label="Track pool activity"
+								help="Record what keeps each pool busy"
+								checked={config.value('continuous_attribution_enabled') === 'true'}
+								disabled={!ready || config.saving}
+								onChange={v => config.edit('continuous_attribution_enabled', String(v))}
 							/>
-							<Card title="System Patches" id="system-patches" meta={APPLIES_NOW}>
-								<ConfigToggle
-									id="system-patches"
-									label="Show System Patches"
-									help="Fixes SpinWatch can apply to the NAS"
-									anchor="system-patches"
-									checked={!!saved && systemChangesEnabled(saved)}
-									disabled={!ready}
-									onChange={v => saveNow(SYSTEM_CHANGES_KEY, String(v))}
-								/>
-								<StoredWriteKey key={connectionRevision} />
-							</Card>
-						</>,
-					)}
+							{numbers('continuous_sample_interval_seconds', 'session_gap_seconds')}
+						</Card>
+					</>,
+				)}
 
-					{section(
-						'account',
-						<>
-							<Card title="Display" id="display" meta={APPLIES_NOW}>
-								<div className="sw-set-row">
-									<div>
-										<div className="sw-set-label">Time format</div>
-										<div className="sw-set-help">Graphs and event timestamps in this browser</div>
-									</div>
-									<div className="sw-set-control">
-										<Segmented
-											label="Time format"
-											options={[
-												{ key: '12h', label: '12h' },
-												{ key: '24h', label: '24h' },
-											]}
-											value={hour12 ? '12h' : '24h'}
-											onChange={v => {
-												setHour12(v === '12h');
-												report({
-													id: 'time-format',
-													label: 'Time format',
-													value: v,
-													anchor: 'display',
-													state: 'applied',
-												});
-											}}
-										/>
-									</div>
+				{section(
+					'data',
+					<>
+						<Card title="Retention" meta={SAVE_TO_APPLY}>
+							{numbers('retention_days', 'continuous_retention_days', 'platter_io_retention_days')}
+							<p className="sw-set-help">Older records are deleted once a day and cannot be recovered.</p>
+						</Card>
+						<DatabaseCard />
+					</>,
+				)}
+
+				{section(
+					'truenas',
+					<>
+						<PlatformCard
+							onKeyStateChange={onKeyStateChange}
+							onConnectionChange={() => {
+								setLastSaved(null);
+								setConnectionRevision(revision => revision + 1);
+							}}
+						/>
+						<Card title="System Patches" id="system-patches" meta={SAVE_TO_APPLY}>
+							<ConfigToggle
+								label="Show System Patches"
+								help="Fixes SpinWatch can apply to the NAS"
+								checked={config.value(SYSTEM_CHANGES_KEY) === 'true'}
+								disabled={!ready || config.saving}
+								onChange={v => config.edit(SYSTEM_CHANGES_KEY, String(v))}
+							/>
+							<StoredWriteKey key={connectionRevision} />
+						</Card>
+					</>,
+				)}
+
+				{section(
+					'account',
+					<>
+						<Card title="Display" id="display" meta={SAVE_TO_APPLY}>
+							<div className="sw-set-row">
+								<div>
+									<div className="sw-set-label">Time format</div>
+									<div className="sw-set-help">Graphs and event timestamps in this browser</div>
 								</div>
-							</Card>
-							<AccountCard />
-							<ApiKeysCard />
-						</>,
-					)}
+								<div className="sw-set-control">
+									<Segmented
+										label="Time format"
+										options={[
+											{ key: '12h', label: '12h' },
+											{ key: '24h', label: '24h' },
+										]}
+										value={config.value('time-format')}
+										busy={config.saving}
+										onChange={v => config.edit('time-format', v)}
+									/>
+								</div>
+							</div>
+						</Card>
+						<AccountCard />
+						<ApiKeysCard />
+					</>,
+				)}
 
-					{section(
-						'diagnostics',
-						<>
-							<DiagnosticsCard />
-							<LogLevelCard />
-						</>,
-					)}
-				</div>
-
-				<ChangesPanel
-					ref={panel}
-					unsaved={unsaved}
-					keyState={keyState}
-					saving={config.saving}
-					heldBack={heldBack === unsaved && !config.saving}
-					saveError={config.saveError}
-					lastSaved={lastSaved}
-					changes={changes.filter(c => !unsaved.some(e => e.key === c.id))}
-					onSave={() => void save()}
-					onDiscard={discard}
-					onClear={() => {
-						setChanges([]);
-						setLastSaved(null);
-						panel.current?.focus();
-					}}
-				/>
+				{section(
+					'diagnostics',
+					<>
+						<DiagnosticsCard />
+						<LogLevelCard config={config} />
+					</>,
+				)}
 			</div>
-		</ReportChangeContext>
+
+			<ChangesPanel
+				ref={panel}
+				unsaved={unsaved}
+				keyState={keyState}
+				saving={config.saving}
+				saveRef={saveRef}
+				saveError={config.saveError}
+				lastSaved={lastSaved}
+				changes={changes}
+				onSave={() => void save()}
+				onDiscard={discard}
+				onClear={() => {
+					config.clear();
+					setLastSaved(null);
+					panel.current?.focus();
+				}}
+			/>
+		</div>
 	);
 }

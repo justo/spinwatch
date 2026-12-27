@@ -69,13 +69,18 @@ for (const vp of [
 
 		await sections.getByRole('link', { name: 'Attribution' }).click();
 		await page.getByRole('switch', { name: 'Enhanced tracing' }).click();
-		await expect(changes.getByRole('list', { name: 'Unsaved' })).toHaveText('Poll interval 30 seconds → 60 seconds');
-		await expect(changes.getByRole('list', { name: 'Changed this visit' })).toHaveText('Enhanced tracing on · applied');
+		await expect(changes.getByRole('list', { name: 'Unsaved' })).toHaveText(
+			'Poll interval 30 seconds → 60 secondsEnhanced tracing off → on',
+		);
+		await expect(changes.getByRole('list', { name: 'Changed this visit' })).toHaveCount(0);
 		await expect(changes.getByText('Enhanced tracing')).toBeInViewport({ ratio: 1 });
 		expect(config.poll_interval_seconds).toBe('30');
 
-		await changes.getByRole('button', { name: 'Save 1 change' }).click();
-		await expect(changes.getByRole('status')).toHaveText('Saved 1 change');
+		await changes.getByRole('button', { name: 'Save 2 changes' }).click();
+		await expect(changes.getByRole('status')).toHaveText('Saved 2 changes');
+		await expect(changes.getByRole('list', { name: 'Changed this visit' })).toContainText(
+			'Enhanced tracing on · applied',
+		);
 		await expect(changes.getByText('60 seconds · saved')).toBeInViewport({ ratio: 1 });
 		expect(config.poll_interval_seconds).toBe('60');
 
@@ -178,7 +183,7 @@ test('at 400% zoom a tall changes bar leaves the form and its own links reachabl
 	await tabToVisible(page, page.getByRole('spinbutton', { name: 'Drive history' }));
 	const panel = page.getByRole('region', { name: 'Changes' });
 	await tabToVisible(page, panel.getByRole('link', { name: 'Poll interval' }));
-	await tabToVisible(page, panel.getByRole('button', { name: 'Save 1 change' }));
+	await tabToVisible(page, panel.getByRole('button', { name: 'Save 2 changes' }));
 });
 
 test('after a failed save the error and focused Save button stay visible at 400% zoom', async ({ page }) => {
@@ -224,7 +229,7 @@ test('a tall changes bar leaves the focused pool switch and header visible in la
 	const sections = page.getByRole('navigation', { name: 'Settings sections' });
 	await sections.getByRole('link', { name: 'Attribution' }).press('Enter');
 	await page.getByRole('switch', { name: 'Enhanced tracing' }).press('Space');
-	await expect(page.getByRole('list', { name: 'Changed this visit' })).toHaveText('Enhanced tracing on · applied');
+	await expect(page.getByRole('list', { name: 'Unsaved' })).toContainText('Enhanced tracing off → on');
 	await sections.getByRole('link', { name: 'Monitoring' }).press('Enter');
 	const pool = page.getByRole('switch', { name: 'Monitor tank' });
 	await tabToVisible(page, pool);
@@ -242,6 +247,10 @@ test('native number validation agrees with Settings for saved values and drafts'
 	await expect(poll).toHaveJSProperty('validationMessage', '');
 	await poll.fill('600');
 	await poll.press('Enter');
+	const save = page.getByRole('button', { name: 'Save 1 change' });
+	await expect(save).toBeFocused();
+	expect(config.poll_interval_seconds).toBe('30');
+	await save.click();
 	await expect(page.getByRole('region', { name: 'Changes' }).getByRole('status')).toHaveText('Saved 1 change');
 	await expect(poll).toHaveJSProperty('validationMessage', '');
 	await poll.fill('86401');

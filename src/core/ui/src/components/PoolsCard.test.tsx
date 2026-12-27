@@ -1,10 +1,10 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { PoolMonitoring } from '@spinwatch/shared';
-import { PoolsCard, poolHelp } from './PoolsCard';
+import { poolHelp } from './PoolsCard';
 import { api } from '../api';
-import { ReportChangeContext, type VisitChange } from './settings/changes';
+import { page, list, saveChange } from '../test/settings';
 
 const pools: PoolMonitoring[] = [
 	{ pool: 'boot-pool', state: 'flash_only', drives: 0, health: 'ONLINE' },
@@ -13,13 +13,12 @@ const pools: PoolMonitoring[] = [
 ];
 
 beforeEach(() => {
-	vi.restoreAllMocks();
 	vi.spyOn(api, 'getPoolMonitoring').mockResolvedValue(pools);
 });
 
 describe('PoolsCard', () => {
 	test('a flash-only pool cannot be switched', async () => {
-		render(<PoolsCard />);
+		page('#monitoring');
 		const boot = await screen.findByRole('switch', { name: 'Monitor boot-pool' });
 		expect(boot).toBeDisabled();
 		expect(boot).toHaveAttribute('aria-checked', 'false');
@@ -30,8 +29,10 @@ describe('PoolsCard', () => {
 		const set = vi
 			.spyOn(api, 'setPoolMonitored')
 			.mockResolvedValue(pools.map(p => (p.pool === 'tank' ? { ...p, state: 'disabled' as const } : p)));
-		render(<PoolsCard />);
+		page('#monitoring');
 		await userEvent.click(await screen.findByRole('switch', { name: 'Monitor tank' }));
+		expect(api.setPoolMonitored).not.toHaveBeenCalled();
+		await saveChange();
 
 		expect(set).toHaveBeenCalledWith('tank', false);
 		await waitFor(() =>
@@ -42,31 +43,28 @@ describe('PoolsCard', () => {
 
 	test('a refused save shows the server reason', async () => {
 		vi.spyOn(api, 'setPoolMonitored').mockRejectedValue(new Error('tank has no spinning drives to monitor'));
-		render(<PoolsCard />);
+		page('#monitoring');
 		await userEvent.click(await screen.findByRole('switch', { name: 'Monitor tank' }));
-		expect(await screen.findByText('Not changed: tank has no spinning drives to monitor')).toBeInTheDocument();
+		expect(api.setPoolMonitored).not.toHaveBeenCalled();
+		await saveChange();
+		expect(await screen.findByText('Save failed: tank has no spinning drives to monitor')).toBeInTheDocument();
 	});
 
 	describe('when the reply to a switch is lost', () => {
 		const off = pools.map(p => (p.pool === 'tank' ? { ...p, state: 'disabled' as const } : p));
-		const report = vi.fn<(change: VisitChange) => void>();
 
 		async function switchTankOff() {
 			vi.spyOn(api, 'setPoolMonitored').mockRejectedValue(new TypeError('Failed to fetch'));
-			render(
-				<ReportChangeContext value={report}>
-					<PoolsCard />
-				</ReportChangeContext>,
-			);
+			page('#monitoring');
 			await userEvent.click(await screen.findByRole('switch', { name: 'Monitor tank' }));
+			expect(api.setPoolMonitored).not.toHaveBeenCalled();
+			await saveChange();
 		}
 
 		test('a stored change shows as applied, not as an error', async () => {
 			vi.mocked(api.getPoolMonitoring).mockResolvedValueOnce(pools).mockResolvedValue(off);
 			await switchTankOff();
-			await waitFor(() =>
-				expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ value: 'not monitored', state: 'applied' })),
-			);
+			expect(list('Changed this visit')).toContain('not monitored · applied');
 			expect(screen.getByRole('switch', { name: 'Monitor tank' })).toHaveAttribute('aria-checked', 'false');
 			expect(screen.queryByRole('alert')).toBeNull();
 		});
@@ -75,10 +73,12 @@ describe('PoolsCard', () => {
 			vi.mocked(api.getPoolMonitoring)
 				.mockResolvedValueOnce(pools)
 				.mockRejectedValueOnce(new Error('unreachable'))
+				.mockRejectedValueOnce(new Error('still offline'))
 				.mockResolvedValue(off);
 			await switchTankOff();
+			expect(list('Unsaved')).toContain('Pool tank');
 			await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
-			expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'unconfirmed' }));
+			await waitFor(() => expect(list('Unsaved')).toBeNull());
 			expect(await screen.findByRole('switch', { name: 'Monitor tank' })).toHaveAttribute('aria-checked', 'false');
 		});
 	});
@@ -86,7 +86,7 @@ describe('PoolsCard', () => {
 
 test('a failed load can be retried', async () => {
 	vi.spyOn(api, 'getPoolMonitoring').mockRejectedValueOnce(new Error('offline')).mockResolvedValue(pools);
-	render(<PoolsCard />);
+	page('#monitoring');
 	expect(await screen.findByRole('alert')).toHaveTextContent('Could not load pools');
 	await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
 	expect(await screen.findByRole('switch', { name: 'Monitor tank' })).toBeEnabled();

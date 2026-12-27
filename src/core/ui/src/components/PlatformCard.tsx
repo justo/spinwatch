@@ -317,7 +317,6 @@ export function PlatformCard({
 						readOnly={busy}
 						placeholder="1-…"
 						onChange={e => editForm({ api_key: e.target.value })}
-						onKeyDown={e => e.key === 'Enter' && canSave && void save()}
 					/>
 				</label>
 
