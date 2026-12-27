@@ -72,19 +72,29 @@ function Assumed({ value, title, help }: { value: string; title: string; help?: 
 	);
 }
 
+/** The drives of this model. One that is not reporting a level says why. */
 function DriveLinks({ disks }: { disks: Disk[] }) {
-	return disks.map((d, i) => (
-		<span key={d.id}>
-			{i > 0 && ', '}
-			<Link to={powerPath(d.id)}>{driveName(d)}</Link>
-		</span>
-	));
+	return disks.map((d, i) => {
+		const present = d.present !== false;
+		const reporting = present && d.current_tier && !['unsupported', 'unreadable'].includes(d.current_tier);
+		const why =
+			present && d.current_tier === 'unsupported'
+				? 'power state can’t be read'
+				: stateWord(d.current_tier, present).word;
+		return (
+			<span key={d.id}>
+				{i > 0 && ', '}
+				<Link to={powerPath(d.id)}>{driveName(d)}</Link>
+				{!reporting && ` (${why})`}
+			</span>
+		);
+	});
 }
 
 const reading = (d: Disk): string | null =>
 	d.present !== false && d.current_raw_state ? normalizeRawPowerState(d.current_raw_state) : null;
 
-/** One model's drive database entry, and what the drives here do with it. */
+/** One model's drive database entry, with the levels the drives here use first. */
 export function DriveModelCard({
 	model,
 	disks,
@@ -101,11 +111,9 @@ export function DriveModelCard({
 	// The rest name a failed or unknown reading, not a power level.
 	const levels =
 		unsupported && p.generic ? [] : p.states.filter(s => s.source !== 'probe' && s.source !== 'unrecognised');
-	const now = (state: string) => disks.filter(d => reading(d) === state);
 	const seen = new Set(disks.flatMap(d => [...(d.observed_states ?? []), reading(d)]));
 	const used = levels.filter(s => seen.has(s.state));
 	const rest = levels.filter(s => !seen.has(s.state));
-	const elsewhere = disks.filter(d => !levels.some(s => s.state === reading(d)));
 	const saves = unsupported ? null : savings(p, estimates);
 	const facts = [
 		model !== title && model,
@@ -116,6 +124,8 @@ export function DriveModelCard({
 	const firstAssumed = shown.find(isAssumed);
 	const firstEstimate = shown.find(s => figure(p, estimates, s.state)?.estimate !== undefined);
 
+	// The column stays either way, so the figures line up from card to card.
+	const hasNotes = levels.some(s => s.label);
 	const table = (states: ProfileState[], label: string) => (
 		<table className="sw-table sw-model__table" aria-label={label}>
 			<thead>
@@ -123,13 +133,12 @@ export function DriveModelCard({
 					<th>State</th>
 					<th>Power level</th>
 					<th className="sw-table__num">Watts</th>
-					<th>Your drives</th>
+					<th>{hasNotes && 'Notes'}</th>
 				</tr>
 			</thead>
 			<tbody>
 				{states.map(s => {
 					const f = figure(p, estimates, s.state);
-					const here = now(s.state);
 					return (
 						<tr key={s.state}>
 							<td>{s.state}</td>
@@ -146,8 +155,6 @@ export function DriveModelCard({
 										TIER_TEXT[s.tier]
 									)}
 								</span>
-								{s.label && ' '}
-								{s.label && <span className="sw-model__label">{s.label}</span>}
 							</td>
 							<td className="sw-table__num">
 								{!f ? (
@@ -162,15 +169,7 @@ export function DriveModelCard({
 									/>
 								)}
 							</td>
-							<td>
-								{here.length > 0 ? (
-									<>
-										<DriveLinks disks={here} /> now
-									</>
-								) : (
-									seen.has(s.state) && <span className="sw-fg-3">seen recently</span>
-								)}
-							</td>
+							<td className="sw-model__note">{s.label}</td>
 						</tr>
 					);
 				})}
@@ -189,17 +188,9 @@ export function DriveModelCard({
 						{p.generic && model && <Badge tone="warn">Not in database</Badge>}
 					</div>
 					{facts.length > 0 && <div className="sw-model__facts">{facts.join(' · ')}</div>}
-					{unsupported ? (
-						<div className="sw-model__facts">
-							<DriveLinks disks={disks} /> · power state can’t be read
-						</div>
-					) : (
-						elsewhere.map(d => (
-							<div key={d.id} className="sw-model__facts">
-								<DriveLinks disks={[d]} /> · {stateWord(d.current_tier, d.present !== false).word}
-							</div>
-						))
-					)}
+					<div className="sw-model__facts">
+						<DriveLinks disks={disks} />
+					</div>
 				</div>
 				{saves && (
 					<dl className="sw-model__saves">
@@ -213,10 +204,7 @@ export function DriveModelCard({
 			{p.tip && <p className="sw-model__tip">{p.tip}</p>}
 			{rest.length > 0 && (
 				<details className="sw-model__more" open={used.length === 0 && !unsupported}>
-					<summary>
-						{rest.length} {used.length > 0 && 'more '}
-						{rest.length === 1 ? 'level' : 'levels'}
-					</summary>
+					<summary>{used.length > 0 ? `${rest.length} more, not seen recently` : `${rest.length} levels`}</summary>
 					{table(rest, `Other power levels, ${title}`)}
 				</details>
 			)}

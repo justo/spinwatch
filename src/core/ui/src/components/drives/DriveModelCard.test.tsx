@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { expect, test } from 'vitest';
 import type { WattEstimates } from '@spinwatch/shared';
@@ -44,29 +44,32 @@ test('lists the levels its drives use first, and keeps the rest closed below', (
 	expect(card).toHaveTextContent('A short tip.');
 	expect(states(false)).toEqual(['ACTIVE', 'IDLE_C']);
 	expect(states(true)).toEqual(['STANDBY_Y', 'STANDBY_Z']);
-	expect(screen.getByText('2 more levels').closest('details')).not.toHaveAttribute('open');
+	expect(screen.getByText('2 more, not seen recently').closest('details')).not.toHaveAttribute('open');
 	expect(row('ACTIVE')).toHaveTextContent('7.3 W');
 	expect(within(row('ACTIVE')).getByText('7.3 W')).toHaveAttribute('title', 'Source: datasheet');
-	expect(row('IDLE_C')).toHaveTextContent('low power heads parked');
+	expect(row('IDLE_C')).toHaveTextContent('low power');
+	expect(row('IDLE_C').lastElementChild).toHaveTextContent('heads parked');
 	expect(row('IDLE_C')).toHaveTextContent('—');
 	for (const s of ['UNKNOWN', 'UNREADABLE', 'UNSUPPORTED']) expect(screen.queryByText(s)).toBeNull();
 });
 
-test('each level names the drives in it now, or says it was seen recently', () => {
-	show([
+test('links its drives to Power, and says why one is not reporting a level', () => {
+	const card = show([
 		makeDisk({ label: 'tank-1' }),
-		makeDisk({ id: 2, label: 'tank-2', observed_states: ['ACTIVE'] }),
-		makeDisk({ id: 3, label: 'tank-3', current_raw_state: 'STANDBY_Z', current_tier: 'sleep' }),
-		makeDisk({ id: 4, label: 'tank-4', present: false }),
-		makeDisk({ id: 5, label: 'tank-5', current_raw_state: null, current_tier: null }),
+		makeDisk({ id: 2, label: 'tank-2', current_raw_state: 'STANDBY_Z', current_tier: 'sleep' }),
+		makeDisk({ id: 3, label: 'tank-3', present: false }),
+		makeDisk({ id: 4, label: 'tank-4', current_raw_state: null, current_tier: null }),
 	]);
-	expect(row('ACTIVE')).toHaveTextContent('seen recently');
-	expect(row('IDLE_C')).toHaveTextContent('tank-1, tank-2 now');
-	expect(row('STANDBY_Z')).toHaveTextContent('tank-3 now');
-	expect(within(row('IDLE_C')).getByRole('link', { name: 'tank-2' })).toHaveAttribute('href', '/power/drives/2');
-	// Drives at no level are still listed. A missing drive's last reading is not its state now.
-	expect(screen.getByText('tank-4').closest('.sw-model__facts')).toHaveTextContent('tank-4 · missing');
-	expect(screen.getByText('tank-5').closest('.sw-model__facts')).toHaveTextContent('tank-5 · no reading');
+	expect(card).toHaveTextContent('tank-1, tank-2, tank-3 (missing), tank-4 (no reading)');
+	expect(within(card).getByRole('link', { name: 'tank-2' })).toHaveAttribute('href', '/power/drives/2');
+});
+
+test('the notes column is named only when a level has a note', () => {
+	show([makeDisk()]);
+	expect(screen.getAllByText('Notes').length).toBeGreaterThan(0);
+	cleanup();
+	show([makeDisk({ profile: UNLISTED })]);
+	expect(screen.queryByText('Notes')).toBeNull();
 });
 
 test('a model whose drives have no recorded levels opens the full list', () => {
@@ -117,7 +120,7 @@ test('a model with no entry gets a badge, its number as the title, and no other 
 	const card = show([makeDisk({ profile: UNLISTED })]);
 	expect(card).toHaveAccessibleName('EXAMPLE-1');
 	expect(card).toHaveTextContent('Not in database');
-	expect(card.querySelectorAll('.sw-model__facts, p')).toHaveLength(0);
+	expect([...card.querySelectorAll('.sw-model__facts, p')].map(e => e.textContent)).toEqual(['sda']);
 });
 
 test('drives that report no model say so', () => {
@@ -128,7 +131,7 @@ test('drives that report no model say so', () => {
 
 test('drives with no readable power state say so, and no level claims to apply', () => {
 	const card = show([makeDisk({ current_raw_state: 'UNSUPPORTED', current_tier: 'unsupported' })], ESTIMATES);
-	expect(card).toHaveTextContent('sda · power state can’t be read');
+	expect(card).toHaveTextContent('sda (power state can’t be read)');
 	expect(stats()).toEqual({});
 	expect(screen.getByText('4 levels').closest('details')).not.toHaveAttribute('open');
 });

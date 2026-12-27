@@ -1099,12 +1099,8 @@
 .sw-model__level {
 	white-space: nowrap;
 }
-.sw-model__label {
+.sw-model__note {
 	color: var(--fg-2);
-}
-.sw-model__label::before {
-	content: "· ";
-	color: var(--fg-4);
 }
 .sw-model__tip {
 	margin: 0;
@@ -1152,16 +1148,13 @@
 	.sw-model__table tr > :nth-child(1) {
 		width: 82px;
 	}
+	.sw-model__table tr > :nth-child(2) {
+		width: 92px;
+	}
 	.sw-model__table tr > :nth-child(3) {
 		width: 60px;
 	}
 	.sw-model__table tr > :nth-child(4) {
-		width: 68px;
-	}
-	.sw-model__label {
-		display: block;
-	}
-	.sw-model__label::before {
-		content: none;
+		width: auto;
 	}
 }
