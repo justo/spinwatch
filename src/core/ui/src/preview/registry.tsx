@@ -446,7 +446,7 @@ const PREVIEW_PROFILE: DriveProfile = {
 	generic: false,
 	researched: true,
 	power_mgmt: 'epc',
-	notes: 'EPC drive; idle sub-states keep full RPM.',
+	tip: null,
 	states: [
 		{ state: 'ACTIVE', tier: 'spinning', source: 'researched' },
 		{ state: 'IDLE_B', tier: 'spinning', source: 'researched' },

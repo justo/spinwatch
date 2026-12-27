@@ -1,11 +1,11 @@
 import { Link } from 'react-router';
 import { normalizeRawPowerState } from '@spinwatch/shared';
-import type { ProfileState, WattEstimates } from '@spinwatch/shared';
+import type { DriveProfile, ProfileState, RawPowerState, WattEstimates } from '@spinwatch/shared';
 import type { Disk } from '../../api';
 import { Badge } from '../ui/Badge';
 import { InfoPopover } from '../ui/InfoPopover';
 import { driveName, stateWord } from './FleetStrip';
-import { ASSUMED_TITLE, type Coverage, coverage, isAssumed, modelAnchor, POWER_MGMT_LABEL, TIER_TEXT } from './profile';
+import { ASSUMED_TITLE, isAssumed, modelAnchor, POWER_MGMT_LABEL, TIER_TEXT } from './profile';
 import { fmtWatts, powerPath } from './range';
 
 const DOT: Record<ProfileState['tier'], string> = {
@@ -16,37 +16,55 @@ const DOT: Record<ProfileState['tier'], string> = {
 	unsupported: 'unobserved',
 };
 
-const COVERAGE_NOTE: Record<Coverage, string | null> = {
-	researched: null,
-	partial: 'The power levels below are the standard ATA meanings, not confirmed for this model.',
-	recognised:
-		'The drive database knows this family’s name and nothing more. The power levels below are the standard ATA meanings, not confirmed for this model.',
-	missing: 'The drive database has no entry for this model. The power levels below are the standard ATA meanings.',
-};
+type Estimates = WattEstimates[string];
+type Figure = { watts: number; estimate?: string };
 
-function DriveLink({ disk }: { disk: Disk }) {
-	const present = disk.present !== false;
-	const st = stateWord(disk.current_tier, present);
-	const raw = present && disk.current_raw_state ? normalizeRawPowerState(disk.current_raw_state) : null;
-	const named = raw !== null && raw !== 'UNREADABLE' && raw !== 'UNSUPPORTED';
+const LEVEL_HELP = { label: 'About assumed power levels', text: ASSUMED_TITLE };
+const WATTS_HELP = { label: 'About estimated watts', text: 'No data for this model. Estimated from similar drives.' };
+
+function figure(p: DriveProfile, estimates: Estimates, state: RawPowerState): Figure | null {
+	const watts = p.variant?.wattage?.[state];
+	if (watts !== undefined) return { watts };
+	const e = estimates[state];
+	return e ? { watts: e.watts, estimate: e.basis } : null;
+}
+
+const fmtFigure = (f: Figure) => `${f.estimate === undefined ? '' : '~'}${fmtWatts(f.watts)}`;
+
+/** Idle against asleep, on published figures where the model has them. */
+function savings(p: DriveProfile, estimates: Estimates): { idle: Figure; asleep: Figure; saved: Figure } | null {
+	const pick = (states: RawPowerState[]) => {
+		const all = states.map(s => figure(p, estimates, s)).filter(f => f !== null);
+		return all.find(f => f.estimate === undefined) ?? all[0];
+	};
+	const idle = pick(['IDLE', 'IDLE_A']);
+	const asleep = pick(['STANDBY', 'STANDBY_Z']);
+	if (!idle || !asleep) return null;
+	// From the rounded figures, so the subtraction on screen adds up.
+	const watts = Number(idle.watts.toFixed(1)) - Number(asleep.watts.toFixed(1));
+	if (watts <= 0) return null;
+	const estimated = idle.estimate !== undefined || asleep.estimate !== undefined;
+	return { idle, asleep, saved: { watts, ...(estimated ? { estimate: WATTS_HELP.text } : {}) } };
+}
+
+function Stat({ label, value }: { label: string; value: Figure }) {
 	return (
-		<li>
-			<Link to={powerPath(disk.id)}>{driveName(disk)}</Link>
-			<span className={`sw-dd__state sw-dd__state--${st.key}`}>
-				{st.glyph} {st.word}
-				{named && ` · ${raw}`}
-			</span>
-		</li>
+		<div>
+			<dt>{label}</dt>
+			<dd className={value.estimate === undefined ? undefined : 'sw-model__assumed'} title={value.estimate}>
+				{fmtFigure(value)}
+			</dd>
+		</div>
 	);
 }
 
-/** A value nobody has confirmed for this model. The first of its kind in a table says what the style means. */
+/** A value with no data behind it for this model. The first of its kind on a card says what the style means. */
 function Assumed({ value, title, help }: { value: string; title: string; help?: { label: string; text: string } }) {
 	return (
 		<span className="sw-model__assumed">
 			<span title={title}>{value}</span>
 			{help && (
-				<InfoPopover icon="?" label={help.label} dialogLabel={help.label} title={help.text} width={260}>
+				<InfoPopover icon="?" label={help.label} dialogLabel={help.label} title={help.text} width={220}>
 					{help.text}
 				</InfoPopover>
 			)}
@@ -54,16 +72,19 @@ function Assumed({ value, title, help }: { value: string; title: string; help?: 
 	);
 }
 
-const LEVEL_HELP = {
-	label: 'About assumed power levels',
-	text: 'Grey italic levels are assumed: they are the standard ATA meaning of the state, not confirmed for this model.',
-};
-const WATTS_HELP = {
-	label: 'About estimated watts',
-	text: 'Grey italic watts are estimated from similar drives, because this model has no published figure for that state. Hover over or tap an estimate to see how it was worked out.',
-};
+function DriveLinks({ disks }: { disks: Disk[] }) {
+	return disks.map((d, i) => (
+		<span key={d.id}>
+			{i > 0 && ', '}
+			<Link to={powerPath(d.id)}>{driveName(d)}</Link>
+		</span>
+	));
+}
 
-/** One model's drive database entry, and the drives here that use it. */
+const reading = (d: Disk): string | null =>
+	d.present !== false && d.current_raw_state ? normalizeRawPowerState(d.current_raw_state) : null;
+
+/** One model's drive database entry, and what the drives here do with it. */
 export function DriveModelCard({
 	model,
 	disks,
@@ -71,128 +92,134 @@ export function DriveModelCard({
 }: {
 	model: string | null;
 	disks: Disk[];
-	estimates?: WattEstimates[string];
+	estimates?: Estimates;
 }) {
 	const p = disks[0]!.profile;
 	const id = modelAnchor(model);
-	const watts = p.variant?.wattage ?? {};
-	// The other two name a failed or unknown reading, not a power level.
-	const unsupported = disks.every(d => d.current_tier === 'unsupported');
-	const states =
-		unsupported && p.generic ? [] : p.states.filter(s => s.source !== 'probe' && s.source !== 'unrecognised');
-	const confirmed = states.filter(s => !isAssumed(s)).length;
-	const published = states.filter(s => watts[s.state] !== undefined).length;
-	const firstAssumed = states.find(isAssumed);
-	const firstEstimate = states.find(s => watts[s.state] === undefined && estimates[s.state]);
-	const hasNotes = states.some(s => s.note);
 	const title = p.generic ? (model ?? 'Model not reported') : p.name;
-	const facts: [string, string][] = [
-		['Speed', p.variant?.rpm ? `${p.variant.rpm} rpm` : 'unknown'],
-		['Power management', POWER_MGMT_LABEL[p.power_mgmt]],
-		['Wattage source', p.variant?.source ?? 'none'],
-	];
-	let note = COVERAGE_NOTE[coverage(p)];
-	if (!model) note = 'These drives do not report a model, so there is nothing to look up.';
-	if (unsupported)
-		note = p.generic
-			? 'The drive database has no entry for this model, and SpinWatch cannot read its power state.'
-			: 'SpinWatch cannot read this model’s power state, so the power levels below do not apply.';
+	const unsupported = disks.every(d => d.current_tier === 'unsupported');
+	// The rest name a failed or unknown reading, not a power level.
+	const levels =
+		unsupported && p.generic ? [] : p.states.filter(s => s.source !== 'probe' && s.source !== 'unrecognised');
+	const now = (state: string) => disks.filter(d => reading(d) === state);
+	const seen = new Set(disks.flatMap(d => [...(d.observed_states ?? []), reading(d)]));
+	const used = levels.filter(s => seen.has(s.state));
+	const rest = levels.filter(s => !seen.has(s.state));
+	const elsewhere = disks.filter(d => !levels.some(s => s.state === reading(d)));
+	const saves = unsupported ? null : savings(p, estimates);
+	const facts = [
+		model !== title && model,
+		p.variant?.rpm && `${p.variant.rpm} RPM`,
+		p.power_mgmt !== 'unknown' && POWER_MGMT_LABEL[p.power_mgmt],
+	].filter(Boolean);
+	const shown = [...used, ...rest];
+	const firstAssumed = shown.find(isAssumed);
+	const firstEstimate = shown.find(s => figure(p, estimates, s.state)?.estimate !== undefined);
+
+	const table = (states: ProfileState[], label: string) => (
+		<table className="sw-table sw-model__table" aria-label={label}>
+			<thead>
+				<tr>
+					<th>State</th>
+					<th>Power level</th>
+					<th className="sw-table__num">Watts</th>
+					<th>Your drives</th>
+				</tr>
+			</thead>
+			<tbody>
+				{states.map(s => {
+					const f = figure(p, estimates, s.state);
+					const here = now(s.state);
+					return (
+						<tr key={s.state}>
+							<td>{s.state}</td>
+							<td>
+								<span className="sw-model__level">
+									<span className={`sw-dd__dot sw-dd__p--${DOT[s.tier]}`} />
+									{isAssumed(s) ? (
+										<Assumed
+											value={TIER_TEXT[s.tier]}
+											title={ASSUMED_TITLE}
+											help={s === firstAssumed ? LEVEL_HELP : undefined}
+										/>
+									) : (
+										TIER_TEXT[s.tier]
+									)}
+								</span>
+								{s.label && ' '}
+								{s.label && <span className="sw-model__label">{s.label}</span>}
+							</td>
+							<td className="sw-table__num">
+								{!f ? (
+									'—'
+								) : f.estimate === undefined ? (
+									<span title={p.variant?.source && `Source: ${p.variant.source}`}>{fmtFigure(f)}</span>
+								) : (
+									<Assumed
+										value={fmtFigure(f)}
+										title={f.estimate}
+										help={s === firstEstimate ? WATTS_HELP : undefined}
+									/>
+								)}
+							</td>
+							<td>
+								{here.length > 0 ? (
+									<>
+										<DriveLinks disks={here} /> now
+									</>
+								) : (
+									seen.has(s.state) && <span className="sw-fg-3">seen recently</span>
+								)}
+							</td>
+						</tr>
+					);
+				})}
+			</tbody>
+		</table>
+	);
 
 	return (
 		<section id={id} className="sw-card sw-model" aria-labelledby={`${id}-name`}>
 			<header className="sw-model__head">
 				<div>
-					<h2 id={`${id}-name`} className="sw-model__name">
-						{title}
-					</h2>
-					{model && model !== title && <div className="sw-model__number">{model}</div>}
-				</div>
-				{p.generic ? (
-					<Badge tone="warn">Not in database</Badge>
-				) : (
-					<div className="sw-model__counts">
-						<Badge tone="neutral">
-							Levels {confirmed} of {states.length} confirmed
-						</Badge>
-						<Badge tone="neutral">
-							Watts {published} of {states.length} published
-						</Badge>
+					<div className="sw-model__title">
+						<h2 id={`${id}-name`} className="sw-model__name">
+							{title}
+						</h2>
+						{p.generic && model && <Badge tone="warn">Not in database</Badge>}
 					</div>
+					{facts.length > 0 && <div className="sw-model__facts">{facts.join(' · ')}</div>}
+					{unsupported ? (
+						<div className="sw-model__facts">
+							<DriveLinks disks={disks} /> · power state can’t be read
+						</div>
+					) : (
+						elsewhere.map(d => (
+							<div key={d.id} className="sw-model__facts">
+								<DriveLinks disks={[d]} /> · {stateWord(d.current_tier, d.present !== false).word}
+							</div>
+						))
+					)}
+				</div>
+				{saves && (
+					<dl className="sw-model__saves">
+						<Stat label="Idle" value={saves.idle} />
+						<Stat label="Asleep" value={saves.asleep} />
+						<Stat label="Sleep saves" value={saves.saved} />
+					</dl>
 				)}
 			</header>
-			<div className="sw-model__body">
-				<ul className="sw-model__drives" aria-label="Drives of this model">
-					{disks.map(d => (
-						<DriveLink key={d.id} disk={d} />
-					))}
-				</ul>
-				<dl className="sw-insp__facts">
-					{facts.map(([label, value]) => (
-						<div key={label} className="sw-insp__fact">
-							<dt>{label}</dt>
-							<dd>{value}</dd>
-						</div>
-					))}
-				</dl>
-				{note && <p className={`sw-dd__para${p.generic || unsupported ? ' sw-dd__warm' : ''}`}>{note}</p>}
-				{p.notes && !p.generic && <p className="sw-dd__para">{p.notes}</p>}
-				{states.length > 0 && (
-					<div className="sw-table-wrap">
-						<table className="sw-table sw-table--stack">
-							<thead>
-								<tr>
-									<th>State</th>
-									<th>Power level</th>
-									<th className="sw-table__num">Watts</th>
-									{hasNotes && <th>Note</th>}
-								</tr>
-							</thead>
-							<tbody>
-								{states.map(s => {
-									const estimate = estimates[s.state];
-									return (
-										<tr key={s.state}>
-											<td data-label="State">{s.state}</td>
-											<td data-label="Level">
-												<span>
-													<span className={`sw-dd__dot sw-dd__p--${DOT[s.tier]}`} />
-													{isAssumed(s) ? (
-														<Assumed
-															value={TIER_TEXT[s.tier]}
-															title={ASSUMED_TITLE}
-															help={s === firstAssumed ? LEVEL_HELP : undefined}
-														/>
-													) : (
-														TIER_TEXT[s.tier]
-													)}
-												</span>
-											</td>
-											<td className="sw-table__num" data-label="Watts">
-												{watts[s.state] !== undefined ? (
-													`${watts[s.state]} W`
-												) : estimate ? (
-													<Assumed
-														value={`~${fmtWatts(estimate.watts)}`}
-														title={estimate.basis}
-														help={s === firstEstimate ? WATTS_HELP : undefined}
-													/>
-												) : (
-													'—'
-												)}
-											</td>
-											{hasNotes && (
-												<td data-label="Note" className="sw-model__note">
-													{s.note}
-												</td>
-											)}
-										</tr>
-									);
-								})}
-							</tbody>
-						</table>
-					</div>
-				)}
-			</div>
+			{used.length > 0 && table(used, `Power levels in use, ${title}`)}
+			{p.tip && <p className="sw-model__tip">{p.tip}</p>}
+			{rest.length > 0 && (
+				<details className="sw-model__more" open={used.length === 0 && !unsupported}>
+					<summary>
+						{rest.length} {used.length > 0 && 'more '}
+						{rest.length === 1 ? 'level' : 'levels'}
+					</summary>
+					{table(rest, `Other power levels, ${title}`)}
+				</details>
+			)}
 		</section>
 	);
 }

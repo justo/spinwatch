@@ -26,7 +26,7 @@ test('lists only the levels this drive was seen in, with watts, and marks the cu
 	expect(screen.getByTestId('profile-state-STANDBY_Z')).toHaveTextContent('0.8 W');
 	expect(screen.getByTestId('profile-state-IDLE_C')).toHaveTextContent('now');
 	expect(screen.getByTestId('profile-state-ACTIVE')).not.toHaveTextContent('now');
-	expect(pop).toHaveTextContent('EXAMPLE-1 · 7200 rpm · EPC');
+	expect(pop).toHaveTextContent('EXAMPLE-1 · 7200 RPM · EPC');
 	expect(pop).not.toHaveTextContent('assumed');
 	// Both belong to the Drive models page.
 	expect(pop).not.toHaveTextContent('A note about the whole entry.');
@@ -61,13 +61,13 @@ test('a drive with no readable power state gets a line instead of rows', () => {
 	expect(pop).toHaveTextContent('cannot read this drive’s power state');
 });
 
-test('a model with no entry says so once, not on every row', () => {
+test('a model with no entry says so once, without marking every row', () => {
 	const pop = open({
 		profile: { ...GENERIC_PROFILE, states: RESEARCHED_PROFILE.states.map(s => ({ ...s, source: 'base' as const })) },
 		observed_states: ['ACTIVE'],
 	});
-	expect(pop).toHaveTextContent('Not in the drive database, so these power levels are assumed.');
-	expect(pop.textContent!.match(/assumed/g)).toHaveLength(1);
+	expect(pop).toHaveTextContent('Not in the drive database.');
+	expect(pop).not.toHaveTextContent('assumed');
 });
 
 test('links to the model’s full entry, and Tab reaches the link', () => {

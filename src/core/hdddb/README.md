@@ -36,9 +36,14 @@ data model.
 
 Overlays that share a `states` map or `notes` text reference the first copy with a
 YAML anchor (`&name` / `*name`) rather than repeating it; edit the anchored copy to
-change every overlay that uses it. The build warns when a scoped overlay can never
-be selected — its `model_match` misses the family pattern or an earlier rule
-shadows it.
+change every overlay that uses it.
+
+`notes` and a state's `note` are the research record and never reach the app. What
+the app shows is an overlay's `tip` (one line, only for something a user would
+otherwise get wrong) and a state's `label` (a few words, such as `heads parked`).
+
+The build warns when a scoped overlay can never be selected — its `model_match`
+misses the family pattern or an earlier rule shadows it.
 
 For an unrecognized model in an existing upstream family, list each exact device
 string under `additional_models`, keyed by the upstream family name. These are

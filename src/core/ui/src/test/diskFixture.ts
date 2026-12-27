@@ -8,10 +8,10 @@ export const RESEARCHED_PROFILE: DriveProfile = {
 	generic: false,
 	researched: true,
 	power_mgmt: 'epc',
-	notes: 'A note about the whole entry.',
+	tip: 'A short tip.',
 	states: [
 		{ state: 'ACTIVE', tier: 'spinning', source: 'researched' },
-		{ state: 'IDLE_C', tier: 'low_power', source: 'researched', note: 'Reduced speed.' },
+		{ state: 'IDLE_C', tier: 'low_power', source: 'researched', label: 'heads parked' },
 		{ state: 'STANDBY_Y', tier: 'sleep', source: 'fallback' },
 		{ state: 'STANDBY_Z', tier: 'sleep', source: 'researched' },
 		{ state: 'UNKNOWN', tier: 'unreadable', source: 'unrecognised' },

@@ -32,7 +32,7 @@ export function DriveHead({ disk, now, nowSec }: { disk: Disk; now: PowerNow | n
 						{[disk.profile.generic ? null : disk.profile.name, disk.model].filter(Boolean).join(' · ') ||
 							'unknown model'}
 					</Link>
-					{variant?.rpm ? ` · ${variant.rpm} rpm` : ''}
+					{variant?.rpm ? ` · ${variant.rpm} RPM` : ''}
 					{' · pool '}
 					<span className="sw-fg-1">{disk.pool ?? '—'}</span>
 					{disk.pool && vdevRoleLabel(disk) && ` · ${vdevRoleLabel(disk)}`}

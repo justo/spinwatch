@@ -58,7 +58,7 @@ test('each model gets its own wattage estimates, and a failure to load them is s
 	vi.mocked(api.getWattEstimates).mockRejectedValue(new Error('x'));
 	show();
 	expect(await screen.findByText('Could not load wattage estimates.')).toBeInTheDocument();
-	expect(screen.getAllByRole('table')).toHaveLength(2);
+	expect(screen.getAllByRole('region')).toHaveLength(2);
 });
 
 test('loading, failure and no drives each say which', () => {

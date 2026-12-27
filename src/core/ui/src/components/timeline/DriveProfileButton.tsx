@@ -3,6 +3,7 @@ import { normalizeRawPowerState } from '@spinwatch/shared';
 import type { ProfileState } from '@spinwatch/shared';
 import type { Disk } from '../../api';
 import { ASSUMED_TITLE, isAssumed, modelPath, POWER_MGMT_LABEL, TIER_TEXT } from '../drives/profile';
+import { fmtWatts } from '../drives/range';
 import { InfoPopover } from '../ui/InfoPopover';
 
 const TIER_COLOR: Record<ProfileState['tier'], string> = {
@@ -52,7 +53,7 @@ export function DriveProfileButton({ disk }: { disk: Disk }) {
 	const watts = profile.variant?.wattage ?? {};
 	const summary = [
 		profile.generic ? null : model,
-		profile.variant?.rpm && `${profile.variant.rpm} rpm`,
+		profile.variant?.rpm && `${profile.variant.rpm} RPM`,
 		profile.power_mgmt !== 'unknown' && POWER_MGMT_LABEL[profile.power_mgmt],
 	].filter(Boolean);
 	const name = profile.generic ? (model ?? 'Model not reported') : profile.name;
@@ -99,7 +100,7 @@ export function DriveProfileButton({ disk }: { disk: Disk }) {
 										)}
 									</td>
 									<td style={{ ...cell, textAlign: 'right', color: 'var(--fg-2)', whiteSpace: 'nowrap' }}>
-										{watts[s.state] === undefined ? '' : `${watts[s.state]} W`}
+										{watts[s.state] === undefined ? '' : fmtWatts(watts[s.state]!)}
 									</td>
 								</tr>
 							);
@@ -109,11 +110,7 @@ export function DriveProfileButton({ disk }: { disk: Disk }) {
 			)}
 
 			{reading === 'UNSUPPORTED' && <div>SpinWatch cannot read this drive’s power state.</div>}
-			{profile.generic && (
-				<div style={{ color: 'var(--warn)' }}>
-					Not in the drive database{states.length > 0 && ', so these power levels are assumed'}.
-				</div>
-			)}
+			{profile.generic && <div style={{ color: 'var(--warn)' }}>Not in the drive database.</div>}
 			<Link to={modelPath(model)}>Full details →</Link>
 		</InfoPopover>
 	);

@@ -1,4 +1,4 @@
-import type { DriveProfile, PowerMgmt, ProfileState } from '@spinwatch/shared';
+import type { PowerMgmt, ProfileState } from '@spinwatch/shared';
 
 export const modelAnchor = (model: string | null): string =>
 	model ? `model-${model.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : 'no-model';
@@ -20,14 +20,6 @@ export const TIER_TEXT: Record<ProfileState['tier'], string> = {
 	unsupported: 'unsupported',
 };
 
-export const ASSUMED_TITLE = 'The standard ATA meaning of this state. Not confirmed for this model.';
+export const ASSUMED_TITLE = 'No data for this model. Showing the ATA default.';
 
 export const isAssumed = (s: ProfileState): boolean => s.source === 'fallback' || s.source === 'base';
-
-export type Coverage = 'researched' | 'partial' | 'recognised' | 'missing';
-
-export function coverage(p: DriveProfile): Coverage {
-	if (p.generic) return 'missing';
-	if (p.researched) return 'researched';
-	return p.notes || p.variant || p.power_mgmt !== 'unknown' ? 'partial' : 'recognised';
-}
