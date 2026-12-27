@@ -22,8 +22,8 @@ nothing on the NAS unless you ask it to.
 ## What you get
 
 - **A timeline per pool and drive.** Active, idle and standby, each wake, the processes
-  doing I/O, scrubs and scheduled tasks, all on one axis. Drives that report EPC states
-  (`IDLE_A/B/C`, `STANDBY_Y`) show those too.
+  doing I/O, scrubs and scheduled tasks, all on one axis. Drives that report reduced-RPM
+  states (`IDLE_C`, `STANDBY_Y`) also show low power.
 - **A page per drive with its power use.** Estimate energy use and standby savings
   using wattage data for roughly 900 HDD models.
 - **Wake causes.** See which process, app or container touched the pool or whether

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render } from '@testing-library/react';
-import type { TimelineSegment } from '@spinwatch/shared';
+import { rawToTimelineState, type TimelineSegment } from '@spinwatch/shared';
 import { TimeFormatProvider } from '../../hooks/useTimeFormat';
 import { useStore } from '../../store';
 import { HOUR } from './lib/timeWindow';
@@ -57,6 +57,16 @@ describe('CrosshairOverlay', () => {
 			<CrosshairOverlay group="g" window={win} width={240} series={seriesFromSegments(segments)} now={win.end} />,
 		);
 		expect(getByTestId('crosshair')).toHaveTextContent('ACTIVE');
+	});
+
+	it('labels low-power STANDBY_Y as LOW POWER', () => {
+		setHover('g', 12 * HOUR);
+		const state = rawToTimelineState('STANDBY_Y', 'low_power');
+		const series = seriesFromSegments([{ startedAt: 10 * HOUR, endedAt: 14 * HOUR, state }]);
+		const { getByTestId } = render(
+			<CrosshairOverlay group="g" window={win} width={240} series={series} now={win.end} />,
+		);
+		expect(getByTestId('crosshair')).toHaveTextContent('LOW POWER');
 	});
 
 	it('shows the duration of the hovered segment', () => {
