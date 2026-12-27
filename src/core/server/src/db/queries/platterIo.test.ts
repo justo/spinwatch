@@ -125,6 +125,31 @@ describe('queryPlatterIo', () => {
 		expect(queryPlatterIo(db, { from: T0, to: T0 + 60 }).recorded_to).toBeNull();
 	});
 
+	test('drives come in id order with their steps in time order, across a gap and up to the exact end', () => {
+		const { db, a, b } = setup();
+		const step = platterStepSeconds(7 * 86_400);
+		const day = Math.ceil(T0 / step) * step;
+		const late = day + 5 * 86_400 - ((5 * 86_400) % step);
+		insertPlatterIo(db, [
+			bucket(b, day, { reads: 1 }),
+			bucket(b, late, { reads: 2 }),
+			bucket(a, late, { reads: 4 }),
+			bucket(a, late + B, { reads: 8 }),
+			bucket(a, late + 2 * B, { reads: 16 }),
+		]);
+		const res = queryPlatterIo(db, { from: day, to: late + 2 * B, span: 7 * 86_400 });
+		expect(res.disks.map(d => [d.disk_id, d.steps.map(s => [s.at, s.reads])])).toEqual([
+			[a, [[late, 12]]],
+			[
+				b,
+				[
+					[day, 1],
+					[late, 2],
+				],
+			],
+		]);
+	});
+
 	test('a drive with nothing recorded in the window is absent, not zero', () => {
 		const { db, a } = setup();
 		insertPlatterIo(db, [bucket(a, T0 - 7200)]);

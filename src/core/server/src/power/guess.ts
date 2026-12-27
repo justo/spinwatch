@@ -19,19 +19,20 @@ export function withGuesses(levels: PowerLevel[], states: PowerStateRow[], typic
 		out.set(r.priced_as, { state: r.priced_as, watts: null, used: true });
 	}
 	const ratio = (s: RawPowerState) => typical.ratios[s]?.ratio ?? null;
-	const known = [...out.values()].filter(l => l.watts !== null && ratio(l.state) !== null);
-	const anchor =
-		known.find(l => l.state === 'IDLE') ??
-		known.find(l => l.state === 'IDLE_A') ??
-		known.filter(l => rank(l.state) <= rank('IDLE_C')).sort((a, b) => rank(a.state) - rank(b.state))[0] ??
-		known[0];
+	// Even an unseen level can cap its neighbour. Only return the levels requested by the chart.
+	const sorted = [...out.values()];
+	for (const state of POWER_DRAW_ORDER) {
+		if (!out.has(state)) sorted.push({ state, watts: null, used: false });
+	}
+	sorted.sort((a, b) => rank(a.state) - rank(b.state));
+	const known = sorted.filter(l => l.watts !== null && ratio(l.state) !== null);
+	const anchor = known.find(l => l.state === 'IDLE') ?? known.find(l => l.state === 'IDLE_A') ?? known[0];
 	const idle = anchor ? (anchor.watts as number) / ratio(anchor.state)! : typical.idle_w;
 	const idleBasis = anchor
 		? `model’s ${anchor.state} (${anchor.watts} W)${anchor.state !== 'IDLE' ? `, giving a ${idle.toFixed(2)} W idle baseline` : ''}`
 		: `${typical.idleBasis === 'family' ? 'family' : typical.idleBasis === 'rpm' ? 'same-RPM' : 'global'} median idle (${idle} W)`;
-	const sorted = [...out.values()].sort((a, b) => rank(a.state) - rank(b.state));
 	for (const l of sorted) {
-		if (l.watts !== null || !l.used) continue;
+		if (l.watts !== null) continue;
 		const r = ratio(l.state);
 		if (r === null || idle <= 0) {
 			l.guess = null;
@@ -43,22 +44,22 @@ export function withGuesses(levels: PowerLevel[], states: PowerStateRow[], typic
 		const below = sorted.find(k => k.watts !== null && rank(k.state) > rank(l.state));
 		const hi = above ? (above.watts ?? above.guess)! : Number.POSITIVE_INFINITY;
 		const lo = below?.watts ?? 0;
-		// A guess that would cross a known neighbour sits between them instead; with
-		// none above, just clear of the one below.
+		// A guess that would cross a neighbour takes its wattage: published tables often
+		// give adjacent states equal draw. With none above, just clear of the one below.
 		const unbounded = g;
 		if (!Number.isFinite(hi)) g = Math.max(g, lo * 1.1);
-		else if (g > hi || g < lo) g = (hi + lo) / 2;
+		else g = Math.min(Math.max(g, lo), hi);
 		l.guess = g;
 		const sample = typical.ratios[l.state]!;
 		const cohort = sample.family ? (typical.familyName ?? 'same family') : 'global';
 		l.estimate_source = sample.family ? `${cohort} median` : `Global ${l.state} median`;
 		l.estimate_basis = `${cohort} ratio ${r.toFixed(3)} (${sample.n} profiles), scaled from ${idleBasis}${g !== unbounded ? ', adjusted to preserve state order' : ''}.`;
 	}
-	// Compare neighbours at full precision so a rounded-down estimate cannot halve the next equal level.
+	// Compare neighbours at full precision so a rounded-down estimate cannot pull the next equal level down.
 	for (const level of sorted) {
 		if (level.guess != null) level.guess = Math.round(level.guess * 100) / 100;
 	}
-	return sorted.sort((a, b) => (b.watts ?? b.guess ?? 0) - (a.watts ?? a.guess ?? 0));
+	return sorted.filter(l => out.has(l.state)).sort((a, b) => (b.watts ?? b.guess ?? 0) - (a.watts ?? a.guess ?? 0));
 }
 
 export function withTypicalWattage(
