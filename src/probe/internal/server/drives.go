@@ -334,6 +334,7 @@ func (s *Server) handleSleep(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.log.Info("standby requested", "device", device)
+	s.ata.Forget(device)
 	if err := s.standbyFn(device); err != nil {
 		s.log.Warn("standby failed", "device", device, "err", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)

@@ -3,6 +3,9 @@ package drives
 import (
 	"io"
 	"log/slog"
+	"maps"
+	"slices"
+	"sync"
 	"time"
 )
 
@@ -21,6 +24,9 @@ type ATAConfig struct {
 type ATA struct {
 	power    *powerModeReader
 	identity *identityCache
+
+	mu   sync.Mutex
+	last map[string]PowerReading
 }
 
 func NewATA(cfg ATAConfig) *ATA {
@@ -42,6 +48,7 @@ func NewATA(cfg ATAConfig) *ATA {
 	return &ATA{
 		power:    newPowerModeReader(cfg.PassThrough, cfg.Wait),
 		identity: newIdentityCache(cfg.Inventory, cfg.Spawn, cfg.Log),
+		last:     map[string]PowerReading{},
 	}
 }
 
@@ -59,9 +66,32 @@ func (a *ATA) Read(device, kernelName, platformSerial string) (ATAReading, error
 	if err != nil {
 		return ATAReading{}, err
 	}
+	a.mu.Lock()
+	a.last[device] = power
+	a.mu.Unlock()
 	identity := a.identity.Identity(device, platformSerial, power.Awake)
 	return ATAReading{PowerReading: power, Identity: identity}, nil
 }
 
-// Retain forgets cached identity for every device not polled this tick.
-func (a *ATA) Retain(devices []string) { a.identity.Retain(devices) }
+// Last is device's most recent power reading, sending nothing: the zero reading,
+// which is not awake, for a device the last poll left out.
+func (a *ATA) Last(device string) PowerReading {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.last[device]
+}
+
+// Forget drops device's last reading, for a caller about to change its power state.
+func (a *ATA) Forget(device string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.last, device)
+}
+
+// Retain forgets the identity and last reading of every device not polled this tick.
+func (a *ATA) Retain(devices []string) {
+	a.identity.Retain(devices)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	maps.DeleteFunc(a.last, func(device string, _ PowerReading) bool { return !slices.Contains(devices, device) })
+}

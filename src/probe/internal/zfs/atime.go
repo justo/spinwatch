@@ -1,7 +1,6 @@
 package zfs
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -92,8 +91,6 @@ func ParseAtime(out string) ([]DatasetAtime, error) {
 	return result, nil
 }
 
-var errAtimeNotReady = errors.New("zfs atime: discovery pending")
-
 type atimeFetchFn func(pools []string) (string, error)
 
 func zfsGetAtime(pools []string) (string, error) {
@@ -101,34 +98,40 @@ func zfsGetAtime(pools []string) (string, error) {
 	return string(out), err
 }
 
-// UNVALIDATED(#284): the walk is assumed to be answered from ARC. If it reads a
-// parked member, the pool wakes every TTL with nothing attributed to the probe.
 const (
 	defaultAtimeTTL = 10 * time.Minute
 	atimeRetryFloor = 2 * time.Minute
 )
 
-// AtimeCollector caches the read like placement and attachments: it is
-// configuration, and core asks every tick.
+// AtimeCollector caches one read per pool. The walk can miss ARC and spin a parked
+// drive up, so a pool whose drives are not known to be awake keeps its last answer.
 type AtimeCollector struct {
 	mountTableFn func() map[string]string
 	poolNamesFn  func() []string
+	awakeFn      func(pool string) bool
 	fetch        atimeFetchFn
 	ttl          time.Duration
 	now          func() time.Time
 	log          *slog.Logger
 
-	mu       sync.Mutex
-	cached   []DatasetAtime
-	have     bool
-	readAt   time.Time
+	mu     sync.Mutex
+	reads  map[string]atimeRead
+	cached []DatasetAtime
+	have   bool
+}
+
+// atimeRead is a pool's last good read, every dataset in it mounted or not.
+type atimeRead struct {
+	datasets []DatasetAtime
+	at       time.Time
 	failedAt time.Time
 }
 
-func NewAtimeCollector(mountTable func() map[string]string, poolNames func() []string, log *slog.Logger) *AtimeCollector {
+func NewAtimeCollector(mountTable func() map[string]string, poolNames func() []string, awake func(pool string) bool, log *slog.Logger) *AtimeCollector {
 	return &AtimeCollector{
 		mountTableFn: mountTable,
 		poolNamesFn:  poolNames,
+		awakeFn:      awake,
 		fetch:        zfsGetAtime,
 		ttl:          defaultAtimeTTL,
 		now:          time.Now,
@@ -136,26 +139,15 @@ func NewAtimeCollector(mountTable func() map[string]string, poolNames func() []s
 	}
 }
 
-// Datasets is false only when no read has ever succeeded; a failed refresh
-// keeps serving the last good answer.
+// Datasets is false only while no pool has been read; a pool not read yet is
+// left out, and one that cannot be refreshed keeps its last good answer.
 func (c *AtimeCollector) Datasets() ([]DatasetAtime, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	stale := !c.have || c.now().Sub(c.readAt) >= c.ttl
-	backingOff := !c.failedAt.IsZero() && c.now().Sub(c.failedAt) < atimeRetryFloor
-	if stale && !backingOff {
-		got, err := c.collect()
-		switch {
-		case errors.Is(err, errAtimeNotReady):
-			// Discovery pending is not a failed read: look again on the next request, as placement does.
-		case err != nil:
-			c.failedAt = c.now()
-			if c.log != nil {
-				c.log.Warn("zfs atime read failed", "err", err)
-			}
-		default:
-			c.cached, c.have, c.readAt, c.failedAt = got, true, c.now(), time.Time{}
-		}
+	pools, mountTable := c.poolNamesFn(), c.mountTableFn()
+	// Discovery pending, not a NAS with nothing mounted: answering from it would blank every atime finding.
+	if len(pools) > 0 && len(mountTable) > 0 {
+		c.collect(pools, mountTable)
 	}
 	if !c.have {
 		return nil, false
@@ -163,33 +155,46 @@ func (c *AtimeCollector) Datasets() ([]DatasetAtime, bool) {
 	return append([]DatasetAtime(nil), c.cached...), true
 }
 
-func (c *AtimeCollector) collect() ([]DatasetAtime, error) {
-	if c.mountTableFn == nil || c.poolNamesFn == nil {
-		return nil, fmt.Errorf("atime collector not wired")
-	}
-	pools := c.poolNamesFn()
-	mountTable := c.mountTableFn()
-	if len(pools) == 0 || len(mountTable) == 0 {
-		// Not a pool with nothing mounted: caching this would blank every atime finding for a TTL.
-		return nil, errAtimeNotReady
-	}
+func (c *AtimeCollector) collect(pools []string, mountTable map[string]string) {
 	mounted := map[string]bool{}
 	for _, dataset := range mountTable {
 		mounted[dataset] = true
 	}
-	out, err := c.fetch(pools)
-	if err != nil {
-		return nil, err
-	}
-	all, err := ParseAtime(out)
-	if err != nil {
-		return nil, err
-	}
-	kept := make([]DatasetAtime, 0, len(all))
-	for _, d := range all {
-		if mounted[d.Dataset] {
-			kept = append(kept, d)
+	reads := make(map[string]atimeRead, len(pools))
+	c.cached, c.have = nil, false
+	for _, pool := range pools {
+		read := c.refresh(pool)
+		reads[pool] = read
+		c.have = c.have || !read.at.IsZero()
+		for _, d := range read.datasets {
+			if mounted[d.Dataset] {
+				c.cached = append(c.cached, d)
+			}
 		}
 	}
-	return kept, nil
+	c.reads = reads
+}
+
+// refresh reads one pool per command, so the power check directly precedes the
+// read it vouches for and one pool's failure is not another's.
+func (c *AtimeCollector) refresh(pool string) atimeRead {
+	read := c.reads[pool]
+	fresh := !read.at.IsZero() && c.now().Sub(read.at) < c.ttl
+	backingOff := !read.failedAt.IsZero() && c.now().Sub(read.failedAt) < atimeRetryFloor
+	if fresh || backingOff || !c.awakeFn(pool) {
+		return read
+	}
+	out, err := c.fetch([]string{pool})
+	var datasets []DatasetAtime
+	if err == nil {
+		datasets, err = ParseAtime(out)
+	}
+	if err != nil {
+		read.failedAt = c.now()
+		if c.log != nil {
+			c.log.Warn("zfs atime read failed", "pool", pool, "err", err)
+		}
+		return read
+	}
+	return atimeRead{datasets: datasets, at: c.now()}
 }

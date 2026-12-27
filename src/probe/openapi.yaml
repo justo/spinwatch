@@ -889,7 +889,11 @@ paths:
     get:
       operationId: getZFSAtime
       summary: Read atime and relatime for monitored datasets
-      description: The probe caches the mounted datasets' property values and sources for ten minutes.
+      description: >-
+        The probe caches each pool's values for ten minutes and refreshes them only
+        while every hard drive in the pool is active, since the read can wake a
+        drive. Until then it serves the pool's last values, or leaves out a pool it
+        has not read.
       responses:
         "200":
           description: Property values and sources for mounted datasets.
@@ -912,13 +916,17 @@ paths:
               schema: { type: string }
         "503":
           $ref: "#/components/responses/PlatformDataUnavailable"
-          description: Atime has yet to be read, or probe preflight or discovery is incomplete.
+          description: Atime has yet to be read for any pool, or probe preflight or discovery is incomplete.
 
   /platform/attachments:
     get:
       operationId: getPlatformAttachments
       summary: List TrueNAS services and tasks attached to monitored datasets
-      description: Only the datasets in `swept` were successfully queried in this sweep.
+      description: >-
+        Only the datasets in `swept` were successfully queried in this sweep. The
+        probe sweeps again after ten minutes, but only while every hard drive in
+        every pool but the boot pool is awake, since each query makes TrueNAS read
+        them all.
       responses:
         "200":
           description: The latest successful sweep, including any partial results.
@@ -937,8 +945,9 @@ paths:
           $ref: "#/components/responses/PlatformDataUnavailable"
           description: >
             No sweep has succeeded. The plain-text response distinguishes a
-            pending first sweep from a failed sweep. The JSON response reports
-            failed preflight or pending discovery.
+            first sweep that is running, one waiting for every hard drive to be
+            awake, and a failed sweep. The JSON response reports failed preflight
+            or pending discovery.
 
   /platform/schedules:
     get:
@@ -1219,7 +1228,7 @@ components:
 
     AttachmentSweep:
       type: object
-      required: [datasets, swept, swept_at]
+      required: [datasets, swept, swept_at, waiting]
       properties:
         datasets:
           type: array
@@ -1245,9 +1254,14 @@ components:
           type: array
           items: { type: string }
         swept_at:
-          description: Unix timestamp of the cached sweep in seconds.
+          description: Unix timestamp in seconds of the start of the cached sweep, so of its oldest answer.
           type: integer
           format: int64
+        waiting:
+          description: >-
+            The next sweep is due and held back until every hard drive is awake, so
+            an old `swept_at` is not a failure.
+          type: boolean
 
     TaskRegistry:
       type: object

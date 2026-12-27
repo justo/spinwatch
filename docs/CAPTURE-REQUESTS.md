@@ -221,15 +221,6 @@ time midclt call disk.query '[]' '{"extra": {"pools": true}}' > /dev/null
 smartctl -n standby -i /dev/sdX; echo "exit=$?"    # 2 means still in standby
 ```
 
-The `GET /zfs/atime` walk (#77, `zfs.defaultAtimeTTL`) runs every ten minutes and
-makes the same assumption: the rig's `/proc/diskstats` showed no reads, but on
-sparse files. Same test, a pool parked, on the array:
-
-```sh
-time zfs get -H -p -r -t filesystem -o name,property,value,source atime,relatime <pool> > /dev/null
-smartctl -n standby -i /dev/sdX; echo "exit=$?"    # 2 means still in standby
-```
-
 ---
 
 ## 10. Scheduled-task matching — retired (#323)

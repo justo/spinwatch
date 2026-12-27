@@ -183,13 +183,19 @@ the TrueNAS source that actually ships (`knowledge/AGENTS.md` is the method).
 That is real evidence — better than most of this list — but it is evidence about
 what a program *should* report, not what `/proc` on this box does report. #173.
 
-### 10. Txg polling, discovery and the atime walk — #284
+### 10. Txg polling and discovery — #284
 
 If the kstat ring does not outlive the 5s poll under real write load, flushes
 are dropped and the wake has no cause. The per-minute `disk.query` with
-`extra.pools` (#231) is assumed to be cheap and to touch no drive. The atime
-walk is assumed to read from ARC. If either read touches a parked drive,
-it can wake the pool without attribution.
+`extra.pools` (#231) is assumed to be cheap and to touch no drive. If it reads a
+parked drive, it can wake the pool without attribution.
+
+The atime walk was assumed to read from ARC. On real drives it did not always, and
+it woke a parked pool, so it now runs only while a pool's hard drives are active.
+The attachment sweep makes middleware do the same read on every imported pool. That
+it wakes drives too is strongly suggested, not proven: eight wakes recorded against
+`middlewared` on one NAS have no other explanation found, all on the pool where the
+atime walk also missed. It now runs only while every hard drive is active.
 
 ### 11. Scan-event detail in the zevent stream — #335
 

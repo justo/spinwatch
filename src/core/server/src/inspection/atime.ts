@@ -198,8 +198,14 @@ export function atimeCheck(obs: AtimeObservations, pool: string, systemDataset: 
 			: null;
 	const wakeFacts = wakes.map(w => ({ label: `Access-time wakes in 7d, ${w.dataset}`, value: String(w.n) }));
 	const on = datasets.filter(d => d.atime === 'on');
+	// The probe leaves out a pool it has not read, which looks the same here as one with nothing mounted.
 	if (datasets.length === 0)
-		return { ...base, verdict: 'none', summary: 'No mounted dataset on this pool was reported.' };
+		return {
+			...base,
+			verdict: 'unknown',
+			summary:
+				'Not read yet. SpinWatch only checks this while it sees every hard drive in the pool awake, to avoid waking one.',
+		};
 	if (on.length === 0) {
 		const off =
 			datasets.length === 1
