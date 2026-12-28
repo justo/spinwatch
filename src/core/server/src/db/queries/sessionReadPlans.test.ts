@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
 import { rematchIdentities } from '../../poller/attribution/knowledge/backfill';
-import { openMemoryDb } from '../index';
+import { standbyLossReason } from '../../poller/alerts/rules/driveNeverSleeps';
+import { insertState, openMemoryDb, registerDisk } from '../index';
 import { observedPoolIo } from './captureSpans';
 import {
 	getIdentityDetail,
@@ -68,4 +69,12 @@ test('awake I/O reads only the window, and each drive’s one state before it', 
 	expect(plan).toContain('MATERIALIZE starting_states');
 	expect(plan).toContain('SEARCH s USING INTEGER PRIMARY KEY (rowid=?)');
 	expect(plan).toContain('SEARCH s USING INDEX idx_io_sessions_physical_pool_end (pool=? AND ended_at>?)');
+});
+
+test('a drive’s last sleep is found without walking its history', () => {
+	const db = seeded();
+	const disk = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' });
+	insertState(db, '/dev/sda', 'IDLE_A', 'spinning', 1000);
+	const plan = plansOf(db, () => expect(standbyLossReason(db, disk, 2000)).toBe('never_slept'));
+	expect(plan).toContain('SEARCH disk_states USING COVERING INDEX idx_disk_states_sleep (disk_id=?)');
 });

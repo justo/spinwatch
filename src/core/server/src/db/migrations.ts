@@ -739,6 +739,17 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 42,
+		name: 'index sleep readings',
+		up(db) {
+			// Finding a drive's last sleep walked its whole history, on every alert pass, when it had never slept.
+			db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_disk_states_sleep
+          ON disk_states(disk_id, recorded_at) WHERE tier = 'sleep';
+      `);
+		},
+	},
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations

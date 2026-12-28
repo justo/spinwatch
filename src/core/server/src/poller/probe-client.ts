@@ -15,6 +15,8 @@ export type Drive = {
 	pool?: string;
 	model: string;
 	serial: string;
+	// TrueNAS' serial, sent only while `serial` is empty (#618).
+	platform_serial?: string;
 	state: string;
 	checked_at?: number; // Unix milliseconds of a reliable power observation
 	// Absent from a probe predating #356. Only `ata` drives have a power state.

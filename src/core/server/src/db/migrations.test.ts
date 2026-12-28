@@ -155,6 +155,7 @@ describe('the consolidated baseline', () => {
 			'idx_dataset_attachments_dataset',
 			'idx_dataset_attachments_open',
 			'idx_disk_states_lookup',
+			'idx_disk_states_sleep',
 			'idx_identities_cause',
 			'idx_identities_kb',
 			'idx_io_sessions_ended',
@@ -718,7 +719,7 @@ describe('migration 41: app version tracking', () => {
 		const before = recorded(db);
 		runMigrations(db);
 		expect(recorded(db)).toEqual(all);
-		expect(recorded(db).slice(0, -1)).toEqual(before);
+		expect(recorded(db).filter(m => (m as { id: number }).id < 41)).toEqual(before);
 		addVersion(db);
 		runMigrations(db);
 		expect(db.query('SELECT * FROM app_version_state').all()).toEqual([VERSION]);
