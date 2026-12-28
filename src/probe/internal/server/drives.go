@@ -22,7 +22,10 @@ type Drive struct {
 	Pool   string `json:"pool,omitempty"`
 	Model  string `json:"model"`
 	Serial string `json:"serial"`
-	State  string `json:"state"`
+	// disk.query's serial for a drive smartctl has not read yet, apart from Serial
+	// so the sources never mix: it stops core matching by device name (#618).
+	PlatformSerial string `json:"platform_serial,omitempty"`
+	State          string `json:"state"`
 	// ATAStatus is the raw CHECK POWER MODE reply behind State, absent when the
 	// drive did not answer one (#407).
 	ATAStatus *drives.ATAStatus `json:"ata_status,omitempty"`
@@ -244,6 +247,11 @@ func (s *Server) readDrive(device string, identity map[string]platform.DiskIdent
 		ATAStatus: reading.Registers,
 		Transport: transport,
 	}
+	// UNVALIDATED(#355): equal to smartctl's on libata; if a SAS HBA respells it, every
+	// restart silently puts the drive on a second row, wakes included, until smartctl reads it.
+	if drive.Serial == "" && !sharedSerial(identity, known.Serial) {
+		drive.PlatformSerial = known.Serial
+	}
 	if !reading.CheckedAt.IsZero() {
 		drive.CheckedAt = reading.CheckedAt.UnixMilli()
 	}
@@ -252,6 +260,18 @@ func (s *Server) readDrive(device string, identity map[string]platform.DiskIdent
 		drive.EPC = &reading
 	}
 	return drive, true
+}
+
+// sharedSerial: a USB hub can report one serial for every disk behind it, which
+// identifies none of them.
+func sharedSerial(identity map[string]platform.DiskIdentity, serial string) bool {
+	disks := 0
+	for _, disk := range identity {
+		if disk.Serial == serial {
+			disks++
+		}
+	}
+	return disks > 1
 }
 
 func platformIdentity(device, kernelName string, identity map[string]platform.DiskIdentity) (platform.DiskIdentity, bool) {

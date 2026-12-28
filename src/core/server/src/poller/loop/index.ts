@@ -630,6 +630,14 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		for (const device of reliablePower.keys()) endPowerObservation(device);
 	};
 
+	// Keep the drive's power profile until smartctl can read its model again (#618).
+	const withStoredModel = (drive: Drive): Drive => {
+		const serial = drive.serial || drive.platform_serial;
+		if (drive.model || !serial) return drive;
+		const stored = db.query('SELECT model FROM disks WHERE serial = ?').get(serial) as { model: string | null } | null;
+		return stored?.model ? { ...drive, model: stored.model } : drive;
+	};
+
 	const observeDrive = (drive: Drive, now: Date): WakeMember | null => {
 		const poolKey = poolKeyOf(drive.pool, drive.device);
 		if (abandonedPools.has(poolKey)) return null;
@@ -638,6 +646,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			return null;
 		}
 
+		// swappedSerial above reads smartctl's alone: TrueNAS spelling one differently must not stop a pool.
+		const serial = drive.serial || drive.platform_serial || null;
 		const raw = normalizePowerMode(drive.state);
 		const spec = matchSpec(drive.model);
 		const tier = resolveTier(raw, spec);
@@ -652,7 +662,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					device: drive.device,
 					pool: drive.pool ?? null,
 					model: drive.model || null,
-					serial: drive.serial || null,
+					serial,
 					spec_id: spec.match,
 					hdd_standby: drive.hdd_standby || null,
 					adv_power_mgmt: drive.adv_power_mgmt || null,
@@ -666,6 +676,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			log.warn('registerDisk failed', { device: drive.device, err: errString(e) });
 			return null;
 		}
+		if (tracker.changedDisk(drive.device, registeredDiskId)) reliablePower.delete(drive.device);
 
 		const previous = standbyChecks.get(drive.device);
 		const standby = previous?.diskId === registeredDiskId && previous.pool === drive.pool ? previous : undefined;
@@ -714,8 +725,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		// After a probe restart the next dated awake check may confirm the disk; the wake keeps the first check.
 		// UNVALIDATED(#649): a slower identity refresh can still omit a member from the wake.
 		if (standby.awaitingSerialAt !== undefined) {
-			if (!drive.serial || checkedAt === undefined || checkedAt <= standby.awaitingSerialAt) return null;
-		} else if (standby.missedOnce && !drive.serial) {
+			if (!serial || checkedAt === undefined || checkedAt <= standby.awaitingSerialAt) return null;
+		} else if (standby.missedOnce && !serial) {
 			standbyChecks.set(drive.device, { ...standby, awaitingSerialAt: checkedAt });
 			return null;
 		}
@@ -844,7 +855,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		// Re-read: a pool switched off during the awaits above must not get a state
 		// written after its UNMONITORED stamp. Also covers a probe ignoring exclude_pools.
 		const disabledNow = disabledPools(db);
-		drives = drives.filter(d => !d.pool || !disabledNow.has(d.pool));
+		// smartctl read that serial on another drive, so disk.query's names are out of date: this one is unknown.
+		const read = new Set(drives.map(d => d.serial).filter(Boolean));
+		drives = drives
+			.filter(d => (!d.pool || !disabledNow.has(d.pool)) && (d.serial || !read.has(d.platform_serial ?? '')))
+			.map(withStoredModel);
 
 		// Forget devices that vanished between ticks so a re-appearance produces a
 		// fresh first-observation Transition rather than firing on stale state.
