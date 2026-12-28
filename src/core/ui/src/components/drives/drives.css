@@ -80,12 +80,18 @@
 .sw-dd__est-name {
 	letter-spacing: 0.02em;
 }
+.sw-dd__est-state,
+.sw-dd__label,
+.sw-model__saves dt {
+	font-family: var(--font-display);
+	font-weight: 500;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	color: var(--fg-3);
+}
 .sw-dd__est-state {
 	min-width: 2.2em;
 	font-size: 10px;
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
-	color: var(--fg-3);
 }
 .sw-dd__est-switch[aria-checked="true"] {
 	color: var(--fg-1);
@@ -433,11 +439,9 @@
 .sw-dd__label,
 .sw-dd__note {
 	font-size: 10px;
-	letter-spacing: 0.1em;
-	color: var(--fg-3);
 }
 .sw-dd__note {
-	letter-spacing: 0;
+	color: var(--fg-3);
 }
 .sw-dd__label--top {
 	align-self: start;
@@ -639,6 +643,9 @@
 	.sw-dd__grid {
 		grid-template-columns: 44px minmax(0, 1fr);
 	}
+	.sw-dd__label {
+		letter-spacing: 0.06em;
+	}
 	.sw-dd__note,
 	.sw-dd__levels,
 	.sw-dd__grid > span:empty {
@@ -711,10 +718,18 @@
 	color: var(--fg-0);
 	font-weight: 500;
 }
-.sw-dd__big {
+.sw-dd__big,
+.sw-dd__tilestat-value,
+.sw-model__saves dd {
 	font-family: var(--font-display);
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+	font-feature-settings:
+		"zero" 0,
+		"tnum" 1;
+}
+.sw-dd__big {
 	font-size: 34px;
-	font-weight: 600;
 	line-height: 1;
 }
 .sw-dd__bars {
@@ -1038,15 +1053,10 @@
 }
 .sw-model__saves dt {
 	font-size: 9px;
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
-	color: var(--fg-3);
 }
 .sw-model__saves dd {
 	margin: 0;
-	font-family: var(--font-display);
 	font-size: 15px;
-	font-weight: 600;
 	color: var(--fg-0);
 }
 .sw-model__saves div:last-child dd {

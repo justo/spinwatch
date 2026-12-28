@@ -106,7 +106,7 @@
 
 	/* ── Type stacks ── */
 	--font-mono: "JetBrains Mono", "SF Mono", "Menlo", "Consolas", monospace;
-	--font-display: "Space Grotesk", "Inter", "Helvetica Neue", sans-serif;
+	--font-display: "Exo 2", "Inter", "Helvetica Neue", sans-serif;
 
 	/* ── Type scale ── */
 	--t-xs: 10px;
@@ -190,13 +190,37 @@ h3,
 	color: var(--fg-1);
 	line-height: 1.25;
 }
-.eyebrow {
-	font-family: var(--font-mono);
-	font-size: var(--t-xs);
+/* Labels that name a section or caption a value. Table headers, badges, chips,
+   axis ticks and controls stay in the mono face. */
+.eyebrow,
+.sw-tagline,
+.sw-nav-heading,
+.page-title,
+.sw-compat__label,
+.sw-sysfield__label,
+.sw-detail-field-label,
+.sw-detail-stats span,
+.sw-insp__changes-title,
+.sw-remedy__section-title {
+	font-family: var(--font-display);
 	font-weight: 500;
 	letter-spacing: 0.12em;
 	text-transform: uppercase;
+}
+.eyebrow {
+	font-size: var(--t-sm);
 	color: var(--fg-3);
+}
+/* Prominent figures. "zero" is off: body turns it on for the mono face. */
+.sw-statpill .sw-num,
+.sw-detail-stats b,
+.sw-ebpf__stat .sw-num {
+	font-family: var(--font-display);
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+	font-feature-settings:
+		"zero" 0,
+		"tnum" 1;
 }
 .numeric {
 	font-family: var(--font-mono);
@@ -542,14 +566,13 @@ a:focus-visible {
 	font-size: 19px;
 }
 .sw-brand .sw-tagline {
-	font-size: 9px;
 	color: var(--fg-3);
 }
 .sw-wordmark {
 	font-family: var(--font-display);
 	font-weight: 600;
 	font-size: 17px;
-	letter-spacing: -0.01em;
+	letter-spacing: -0.023em;
 	line-height: 1;
 	color: var(--fg-0);
 }
@@ -557,10 +580,7 @@ a:focus-visible {
 	color: var(--accent);
 }
 .sw-tagline {
-	font-family: var(--font-mono);
-	font-size: 8px;
-	letter-spacing: 0.14em;
-	text-transform: uppercase;
+	font-size: 9px;
 	color: var(--fg-4);
 	margin-top: 4px;
 }
@@ -616,12 +636,8 @@ a:focus-visible {
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	font-family: var(--font-mono);
-	font-size: 9px;
-	font-weight: 500;
-	letter-spacing: 0.18em;
-	text-transform: uppercase;
-	color: var(--fg-4);
+	font-size: 10px;
+	color: #839ac4;
 	padding: 14px 10px 4px;
 }
 
@@ -812,6 +828,9 @@ a:focus-visible {
 	margin-top: 4px;
 	font-size: var(--t-xs);
 	color: var(--fg-3);
+}
+.sw-statpill .sw-num {
+	font-size: 21px;
 }
 .sw-statpill.is-estimated .sw-num {
 	font-style: italic;
@@ -1052,9 +1071,6 @@ a:focus-visible {
 
 .page-title {
 	font-size: 11px;
-	font-weight: 600;
-	letter-spacing: 0.1em;
-	text-transform: uppercase;
 	color: var(--color-muted);
 }
 
@@ -1062,6 +1078,7 @@ a:focus-visible {
    it would print a process that does not exist. */
 .page-title--name {
 	font-size: var(--t-lg);
+	font-weight: 600;
 	letter-spacing: 0;
 	text-transform: none;
 	color: var(--fg-0);
@@ -3573,8 +3590,6 @@ a:focus-visible {
 }
 .sw-compat__label {
 	color: var(--fg-3);
-	text-transform: uppercase;
-	letter-spacing: 0.06em;
 }
 .sw-compat__req {
 	color: var(--fg-2);
@@ -3659,8 +3674,6 @@ a:focus-visible {
 .sw-sysfield__label {
 	min-width: 120px;
 	color: var(--fg-3);
-	text-transform: uppercase;
-	letter-spacing: 0.06em;
 	font-size: var(--t-xs);
 }
 .sw-sysfield__value {
@@ -4159,11 +4172,9 @@ a:focus-visible {
 }
 .sw-detail-field-label {
 	flex: none;
-	width: 96px;
+	width: 112px;
 	color: var(--fg-4);
-	text-transform: uppercase;
 	font-size: var(--t-xs);
-	letter-spacing: 0.06em;
 }
 .sw-detail-field--stack .sw-detail-field-label {
 	width: auto;
@@ -4224,12 +4235,12 @@ a:focus-visible {
 }
 .sw-detail-stats span {
 	font-size: 9px;
-	letter-spacing: 0.04em;
 	color: var(--fg-4);
-	text-transform: uppercase;
 }
 
 .sw-detail-stats .sw-detail-stat-sub {
+	font-family: var(--font-mono);
+	font-weight: 400;
 	text-transform: none;
 	letter-spacing: 0;
 	font-size: 10px;
@@ -4840,9 +4851,6 @@ a:focus-visible {
 	margin: 0 0 4px;
 	color: var(--fg-3);
 	font-size: var(--t-xs);
-	font-weight: 400;
-	text-transform: uppercase;
-	letter-spacing: 0.08em;
 }
 .sw-insp__change-list {
 	margin: 0;
@@ -4915,12 +4923,8 @@ a:focus-visible {
 }
 .sw-remedy__section-title {
 	margin: 0 0 6px;
-	font-family: var(--font-mono);
 	font-size: var(--t-xs);
-	font-weight: 500;
 	color: var(--fg-3);
-	text-transform: uppercase;
-	letter-spacing: 0.08em;
 }
 .sw-remedy__evidence {
 	list-style: none;
