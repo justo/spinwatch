@@ -137,9 +137,9 @@ describe('early standby', () => {
 			return pools[0]!.disks[0]!.checks.find(c => c.id === 'early_standby')!;
 		};
 		const z = (minutes: number) => ({ supported: true, standby_z: { enabled: true, ms: minutes * 60_000 } });
-		const named = { verdict: 'info', remedy: { text: expect.stringContaining('Set APM to 128') } };
+		const named = { verdict: 'flag', alerts: [], remedy: { text: expect.stringContaining('Set APM to 128') } };
 
-		test.each(['1', '64', '127'])('level %s is named as a possible cause, with what to change', async apm => {
+		test.each(['1', '64', '127'])('warns when APM level %s could explain early standby', async apm => {
 			const c = await shown({}, { apm });
 			expect(c).toMatchObject(named);
 			expect(c.remedy?.text).toContain('try 192 or disable APM');

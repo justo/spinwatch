@@ -296,7 +296,7 @@ export function earlyStandbyCheck(
 				return verdict('info', `${usual} SpinWatch can’t tell whether the drive, a script or a schedule is behind it.`);
 			return {
 				...verdict(
-					'info',
+					'flag',
 					`${usual} APM level ${apm} may be why. Levels below 128 let a drive enter standby on its own timer.`,
 				),
 				remedy: { text: APM_REMEDY },
