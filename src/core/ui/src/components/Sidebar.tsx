@@ -5,6 +5,8 @@ import { useAuth } from '../hooks/useAuth';
 import { useSystemChangesEnabled } from '../hooks/useSystemChangesEnabled';
 import spinwatchIcon from '../assets/spinwatch-icon.svg';
 import { useState } from 'react';
+import { useStore } from '../store';
+import { selectHasSettingsEdits } from '../store/settingsSlice';
 
 type IconName =
 	| 'dashboard'
@@ -163,7 +165,14 @@ function NavIcon({ name }: { name: IconName }) {
 	);
 }
 
-function NavItem({ to, label, icon, end, onNavigate }: NavEntry & { onNavigate?: () => void }) {
+function NavItem({
+	to,
+	label,
+	icon,
+	end,
+	unsaved,
+	onNavigate,
+}: NavEntry & { unsaved?: boolean; onNavigate?: () => void }) {
 	return (
 		<NavLink
 			to={to}
@@ -173,6 +182,11 @@ function NavItem({ to, label, icon, end, onNavigate }: NavEntry & { onNavigate?:
 		>
 			<NavIcon name={icon} />
 			{label}
+			{unsaved && (
+				<span className="sw-unsaved-dot" title="Unsaved changes">
+					<span className="sw-visually-hidden">, unsaved changes</span>
+				</span>
+			)}
 		</NavLink>
 	);
 }
@@ -184,6 +198,7 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 	const [signingOut, setSigningOut] = useState(false);
 	const { status: authStatus, logout } = useAuth();
 	const changes = useSystemChangesEnabled();
+	const unsavedSettings = useStore(selectHasSettingsEdits);
 	const showSignOut = authStatus?.authenticated ?? false;
 
 	return (
@@ -206,7 +221,12 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 						{section.items
 							.filter(item => item.to !== '/changes' || changes === true)
 							.map(item => (
-								<NavItem key={item.to} {...item} onNavigate={onNavigate} />
+								<NavItem
+									key={item.to}
+									{...item}
+									unsaved={item.to === '/settings' && unsavedSettings}
+									onNavigate={onNavigate}
+								/>
 							))}
 					</div>
 				))}

@@ -351,7 +351,7 @@ export const api = {
 			body: JSON.stringify({ value }),
 		}),
 	patchConfig: (patch: Record<string, string>) =>
-		request<{ ok: boolean }>('/api/config', {
+		requestWithReason<{ ok: boolean }>('/api/config', {
 			method: 'PATCH',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify(patch),

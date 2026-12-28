@@ -66,8 +66,8 @@ SpinWatch the standard port:
 2. **System → General → GUI → Web Interface IPv4 Address:** choose only the NAS's
    main address, so the UI stops listening on the alias.
    SpinWatch reached the API on the Docker bridge, which the UI no longer listens on
-   for IPv4. On 27 it still gets through over the bridge's IPv6 address; if it cannot,
-   Settings → TrueNAS Platform shows an address field: enter the NAS's main address.
+   for IPv4. On 27 it still gets through over the bridge's IPv6 address. If it cannot,
+   enter the NAS's main address in **Settings → TrueNAS**.
 3. Set `SPINWATCH_HOST_IP` to the alias and `SPINWATCH_PORT=443`, and redeploy.
    Do this **after** step 2: started while the UI still held 443, the container
    fails to bind, and a plain restart afterwards brings it up with no port at

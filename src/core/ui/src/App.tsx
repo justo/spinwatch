@@ -6,6 +6,7 @@ import { TouchTitles } from './components/TouchTitles';
 import { TimeFormatProvider } from './hooks/useTimeFormat';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { useSseConnection } from './hooks/useSseConnection';
+import { useUnsavedSettingsWarning } from './hooks/useUnsavedSettingsWarning';
 import { useMediaQuery, NAV_DRAWER_QUERY } from './hooks/useMediaQuery';
 import { useStore } from './store';
 import 'react-tooltip/dist/react-tooltip.css';
@@ -104,6 +105,7 @@ function DetailHistory() {
 // auth has cleared, so the SSE stream and initial loads carry the session.
 function AuthenticatedApp({ platform, platformError }: { platform: PlatformStatus | null; platformError?: ReactNode }) {
 	useSseConnection();
+	useUnsavedSettingsWarning();
 	const [navOpen, setNavOpen] = useState(false);
 	const isDrawer = useMediaQuery(NAV_DRAWER_QUERY);
 	const { data: compat } = useProbeCompat();

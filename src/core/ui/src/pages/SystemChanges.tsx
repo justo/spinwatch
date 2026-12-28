@@ -25,7 +25,7 @@ export default function SystemChanges() {
 						Could not refresh system patches.
 					</RequestError>
 				)}
-				System Patches are switched off. Turn them back on in <Link to="/settings">Settings</Link>.
+				System Patches are switched off. Turn them back on in <Link to="/settings#system-patches">Settings</Link>.
 			</div>
 		);
 	}
