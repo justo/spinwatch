@@ -6,7 +6,7 @@ export const GENERIC_PROFILE: DriveProfile = {
 	generic: true,
 	researched: false,
 	power_mgmt: 'unknown',
-	notes: null,
+	tip: null,
 	states: [],
 	variant: null,
 };

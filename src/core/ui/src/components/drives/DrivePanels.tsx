@@ -4,7 +4,6 @@ import type { Alert, Disk } from '../../api';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { CheckRow, Facts } from '../inspection/CheckRow';
 import { fmtDateTime } from '../timeline/lib/format';
-import { fmtWatts } from './range';
 
 // Power configuration is its own panel here, read from the inspection row that carries it.
 const POWER_CONFIG = 'power_config';
@@ -72,13 +71,10 @@ export function PowerConfigPanel({ inspection }: { inspection: InspectionDisk | 
 
 export function IdentityPanel({ disk, createdAt }: { disk: Disk; createdAt: number | null }) {
 	const { hour12 } = useTimeFormat();
-	const variant = disk.profile.variant;
 	const rows: [string, string][] = [
 		['Model', disk.model ?? '—'],
 		['Serial', disk.serial ?? '—'],
 		['Device', disk.device],
-		['Drive database', `${disk.profile.name}${disk.profile.generic ? ' (generic)' : ''}`],
-		['Wattage source', variant?.source ?? 'none'],
 		['First seen', createdAt ? fmtDateTime(createdAt * 1000, hour12) : '—'],
 		['Last reported', disk.last_seen_at ? fmtDateTime(disk.last_seen_at * 1000, hour12) : '—'],
 		['vdev state', disk.vdev_state ?? 'no reading'],
@@ -134,34 +130,6 @@ export function AlertsPanel({
 						</Link>
 					))}
 				</div>
-			)}
-		</Panel>
-	);
-}
-
-export function NotesPanel({ disk }: { disk: Disk }) {
-	const p = disk.profile;
-	const wattage = p.variant?.wattage ?? {};
-	const notes = p.states.filter(s => s.note);
-	if (!p.notes && notes.length === 0 && Object.keys(wattage).length === 0) return null;
-	return (
-		<Panel
-			title="Drive database notes"
-			meta={`${p.name} · ${p.power_mgmt === 'unknown' ? 'power management unknown' : `${p.power_mgmt.toUpperCase()} power management`}`}
-		>
-			{p.notes && <p className="sw-dd__para">{p.notes}</p>}
-			{notes.length > 0 && (
-				<dl className="sw-insp__facts">
-					{notes.map(s => (
-						<div key={s.state} className="sw-insp__fact">
-							<dt>
-								{s.state}
-								{wattage[s.state] !== undefined ? ` · ${fmtWatts(wattage[s.state]!)}` : ''}
-							</dt>
-							<dd>{s.note}</dd>
-						</div>
-					))}
-				</dl>
 			)}
 		</Panel>
 	);

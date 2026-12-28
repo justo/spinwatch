@@ -15,6 +15,7 @@ type IconName =
 	| 'markers'
 	| 'events'
 	| 'processes'
+	| 'models'
 	| 'settings'
 	| 'system'
 	| 'logs'
@@ -57,6 +58,7 @@ const NAV_SECTIONS: { title: string; items: NavEntry[] }[] = [
 	{
 		title: 'Manage',
 		items: [
+			{ to: '/models', label: 'Drive models', icon: 'models' },
 			{ to: '/system', label: 'System', icon: 'system' },
 			{ to: '/changes', label: 'System Patches', icon: 'changes' },
 			{ to: '/settings', label: 'Settings', icon: 'settings' },
@@ -117,6 +119,14 @@ function NavIcon({ name }: { name: IconName }) {
 				<>
 					<rect x="6" y="6" width="12" height="12" rx="1" />
 					<path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" />
+				</>
+			)}
+			{/* A platter and its head arm. */}
+			{name === 'models' && (
+				<>
+					<rect x="4" y="2" width="16" height="20" rx="1.5" />
+					<circle cx="12" cy="10" r="5" />
+					<path d="M12 10h.01M16 19l-3.5-6" />
 				</>
 			)}
 			{name === 'settings' && (

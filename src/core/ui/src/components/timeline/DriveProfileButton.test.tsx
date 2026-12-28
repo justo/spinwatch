@@ -1,55 +1,94 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { expect, test } from 'vitest';
-import type { DriveProfile } from '@spinwatch/shared';
+import type { Disk } from '../../api';
+import { makeDisk, RESEARCHED_PROFILE } from '../../test/diskFixture';
+import { GENERIC_PROFILE } from '../../test/profileFixture';
 import { DriveProfileButton } from './DriveProfileButton';
 
-const profile: DriveProfile = {
-	name: 'HGST Deskstar NAS',
-	match: 'HGST HDN72[0-9]{4}ALE6.*',
-	generic: false,
-	researched: true,
-	power_mgmt: 'apm',
-	notes: 'APM-only drive (ACS-2).',
-	states: [
-		{ state: 'ACTIVE', tier: 'spinning', source: 'researched' },
-		{ state: 'IDLE', tier: 'spinning', source: 'researched', note: 'Heads may be parked.' },
-		{ state: 'IDLE_A', tier: 'spinning', source: 'fallback' },
-		{ state: 'STANDBY', tier: 'sleep', source: 'researched' },
-	],
-	variant: { match: 'x', rpm: 7200, source: 'datasheet', wattage: { ACTIVE: 6.2, STANDBY: 0.8 } },
-};
+const Button = (p: Partial<Disk>) => (
+	<MemoryRouter>
+		<DriveProfileButton disk={makeDisk(p)} />
+	</MemoryRouter>
+);
 
-test('opens a popover with power management, the state mapping and notes', () => {
-	render(<DriveProfileButton profile={profile} model="HGST HDN726060ALE614" currentState="IDLE" />);
-	expect(screen.queryByTestId('drive-profile-popover')).toBeNull();
+function open(p: Partial<Disk> = {}) {
+	render(<Button {...p} />);
 	fireEvent.click(screen.getByTestId('drive-profile-button'));
-	const pop = screen.getByTestId('drive-profile-popover');
-	expect(pop.textContent).toContain('APM');
-	expect(pop.textContent).toContain('7200');
-	expect(pop.textContent).toContain('APM-only drive');
-	expect(pop.textContent).toContain('Heads may be parked.');
-	expect(screen.getByTestId('profile-state-IDLE').textContent).toContain('●');
-	expect(screen.getByTestId('profile-state-IDLE_A').textContent).toContain('unverified default');
-	expect(screen.getByTestId('profile-state-STANDBY').textContent).toContain('0.8 W');
+	return screen.getByTestId('drive-profile-popover');
+}
+
+const rows = () => screen.queryAllByRole('row').map(r => r.dataset.testid?.replace('profile-state-', ''));
+
+test('lists only the levels this drive was seen in, with watts, and marks the current one', () => {
+	const pop = open({ observed_states: ['STANDBY_Z', 'IDLE_C', 'ACTIVE'] });
+	expect(rows()).toEqual(['ACTIVE', 'IDLE_C', 'STANDBY_Z']);
+	expect(screen.getByTestId('profile-state-STANDBY_Z')).toHaveTextContent('0.8 W');
+	expect(screen.getByTestId('profile-state-IDLE_C')).toHaveTextContent('now');
+	expect(screen.getByTestId('profile-state-ACTIVE')).not.toHaveTextContent('now');
+	expect(pop).toHaveTextContent('EXAMPLE-1 · 7200 RPM · EPC');
+	expect(pop).not.toHaveTextContent('assumed');
+	// Both belong to the Drive models page.
+	expect(pop).not.toHaveTextContent('A note about the whole entry.');
+	expect(pop).not.toHaveTextContent('datasheet');
+});
+
+test('the current level is listed even when nothing else was recorded', () => {
+	open();
+	expect(rows()).toEqual(['IDLE_C']);
+});
+
+test('a missing drive has no current level', () => {
+	open({ present: false, observed_states: ['ACTIVE'] });
+	expect(rows()).toEqual(['ACTIVE']);
+	expect(screen.getByTestId('profile-state-ACTIVE')).not.toHaveTextContent('now');
+});
+
+test('marks a listed level the entry does not cover', () => {
+	open({ observed_states: ['STANDBY_Y'] });
+	expect(screen.getByTestId('profile-state-STANDBY_Y')).toHaveTextContent('asleep (assumed)');
+	expect(screen.getByTestId('profile-state-IDLE_C')).not.toHaveTextContent('assumed');
+});
+
+test('failed and unknown reads are listed only while current', () => {
+	open({ current_raw_state: 'UNKNOWN 0x7f', current_tier: 'unreadable', observed_states: ['ACTIVE', 'UNREADABLE'] });
+	expect(rows()).toEqual(['ACTIVE', 'UNKNOWN 0x7f']);
+});
+
+test('a drive with no readable power state gets a line instead of rows', () => {
+	const pop = open({ current_raw_state: 'UNSUPPORTED', current_tier: 'unsupported' });
+	expect(rows()).toEqual([]);
+	expect(pop).toHaveTextContent('cannot read this drive’s power state');
+});
+
+test('a model with no entry says so once, without marking every row', () => {
+	const pop = open({
+		profile: { ...GENERIC_PROFILE, states: RESEARCHED_PROFILE.states.map(s => ({ ...s, source: 'base' as const })) },
+		observed_states: ['ACTIVE'],
+	});
+	expect(pop).toHaveTextContent('Not in the drive database.');
+	expect(pop).not.toHaveTextContent('assumed');
+});
+
+test('links to the model’s full entry, and Tab reaches the link', () => {
+	const pop = open();
+	const link = screen.getByRole('link', { name: /Full details/ });
+	expect(link).toHaveAttribute('href', '/models#model-example-1');
+	fireEvent.keyDown(pop, { key: 'Tab' });
+	expect(document.activeElement).toBe(link);
+	fireEvent.keyDown(link, { key: 'Tab', shiftKey: true });
+	expect(document.activeElement).toBe(link);
 });
 
 test('Escape closes it', () => {
-	render(<DriveProfileButton profile={profile} model={null} currentState={null} />);
+	render(<Button />);
 	fireEvent.click(screen.getByTestId('drive-profile-button'));
 	fireEvent.keyDown(screen.getByTestId('drive-profile-popover'), { key: 'Escape' });
 	expect(screen.queryByTestId('drive-profile-popover')).toBeNull();
 });
 
-test('is a plain readout: no match pattern and no copy action', () => {
-	render(<DriveProfileButton profile={profile} model="HGST HDN726060ALE614" currentState={null} />);
-	fireEvent.click(screen.getByTestId('drive-profile-button'));
-	const pop = screen.getByTestId('drive-profile-popover');
-	expect(pop.textContent).not.toContain(profile.match);
-	expect(pop.querySelector('button')).toBeNull();
-});
-
 test('focus moves into the dialog and returns to the button on close', () => {
-	render(<DriveProfileButton profile={profile} model={null} currentState={null} />);
+	render(<Button />);
 	const button = screen.getByTestId('drive-profile-button');
 	fireEvent.click(button);
 	expect(document.activeElement).toBe(screen.getByTestId('drive-profile-popover'));
@@ -61,7 +100,7 @@ test('pointer movement over the popover does not reach the timeline behind it', 
 	const moves: number[] = [];
 	render(
 		<div onPointerMove={() => moves.push(1)}>
-			<DriveProfileButton profile={profile} model={null} currentState={null} />
+			<Button />
 		</div>,
 	);
 	fireEvent.click(screen.getByTestId('drive-profile-button'));
@@ -70,7 +109,7 @@ test('pointer movement over the popover does not reach the timeline behind it', 
 });
 
 test('opens above the button when there is more room there', () => {
-	render(<DriveProfileButton profile={profile} model={null} currentState={null} />);
+	render(<Button />);
 	const button = screen.getByTestId('drive-profile-button');
 	button.getBoundingClientRect = () => ({ top: 700, bottom: 712, left: 20, right: 31 }) as DOMRect;
 	Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true });
@@ -78,50 +117,4 @@ test('opens above the button when there is more room there', () => {
 	const pop = screen.getByTestId('drive-profile-popover');
 	expect(pop.style.bottom).toBe('72px');
 	expect(pop.style.top).toBe('');
-});
-
-test('a non-ATA drive says the power-level rows do not apply', () => {
-	render(<DriveProfileButton profile={profile} model={null} currentState="UNSUPPORTED" />);
-	fireEvent.click(screen.getByTestId('drive-profile-button'));
-	expect(screen.getByTestId('drive-profile-popover').textContent).toContain('do not apply');
-});
-
-test('warns about an incomplete entry only when the drive reports a state it omits', () => {
-	const { unmount } = render(<DriveProfileButton profile={profile} model={null} currentState="IDLE" />);
-	fireEvent.click(screen.getByTestId('drive-profile-button'));
-	expect(screen.queryByTestId('profile-incomplete')).toBeNull();
-	unmount();
-	render(<DriveProfileButton profile={profile} model={null} currentState="IDLE_A" />);
-	fireEvent.click(screen.getByTestId('drive-profile-button'));
-	expect(screen.getByTestId('profile-incomplete').textContent).toContain('IDLE_A');
-});
-
-test('model-specific rows have no evidence badges, and generic rows warn for the current state', () => {
-	const inherited: DriveProfile = {
-		...profile,
-		researched: false,
-		generic: true,
-		states: [{ state: 'ACTIVE', tier: 'spinning', source: 'base' }],
-	};
-	const { unmount } = render(<DriveProfileButton profile={profile} model={null} currentState="ACTIVE" />);
-	fireEvent.click(screen.getByTestId('drive-profile-button'));
-	expect(screen.getByTestId('profile-state-ACTIVE').textContent).not.toContain('researched');
-	expect(screen.queryByTestId('profile-incomplete')).toBeNull();
-	unmount();
-	render(<DriveProfileButton profile={inherited} model={null} currentState="ACTIVE" />);
-	fireEvent.click(screen.getByTestId('drive-profile-button'));
-	expect(screen.getByTestId('profile-state-ACTIVE').textContent).toContain('unverified default');
-	expect(screen.getByTestId('profile-incomplete').textContent).toContain('unverified for this model');
-});
-
-test('shows an unknown byte without a power level', () => {
-	render(
-		<DriveProfileButton
-			profile={{ ...profile, states: [{ state: 'UNKNOWN', tier: 'unreadable', source: 'unrecognised' }] }}
-			model={null}
-			currentState="UNKNOWN 0x7f"
-		/>,
-	);
-	fireEvent.click(screen.getByTestId('drive-profile-button'));
-	expect(screen.getByTestId('profile-state-UNKNOWN 0x7f').textContent).toContain('unreadable');
 });

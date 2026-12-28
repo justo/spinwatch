@@ -332,8 +332,10 @@ describe('GET /api/disks', () => {
 			device: string;
 			current_raw_state: string;
 			current_tier: string;
+			observed_states: string[];
 		}>;
 		const sdb = disks.find(d => d.device === '/dev/sdb');
+		expect(sdb?.observed_states).toContain('STANDBY_Z');
 		expect(sdb?.current_raw_state).toBe('STANDBY_Z');
 		expect(sdb?.current_tier).toBe('sleep');
 	});
@@ -349,6 +351,17 @@ describe('GET /api/disks', () => {
 		const sdb = disks.find(d => d.device === '/dev/sdb');
 		expect(sdb?.pool).toBe('tank');
 		expect(sdb?.label).toBe('tank-1');
+	});
+});
+
+describe('GET /api/drive-database/estimates', () => {
+	test('is keyed by each model in the database, empty when a drive reports none', async () => {
+		const { app, db } = makeApp();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'A', model: 'ST16000NM001G-2KK103' });
+		registerDisk(db, { device: '/dev/sdb', pool: 'tank', serial: 'B' });
+		const body = (await (await get(app, '/api/drive-database/estimates')).json()) as Record<string, object>;
+		expect(Object.keys(body).sort()).toEqual(['', 'ST16000NM001G-2KK103']);
+		expect(Object.keys(body['ST16000NM001G-2KK103']!)).not.toContain('ACTIVE');
 	});
 });
 

@@ -1,5 +1,11 @@
-import type { TypicalPower } from '@spinwatch/hdddb';
-import { POWER_DRAW_ORDER, type PowerLevel, type PowerStateRow, type RawPowerState } from '@spinwatch/shared';
+import { comparableDrivePower, describeDrive, type TypicalPower } from '@spinwatch/hdddb';
+import {
+	POWER_DRAW_ORDER,
+	type PowerLevel,
+	type PowerStateRow,
+	type RawPowerState,
+	type WattEstimates,
+} from '@spinwatch/shared';
 import type { Wattage } from './compute';
 
 // See the `src/power/` row in src/core/server/AGENTS.md.
@@ -78,4 +84,21 @@ export function withTypicalWattage(
 		details[state] = { estimate_basis, estimate_source };
 	}
 	return { wattage: Object.keys(estimated).length > 0 ? estimated : null, details };
+}
+
+export function wattEstimates(models: (string | null)[]): WattEstimates {
+	const out: WattEstimates = {};
+	for (const model of models) {
+		const published = describeDrive(model).variant?.wattage ?? null;
+		const { wattage, details } = withTypicalWattage(published, comparableDrivePower(model));
+		const states: WattEstimates[string] = {};
+		for (const state of POWER_DRAW_ORDER) {
+			const detail = details[state];
+			const watts = wattage?.[state];
+			if (detail && watts !== undefined)
+				states[state] = { watts, basis: `${detail.estimate_source}: ${detail.estimate_basis}` };
+		}
+		out[model ?? ''] = states;
+	}
+	return out;
 }
