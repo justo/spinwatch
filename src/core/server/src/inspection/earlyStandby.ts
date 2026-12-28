@@ -149,7 +149,7 @@ const UNMEASURED_COPY: Record<Unresolved, string> = {
 };
 
 const APM_REMEDY =
-	'To go by HDD Standby alone, set APM to Disabled (Storage → Disks → Edit → Advanced Power Management). The drive may use slightly more power.';
+	'Set APM to 128 (Storage → Disks → Edit → Advanced Power Management) to keep saving power while letting your HDD Standby timer control spin-down. If the drive parks its heads too often or still enters standby early, try 192 or disable APM.';
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const times = (n: number) => plural(n, 'time');
@@ -297,7 +297,7 @@ export function earlyStandbyCheck(
 			return {
 				...verdict(
 					'info',
-					`${usual} APM level ${apm} may be why: levels below 128 let a drive save power on its own timer.`,
+					`${usual} APM level ${apm} may be why. Levels below 128 let a drive enter standby on its own timer.`,
 				),
 				remedy: { text: APM_REMEDY },
 			};

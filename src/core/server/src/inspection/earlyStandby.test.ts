@@ -137,13 +137,14 @@ describe('early standby', () => {
 			return pools[0]!.disks[0]!.checks.find(c => c.id === 'early_standby')!;
 		};
 		const z = (minutes: number) => ({ supported: true, standby_z: { enabled: true, ms: minutes * 60_000 } });
-		const named = { verdict: 'info', remedy: { text: expect.stringContaining('set APM to Disabled') } };
+		const named = { verdict: 'info', remedy: { text: expect.stringContaining('Set APM to 128') } };
 
 		test.each(['1', '64', '127'])('level %s is named as a possible cause, with what to change', async apm => {
 			const c = await shown({}, { apm });
 			expect(c).toMatchObject(named);
+			expect(c.remedy?.text).toContain('try 192 or disable APM');
 			expect(c.summary).toBe(
-				`Usually reports standby 8–12 min after the last I/O, not the 60 min set in TrueNAS. APM level ${apm} may be why: levels below 128 let a drive save power on its own timer.`,
+				`Usually reports standby 8–12 min after the last I/O, not the 60 min set in TrueNAS. APM level ${apm} may be why. Levels below 128 let a drive enter standby on its own timer.`,
 			);
 		});
 
@@ -153,7 +154,8 @@ describe('early standby', () => {
 
 		test.each([
 			['APM is off', { apm: 'DISABLED' }],
-			['the level never lowers power by itself', { apm: '128' }],
+			['APM is set to 128', { apm: '128' }],
+			['APM is set to 192', { apm: '192' }],
 			['TrueNAS reported no level', {}],
 			['the model is known for EPC alone', { apm: '1', model: 'ST18000NT001-3NF101' }],
 			['the drive has a shorter Standby Z timer', { apm: '1', epc: z(10) }],
