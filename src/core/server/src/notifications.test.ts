@@ -180,6 +180,43 @@ describe('delivery', () => {
 		expect(sent).toEqual([`${URL_} first`, `${url} next`]);
 	});
 
+	test('an alert acknowledged while it waits is not sent, and the ones behind it still are', async () => {
+		const { db } = setup();
+		const release = Promise.withResolvers<void>();
+		const sent: string[] = [];
+		const notifier = new AlertNotifier(db, silent, async (_url, { title }) => {
+			sent.push(title);
+			await release.promise;
+		});
+		const drafts = ['first', 'second', 'third'].map(key => draft({ key, title: key }));
+		runAlertRules(db, { rules: [{ id: 'r', evaluate: () => drafts }], onRaised: notifier.raised });
+		expect(sent).toEqual(['first']);
+		expect(ackAlert(db, 2)).toBe(true);
+		release.resolve();
+		await settle();
+		expect(sent).toEqual(['first', 'third']);
+	});
+
+	test('a waiting alert that escalates after being acknowledged is still sent', async () => {
+		const { db } = setup();
+		const release = Promise.withResolvers<void>();
+		const sent: string[] = [];
+		const notifier = new AlertNotifier(db, silent, async (_url, { title }) => {
+			sent.push(title);
+			await release.promise;
+		});
+		const pass = (severity: 'warn' | 'critical') => {
+			const drafts = ['first', 'second'].map(key => draft({ key, title: key, severity }));
+			runAlertRules(db, { rules: [{ id: 'r', evaluate: () => drafts }], onRaised: notifier.raised });
+		};
+		pass('warn');
+		ackAlert(db, 2);
+		pass('critical');
+		release.resolve();
+		await settle();
+		expect(sent).toEqual(['first', 'second']);
+	});
+
 	test('a database error never reaches the caller', () => {
 		const { db, notifier } = setup();
 		db.close();

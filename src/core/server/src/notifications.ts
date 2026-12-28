@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type { Alert, AlertSeverity } from '@spinwatch/shared';
+import { getAlertByKey } from './db/queries/alerts';
 import { getNotificationTarget } from './db/queries/notifications';
 import { errString, failureLatch, log as defaultLogger, type FailureLatch, type Logger } from './log';
 
@@ -132,6 +133,8 @@ export class AlertNotifier {
 				// Never forward queued alerts to a replacement topic. Respect a stricter minimum too.
 				const target = getNotificationTarget(this.db);
 				if (!target || target.url !== url || RANK[alert.severity] < RANK[target.minSeverity]) continue;
+				// By key, because an import can give this id to another alert.
+				if ((getAlertByKey(this.db, alert.key)?.acked_at ?? null) !== null) continue;
 				const { title, detail, severity } = alert;
 				await this.post(target.url, { title, body: detail || title, severity }, this.ac.signal);
 				this.delivery.ok();
