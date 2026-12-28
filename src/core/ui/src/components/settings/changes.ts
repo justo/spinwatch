@@ -2,8 +2,10 @@ import {
 	SYSTEM_CHANGES_KEY,
 	type EnhancedTracingSetting,
 	type LogService,
+	type PoolMonitoringState,
 	type ServiceLogLevel,
 } from '@spinwatch/shared';
+import { HttpError } from '../../api';
 import { formatNumber, NUMBER_SETTINGS, numberHint, parseNumber, type NumberKey } from './numberSettings';
 
 export const SAVE_TO_APPLY = 'Save to apply';
@@ -90,14 +92,22 @@ export function levelOutcome({ applied, current }: ServiceLogLevel): Outcome {
 	return { state: 'waiting', note: current === null ? 'the probe is not answering' : undefined };
 }
 
+// Core stores only the pools switched off. One that is exported or now all-SSD never reads as
+// monitored again, so not being disabled is what shows it was switched back on.
+export function storedMonitoring(state: PoolMonitoringState | undefined, refused: boolean): string {
+	if (state === 'monitored') return 'true';
+	if (state === 'disabled') return 'false';
+	return refused ? 'unavailable' : 'true';
+}
+
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // Core can store a change and then lose the reply, so check before retrying.
 export async function writeOrReadBack<T>(write: () => Promise<T>, read: () => Promise<T>) {
 	try {
-		return { current: await write(), error: undefined };
+		return { current: await write(), error: undefined, refused: false };
 	} catch (e) {
 		const current = await read().catch(() => null);
-		return { current, error: message(e) };
+		return { current, error: message(e), refused: e instanceof HttpError && e.status < 500 };
 	}
 }

@@ -15,6 +15,7 @@ import {
 	describeEdit,
 	isNumberKey,
 	levelOutcome,
+	storedMonitoring,
 	tracingOutcome,
 	writeOrReadBack,
 	type SettingKey,
@@ -44,6 +45,7 @@ export function useSettingsConfig() {
 	const edits = useStore(s => s.settingsEdits);
 	const [saveError, setSaveError] = useState<string | null>(null);
 	const [submitted, setSubmitted] = useState<SettingsEdits>({});
+	const unconfirmed = useStore(s => s.unconfirmedPools);
 
 	const saved = useMemo(() => {
 		const values: SettingsEdits = { 'time-format': hour12 ? '12h' : '24h' };
@@ -52,7 +54,8 @@ export function useSettingsConfig() {
 			values.continuous_attribution_enabled = String(config.data.continuous_attribution_enabled === 'true');
 			values[SYSTEM_CHANGES_KEY] = String(systemChangesEnabled(config.data));
 		}
-		for (const p of pools.data ?? []) values[`pool:${p.pool}`] = String(p.state === 'monitored');
+		for (const p of pools.data ?? [])
+			if (p.state !== 'flash_only') values[`pool:${p.pool}`] = String(p.state === 'monitored');
 		if (tracing.data) values['enhanced-tracing'] = String(tracing.data.requested);
 		if (levels.data)
 			for (const service of LOG_SERVICES) values[`log-level:${service}`] = levels.data[service].stored ?? 'default';
@@ -66,9 +69,14 @@ export function useSettingsConfig() {
 	// A reload or a later probe refresh can confirm a write whose response was lost.
 	useEffect(() => {
 		if (saving) return;
-		const matched = keysOf(edits).filter(key => normalize(key, edits[key]!) === saved[key]);
+		const reenabled = (key: SettingKey) =>
+			unconfirmed.includes(key) &&
+			key.startsWith('pool:') &&
+			!!pools.data &&
+			storedMonitoring(pools.data.find(p => `pool:${p.pool}` === key)?.state, false) === edits[key];
+		const matched = keysOf(edits).filter(key => normalize(key, edits[key]!) === saved[key] || reenabled(key));
 		if (matched.length) useStore.getState().dropSettingsEdits(matched);
-	}, [saved, edits, saving]);
+	}, [saved, edits, saving, unconfirmed, pools.data]);
 
 	const unsaved = keysOf(edits).map(key => describeEdit(key, saved[key] ?? null, edits[key]!));
 
@@ -94,6 +102,7 @@ export function useSettingsConfig() {
 		useStore.setState({ settingsSaving: true });
 		setSaveError(null);
 		const confirmed: SettingKey[] = [];
+		const unknown: SettingKey[] = [];
 		const errors = new Set<string>();
 		function check(key: SettingKey, stored: string | undefined, error?: string) {
 			if (stored === undefined) {
@@ -125,13 +134,15 @@ export function useSettingsConfig() {
 			for (const { key } of unsaved) {
 				if (!key.startsWith('pool:')) continue;
 				const pool = key.slice('pool:'.length);
-				const { current, error } = await writeOrReadBack(
+				const { current, error, refused } = await writeOrReadBack(
 					() => api.setPoolMonitored(pool, edits[key] === 'true'),
 					api.getPoolMonitoring,
 				);
+				if (!current && edits[key] === 'true' && (!refused || unconfirmed.includes(key))) unknown.push(key);
 				pools.update(current);
 				const state = current?.find(p => p.pool === pool)?.state;
-				const stored = state === undefined || state === 'flash_only' ? undefined : String(state === 'monitored');
+				// Core refuses a second switch-on once the first, unconfirmed one has dropped the pool.
+				const stored = current ? storedMonitoring(state, refused && !unconfirmed.includes(key)) : undefined;
 				check(key, stored, error);
 				if (stored === edits[key] || !current) drivesChanged = true;
 			}
@@ -161,6 +172,7 @@ export function useSettingsConfig() {
 			}
 			if (errors.size) setSaveError([...errors].join(' '));
 			useStore.getState().dropSettingsEdits(confirmed);
+			useStore.setState({ unconfirmedPools: unknown });
 			setSubmitted(previous => ({ ...previous, ...edits }));
 			return confirmed.length;
 		} finally {
@@ -172,8 +184,13 @@ export function useSettingsConfig() {
 	const changes: VisitChange[] = [];
 	for (const key of keysOf(submitted)) {
 		const raw = submitted[key]!;
-		if (edits[key] !== undefined || saved[key] !== normalize(key, raw)) continue;
+		if (edits[key] !== undefined) continue;
 		const { label, anchor, to } = describeEdit(key, null, raw);
+		if (key.startsWith('pool:') && raw === 'true' && pools.data && saved[key] === undefined) {
+			changes.push({ id: key, label, anchor, value: 'monitoring exclusion removed', state: 'saved' });
+			continue;
+		}
+		if (saved[key] !== normalize(key, raw)) continue;
 		const change: VisitChange = { id: key, label, anchor, value: to, state: isNumberKey(key) ? 'saved' : 'applied' };
 		if (key === 'enhanced-tracing' && tracing.data) Object.assign(change, tracingOutcome(tracing.data));
 		if ((key === 'log-level:core' || key === 'log-level:probe') && levels.data)
