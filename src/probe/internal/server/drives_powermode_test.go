@@ -68,6 +68,42 @@ func TestHandleDrives_NoIdentifyOutsideActive(t *testing.T) {
 	}
 }
 
+// #618: a drive resting in EPC idle or standby is sent no IDENTIFY, so disk.query
+// is what tells core which drive the kernel name means after a reboot.
+func TestHandleDrives_PlatformSerialUntilSmartctlNamesTheDrive(t *testing.T) {
+	var count atomic.Int32
+	opts, counts := countingOpts(func(string) byte { return byte(count.Load()) }, "/dev/sda")
+	opts.Identity = func() map[string]platform.DiskIdentity {
+		return map[string]platform.DiskIdentity{"/dev/sda": {Model: "ACME_HDD4000A", Serial: "SERIAL123"}}
+	}
+	h := buildServer(opts).Handler()
+	for _, power := range []int32{0x81, 0x82, 0x83, 0x00, 0x42} {
+		count.Store(power)
+		body := doGet(t, h, "/drives").Body.String()
+		if !strings.Contains(body, `"model":"","serial":"","platform_serial":"SERIAL123"`) {
+			t.Errorf("0x%02x: body = %s, want disk.query's serial apart from smartctl's empty one", power, body)
+		}
+	}
+	if got := counts.identify["/dev/sda"].Load(); got != 0 {
+		t.Errorf("identity read %d times outside 0xff, want 0", got)
+	}
+	count.Store(0xff)
+	if body := doGet(t, h, "/drives").Body.String(); strings.Contains(body, "platform_serial") || !strings.Contains(body, `"serial":"SERIAL123"`) {
+		t.Errorf("body = %s, want smartctl's serial alone once it is read", body)
+	}
+}
+
+// A USB hub can report one serial for every bay (middleware's DiskEntry.identifier).
+func TestHandleDrives_SharedPlatformSerialNamesNoDrive(t *testing.T) {
+	opts, _ := countingOpts(always(0x81), "/dev/sda", "/dev/sdb")
+	opts.Identity = func() map[string]platform.DiskIdentity {
+		return map[string]platform.DiskIdentity{"/dev/sda": {Serial: "HUB123"}, "/dev/sdb": {Serial: "HUB123"}}
+	}
+	if body := doGet(t, buildServer(opts).Handler(), "/drives").Body.String(); strings.Contains(body, "HUB123") {
+		t.Errorf("body = %s, want a serial two disks share withheld", body)
+	}
+}
+
 func TestHandleDrives_UnreadableDriveIsListedWithoutRegisters(t *testing.T) {
 	opts := defaultOpts()
 	opts.Pools = poolsOf("/dev/sda")

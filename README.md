@@ -33,7 +33,7 @@ nothing on the NAS unless you ask it to.
   wake also shows whether the drive read or wrote data and which SMB clients were
   connected, when that information is available.
 - **Activity between wakes.** Process details list the ZFS datasets touched.
-  **Settings → Enhanced tracing** is off by default and can be enabled during an
+  **Settings → Attribution → Enhanced tracing** is off by default and can be enabled during an
   investigation to verify which processes contributed to a ZFS transaction group.
   I/O samples identify datasets and omit the paths of the files accessed.
 - **Explanations.** Known causes come with what the program is, why it touches disks,

@@ -15,7 +15,7 @@ export function PlatformExpiryBanner({ platform }: { platform: PlatformStatus | 
 				The TrueNAS API key {expiryPhrase(expiry)}.{' '}
 				{expiry.expired ? 'SpinWatch has stopped reading the platform.' : 'Replace it before it does.'}
 			</span>
-			<Link className="sw-compat__banner-link" to="/settings">
+			<Link className="sw-compat__banner-link" to="/settings#truenas">
 				Settings
 			</Link>
 		</div>

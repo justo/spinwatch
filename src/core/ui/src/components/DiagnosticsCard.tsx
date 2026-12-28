@@ -59,8 +59,8 @@ export function DiagnosticsCard() {
 	}
 
 	return (
-		<Card title="Diagnostics">
-			<div className="sw-diagnostics" id="diagnostics" tabIndex={-1}>
+		<Card title="Report a problem">
+			<div className="sw-diagnostics">
 				<fieldset className="sw-diagnostics-sections">
 					<legend className="sw-set-label">Include</legend>
 					{sections.map(section => (
