@@ -39,5 +39,5 @@ What these pin:
 
 Running the command read nothing from any pool member: `/proc/diskstats` before
 and after (with the page cache dropped first) showed zero completed reads on every
-data disk on both guests. That is the rig, on sparse files; it is evidence about a
-real parked drive, not proof.
+data disk on both guests. That is the rig, on sparse files: on real drives the same
+command has read the disks and woken a parked pool (#284).

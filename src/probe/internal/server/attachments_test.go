@@ -55,7 +55,7 @@ func TestHandleAttachments_NoCollectorIs404NotAnEmptyList(t *testing.T) {
 // An empty list means "nothing is configured anywhere", which retires rows. A
 // collector that has never completed a sweep is not saying that.
 func TestHandleAttachments_UnsweptIs503NotAnEmptyList(t *testing.T) {
-	for _, err := range []error{attachments.ErrPending, attachments.ErrNoSweep} {
+	for _, err := range []error{attachments.ErrPending, attachments.ErrWaiting, attachments.ErrNoSweep} {
 		srv := buildServer(defaultOpts())
 		srv.SetAttachments(func() (attachments.Sweep, error) { return attachments.Sweep{}, err })
 

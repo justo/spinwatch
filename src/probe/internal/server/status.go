@@ -179,7 +179,7 @@ func (s *Server) handleAttachments(w http.ResponseWriter, r *http.Request) {
 	sweep, err := s.attachmentsFn()
 	if err != nil {
 		// No sweep has answered yet. Distinct from the 404: the route exists. The
-		// body is the error text, which core reads to tell pending from failed.
+		// body is the error text, which core reads to tell pending or waiting from failed.
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
