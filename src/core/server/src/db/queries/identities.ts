@@ -11,6 +11,7 @@
 // migration and no re-match. This layer must not cache it.
 
 import type { Database } from 'bun:sqlite';
+import { HOUR } from '../../ioRollup/rollup';
 import type { IdentityRow } from '../identities';
 import { WOKE_DISK_SQL } from './timeline';
 
@@ -109,19 +110,24 @@ const namedGroup = (name: string): Scope => ({
 	arg: name,
 });
 
-// Two queries rather than one joined aggregate on purpose: joining the rollup to
-// wake_attributions through the identity multiplies the rows, and every count comes back wrong.
-// Counts and pools come from the rollup: io_sessions is pruned weeks before the wakes beside it.
-// Only the primary cause is credited with a wake; co-writers still count toward pools and activity bounds.
+// IO and wakes are read apart: joining them through the identity multiplies the rows and every count.
+// Only the primary cause is credited with a wake; co-writers still count toward pools and bounds.
 function activityOf(db: Database, scope: Scope): IdentityActivity {
 	const io = db
 		.prepare(
 			`SELECT COALESCE(SUM(sessions), 0) AS sessions,
               ROUND(COALESCE(SUM(read_count), 0))  AS reads,
-              ROUND(COALESCE(SUM(write_count), 0)) AS writes
+              ROUND(COALESCE(SUM(write_count), 0)) AS writes,
+              MIN(hour_start) AS first_hour, MAX(last_at) AS last_at
          FROM io_rollup_hourly WHERE ${scope.where}`,
 		)
-		.get(scope.arg) as { sessions: number; reads: number; writes: number };
+		.get(scope.arg) as {
+		sessions: number;
+		reads: number;
+		writes: number;
+		first_hour: number | null;
+		last_at: number | null;
+	};
 
 	const s = db
 		.prepare(
@@ -151,9 +157,16 @@ function activityOf(db: Database, scope: Scope): IdentityActivity {
 			.all(scope.arg) as { pool: string }[]
 	).map(r => r.pool);
 
-	// Sessions, wakes, or both: take the outer bound of whichever sides have rows.
-	const bounds = (a: number | null, b: number | null, pick: (x: number, y: number) => number): number | null =>
-		a === null ? b : b === null ? a : pick(a, b);
+	const outer = (pick: (...times: number[]) => number, ...times: (number | null | undefined)[]): number | null => {
+		const known = times.filter(t => t != null);
+		return known.length > 0 ? pick(...known) : null;
+	};
+	// The rollup outlives sessions but only knows the hour, so an exact time inside that hour wins.
+	const exact = outer(Math.min, s.first_at, w.first_at);
+	const firstActivityAt =
+		exact !== null && io.first_hour !== null && exact < io.first_hour + HOUR
+			? exact
+			: outer(Math.min, io.first_hour, exact);
 
 	return {
 		sessions: io.sessions,
@@ -161,8 +174,8 @@ function activityOf(db: Database, scope: Scope): IdentityActivity {
 		reads: io.reads,
 		writes: io.writes,
 		pools,
-		firstActivityAt: bounds(s.first_at ?? null, w.first_at ?? null, Math.min),
-		lastActivityAt: bounds(s.last_at ?? null, w.last_at ?? null, Math.max),
+		firstActivityAt,
+		lastActivityAt: outer(Math.max, io.last_at, s.last_at, w.last_at),
 	};
 }
 
@@ -310,8 +323,7 @@ function rollupTotals(db: Database, where: string, name: string | null, { from, 
 }
 
 // Every identity with getIdentityActivity's totals, so a row's numbers match its detail page.
-// A window keeps only the identities active in it. Wakes and IO are read apart for the reason
-// given above activityOf.
+// A window keeps only the identities active in it.
 export function listIdentities(db: Database, opts: { name?: string; window?: HistoryWindow } = {}): IdentityListRow[] {
 	const { name, window = ALL_HISTORY } = opts;
 	const scope = name === undefined ? null : namedGroup(name);

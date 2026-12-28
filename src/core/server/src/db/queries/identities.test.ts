@@ -20,7 +20,7 @@ import {
 	listProcessGroups,
 	MAX_IDENTITY_DATASETS,
 } from './identities';
-import { addSession } from '../../ioRollup/rollup';
+import { addSession, HOUR } from '../../ioRollup/rollup';
 
 const NOW = 1_770_000_000;
 
@@ -100,6 +100,30 @@ describe('getIdentityDetail', () => {
 });
 
 describe('getIdentityActivity', () => {
+	const hourOf = (t: number) => Math.floor(t / HOUR) * HOUR;
+
+	test('dates activity whose sessions are gone, to the hour it began', () => {
+		const db = openMemoryDb();
+		const id = upsertIdentity(db, fields(), NOW);
+		const old = NOW - 60 * 86_400;
+		attachSession(db, id, { started_at: old, ended_at: old + 100 });
+		attachSession(db, id, { started_at: NOW - 300, ended_at: NOW - 200 });
+		db.exec(`DELETE FROM io_sessions WHERE started_at = ${old}`);
+		expect(getIdentityActivity(db, id)).toMatchObject({
+			sessions: 2,
+			firstActivityAt: hourOf(old),
+			lastActivityAt: NOW - 200,
+		});
+
+		db.exec('DELETE FROM io_sessions');
+		db.exec(`DELETE FROM io_rollup_hourly WHERE hour_start > ${old}`);
+		expect(getIdentityActivity(db, id)).toMatchObject({
+			sessions: 1,
+			firstActivityAt: hourOf(old),
+			lastActivityAt: old + 100,
+		});
+	});
+
 	test('totals sessions and their IO', () => {
 		const db = openMemoryDb();
 		const id = upsertIdentity(db, fields(), NOW);

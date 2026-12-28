@@ -1,4 +1,14 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+	type Dispatch,
+	Fragment,
+	type ReactNode,
+	type SetStateAction,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from 'react';
 import { api } from '../api';
 import type { WakeEvent, WakeAttribution, WakeTie, AttributionSource, ScheduledMatchDTO } from '../api';
 import { scheduledLabel, containerIdentityLabel, isActorSource, isTxgWriterSource } from '@spinwatch/shared';
@@ -300,13 +310,22 @@ function PoolFilter({
 export default function Events() {
 	const params = useRangeParams('all', Math.floor(useNow() / 1000));
 	const [pool, setPool] = useState<string | null>(null);
+	const [knownPools, setKnownPools] = useState<string[]>([]);
 	return (
 		<div>
 			<RangeControls params={params} />
 			{params.invalidDates ? (
 				<InvalidDates />
 			) : (
-				<EventList key={params.rangeKey} range={params.range} fixed={params.fixed} pool={pool} setPool={setPool} />
+				<EventList
+					key={params.rangeKey}
+					range={params.range}
+					fixed={params.fixed}
+					pool={pool}
+					setPool={setPool}
+					knownPools={knownPools}
+					setKnownPools={setKnownPools}
+				/>
 			)}
 		</div>
 	);
@@ -318,11 +337,15 @@ function EventList({
 	fixed,
 	pool,
 	setPool,
+	knownPools,
+	setKnownPools,
 }: {
 	range: DriveRange;
 	fixed: PowerWindow | undefined;
 	pool: string | null;
 	setPool: (pool: string | null) => void;
+	knownPools: string[];
+	setKnownPools: Dispatch<SetStateAction<string[]>>;
 }) {
 	const { hour12 } = useTimeFormat();
 	const drives = useStore(s => s.drives);
@@ -342,7 +365,6 @@ function EventList({
 	// The first page decides whether more exist; later refreshes of it must not
 	// reset that after the operator has paged further down.
 	const sizedHistory = useRef(false);
-	const [knownPools, setKnownPools] = useState<string[]>([]);
 	const [expanded, setExpanded] = useState<Set<number>>(new Set());
 	const [attrErrors, setAttrErrors] = useState<Record<number, boolean>>({});
 	const [attrCache, setAttrCache] = useState<Record<number, WakeAttribution[]>>({});
@@ -453,7 +475,7 @@ function EventList({
 	}, [drives, events, pool, knownPools]);
 	useEffect(() => {
 		setKnownPools(prev => (prev.length === poolChoices.length ? prev : poolChoices));
-	}, [poolChoices]);
+	}, [poolChoices, setKnownPools]);
 
 	// Successive corrections re-read one wake's rows; only the newest answer may land.
 	const attrAsked = useRef(new Map<number, number>());

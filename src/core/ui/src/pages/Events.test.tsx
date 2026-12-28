@@ -936,6 +936,18 @@ describe('Events time range', () => {
 		expect(screen.getByText('No wake events in this range.')).toBeInTheDocument();
 	});
 
+	test('a pool only older wakes name stays in the filter when the range drops them', async () => {
+		const get = vi
+			.spyOn(api, 'getEventsPage')
+			.mockResolvedValue(pg([event({ pool: 'tank' }), event({ id: 2, pool: 'exported' })]));
+		at('/events');
+		await screen.findByRole('radio', { name: 'exported' });
+		get.mockResolvedValue(pg([]));
+		await userEvent.click(screen.getByRole('radio', { name: 'Last 24 h' }));
+		await screen.findByText('No wake events in this range.');
+		expect(screen.getByRole('radio', { name: 'exported' })).toBeInTheDocument();
+	});
+
 	test('a rolling range still takes new wakes', async () => {
 		vi.spyOn(api, 'getEventsPage').mockResolvedValue(pg([]));
 		at('/events?range=24h');

@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { api, type ProcessGroupItem } from '../api';
@@ -50,7 +50,10 @@ const names = () =>
 		.slice(1)
 		.map(r => within(within(r).getAllByRole('cell')[0]!).getByRole('link').textContent);
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
 
 describe('Processes page', () => {
 	test('lists one row per process name by most wakes, each linking to its page', async () => {
@@ -150,6 +153,18 @@ describe('time range', () => {
 			{ from: +new Date(2025, 5, 4) / 1000, to: +new Date(2025, 5, 11) / 1000 },
 			expect.anything(),
 		);
+	});
+
+	test.each([
+		['a rolling range follows the clock', '?range=24h', 2],
+		['a finished range is read once', '?from=2025-06-04&to=2025-06-11', 1],
+	])('%s', async (_, search, reads) => {
+		vi.useFakeTimers();
+		const list = vi.spyOn(api, 'listProcessGroups').mockResolvedValue(ROWS);
+		at('/processes' + search);
+		await act(() => vi.advanceTimersByTimeAsync(61_000));
+		expect(list).toHaveBeenCalledTimes(reads);
+		if (reads === 2) expect(list.mock.calls[1]![0]!.from! - list.mock.calls[0]![0]!.from!).toBe(60);
 	});
 
 	test('dates that cannot be read are refused without a request', () => {

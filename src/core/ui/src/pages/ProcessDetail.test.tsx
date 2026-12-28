@@ -286,11 +286,18 @@ describe('ProcessDetail', () => {
 
 	test('no events is a stated absence, not an empty table', async () => {
 		// Continuous attribution can be switched off, so this is a real state.
-		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ activity: { ...detail().activity, sessions: 0 } }));
 		show();
 
 		await waitFor(() => expect(screen.getByText(/No events recorded/)).toBeInTheDocument());
 		expect(screen.queryByTestId('event-strip')).not.toBeInTheDocument();
+	});
+
+	test('events counted but no longer kept do not ask for a setting that is already on', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		expect(await screen.findByText(/too old to list/)).toBeInTheDocument();
+		expect(screen.queryByText(/Track pool activity/)).toBeNull();
 	});
 
 	test('links to the other processes sharing its name (#573)', async () => {

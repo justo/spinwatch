@@ -158,6 +158,7 @@ describe('the consolidated baseline', () => {
 			'idx_disk_states_sleep',
 			'idx_identities_cause',
 			'idx_identities_kb',
+			'idx_io_rollup_identity',
 			'idx_io_sessions_ended',
 			'idx_io_sessions_logical_identity',
 			'idx_io_sessions_logical_pool',

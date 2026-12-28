@@ -87,7 +87,8 @@ const toRow = (r: ProcessGroupItem): Row => ({
 export default function Processes() {
 	const { hour12 } = useTimeFormat();
 	const params = useRangeParams('all', Math.floor(useNow() / 1000));
-	const { range, fixed, rangeKey, invalidDates } = params;
+	const { range, fixed, rangeKey, invalidDates, nowSec } = params;
+	const ended = invalidDates || (fixed !== undefined && fixed.to <= nowSec);
 	const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'wakes', dir: -1 });
 
 	const { data, error, retry, pending } = useRequest(
@@ -95,7 +96,7 @@ export default function Processes() {
 			invalidDates
 				? Promise.resolve([])
 				: api.listProcessGroups(listWindow(range, Math.floor(Date.now() / 1000), fixed), signal),
-		{ key: rangeKey },
+		{ key: rangeKey, interval: ended ? undefined : range === 'day' ? 60_000 : 600_000 },
 	);
 	const rows = useMemo(() => data?.map(toRow) ?? null, [data]);
 	const rangeName = fixed?.label ?? (range === 'all' ? 'all retained history' : rangeLabel(range, null));

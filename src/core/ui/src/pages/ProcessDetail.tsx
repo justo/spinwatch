@@ -67,11 +67,13 @@ function observedEvents(events: IdentityEvent[] = []) {
 	return events.map(e => (e.endedAt === null ? { ...e, endedAt: e.lastActivityAt ?? e.startedAt } : e));
 }
 
-function Events({ events, hour12 }: { events: IdentityEvent[]; hour12: boolean }) {
+function Events({ events, total, hour12 }: { events: IdentityEvent[]; total: number; hour12: boolean }) {
 	if (events.length === 0) {
 		return (
 			<p className="sw-detail-prose sw-detail-empty">
-				No events recorded. Turn on Track pool activity in Settings to record them.
+				{total > 0
+					? 'These events are too old to list. Activity sessions in Settings sets how long they are kept.'
+					: 'No events recorded. Turn on Track pool activity in Settings to record them.'}
 			</p>
 		);
 	}
@@ -225,7 +227,7 @@ function ProcessTemplate({ id }: { id: number }) {
 						Could not load events.
 					</RequestError>
 				) : eventRequest.data ? (
-					<Events events={events} hour12={hour12} />
+					<Events events={events} total={detail.activity.sessions} hour12={hour12} />
 				) : (
 					<div className="loading">Loading…</div>
 				)}
@@ -358,7 +360,7 @@ function GroupTemplate({ name }: { name: string }) {
 						Could not load events.
 					</RequestError>
 				) : eventRequest.data ? (
-					<Events events={events} hour12={hour12} />
+					<Events events={events} total={detail.activity.sessions} hour12={hour12} />
 				) : (
 					<div className="loading">Loading…</div>
 				)}
