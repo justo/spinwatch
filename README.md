@@ -26,7 +26,8 @@ what wakes them, and what keeps them spinning.
 - Lists the ZFS datasets each process accessed.
 - Records which SMB clients were connected when disks woke.
 - Compares sleep time and daily wakes before and after configuration changes.
-- Estimates **energy use and standby savings** by drive and pool.
+- Includes a database of manufacturer wattage ratings for **966 hard drive models**.
+- Estimates **standby savings** from model-specific wattages and time in each power state.
 - Alerts when a pool stops sleeping or a new process wakes it.
 - Offers an optional [spin-down fix](#truenas-spin-down-fix) for TrueNAS 25.10 and 27.
 - Puts a drive or an entire pool into standby on demand.
