@@ -2,7 +2,6 @@ import type { PoolMonitoring } from '@spinwatch/shared';
 import { Card } from './ui/Card';
 import { Toggle } from './ui/Toggle';
 import { RequestError } from './ui/RequestError';
-import { SAVE_TO_APPLY } from './settings/changes';
 import type { SettingsConfig } from './settings/useSettingsConfig';
 
 export function poolHelp(p: PoolMonitoring): string {
@@ -16,7 +15,7 @@ export function poolHelp(p: PoolMonitoring): string {
 export function PoolsCard({ config }: { config: SettingsConfig }) {
 	const { data: pools, error: loadFailed, retry: load } = config.pools;
 	return (
-		<Card title="Pools" id="pools" meta={SAVE_TO_APPLY}>
+		<Card title="Pools" id="pools">
 			{loadFailed && <RequestError retry={load}>Could not load pools</RequestError>}
 			{pools === null && !loadFailed && <div className="sw-set-help">Loading pools…</div>}
 			{pools?.length === 0 && <div className="sw-set-help">No pools reported yet.</div>}

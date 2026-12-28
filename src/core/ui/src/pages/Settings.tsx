@@ -14,7 +14,6 @@ import { PoolsCard } from '../components/PoolsCard';
 import { EnhancedTracingCard } from '../components/EnhancedTracingCard';
 import { LogLevelCard } from '../components/LogLevelCard';
 import { StoredWriteKey } from '../components/remedies/StoredWriteKey';
-import { SAVE_TO_APPLY } from '../components/settings/changes';
 import { ChangesPanel } from '../components/settings/ChangesPanel';
 import { ConfigToggle } from '../components/settings/ConfigToggle';
 import type { NumberKey } from '../components/settings/numberSettings';
@@ -225,7 +224,7 @@ export default function Settings() {
 					'monitoring',
 					<>
 						<PoolsCard config={config} />
-						<Card title="Polling" meta={SAVE_TO_APPLY}>
+						<Card title="Polling">
 							{numbers('poll_interval_seconds', 'epc_recheck_hours', 'ping_interval_seconds')}
 						</Card>
 					</>,
@@ -234,11 +233,9 @@ export default function Settings() {
 				{section(
 					'attribution',
 					<>
-						<Card title="Wake attribution" meta={SAVE_TO_APPLY}>
-							{numbers('attribution_window_seconds')}
-						</Card>
+						<Card title="Wake attribution">{numbers('attribution_window_seconds')}</Card>
 						<EnhancedTracingCard config={config} />
-						<Card title="Pool activity" id="pool-activity" meta={SAVE_TO_APPLY}>
+						<Card title="Pool activity" id="pool-activity">
 							<ConfigToggle
 								label="Track pool activity"
 								help="Record what keeps each pool busy"
@@ -254,7 +251,7 @@ export default function Settings() {
 				{section(
 					'data',
 					<>
-						<Card title="Retention" meta={SAVE_TO_APPLY}>
+						<Card title="Retention">
 							{numbers('retention_days', 'continuous_retention_days', 'platter_io_retention_days')}
 							<p className="sw-set-help">Older records are deleted once a day and cannot be recovered.</p>
 						</Card>
@@ -272,7 +269,7 @@ export default function Settings() {
 								setConnectionRevision(revision => revision + 1);
 							}}
 						/>
-						<Card title="System Patches" id="system-patches" meta={SAVE_TO_APPLY}>
+						<Card title="System Patches" id="system-patches">
 							<ConfigToggle
 								label="Show System Patches"
 								help="Fixes SpinWatch can apply to the NAS"
@@ -288,7 +285,7 @@ export default function Settings() {
 				{section(
 					'account',
 					<>
-						<Card title="Display" id="display" meta={SAVE_TO_APPLY}>
+						<Card title="Display" id="display">
 							<div className="sw-set-row">
 								<div>
 									<div className="sw-set-label">Time format</div>
