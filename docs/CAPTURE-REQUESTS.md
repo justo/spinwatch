@@ -221,15 +221,6 @@ time midclt call disk.query '[]' '{"extra": {"pools": true}}' > /dev/null
 smartctl -n standby -i /dev/sdX; echo "exit=$?"    # 2 means still in standby
 ```
 
-The `GET /zfs/atime` walk (#77, `zfs.defaultAtimeTTL`) runs every ten minutes and
-makes the same assumption: the rig's `/proc/diskstats` showed no reads, but on
-sparse files. Same test, a pool parked, on the array:
-
-```sh
-time zfs get -H -p -r -t filesystem -o name,property,value,source atime,relatime <pool> > /dev/null
-smartctl -n standby -i /dev/sdX; echo "exit=$?"    # 2 means still in standby
-```
-
 ---
 
 ## 10. Scheduled-task matching — retired (#323)
@@ -395,6 +386,7 @@ with the drive's standby observations. These writers keep the drive awake.
 | Read during spin-up (#649) | Read uncached data from a named process on a sleeping mirror near a power poll. Save each drive’s `checked_at` and the pool’s `disk_read` rows, including the 10s before the last standby check. Compare the first reader with any completion worker. Repeat with a peer awake. | The read can wake a drive. |
 | First read after probe restart (#649) | With the pool asleep and the probe freshly restarted, make one uncached read from an identifiable process near a poll boundary. Record the ordered `/drives` states, `checked_at` and whether each serial is present through the next two polls. Compare wake members and the logical read and pool miss times with the Timeline bar. Repeat with two independent reads a second apart. | The reads can wake the pool. |
 | Runtime enhanced tracing (#649) | Toggle off → on → off on the 25.04, 25.10 and 27 rigs during cached and cold reads, buffered writes and a TXG opened before the toggle. Save the authenticated `/info` status, `/io/drain` rows and gaps, raw `txgs` kstats and `/zfs/txgs/outcomes` birth times. Compare baseline continuity, writer rows after disable, stale/duplicate writer rows and off/on workload cost. Repeat the write-wake case on the physical NAS. | The cold read and write flush can wake the test drive. |
+| Access-time wakes (#649) | On a disposable dataset with `sync=always` and `atime=off`, warm a file in cache. With enhanced tracing on, wait for standby and repeat the read. Compare verified `txg_writer` rows, write calls and disk reads with the count in Sleep inspection. Repeat with `atime=on` and `relatime=off`. | The initial read and either trial can wake the drive. |
 | Likely TXG writers (#649) | With enhanced tracing off, then on, run a buffered write from a named process and a second writer on another dataset of the same pool, then a writer on another pool. Save `/io/drain` activity and `txg_writer` rows, `txg_sync` rows and `/zfs/txgs/outcomes` with `birth_ms`. Record each write-bearing TXG's sync start minus `birth_ms`, and compare the activity writers inside that window with the verified writers of the same TXG. That settles `LIKELY_WRITER_LOOKBACK_MS` in `attribution/ebpf.ts`. | The write flush can wake the test drive. |
 | Writer order and activity during spin-up (#649) | Write from two named processes in one TXG and reverse their order on the next trial. Also test a cached read in the second before sync followed by a write from that process within 10s, before the first awake check. Compare the inferred writer with traced TXG membership, including a control where a separate task forced the flush. | Writes can wake the test drive. |
 | Late TXG writers (#649) | During a buffered write and a large single `write(2)` spanning a TXG sync, save `/io/drain` rows, `writers_settled_ms` and gaps with the matching `txg_sync` rows. Check that no `txg_writer` row for a TXG arrives once `writers_settled_ms` passes that TXG's sync start, and that each `birth_ms` precedes its TXG's first writer commit. | The write flush can wake the test drive. |

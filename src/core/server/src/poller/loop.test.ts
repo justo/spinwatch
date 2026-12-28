@@ -339,7 +339,7 @@ describe('poller follower wakes', () => {
 	test.each([
 		{
 			name: 'joins a leader whose model-specific low-power state looks asleep generically',
-			leader: 'STANDBY_Y',
+			leader: 'STANDBY',
 			expectedWakes: 1,
 		},
 		{
@@ -351,7 +351,7 @@ describe('poller follower wakes', () => {
 		const model = 'ST16000NM001G-2KK103';
 		const spec = matchSpec(model);
 		const original = spec.states;
-		spec.states = { ...original, STANDBY_Y: { tier: 'low_power' }, IDLE_C: { tier: 'sleep' } };
+		spec.states = { ...original, STANDBY: { tier: 'low_power' }, IDLE_C: { tier: 'sleep' } };
 		try {
 			const a = { current: 'STANDBY_Z' };
 			const b = { current: 'STANDBY_Z' };
@@ -1016,6 +1016,35 @@ describe('poller dataset attachments', () => {
 		);
 
 		expect(db.prepare("SELECT 1 FROM config WHERE key = 'attachments_sync'").get()).toBeNull();
+	});
+
+	test('a sweep held back for sleeping drives is stamped as waiting, retires nothing and warns of nothing', async () => {
+		const db = openMemoryDb();
+		storedRow(db);
+		const warned: string[] = [];
+		const log = { ...silent, warn: (msg: string, attrs?: object) => void warned.push(msg + JSON.stringify(attrs)) };
+		const probe = probeWithAttachments(async () => {
+			const body = 'attachments sweep waiting for drives';
+			throw new ProbeHttpError(`probe /platform/attachments: status 503: ${body}`, 503, body);
+		});
+		const handle = startPoller({ db, stream: new EventStream(), probe, log, intervalOverrideSeconds: 0.01 });
+		await handle.started;
+		await Bun.sleep(60);
+		await handle.stop();
+
+		expect(syncStamp(db)).toEqual({ ok_at: null, swept: [], failed_at: null, error: null, waiting: true });
+		expect(rows(db)[0]!.retired_at).toBeNull();
+		expect(warned.filter(line => line.includes('attachment'))).toEqual([]);
+	});
+
+	test('a served sweep carries whether the next one is waiting', async () => {
+		const db = openMemoryDb();
+		await runOneTick(
+			db,
+			probeWithAttachments(async () => ({ datasets: [], swept: ['pool2/a'], swept_at: 1_700_000_000, waiting: true })),
+		);
+
+		expect(syncStamp(db)).toMatchObject({ ok_at: 1_700_000_000, waiting: true });
 	});
 
 	test('a probe that has never swept stamps the failure and no sweep', async () => {

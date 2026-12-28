@@ -86,7 +86,7 @@ async function replayEbpf(db: Db, w: Workload, from = START, to = NOW, off: Off[
 
 const coverage = (db: Db) => captureCoverage(db, 'tank', { from: START, to: NOW }).writers;
 const writer = (db: Db) => observedPoolIo(db, 'tank', { from: START, to: NOW }).find(b => b.name === 'writer');
-const check = (db: Db, id: string) => buildSleepInspection(db, NOW).pools[0]!.checks.find(c => c.id === id)!;
+const check = (db: Db, id: string) => buildSleepInspection(db, new Map(), NOW).pools[0]!.checks.find(c => c.id === id)!;
 const raised = (db: Db) => poolAppDataRule.evaluate(ctx(db)).map(d => d.key);
 const logicalSeconds = (db: Db) =>
 	db

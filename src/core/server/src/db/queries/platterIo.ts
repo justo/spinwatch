@@ -138,25 +138,37 @@ export function queryPlatterIo(db: Database, range: { from: number; to: number; 
 	const span = range.span && range.span > 0 ? range.span : range.to - range.from;
 	const step = Math.max(platterStepSeconds(span), platterStepSeconds((range.to - range.from) / 3));
 	const start = Math.floor(range.from / step) * step;
-	const rows = db
+	const held = db
 		.prepare(
-			`SELECT disk_id, (bucket_start / ?1) * ?1 AS at,
+			`SELECT (SELECT MIN(bucket_start) FROM platter_io WHERE bucket_start >= ?1 AND bucket_start < ?2) AS first,
+              (SELECT MAX(bucket_start) FROM platter_io WHERE bucket_start >= ?1 AND bucket_start < ?2) AS last`,
+		)
+		.get(start, range.to) as { first: number | null; last: number | null };
+	const summed = db.prepare(
+		`SELECT disk_id, ?1 AS at,
               SUM(reads) AS reads, SUM(writes) AS writes,
               SUM(sectors_read) AS sectors_read, SUM(sectors_written) AS sectors_written,
               SUM(reset = 0) AS measured, SUM(reset) AS reset
          FROM platter_io
-        WHERE bucket_start >= ?2 AND bucket_start < ?3
-        GROUP BY disk_id, at
-        ORDER BY disk_id, at`,
-		)
-		.all(step, start, range.to) as ({ disk_id: number } & PlatterIoSeries['steps'][number])[];
+        WHERE bucket_start >= ?1 AND bucket_start < ?2
+        GROUP BY disk_id`,
+	);
 
-	const disks: PlatterIoSeries[] = [];
-	for (const { disk_id, ...s } of rows) {
-		const last = disks[disks.length - 1];
-		if (last?.disk_id === disk_id) last.steps.push(s);
-		else disks.push({ disk_id, steps: [s] });
+	// Step by step: one GROUP BY over the range sorts every minute of every drive, a second at 24 drives and 30 days.
+	const series = new Map<number, PlatterIoSeries>();
+	if (held.first !== null && held.last !== null) {
+		for (let at = Math.floor(held.first / step) * step; at <= held.last; at += step) {
+			const rows = summed.all(at, Math.min(at + step, range.to)) as ({
+				disk_id: number;
+			} & PlatterIoSeries['steps'][number])[];
+			for (const { disk_id, ...s } of rows) {
+				const disk = series.get(disk_id);
+				if (disk) disk.steps.push(s);
+				else series.set(disk_id, { disk_id, steps: [s] });
+			}
+		}
 	}
+	const disks = [...series.values()].sort((a, b) => a.disk_id - b.disk_id);
 	const recorded_to = platterRecordedTo(db);
 	return { bucket_seconds: PLATTER_BUCKET_SECONDS, step_seconds: step, recorded_to, disks };
 }

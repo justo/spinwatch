@@ -23,6 +23,18 @@ exclude_2_5_inch:
     Western Digital Red (CMR): 'WDC WD7500BFCX(?:-|$)'
     Western Digital Red Plus: 'WDC WD(?:10|80|10[01]|1[24]0|1[68]1)JFCX(?:-|$)'
 
+additional_models:
+  HGST Ultrastar HC310/320:
+    - HGST HUS726T6TALE6L0
+    - HGST HUS726T4TALE6L0
+    - HGST HUS726T4TALA6L0
+    - HGST HUS726T2TALA6L4
+    - HGST HUS726T2TALA6L0
+    - HGST HUS728T8TALN6L4
+  Western Digital Ultrastar DC HC530:
+    - 'WDC WUH721414ALE6L1'
+    - 'WDC  WUH721414ALE6L1'
+
 matches:
   - name: Synology Plus
     match: ^(?:Synology )?HAT(3300-8|3310-(8|12|16)|3320-(8|20))T$
@@ -358,8 +370,8 @@ overlays:
         note: >-
           Full spindle speed with reduced electronics. Transitions to head-unloaded modes contribute
           to Load_Cycle_Count.
-      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full speed. }
-      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      IDLE_B: { tier: spinning, label: heads parked, note: Heads unloaded; spindle remains at full speed. }
+      IDLE_C: { tier: low_power, label: 'heads parked, reduced RPM', note: Heads unloaded; spindle runs at reduced speed. }
       STANDBY: { tier: sleep }
       STANDBY_Z: { tier: sleep, note: Spindle stopped. }
       SLEEP: { tier: sleep }
@@ -516,7 +528,8 @@ overlays:
       PowerChoice EPC supports IDLE_A/B/C and STANDBY_Z. Published timer values are A: 100 ms, B: 2
       min, C: 4 min, Z: 15 min; these values do not establish which timers are enabled. STANDBY_Y is
       reserved in these manuals. Check the drive Power Conditions log for current settings.
-      ST20000NE000 uses the average operating power published for that model.
+      ST20000NE000 uses the average operating power published for that model. For ST18000NT001,
+      Seagate lists 5.2 W for average idle without separate figures for Idle A, B or C.
     variants:
       - match: ^ST20000NE000-.+$
         rpm: 7200
@@ -833,6 +846,7 @@ overlays:
     model_match: ST([234]000VN000|4000VN003|6000VN0021|8000VN0002)-.+
     power_mgmt: unknown
     states: *seagate-enterprise-nas-hdd-states
+    tip: Does not support APM.
     notes: >-
       These NAS HDD models document basic ATA modes: idle keeps the spindle rotating, while standby
       and sleep stop it. Sleep requires a reset to exit. The manuals explicitly say APM and AAM are
@@ -916,6 +930,7 @@ overlays:
     model_match: (?:ST1000VN002-.+)|(?:ST2000VN004-.+)|(?:ST3000VN007-.+)|(?:ST4000VN008-.+)|(?:ST6000VN0033-.+)|(?:ST8000VN0022-.+)
     power_mgmt: unknown
     states: *seagate-enterprise-nas-hdd-states
+    tip: Does not support APM.
     notes: >-
       These IronWolf generations document basic ATA power modes and explicitly do not support APM.
       EPC support is not established; IronWolf Pro PowerChoice behaviour is not assumed. RPM and
@@ -991,6 +1006,7 @@ overlays:
   - name_match: ^Seagate IronWolf$
     model_match: ST6000VN001-.+
     power_mgmt: unknown
+    tip: Does not support APM.
     notes: >-
       ST6000VN001 is a 5400 RPM design. Its model-specific catalog gives a nominal 3.4 W idle
       average; a newer shared 6/8TB table is not substituted for that exact-model value. Internal
@@ -1031,8 +1047,8 @@ overlays:
     model_match: ST(32000VE000|20000VE004|16000VE005)-.+
     power_mgmt: epc
     states: &seagate-skyhawk-ai-epc-states
-      IDLE_B: { tier: spinning, note: Heads unloaded; spindle at full speed. }
-      IDLE_C: { tier: low_power, note: Heads unloaded; spindle at reduced speed. }
+      IDLE_B: { tier: spinning, label: heads parked, note: Heads unloaded; spindle at full speed. }
+      IDLE_C: { tier: low_power, label: 'heads parked, reduced RPM', note: Heads unloaded; spindle at reduced speed. }
       STANDBY_Z: { tier: sleep, note: Heads unloaded; spindle stopped. }
     notes: >-
       Manual 210547400 documents 7200 RPM and PowerChoice on these three exact models.
@@ -1184,6 +1200,7 @@ overlays:
     model_match: ST(8000VX0(09|10)|6000VX00[89]|4000VX01[56]|3000VX01[45]|2000VX01[67]|1000VX01[23])-.+
     power_mgmt: unknown
     states: *seagate-enterprise-nas-hdd-states
+    tip: Does not support APM.
     notes: >-
       Seagate's 201370100 Rev H manual specifies 5400 RPM for these CMR standard and +Rescue
       models. Internal idle modes retain rotation, while standby and sleep stop the spindle.
@@ -1202,6 +1219,7 @@ overlays:
     model_match: ST(8000VX0022|6000VX0023|4000VX007|3000VX010|2000VX008|1000VX005)-.+
     power_mgmt: unknown
     states: *seagate-enterprise-nas-hdd-states
+    tip: Does not support APM.
     notes: >-
       Manual 100804836 Rev N documents rotating idle and stopped standby and sleep. It gives
       a distinct operating workload and specifies a link-power condition for idle. The older
@@ -1296,8 +1314,9 @@ overlays:
       APM support is reported for these exact models. This does not establish that APM is enabled,
       that EPC is absent, or that every APM setting keeps full spindle speed. Published idle power
       is model-specific. The 4TB model uses 8.8 W from a random-I/O bench test for ACTIVE. The same
-      review reports 9.2 W for sequential I/O. Standby power remains unverified. Firmware and
-      transport can affect which features the host can use.
+      review reports 9.2 W for sequential I/O. A separate 4TB bench test measured 0.76 W with
+      the motor stopped. It did not distinguish ATA Standby from Sleep. A standby report alone
+      cannot establish that the motor stopped. Neither model has verified standby watts.
     variants:
       - match: ^HGST HDN724040ALE640$
         rpm: 7200
@@ -1528,7 +1547,7 @@ overlays:
         source: datasheet
         wattage: { IDLE: 3.2, STANDBY: 0.6, SLEEP: 0.6 }
   - name_match: ^HGST Ultrastar HC310/320$
-    model_match: HGST HUS726T(6TALE|4TAL[AE])6L[14]
+    model_match: HGST HUS726T((6TALE|4TAL[AE])6L[014]|2TALA6L[04])
     power_mgmt: both
     states: &hgst-ultrastar-hc310-320-states
       IDLE_A:
@@ -1538,20 +1557,24 @@ overlays:
           to Load_Cycle_Count.
       IDLE_B:
         tier: spinning
+        label: heads parked
         note: >-
           Heads unloaded; spindle remains at full speed. The manual calls this low-power idle; the
           name does not mean reduced RPM.
-      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at 6300 RPM. }
+      IDLE_C: { tier: low_power, label: 'heads parked, reduced RPM', note: Heads unloaded and spindle turning at reduced speed. }
       STANDBY: { tier: sleep }
       STANDBY_Z: { tier: sleep, note: Spindle stopped. }
       SLEEP:
         tier: sleep
+        label: needs a reset to wake
         note: >-
           Spindle stopped. Leaving sleep requires a reset; stopped-spindle standby can resume on a
           media-access command.
       STANDBY_Y:
         tier: low_power
-        note: Heads unloaded; spindle still rotates at 6300 RPM. This is not stopped-spindle standby.
+        label: heads parked, reduced RPM
+        note: Heads unloaded and spindle turning at reduced speed.
+    tip: Turning on APM turns off EPC.
     notes: >-
       APM and EPC are alternatives: enabling APM disables EPC. APM levels 128-191 allow parked heads
       at full RPM; 1-127 allow reduced-RPM idle; 192-254 restrict deeper idle. These settings do not
@@ -1559,13 +1582,13 @@ overlays:
       commands stop them until completion; background work can pause them. With EPC disabled, a
       coarse active/idle report can hide reduced-RPM idle selected by APM; its full-speed tier
       remains an unverified estimate. Reference power separates 6TB/4TB 4k-sector designs from 4TB
-      512n models; do not substitute one table for another. Idle_0 is separate from Idle_A even
+      512n models. The 2TB and 4TB 512n models share one table. Idle_0 is separate from Idle_A even
       where their published watts agree. Operating watts use random 8KB QD1 at 40 IOPS, write cache
       disabled, 40-degree-C enclosure and a 6Gb/s SATA link. Published watts do not remove the
       ambiguity of coarse ACTIVE/IDLE readings. Only listed model numbers receive these data; 6TB
       ALA, HC320 and SAS are excluded.
     variants:
-      - match: ^HGST HUS726T6TALE6L[14]$
+      - match: ^HGST HUS726T6TALE6L[014]$
         rpm: 7200
         source: datasheet
         wattage:
@@ -1580,7 +1603,7 @@ overlays:
             SLEEP: 0.6,
             ACTIVE: 7
           }
-      - match: ^HGST HUS726T4TALE6L[14]$
+      - match: ^HGST HUS726T4TALE6L[014]$
         rpm: 7200
         source: datasheet
         wattage:
@@ -1595,7 +1618,7 @@ overlays:
             SLEEP: 0.6,
             ACTIVE: 6.1
           }
-      - match: ^HGST HUS726T4TALA6L[14]$
+      - match: ^HGST HUS726T(4TALA6L[014]|2TALA6L[04])$
         rpm: 7200
         source: datasheet
         wattage:
@@ -1621,22 +1644,26 @@ overlays:
           to Load_Cycle_Count.
       IDLE_B:
         tier: spinning
+        label: heads parked
         note: >-
           Heads unloaded; spindle remains at full speed. The manual calls this low-power idle; the
           name does not mean reduced RPM.
-      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at 85-90% of full speed. }
+      IDLE_C: { tier: low_power, label: 'heads parked, reduced RPM (85–90%)', note: Heads unloaded; spindle runs at 85-90% of full speed. }
       STANDBY: { tier: sleep }
       STANDBY_Z: { tier: sleep, note: Spindle stopped. }
       SLEEP:
         tier: sleep
+        label: needs a reset to wake
         note: >-
           Spindle stopped. Leaving sleep requires a reset; stopped-spindle standby can resume on a
           media-access command.
       STANDBY_Y:
         tier: low_power
+        label: heads parked, reduced RPM (85–90%)
         note: >-
           Heads unloaded; spindle still rotates at 85-90% of full speed. This is not stopped-spindle
           standby.
+    tip: Turning on APM turns off EPC.
     notes: >-
       APM and EPC are alternatives: enabling APM disables EPC. APM levels 128-191 allow parked heads
       at full RPM; 1-127 allow reduced-RPM idle; 192-254 restrict deeper idle. These settings do not
@@ -1670,9 +1697,10 @@ overlays:
     power_mgmt: both
     states: &western-digital-ultrastar-dc-hc560-states
       IDLE_A: { tier: spinning, note: Full spindle speed with reduced electronics. }
-      IDLE_B: { tier: spinning, note: Heads unloaded; spindle still rotates at 7200 RPM. }
+      IDLE_B: { tier: spinning, label: heads parked, note: Heads unloaded; spindle still rotates at 7200 RPM. }
       IDLE_C:
         tier: low_power
+        label: heads parked, reduced RPM (about 6300)
         note: Heads unloaded; spindle rotates at reduced speed, typically 6300 RPM.
       STANDBY: { tier: sleep }
       STANDBY_Z:
@@ -1680,10 +1708,13 @@ overlays:
         note: Heads unloaded and spindle stopped. Media access can restart the spindle.
       SLEEP:
         tier: sleep
+        label: needs a reset to wake
         note: Spindle stopped; leaving sleep requires a software or hardware reset.
       STANDBY_Y:
         tier: low_power
+        label: heads parked, reduced RPM (about 6300)
         note: Heads unloaded; spindle still rotates at reduced speed, typically 6300 RPM.
+    tip: Turning on APM turns off EPC.
     notes: >-
       APM and EPC are alternatives: enabling APM disables EPC. APM levels 128-191 allow parked heads
       at full RPM; 1-127 allow reduced-RPM idle; 192-254 restrict deeper idle. A coarse active/idle
@@ -1868,6 +1899,7 @@ overlays:
     model_match: (?:(WDC  )?WUS721010ALE6L[14])
     power_mgmt: both
     states: *hgst-ultrastar-hc310-320-states
+    tip: Turning on APM turns off EPC.
     notes: >-
       APM and EPC are alternatives: enabling APM disables EPC. APM levels 128-191 allow parked heads
       at full RPM; 1-127 allow reduced-RPM idle; 192-254 restrict deeper idle. These settings do not
@@ -1897,23 +1929,24 @@ overlays:
             ACTIVE: 9.2
           }
   - name_match: ^Western Digital Ultrastar DC HC530$
-    model_match: (?:WDC  ?WUH721414ALE6L4)
+    model_match: WDC  ?WUH721414ALE6L[14]
     power_mgmt: both
     states: *hgst-ultrastar-hc310-320-states
+    tip: Turning on APM turns off EPC.
     notes: >-
       APM and EPC are alternatives: enabling APM disables EPC. APM levels 128-191 allow parked heads
       at full RPM; 1-127 allow reduced-RPM idle; 192-254 restrict deeper idle. These settings do not
       prove that the spindle has stopped. CHECK POWER MODE leaves EPC timers running. Media-access
       commands stop them until completion; background work can pause them. With EPC disabled, a
       coarse active/idle report can hide reduced-RPM idle selected by APM; its full-speed tier
-      remains an unverified estimate. This exact 14TB SATA model has separate reference measurements
+      remains an unverified estimate. Both listed 14TB SATA models have separate reference measurements
       for normal Idle_0 and Idle_A: their watts differ. Operating watts use random 8KB QD1 at 40
       IOPS, write cache disabled and a 40-degree-C drive enclosure. Precise C/Y remain reduced-RPM
       rotation, while Z/sleep stop the spindle. The published power averages do not remove coarse
       ACTIVE/IDLE ambiguity. Unlisted power-disable/security suffixes and SAS do not inherit these
       figures.
     variants:
-      - match: ^WDC  ?WUH721414ALE6L4$
+      - match: ^WDC  ?WUH721414ALE6L[14]$
         rpm: 7200
         source: datasheet
         wattage:
@@ -1932,6 +1965,7 @@ overlays:
     model_match: (?:(WDC  ?)?WUH722222ALE6L[14])
     power_mgmt: both
     states: *western-digital-ultrastar-dc-hc560-states
+    tip: Turning on APM turns off EPC.
     notes: &western-digital-ultrastar-dc-hc570-notes >-
       APM and EPC are alternatives: enabling APM disables EPC. APM levels 128-191 allow parked heads
       at full RPM; 1-127 allow reduced-RPM idle; 192-254 restrict deeper idle. A coarse active/idle
@@ -1975,6 +2009,7 @@ overlays:
     model_match: (?:(WDC  ?)?WUH72242[24]ALE6L[14])
     power_mgmt: both
     states: *western-digital-ultrastar-dc-hc560-states
+    tip: Turning on APM turns off EPC.
     notes: *western-digital-ultrastar-dc-hc570-notes
     variants:
       - match: ^(WDC  ?)?WUH72242[24]ALE6L[14]$
@@ -1997,11 +2032,11 @@ overlays:
     power_mgmt: both
     states: &western-digital-ultrastar-reduced-rpm-states
       IDLE_A: { tier: spinning, note: Heads loaded and spindle rotating at full speed. }
-      IDLE_B: { tier: spinning, note: Heads unloaded and spindle rotating at full speed. }
-      IDLE_C: { tier: low_power, note: Heads unloaded and spindle rotating at 85–90% of full speed. }
-      STANDBY_Y: { tier: low_power, note: Heads unloaded and spindle rotating at 85–90% of full speed. }
+      IDLE_B: { tier: spinning, label: heads parked, note: Heads unloaded and spindle rotating at full speed. }
+      IDLE_C: { tier: low_power, label: 'heads parked, reduced RPM (85–90%)', note: Heads unloaded and spindle rotating at 85–90% of full speed. }
+      STANDBY_Y: { tier: low_power, label: 'heads parked, reduced RPM (85–90%)', note: Heads unloaded and spindle rotating at 85–90% of full speed. }
       STANDBY_Z: { tier: sleep, note: Spindle stopped. }
-      SLEEP: { tier: sleep, note: Spindle stopped. A reset is required to leave Sleep. }
+      SLEEP: { tier: sleep, label: needs a reset to wake, note: Spindle stopped. A reset is required to leave Sleep. }
     notes: >-
       The HC590 SATA manual covers the exact 24TB and 26TB 512e CMR models and documents ATA APM
       and EPC. Idle_0 and Idle_A use separate rows that share the same typical wattage. The
@@ -3121,7 +3156,7 @@ overlays:
     power_mgmt: apm
     states: &hitachi-7k1000c-states
       STANDBY: { tier: sleep, note: Spindle stopped in ATA Standby. }
-      SLEEP: { tier: sleep, note: Spindle stopped. A reset is required to leave Sleep. }
+      SLEEP: { tier: sleep, label: needs a reset to wake, note: Spindle stopped. A reset is required to leave Sleep. }
     notes: >-
       The OEM manual documents APM, stopped-spindle standby and sleep, and internal unloaded
       idle and low-RPM idle without separate Check Power Mode codes. Active watts are the
@@ -3181,10 +3216,10 @@ overlays:
     power_mgmt: both
     states:
       IDLE_B: { tier: spinning, note: Active idle at full spindle speed. }
-      IDLE_C: { tier: spinning, note: Heads unloaded and spindle rotating at full speed. }
-      STANDBY_Y: { tier: low_power, note: Heads unloaded and spindle rotating at 85–90% of full speed. }
+      IDLE_C: { tier: spinning, label: 'heads parked, full RPM', note: Heads unloaded and spindle rotating at full speed. }
+      STANDBY_Y: { tier: low_power, label: 'heads parked, reduced RPM (85–90%)', note: Heads unloaded and spindle rotating at 85–90% of full speed. }
       STANDBY_Z: { tier: sleep, note: Spindle stopped. }
-      SLEEP: { tier: sleep, note: Spindle stopped. A reset is required to leave Sleep. }
+      SLEEP: { tier: sleep, label: needs a reset to wake, note: Spindle stopped. A reset is required to leave Sleep. }
     notes: >-
       The OEM manual covers the exact 3TB and 4TB Deskstar 7K4000 models. It documents
       mutually exclusive APM and EPC settings, with Active Idle at Idle_B and full-speed
@@ -3210,13 +3245,16 @@ overlays:
           meaning.
       IDLE_C:
         tier: spinning
+        label: heads parked, full RPM
         note: >-
           Heads unloaded and additional electronics off, but the spindle still runs at full speed.
           This generation uses IDLE_C differently from newer Ultrastars.
       STANDBY_Y:
         tier: low_power
+        label: heads parked, reduced RPM
         note: Heads unloaded; spindle remains rotating at reduced speed. Not stopped-spindle standby.
       STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+    tip: STANDBY can mean reduced RPM, not stopped.
     notes: &hitachi-ultrastar-7k3000-notes >-
       APM is supported; EPC availability must be checked on the drive. This generation does not use
       IDLE_A. IDLE_C parks heads at full spindle speed, while STANDBY_Y keeps the spindle turning
@@ -3245,6 +3283,7 @@ overlays:
     model_match: (?:Hitachi HDS723030ALA640)
     power_mgmt: apm
     states: *hitachi-ultrastar-7k3000-states
+    tip: STANDBY can mean reduced RPM, not stopped.
     notes: *hitachi-ultrastar-7k3000-notes
     variants:
       - match: ^Hitachi HDS723030ALA640$
@@ -3275,11 +3314,13 @@ overlays:
           meaning.
       IDLE_C:
         tier: spinning
+        label: heads parked, full RPM
         note: >-
           Heads unloaded and additional electronics off, but the spindle still runs at full speed.
           This generation uses IDLE_C differently from newer Ultrastars.
       STANDBY_Y:
         tier: low_power
+        label: heads parked, reduced RPM
         note: Heads unloaded; spindle remains rotating at reduced speed. Not stopped-spindle standby.
       STANDBY_Z: { tier: sleep, note: Spindle stopped. }
     notes: >-
@@ -3442,6 +3483,7 @@ overlays:
     model_match: ST(7000VN0002|6000VN0041)-.+
     power_mgmt: unknown
     states: *seagate-enterprise-nas-hdd-states
+    tip: Does not support APM.
     notes: >-
       These older 6TB and 7TB models run at 7200 RPM and document basic ATA power modes: idle rotates
       the spindle; standby and sleep stop it. Sleep exit requires a reset, while disk access can
@@ -3725,8 +3767,8 @@ overlays:
       ACTIVE: { tier: spinning }
       IDLE: { tier: spinning }
       IDLE_A: { tier: spinning, note: Reduced electronics; spindle remains at full speed. }
-      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full speed. }
-      IDLE_C: { tier: low_power, note: Heads unloaded; spindle rotates at reduced speed. }
+      IDLE_B: { tier: spinning, label: heads parked, note: Heads unloaded; spindle remains at full speed. }
+      IDLE_C: { tier: low_power, label: 'heads parked, reduced RPM', note: Heads unloaded; spindle rotates at reduced speed. }
       STANDBY: { tier: sleep }
       STANDBY_Z: { tier: sleep, note: Heads unloaded; spindle stopped. }
       SLEEP: { tier: sleep }
@@ -3849,6 +3891,7 @@ overlays:
     model_match: (?:WDC WD140EF[GF]X-.+)|(?:WDC WD101EFAX-.+)|(?:WDC WD80EFBX-.+)|(?:WDC WD[234]0EFZX-.+)|(?:WDC WD30EFPX-.+)|(?:WDC WD120EFAX-.+)|(?:WDC WD80EFAX-.+)|(?:WDC WD10EFRX-.+)
     power_mgmt: unknown
     states: *seagate-enterprise-nas-hdd-states
+    tip: Spins at 7200 RPM, even if it reports 5400.
     notes: >-
       These exact CMR Red Plus models have published physical RPM and per-model read/write, idle,
       standby and sleep averages at room temperature. WD140EFFX, WD120EFAX, WD101EFAX and WD80EFAX
@@ -3899,11 +3942,11 @@ overlays:
         rpm: 7200
         source: datasheet
   - name_match: ^HGST Ultrastar HC310/320$
-    model_match: HGST HUS728T8TALE6L4
+    model_match: HGST HUS728T8TAL[EN]6L4
     power_mgmt: both
     states: *hgst-ultrastar-hc310-320-states
     notes: >-
-      This exact 8TB HC320 SATA model supports mutually exclusive APM and EPC. B parks heads at full
+      Both listed 8TB HC320 SATA models support mutually exclusive APM and EPC. B parks heads at full
       7200 RPM; C/Y reduce spindle speed to about 6300 RPM; Z and sleep stop the motor. Sleep exit
       requires a reset. Typical recovery is B 1 s, C/Y 4 s and Z 15 s, maximum 30 s. APM levels 1-63
       allow reduced-RPM idle after 10 min; 64-127 use 10-73 min, while 128-191 allow head unloading
@@ -3914,7 +3957,7 @@ overlays:
       40 IOPS, write cache disabled and a 40-degree-C enclosure. Do not borrow HC310 or SAS
       measurements. Other security and sector-format suffixes remain unverified.
     variants:
-      - match: ^HGST HUS728T8TALE6L4$
+      - match: ^HGST HUS728T8TAL[EN]6L4$
         rpm: 7200
         source: datasheet
         wattage:
@@ -3951,8 +3994,8 @@ overlays:
       ACTIVE: { tier: spinning }
       IDLE: { tier: spinning }
       IDLE_A: { tier: spinning, note: Full spindle speed with reduced electronics. }
-      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full 7200 RPM. }
-      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      IDLE_B: { tier: spinning, label: heads parked, note: Heads unloaded; spindle remains at full 7200 RPM. }
+      IDLE_C: { tier: low_power, label: 'heads parked, reduced RPM', note: Heads unloaded; spindle runs at reduced speed. }
       STANDBY: { tier: sleep }
       STANDBY_Z: { tier: sleep, note: Spindle stopped. }
       SLEEP: { tier: sleep }
@@ -4113,13 +4156,15 @@ overlays:
     power_mgmt: both
     states: &hgst-ultrastar-7k6000-states
       IDLE_A: { tier: spinning, note: Active idle at full spindle speed. }
-      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full 7200 RPM. }
+      IDLE_B: { tier: spinning, label: heads parked, note: Heads unloaded; spindle remains at full 7200 RPM. }
       IDLE_C:
         tier: low_power
+        label: heads parked, reduced RPM (about 6300)
         note: Heads unloaded; spindle rotates at reduced speed, typically 6300 RPM.
       STANDBY: { tier: sleep }
       STANDBY_Y:
         tier: low_power
+        label: heads parked, reduced RPM (about 6300)
         note: Heads unloaded; spindle still rotates at reduced speed, typically 6300 RPM.
       STANDBY_Z: { tier: sleep, note: Spindle stopped. }
       SLEEP: { tier: sleep }
@@ -4367,8 +4412,8 @@ overlays:
       ACTIVE: { tier: spinning }
       IDLE: { tier: spinning }
       IDLE_A: { tier: spinning, note: Full spindle speed with reduced electronics. }
-      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full speed. }
-      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      IDLE_B: { tier: spinning, label: heads parked, note: Heads unloaded; spindle remains at full speed. }
+      IDLE_C: { tier: low_power, label: 'heads parked, reduced RPM', note: Heads unloaded; spindle runs at reduced speed. }
       STANDBY: { tier: sleep }
       STANDBY_Z: { tier: sleep, note: Spindle stopped. }
       SLEEP: { tier: sleep }
@@ -4478,14 +4523,16 @@ overlays:
     power_mgmt: both
     states:
       IDLE_A: { tier: spinning, note: Heads float over the media; recovery under 10 ms. }
-      IDLE_B: { tier: spinning, note: Heads parked; recovery under 650 ms. }
+      IDLE_B: { tier: spinning, label: heads parked, note: Heads parked; recovery under 650 ms. }
       IDLE_C:
         tier: low_power
+        label: heads parked, reduced RPM
         note: >-
           Heads parked; reduced spindle speed. Recovery current is limited to maximum user-mode
           power.
       STANDBY_Y:
         tier: low_power
+        label: heads parked, reduced RPM
         note: Heads parked; reduced spindle speed. Recovery may use full spin-up power.
       STANDBY: { tier: sleep }
       STANDBY_Z: { tier: sleep, note: Spindle stopped. }
@@ -4524,9 +4571,11 @@ overlays:
       IDLE_B: { tier: spinning, note: Active idle at the normal 5700 RPM spindle speed. }
       IDLE_C:
         tier: spinning
+        label: heads parked, full RPM
         note: Low-power idle unloads the heads while retaining full 5700 RPM.
       STANDBY_Y:
         tier: low_power
+        label: heads parked, reduced RPM (about 4920)
         note: Heads unloaded; spindle rotates at reduced speed, typically 4920 RPM.
       STANDBY_Z: { tier: sleep, note: Spindle stopped. }
       SLEEP: { tier: sleep }
@@ -4564,8 +4613,8 @@ overlays:
       ACTIVE: { tier: spinning }
       IDLE: { tier: spinning }
       IDLE_A: { tier: spinning, note: Reduced electronics; normal spindle speed. }
-      IDLE_B: { tier: spinning, note: Heads unloaded; normal spindle speed. }
-      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      IDLE_B: { tier: spinning, label: heads parked, note: Heads unloaded; normal spindle speed. }
+      IDLE_C: { tier: low_power, label: 'heads parked, reduced RPM', note: Heads unloaded; spindle runs at reduced speed. }
       STANDBY: { tier: sleep }
       STANDBY_Z: { tier: sleep, note: Spindle stopped. }
       SLEEP: { tier: sleep }
@@ -4651,6 +4700,7 @@ overlays:
     model_match: ST4000DM000-.+
     power_mgmt: unknown
     states: *seagate-enterprise-nas-hdd-states
+    tip: Does not support APM.
     notes: >-
       This exact 4TB model has documented rotating active/idle and stopped-spindle standby/sleep
       modes. Sleep requires a hardware or software reset; stopped standby resumes on media access.
@@ -4674,6 +4724,7 @@ overlays:
     model_match: ST3(500412|1000520|1500541|2000542)AS(?:-.+)?
     power_mgmt: unknown
     states: *seagate-enterprise-nas-hdd-states
+    tip: Does not support APM.
     notes: >-
       The exact 3.5-inch Barracuda LP models are specified as 5900 RPM. Idle retains rotation.
       Standby and sleep stop the spindle. The published power table disagrees with the rail
@@ -4686,6 +4737,7 @@ overlays:
     model_match: ST(1500|2000)DL003-.+
     power_mgmt: unknown
     states: *seagate-enterprise-nas-hdd-states
+    tip: Does not support APM.
     notes: >-
       The 1.5TB and 2TB Barracuda Green manual documents 5900 RPM, rotating idle and stopped
       standby and sleep. Idle watts disagree with the stated rail currents. The operating
@@ -5136,8 +5188,8 @@ overlays:
     power_mgmt: epc
     states:
       IDLE_A: { tier: spinning, note: Reduced electronics; spindle remains at full speed. }
-      IDLE_B: { tier: spinning, note: Heads unloaded; disks spin at full 7200 RPM. }
-      IDLE_C: { tier: low_power, note: Heads unloaded; disks spin at reduced RPM. }
+      IDLE_B: { tier: spinning, label: heads parked, note: Heads unloaded; disks spin at full 7200 RPM. }
+      IDLE_C: { tier: low_power, label: 'heads parked, reduced RPM', note: Heads unloaded; disks spin at reduced RPM. }
       STANDBY_Z: { tier: sleep, note: Heads unloaded; motor stopped. }
     notes: >-
       These exact 4/8TB 3.5-inch FireCuda HDDs support PowerChoice EPC. A/B retain full speed, C
@@ -5251,6 +5303,7 @@ overlays:
     model_match: ST12000DM003-.+
     power_mgmt: unknown
     states: *seagate-enterprise-nas-hdd-states
+    tip: Does not support APM.
     notes: >-
       The 12TB ST12000DM003 is listed in product manual 210203200 Rev B. All three internal idle
       modes keep the spindle rotating. The 6.18 W figure is specific to internal low-power idle
@@ -5266,6 +5319,7 @@ overlays:
     model_match: ST(16|20|24)000DM001-3Y.103
     power_mgmt: unknown
     states: *seagate-enterprise-nas-hdd-states
+    tip: Does not support APM.
     notes: >-
       These exact 16/20/24TB consumer desktop BarraCuda models have published physical 7200 RPM and
       common detailed read/write, standby and sleep watts. Performance, active and low-power

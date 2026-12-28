@@ -59,9 +59,11 @@ import { NOT_READ, PAUSED } from './copy';
 import { POWER_POLL_SINCE_KEY } from '../db/queries/powerPolls';
 import { readConfig } from '../poller/loop/config';
 import { parseIntOr } from '../presence';
+import { apmSuspect, type EarlyStandbyObservation, earlyStandbyCheck, observeEarlyStandby } from './earlyStandby';
 import { observeTimerReset, type TimerResetObservation, timerResetCheck } from './timerReset';
 import { listMarkers } from '../db/queries/changeMarkers';
 import { affectsDrive } from '../changes/comparison';
+import { dataEpoch } from '../timeline/epoch';
 
 // #220's inputs, except the dropped #76 and #229/#530. Checks render their rule's own observe step,
 // so a verdict here is the rule's, including why it stayed silent.
@@ -106,6 +108,7 @@ type Ctx = {
 	covered24h: number;
 	unsupported: Set<number>;
 	timerReset: Map<number, TimerResetObservation>;
+	earlyStandby: Map<number, EarlyStandbyObservation>;
 };
 
 type PoolData = { primaries: Scheduled<PrimaryRow>[] };
@@ -211,8 +214,31 @@ export function observeMembersTimerReset(
 	);
 }
 
+// The page: its early-standby evidence is a week long, so it is read in slices before the synchronous rest.
+export async function loadSleepInspection(
+	db: Database,
+	now = Math.floor(Date.now() / 1000),
+	opts: InspectionOptions = {},
+): Promise<SleepInspection> {
+	const unsupported = unsupportedDiskIds(db);
+	const members = [...monitoredMembers(db).values()].flat();
+	const epoch = dataEpoch();
+	const observed = await observeEarlyStandby(
+		db,
+		members.map(m => ({ ...m, unsupported: unsupported.has(m.diskId) })),
+		now,
+		{
+			pollIntervalSeconds: opts.pollIntervalSeconds ?? readConfig(db).pollIntervalSeconds,
+			recording: probeIsRecording({ db, config: getConfig(db), now }),
+		},
+	);
+	// A restore or reset between slices swaps the history under the same handle.
+	return buildSleepInspection(db, dataEpoch() === epoch ? observed : new Map(), now, opts);
+}
+
 export function buildSleepInspection(
 	db: Database,
+	earlyStandby: Map<number, EarlyStandbyObservation>,
 	now = Math.floor(Date.now() / 1000),
 	opts: InspectionOptions = {},
 ): SleepInspection {
@@ -238,12 +264,13 @@ export function buildSleepInspection(
 		standby: { covered: standby.covered, reasons: new Map(standby.members.map(m => [m.diskId, m.reason])) },
 		peers: new Map(observePeers(actx, true).map(o => [o.diskId, o])),
 		busy: busy.identities,
-		atime: observeAtime(db, config.dataset_atime, now, monitored, busy.systemDataset),
+		atime: observeAtime(db, config.dataset_atime, now, monitored),
 		systemDataset: busy.systemDataset,
 		tasks: loadScheduledTasks(db, now).filter(t => t.retiredAt === null),
 		covered24h: coveredSeconds(db, now - DAY, now),
 		unsupported,
 		timerReset,
+		earlyStandby,
 	};
 
 	const markers = listMarkers(db, now - CHANGES_WINDOW, now).filter(m => m.kind !== 'app_version_changed');
@@ -589,6 +616,8 @@ function poolConfigured(ctx: Ctx, pool: string, data: PoolData): InspectionCheck
 	});
 }
 
+const WAITS_FOR_DRIVES = 'SpinWatch waits until it sees every hard drive in the NAS awake, to avoid waking one';
+
 // "0 attachments" is a measurement only when a sweep answered for a dataset on
 // this pool (#401); otherwise the count is of whatever was stored before.
 function attachmentsRead(
@@ -604,20 +633,26 @@ function attachmentsRead(
 			value: `${since(ctx.now, sync.failed_at)}: ${sync.error ?? 'unknown error'}`,
 		});
 	}
-	const unread = (reason: string) => ({
+	const kept = stored > 0 ? `, ${stored} kept from an earlier read` : '';
+	const missing = (what: string) => ({
 		known: false,
-		phrase: `on this pool; share/app attachments could not be read (${reason})${
-			stored > 0 ? `, ${stored} kept from an earlier read` : ''
-		}`,
+		phrase: `on this pool; share/app attachments ${what}${kept}`,
 		facts,
 	});
-	if (sync?.ok_at == null) return unread('the probe has not completed a sweep');
-	if (ctx.now - sync.ok_at > ATTACHMENTS_STALE_SECONDS)
-		return unread(`the probe's last successful sweep was ${since(ctx.now, sync.ok_at)}`);
+	const unread = (reason: string) => missing(`could not be read (${reason})`);
+	const notYet = missing(sync?.waiting ? `not read yet (${WAITS_FOR_DRIVES})` : 'not read yet');
+	if (sync?.ok_at == null) return sync?.failed_at == null ? notYet : unread('the probe has not completed a sweep');
+	const old = ctx.now - sync.ok_at > ATTACHMENTS_STALE_SECONDS;
+	if (old && !sync.waiting) return unread(`the probe's last successful sweep was ${since(ctx.now, sync.ok_at)}`);
 	const swept = sync.swept.filter(d => onPool(pool, d)).length;
-	if (swept === 0) return unread('no dataset on this pool was read');
+	if (swept === 0) return sync.waiting ? notYet : unread('no dataset on this pool was read');
 	facts.push({ label: 'Attachments · datasets read', value: `${swept}, ${since(ctx.now, sync.ok_at)}` });
-	return { known: true, phrase: `and ${stored} share/app attachment${stored === 1 ? '' : 's'} on this pool`, facts };
+	const note = old ? ` (last read ${since(ctx.now, sync.ok_at)}; ${WAITS_FOR_DRIVES})` : '';
+	return {
+		known: true,
+		phrase: `and ${stored} share/app attachment${stored === 1 ? '' : 's'} on this pool${note}`,
+		facts,
+	};
 }
 
 function parseNames(raw: string): string {
@@ -710,8 +745,16 @@ function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[], data: 
 		diskPeers(ctx, pool, m, members),
 		diskAlwaysOn(ctx, pool, m, members),
 		timerReset,
+		diskEarlyStandby(ctx, m),
 		powerConfig(m),
 	]);
+}
+
+// The observation was read moments earlier, so one for a since-changed timer is dropped.
+function diskEarlyStandby(ctx: Ctx, m: Member): InspectionCheck {
+	const o = ctx.earlyStandby.get(m.diskId);
+	const current = o?.standby === m.standby && o.standbyChangedAt === m.standbyChangedAt;
+	return earlyStandbyCheck(current ? o : undefined, ctx.now, apmSuspect(m));
 }
 
 const CONFIGURED = 'Configured in TrueNAS';

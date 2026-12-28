@@ -14,13 +14,7 @@ import { PowerDateForm } from '../components/drives/PowerDateForm';
 import { PowerSection } from '../components/drives/PowerSection';
 import { SystemPower } from '../components/drives/SystemPower';
 import { IoAttribution } from '../components/drives/IoAttribution';
-import {
-	AlertsPanel,
-	IdentityPanel,
-	InspectionPanel,
-	NotesPanel,
-	PowerConfigPanel,
-} from '../components/drives/DrivePanels';
+import { AlertsPanel, IdentityPanel, InspectionPanel, PowerConfigPanel } from '../components/drives/DrivePanels';
 import {
 	type DriveRange,
 	dateKey,
@@ -508,7 +502,6 @@ export default function Drives() {
 								<PowerConfigPanel inspection={inspected} />
 								<IdentityPanel disk={current} createdAt={createdAt} />
 								<AlertsPanel alerts={driveAlerts} inspection={inspected} />
-								<NotesPanel disk={current} />
 							</div>
 						</div>
 					</section>
