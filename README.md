@@ -1,65 +1,51 @@
 # SpinWatch
 
-**A TrueNAS SCALE app that tracks when your hard drives sleep and helps explain what wakes them.**
+SpinWatch monitors hard drives on TrueNAS SCALE. It shows when disks sleep,
+what wakes them, and what keeps them spinning.
 
-SpinWatch records when each drive spins down and when it wakes. When the evidence
-allows, it names the process, app or ZFS, TrueNAS or system task behind the wake.
-It runs as an app on the NAS and has a web UI.
+## Features
 
-**It watches from inside the kernel with [eBPF](https://ebpf.io).** Most tools can tell you
-a disk was busy, but not who was responsible. ZFS makes that harder: reads served from
-memory never touch the disks, and writes are saved up and flushed later by ZFS itself.
-SpinWatch attaches small programs to the kernel's I/O and ZFS paths, so it can tell a
-cached read from one that reached the disks and link a delayed write to the programs that
-likely made it. It does this without polling for activity or mounting your pools into the
-app.
+- Charts each drive's **ATA power state changes** without waking it.
+- Shows disk I/O, process activity, and power changes on one timeline per pool.
+- Identifies **likely causes of disk wakes**.
+  - Host processes, shell scripts, and cron jobs
+  - Processes inside TrueNAS apps and Docker containers
+  - SMB (`smbd`), NFS (`nfsd`), FTP, and SFTP access
+  - ZFS scrubs, resilvers, rebuilds, TRIM, initialization, and RAIDZ expansion
+  - ZFS snapshot creation, deletion, and replication
+  - Scheduled rsync, Cloud Sync, and Cloud Backup tasks
+  - SMART self-tests and TrueNAS background services
+- Flags **issues that prevent sleep** and suggests fixes.
+  - HDD Standby set to *Always On*
+  - Drives still spinning past their standby timer with no disk I/O
+  - Apps or the TrueNAS system dataset on the pool
+  - ZFS `atime` updates that turn file reads into writes
+- Shows which processes wake disks most often.
+- Distinguishes cached reads from reads that reach the disks.
+- Links delayed ZFS writes to the processes that likely issued them.
+- Lists the ZFS datasets each process accessed.
+- Records which SMB clients were connected when disks woke.
+- Compares sleep time and daily wakes before and after configuration changes.
+- Estimates **energy use and standby savings** by drive and pool.
+- Alerts when a pool stops sleeping or a new process wakes it.
+- Offers an optional [spin-down fix](#truenas-spin-down-fix) for TrueNAS 25.10 and 27.
+- Puts a drive or an entire pool into standby on demand.
 
-It only observes. Checking a drive's power state does not wake it, and SpinWatch changes
-nothing on the NAS unless you ask it to.
+[Requirements](#requirements) · [Install](#install) · [How it works](#how-it-works)
 
-![A pool's 24-hour timeline: its power state, the processes and maintenance doing I/O, and a tooltip naming the Nextcloud app whose apache2 woke the pool](docs/images/timeline.png)
+## Screenshots
 
-## What you get
+**Drive power** · 15 wakes and 65% of the day in standby.
 
-- **A timeline per pool and drive.** Active, idle and standby, each wake, the processes
-  doing I/O, scrubs and scheduled tasks, all on one axis. Drives that report reduced-RPM
-  states (`IDLE_C`, `STANDBY_Y`) also show low power.
-- **A page per drive with its power use.** Estimate energy use and standby savings
-  using wattage data for roughly 900 HDD models.
-- **Wake causes.** See which process, app or container touched the pool or whether
-  a scrub, SMART test, host daemon or TrueNAS scheduled task explains the wake. Each
-  wake also shows whether the drive read or wrote data and which SMB clients were
-  connected, when that information is available.
-- **Activity between wakes.** Process details list the ZFS datasets touched.
-  **Settings → Attribution → Enhanced tracing** is off by default and can be enabled during an
-  investigation to verify which processes contributed to a ZFS transaction group.
-  I/O samples identify datasets and omit the paths of the files accessed.
-- **Explanations.** Known causes come with what the program is, why it touches disks,
-  and what you can do about it.
-- **Sleep inspection.** One page per pool listing everything that decides whether it can
-  sleep: HDD Standby settings, apps or the system dataset living on the pool, `atime`, a
-  member out of step with the rest of its pool, and a drive that stays spinning with no
-  I/O because something keeps resetting its idle timer.
-- **Before and after.** Mark a change, such as a new HDD Standby setting, and compare
-  sleep time and wakes per day on each side of it.
-- **Alerts** for a drive or pool that never sleeps or has stopped sleeping, a drive set to
-  *Always On*, a process waking drives for the first time, and a degraded pool or
-  missing drive.
-- **A fix for TrueNAS 25.10 and 27**, where temperature polling and SMART alert checks keep
-  drives from spinning down. SpinWatch gives you the steps, or applies and removes the
-  workaround for you if you give it a second, write-capable API key. The cost is no SATA
-  drive temperatures or overheating alerts in TrueNAS, and SMART problems, including
-  failed self-tests, reported only on Sundays.
-- **Sleep now.** Put a drive or a whole pool into standby from the UI.
+![A drive's 24-hour power chart with disk I/O, ZFS activity, and estimated energy saved in standby](docs/images/power.png)
 
-Drives and pools are discovered from TrueNAS and follow disk replacements. Pick which
-pools to monitor in Settings. There is also a REST API with API keys, HTTPS using a
-certificate TrueNAS already manages ([`docs/HTTPS.md`](docs/HTTPS.md)), logs from both
-containers in one page, and database backup and restore.
+**Wake events** · A write from `smbd` woke three drives.
 
-![One drive's last 24 hours: power state, estimated draw with the energy standby saved shaded, disk activity, the processes doing I/O, and each wake's cause](docs/images/power.png)
+![An expanded SMB wake showing the dataset, connected clients, and ZFS write, followed by wakes from apps and a scheduled backup](docs/images/events.png)
 
-![The wake events list: each wake with the drives it woke, the program and TrueNAS app or scheduled task behind it, and how confident the attribution is](docs/images/events.png)
+**Sleep inspection** · The drive spun for nearly four hours without I/O despite a 30-minute standby timer.
+
+![Sleep inspection flags possible idle timer resets and suggests checking TrueNAS temperature and SMART polling](docs/images/inspection.png)
 
 ## Requirements
 
@@ -118,8 +104,17 @@ Also delete the TrueNAS API keys you made for SpinWatch.
 
 ## How it works
 
-Two containers. Everything that needs privilege on the host is in `probe`; the web app
-and your history are in `core`, which has none.
+SpinWatch discovers drives and pools through TrueNAS and tracks drive replacements.
+It uses [eBPF](https://ebpf.io) to trace disk activity without mounting pools.
+ZFS can serve reads from memory and flush writes long after a process issues them.
+SpinWatch tracks which processes read from disk and which likely contributed
+to a write that woke the pool.
+**Settings → Attribution → Enhanced tracing** can verify which processes contributed
+to a ZFS transaction group. It is off by default. I/O samples record datasets and
+omit file paths.
+
+The `probe` container handles privileged host access. The unprivileged `core`
+container serves the web UI and stores the history.
 
 ```text
 ┌──────────────────────────────────────┐        ┌──────────────────────────────────────┐
@@ -143,17 +138,29 @@ network port.
   three added capabilities, the host PID namespace and `/dev`. It does not run
   `privileged`, and neither container mounts the Docker socket.
 - **TrueNAS access is read-only by default.** A Readonly Admin key can't change anything.
-- **Write access is optional.** Only the spin-down fix uses it. Connect with an admin key
-  and SpinWatch uses it for that too; keep the read-only key and you enter a Full Admin
-  key on the fix's card instead, which you can delete at any time. Either can change
-  anything on the NAS.
+- **Write access is optional.** Only the spin-down fix uses it. SpinWatch can reuse
+  a Full Admin key or accept a separate one in **System Patches**. Either grants
+  full control of the NAS. The separate key can be deleted at any time.
 - **SpinWatch talks only to the NAS it runs on.** The probe refuses any TrueNAS address
   that isn't one of this NAS's own, so a key is never sent to another machine.
 - **Nothing leaves the NAS.** History is kept in SQLite on a local volume. There is no
   telemetry.
 
+The web UI includes logs from both containers and database backup and restore.
+The REST API supports API keys. [HTTPS](docs/HTTPS.md) can use a certificate
+managed by TrueNAS.
+
 More in [`SECURITY.md`](SECURITY.md) and
 [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md).
+
+### TrueNAS spin-down fix
+
+On TrueNAS 25.10 and 27, temperature polling and SMART checks can reset drive
+idle timers. **System Patches** provides manual instructions and can apply or
+remove the workaround with a Full Admin key.
+
+**The fix disables SATA drive temperatures and overheating alerts in TrueNAS.**
+TrueNAS checks for SMART problems, including failed self-tests, only on Sundays.
 
 ## Planned
 
