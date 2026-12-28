@@ -24,8 +24,8 @@ export type RawPowerState =
 
 // A drive's power band, as the UI speaks about it:
 //   spinning   = full RPM (ACTIVE / IDLE_A / IDLE_B)
-//   low_power  = reduced RPM (IDLE_C — EPC drives only)
-//   sleep      = spun down (any STANDBY / SLEEP variant)
+//   low_power  = reduced RPM (IDLE_C / STANDBY_Y — EPC drives only)
+//   sleep      = spun down (STANDBY / STANDBY_Z / SLEEP)
 //
 // `unreadable` is not a power level. It is the honest answer when the probe
 // could not determine one, and exists so "we don't know" never has to be
@@ -59,11 +59,8 @@ export const POWER_STATES: PowerStateDef[] = [
 	// so rather than claiming I/O we never measured.
 	{ key: 'active', label: 'ACTIVE', brief: 'spun up · I/O not distinguishable', order: 5 },
 	{ key: 'idle', label: 'IDLE', brief: 'spun up · EPC idle tier', order: 4 },
-	// EPC Idle_C: platters slowed, heads unloaded. Roughly half the draw of a
-	// full-speed idle and still several times standby, so it is its own level
-	// rather than a shade of either. Not asleep — nothing spun down, and no
-	// spin-up is owed on the way out.
-	{ key: 'idle_c', label: 'IDLE_C', brief: 'reduced RPM · heads unloaded', order: 3 },
+	// Reduced-RPM states (IDLE_C, STANDBY_Y). Not asleep: the platters still turn.
+	{ key: 'idle_c', label: 'LOW POWER', brief: 'reduced RPM · heads unloaded', order: 3 },
 	{ key: 'standby', label: 'STANDBY', brief: 'spun down · motor stopped', order: 2, asleep: true },
 	// ATA SLEEP, not a deeper standby: no EPC timer reaches it, and the drive
 	// stops answering the interface until a bus reset. In practice STANDBY is
@@ -115,7 +112,8 @@ export const DEFAULT_POWER_TIERS = {
 	IDLE_B: 'spinning',
 	IDLE_C: 'low_power',
 	STANDBY: 'sleep',
-	STANDBY_Y: 'sleep',
+	// Reduced RPM on every drive we have a datasheet for (#761).
+	STANDBY_Y: 'low_power',
 	STANDBY_Z: 'sleep',
 	SLEEP: 'sleep',
 } as const satisfies Partial<Record<RawPowerState, Tier>>;
