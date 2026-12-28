@@ -60,7 +60,7 @@ export function describeEdit(key: SettingKey, from: string | null, to: string): 
 	});
 	switch (key) {
 		case 'continuous_attribution_enabled':
-			return describe('Track pool activity', 'pool-activity', onOff);
+			return describe('Record I/O history', 'io-history', onOff);
 		case SYSTEM_CHANGES_KEY:
 			return describe('Show System Patches', 'system-patches', onOff);
 		case 'time-format':

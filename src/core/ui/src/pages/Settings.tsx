@@ -33,7 +33,7 @@ const SECTIONS: Section[] = [
 		id: 'attribution',
 		label: 'Attribution',
 		numbers: ['attribution_window_seconds', 'continuous_sample_interval_seconds', 'session_gap_seconds'],
-		cards: ['enhanced-tracing', 'pool-activity'],
+		cards: ['enhanced-tracing', 'io-history'],
 	},
 	{
 		id: 'data',
@@ -235,10 +235,10 @@ export default function Settings() {
 					<>
 						<Card title="Wake attribution">{numbers('attribution_window_seconds')}</Card>
 						<EnhancedTracingCard config={config} />
-						<Card title="Pool activity" id="pool-activity">
+						<Card title="I/O history" id="io-history">
 							<ConfigToggle
-								label="Track pool activity"
-								help="Record what keeps each pool busy"
+								label="Record I/O history"
+								help="Log which processes read and write each pool. Wakes are recorded either way."
 								checked={config.value('continuous_attribution_enabled') === 'true'}
 								disabled={!ready || config.saving}
 								onChange={v => config.edit('continuous_attribution_enabled', String(v))}
