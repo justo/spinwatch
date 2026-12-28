@@ -59,7 +59,7 @@ import { NOT_READ, PAUSED } from './copy';
 import { POWER_POLL_SINCE_KEY } from '../db/queries/powerPolls';
 import { readConfig } from '../poller/loop/config';
 import { parseIntOr } from '../presence';
-import { type EarlyStandbyObservation, earlyStandbyCheck, observeEarlyStandby } from './earlyStandby';
+import { apmSuspect, type EarlyStandbyObservation, earlyStandbyCheck, observeEarlyStandby } from './earlyStandby';
 import { observeTimerReset, type TimerResetObservation, timerResetCheck } from './timerReset';
 import { listMarkers } from '../db/queries/changeMarkers';
 import { affectsDrive } from '../changes/comparison';
@@ -746,7 +746,7 @@ function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[], data: 
 function diskEarlyStandby(ctx: Ctx, m: Member): InspectionCheck {
 	const o = ctx.earlyStandby.get(m.diskId);
 	const current = o?.standby === m.standby && o.standbyChangedAt === m.standbyChangedAt;
-	return earlyStandbyCheck(current ? o : undefined, ctx.now);
+	return earlyStandbyCheck(current ? o : undefined, ctx.now, apmSuspect(m));
 }
 
 const CONFIGURED = 'Configured in TrueNAS';
