@@ -4,14 +4,9 @@ Work merges into `develop`, which publishes nothing. A **release** is one manual
 run of the [Publish release workflow](../.github/workflows/release.yml) that promotes
 whatever is on `develop` to `main` and publishes it.
 
-There are two kinds, and they are the same workflow:
-
-- **Ordinary** — leave `version` blank. Moves `edge`. Do this as often as you
-  like; it only means "`edge` now points here."
-- **Versioned** — set `version` to e.g. `0.2.0`. Moves `latest` instead, plus a
-  version-bump commit, a version tag on both images, a git tag, and a draft
-  GitHub Release. Its notes must already be in [`CHANGELOG.md`](../CHANGELOG.md)
-  — see [Release notes](#release-notes).
+Leave `version` blank to publish a SHA pin without a version tag.
+For a versioned release, add the [release notes](#release-notes) first and set
+`version` to a value such as `0.2.0`. Only stable releases move `latest`.
 
 ## Cutting a release
 
@@ -21,17 +16,28 @@ release an older commit. Then:
 | Job | What it does | If it fails |
 | --- | --- | --- |
 | `resolve` | Checks the ref fast-forwards `main`; if versioned, checks the notes exist and the tag does not, and commits the `VERSION` bump to a temporary `release/vX.Y.Z` branch; pins the SHA | Nothing published, `develop` untouched |
-| `ci` | Tests (including the `core (e2e)` Playwright suite in Chromium), lint and dependency audits (CI calls Security) on that SHA. A manual CI run checks the same | `main` and `develop` untouched, nothing published |
-| `build` | Builds both images and [boots them](#boot-check), **pushing nothing** | `main` and `develop` untouched, nothing published |
+| `ci` | Tests (including the `core (e2e)` Playwright suite in Chromium), lint and dependency audits (CI calls Security) on that SHA. Every PR to `develop` gets the same checks | `main` and `develop` untouched, nothing published |
+| `build` | Checks existing pins, builds missing images and [boots both](#boot-check) without pushing | `main` and `develop` untouched, nothing published |
 | `promote` | Fast-forwards `main` to that SHA — and, with a bump, `develop` too, in one atomic push | Neither moved; re-run |
-| `publish` | Pushes `sha-<short>` plus `edge`, or `X.Y.Z` (and `latest` unless a pre-release) | `main` moved but images did not — re-run |
-| `dev-tag` | Only with `move_dev_tag` ticked: copies the released images to `dev` (and `sha-<short>`) on the `-dev` packages | Release is out; re-run, or dispatch dev images |
+| `publish` | Publishes missing SHA pins, pulls and boots both digests, then applies the requested tags | Check the run summary and re-run before deploying |
 | `tag` | Versioned only: pushes `vX.Y.Z` and drafts the release | Images are out; tag by hand or re-run |
 | `cleanup` | Deletes `release/vX.Y.Z`, however the run ended | Delete it by hand, or the next run refuses |
 
-The ordering is the point: a broken build stops the run before `main` moves, so
-there is no half-released state to clean up. The commit is pinned once, after any
-bump, so a merge landing on `develop` mid-run cannot change what gets released.
+### Test a build and promote it
+
+1. For a versioned candidate, include the intended [`VERSION`](../VERSION) and
+   [release notes](#release-notes) in the same PR. After merge, run
+   [**Publish dev images**](../.github/workflows/dev-image.yml) on that commit
+   with `candidate` selected. Clear `move_dev_tag` to leave test installs alone.
+2. Test the pair using `SPINWATCH_TAG=sha-<short>` from the run summary.
+3. Run **Publish release** with the tested commit as `ref` and the same version.
+   CI and the boot checks still run. The workflow tags the tested digests and
+   verifies each tag. Select `move_dev_tag` to point `dev` at the release too.
+
+For ordinary branch tests, leave `candidate` clear. A dev run on an existing
+release reuses its exact version. If a pin has the wrong commit or embedded
+version, release stops before moving `main`. Prepare a new commit to change
+the embedded version.
 
 ### Versioned releases
 
@@ -44,14 +50,12 @@ ever a stable release.
 
 What it does differently:
 
-1. Writes the version to [`VERSION`](../VERSION) and commits `release: v0.2.0`
+1. If needed, updates [`VERSION`](../VERSION) and commits `release: v0.2.0`
    before building, so the released commit contains its own version — the git
    tag, the `VERSION` file, and what `/api/system` reports all name the same
-   thing. The commit reaches `develop` only once every gate has passed; if
-   `develop` moved during the run, `promote` fails and you re-run.
-2. Bakes that exact version into the core image, so the UI shows `0.2.0` rather
-   than a commit SHA.
-3. Tags both images `0.2.0` and moves `latest` to them; `edge` stays put.
+   thing. An automatic bump reaches `develop` only after the gates pass.
+2. Builds or reuses a Core image reporting that exact version.
+3. Tags both images `0.2.0` and moves `latest` to them.
 4. Pushes the `v0.2.0` git tag, then opens a **draft** GitHub Release whose body
    is the `0.2.0` section of `CHANGELOG.md`.
 
@@ -74,13 +78,12 @@ SpinWatch, not for someone reading the diff. `scripts/changelog-section.sh
 
 ### Boot check
 
-Every image build — release or dev — starts what it built before anything is
-pushed ([`scripts/boot-check.sh`](../scripts/boot-check.sh)): `core` must answer
-`/health` on an empty database, and `probe` must serve `/health` on its socket.
-The probe gets no privileges on a runner, so that is its diagnostic mode: it
-proves the binary and entrypoint start, not that it can read a drive. That part
-is the rig rehearsal (#484). Run it locally with
-`scripts/boot-check.sh core <image>`.
+[`scripts/boot-check.sh`](../scripts/boot-check.sh) checks Core's `/health` and
+the version and commit reported by `/api/system`. It checks Probe's `/health`
+over its Unix socket in diagnostic mode. Hardware access needs the rig (#484).
+
+To check a published pair without moving tags, run **Build images (no push)**
+with the full commit as `ref` and `verify_pins` selected.
 
 ### If `resolve` fails the fast-forward check
 
@@ -101,7 +104,7 @@ visibility already set.
 
 ## Images
 
-Two packages:
+Both channels use the same packages.
 
 - `ghcr.io/justo/spinwatch/probe`
 - `ghcr.io/justo/spinwatch/core`
@@ -111,38 +114,33 @@ Tags per image:
 | Tag | Moves? | When | Use |
 | --- | --- | --- | --- |
 | `latest` | Yes | Stable versioned releases | What the NAS tracks by default |
-| `edge` | Yes | Ordinary releases | Following `develop` between versions |
-| `sha-<short>` | No | Every release | Pinning and rollback |
+| `dev` | Yes | Dev builds by default, releases on request | Following test builds |
+| `sha-<short>` | No | First publish of a commit | Pinning and rollback |
 | `X.Y.Z` | No | Versioned releases | Pinning to a known version |
 
-`latest` and `edge` are the only tags that move, and moving them is the entire
-mechanism by which a redeploy picks up a release: set `SPINWATCH_TAG=edge` to
-follow every release, or leave it unset for stable ones. A pre-release moves
-neither. There are deliberately no `X.Y` / `X` tags:
-those exist so a deployment can follow a version line without naming a version,
-and nothing here needs that — a catalog install pins an exact version.
+Leave `SPINWATCH_TAG` unset for stable releases. Set it to `dev` for test
+builds or an exact version or SHA tag to pin both images. Dev and release
+publishes run one at a time. Cleanup removes only the temporary Git branch.
 
-[`images.yml`](../.github/workflows/images.yml) does the building, but does not
-decide when to publish — it has no push trigger, and `release.yml` calls it. A
-`git push` to `main` therefore publishes nothing; the Publish release workflow is the
-only path to `latest` and `edge`. Use **Build images (no push)** to check that the
-Dockerfiles build on a branch.
+### Moving from the old dev packages
 
-Releases run one at a time (a `concurrency` group that queues rather than
-cancels — cancelling mid-release could advance `main` with no images behind it).
+Run **Publish dev images** to create the first shared `dev` pair. Update
+Compose, remove `SPINWATCH_PACKAGE_SUFFIX`, set `SPINWATCH_TAG=dev` or a
+verified SHA pin, and redeploy. Keep the old packages until all consumers have switched
+and any required rollback pins are available on both shared packages.
 
 ## Where the version lives
 
-[`VERSION`](../VERSION) at the repo root is the source of truth. It changes only
-in a `release: vX.Y.Z` commit written by a versioned release — never by hand.
+[`VERSION`](../VERSION) supplies the base version. The release workflow bumps it
+unless the candidate commit already contains the requested version.
 
 The core service reports it via `/api/system`
 (`src/core/server/src/routes/api/system.ts`), baked in at build time:
 
 | Build | Reports | Meaning |
 | --- | --- | --- |
-| Versioned release | `0.2.0` | Exactly this release |
-| Ordinary release | `0.2.0+abc1234` | 0.2.0 plus unreleased commits |
+| Versioned release or prepared candidate | `0.2.0` | Exactly this release |
+| New unversioned build | `0.2.0+abc1234` | 0.2.0 plus unreleased commits |
 | Dev image, `task infra:deploy` | `0.2.0+abc1234` | Whatever `VERSION` reads on that branch, plus the commit |
 | Anything else that passes no version | `0.0.0-dev` | The image's own fallback |
 
@@ -198,15 +196,6 @@ Set `SPINWATCH_TAG` to the `sha-<short>` (or `X.Y.Z`) tag of a known-good build
 and redeploy. This pins both images; unset it to return to tracking `latest`.
 For a rollback across the eBPF cutover, use the older build's Compose YAML with
 the pre-upgrade database backup. The old capture needs the mounts in that YAML.
-
-The same pair runs a branch build on a test host: dispatch
-[**Publish dev images**](../.github/workflows/dev-image.yml) with the branch,
-then set `SPINWATCH_PACKAGE_SUFFIX=-dev` and
-`SPINWATCH_TAG=dev`. `dev` moves to every dispatch, whichever branch it built, so
-a redeploy picks up the latest one; set a `sha-<short>` from the run summary
-instead to pin. `-dev` packages never carry `latest`, `edge` or a version, so the tag is
-required there. To put a release on that host, tick `move_dev_tag` on the Release
-run: `dev` then points at the exact released image.
 
 **Caveat: the database only moves forward.** Migrations are forward-only, so an
 older image meets whatever schema the newer one left behind, and roll back past a

@@ -156,7 +156,7 @@ test('a named read survives a writer-only gap and Sleep Inspection shows it', ()
 	expect(observedPoolIo(db, 'tank', { from: now - 3600, to: now })).toEqual([
 		{ name: 'reader', isContainer: false, seconds: 3 },
 	]);
-	const check = buildSleepInspection(db, now).pools[0]!.checks.find(c => c.id === 'io_awake')!;
+	const check = buildSleepInspection(db, new Map(), now).pools[0]!.checks.find(c => c.id === 'io_awake')!;
 	expect(check.summary).not.toContain('No eBPF');
 	expect(check.facts).toContainEqual({ label: 'reader', value: '3 s' });
 	expect(check.facts).toContainEqual({ label: 'Writer capture', value: '0 s of 12 h' });

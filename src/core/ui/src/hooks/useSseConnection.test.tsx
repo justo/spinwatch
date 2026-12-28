@@ -1,3 +1,4 @@
+import { makeDisk } from '../test/diskFixture';
 import { GENERIC_PROFILE } from '../test/profileFixture';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
@@ -91,6 +92,20 @@ describe('useSseConnection (#528)', () => {
 			expect(useStore.getState().wakes!.events).toMatchObject([{ id: 1, disk_ids: [1, 2] }]);
 		} finally {
 			useStore.setState({ drives, latestWakeEvent, wakes: null });
+		}
+	});
+
+	test('a level the drive moves into live joins the ones it was seen in', () => {
+		const { drives } = useStore.getState();
+		try {
+			useStore.setState({ drives: { 1: makeDisk({ observed_states: ['ACTIVE'] }) } });
+			renderHook(() => useSseConnection());
+			const es = FakeEventSource.made[0]!;
+			es.send('state', { disk_id: 1, raw_state: 'STANDBY_Z', tier: 'sleep', recorded_at: 1 });
+			es.send('state', { disk_id: 1, raw_state: 'ACTIVE or IDLE', tier: 'spinning', recorded_at: 2 });
+			expect(useStore.getState().drives[1]?.observed_states).toEqual(['ACTIVE', 'STANDBY_Z']);
+		} finally {
+			useStore.setState({ drives });
 		}
 	});
 

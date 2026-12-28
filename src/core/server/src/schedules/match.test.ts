@@ -48,7 +48,9 @@ describe('ScheduleMatcher', () => {
 	});
 
 	test('a scrub on another pool is not this schedule', () => {
-		expect(new ScheduleMatcher([task({})]).match(activity({ pool: 'pool2' }))).toBeNull();
+		const matcher = new ScheduleMatcher([task({})]);
+		expect(matcher.match(activity({}))?.task_id).toBe(1);
+		expect(matcher.match(activity({ pool: 'pool2' }))).toBeNull();
 	});
 
 	test('the same scrub started by hand at another time is not scheduled', () => {
@@ -72,13 +74,12 @@ describe('ScheduleMatcher', () => {
 		});
 		const at = Date.parse('2026-10-04T09:30:20Z') / 1000; // 02:30 PDT
 		const base = { startedAt: at, source: 'activity', operation: undefined, dataset: 'tank/shared/photos' };
-		const m = new ScheduleMatcher([cloud]).match(activity({ ...base, process: 'rclone' }));
+		const matcher = new ScheduleMatcher([cloud]);
+		const m = matcher.match(activity({ ...base, process: 'rclone' }));
 		expect(m?.name).toBe('Offsite nightly');
 		expect(m?.schedule).toBe('daily 02:30');
-		expect(new ScheduleMatcher([cloud]).match(activity({ ...base, process: 'smbd' }))).toBeNull();
-		expect(
-			new ScheduleMatcher([cloud]).match(activity({ ...base, process: 'rclone', dataset: 'tank/docs' })),
-		).toBeNull();
+		expect(matcher.match(activity({ ...base, process: 'smbd' }))).toBeNull();
+		expect(matcher.match(activity({ ...base, process: 'rclone', dataset: 'tank/docs' }))).toBeNull();
 	});
 
 	test('cloud backup matches restic on its source dataset, not the rclone listing 27 runs first (#323)', () => {
@@ -100,6 +101,23 @@ describe('ScheduleMatcher', () => {
 		expect(
 			new ScheduleMatcher([backup]).match(activity({ ...base, process: 'restic', dataset: 'tank/docs' })),
 		).toBeNull();
+	});
+
+	test('one matcher judges each repeat of the same activity by its own time', () => {
+		const at = SUNDAY_MIDNIGHT_LA;
+		const nightly = { minute: '0', hour: '0', dom: '*', month: '*', dow: '*' };
+		const m = new ScheduleMatcher([
+			task({ kind: 'rsync', taskId: 1, name: 'LA', schedule: nightly, retiredAt: at + 2 * 86_400 }),
+			task({ kind: 'rsync', taskId: 2, name: 'UTC', schedule: nightly, timezone: 'UTC' }),
+		]);
+		const run = (startedAt: number) => m.match(activity({ source: 'activity', process: 'rsync', startedAt }))?.name;
+		expect([at + 5, at + 3600, at + 17 * 3600, at + 86_400, at + 3 * 86_400].map(run)).toEqual([
+			'LA',
+			undefined,
+			'UTC',
+			'LA',
+			undefined,
+		]);
 	});
 
 	test('a cron job matches the program its command runs', () => {

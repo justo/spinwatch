@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.1.1 — 2026-12-27
+
+This patch corrects power estimates, prevents false wakes on seven Ultrastar models and speeds up long **Timeline** views.
+
+### Features
+
+- **Sleep inspection** shows which drives repeatedly report standby earlier than the **HDD Standby** setting in TrueNAS and how long they were idle. (#752)
+- With **Enhanced tracing** on, **Sleep inspection** counts wakes that followed file access-time updates over the past seven days and names the affected datasets. (#753)
+
+### Fixes
+
+- The 7-day and 30-day **Timeline** views load faster and keep the server more responsive during refreshes. (#754)
+- **Power** could show unrealistically low standby wattage on drives with incomplete power data. Estimates now stay within the range set by neighboring power states. (#746, #748)
+- For local development, `task dev` now starts both the server and the UI and prepares the drive database automatically. (#749)
+
+### Security
+
+- A malformed TrueNAS version string could stall SpinWatch for several seconds. (#760)
+- Manual GitHub checks could let untrusted code modify the cache used to build releases. (#760)
+
+### Drive database
+
+- SpinWatch now recognizes seven more Ultrastar SATA models across the HC310, HC320 and HC530 lines. On these drives, Standby Y means the disk is still spinning at reduced speed. Returning to full speed no longer counts as a wake. (#746)
+
+### Upgrade notes
+
+- If you include estimates in **Power**, past energy totals can change after the upgrade, especially for drives that report Standby Y. (#746, #748)
+- SpinWatch reclassifies past Standby Y readings on the seven Ultrastar models. Wakes already logged and their attributed causes stay in history. (#746)
+- Stable installs can keep using `latest`. If you use the old dev images, update Compose, remove `SPINWATCH_PACKAGE_SUFFIX`, and set `SPINWATCH_TAG` to `dev` or a SHA tag verified on both `core` and `probe`. (#744)
+
 ## 0.1.0 — 2026-12-24
 
 [eBPF](https://ebpf.io/) replaces fanotify as the capture backend. SpinWatch now hooks ZFS file operations, physical reads and transaction group (TXG) syncs in the kernel. This adds data fanotify could not provide, while being more performant:

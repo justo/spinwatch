@@ -1,7 +1,6 @@
 import type { Program } from '../../types';
 
-// The published images (ghcr.io/…/spinwatch/core, core-dev for dev builds, see
-// docs/RELEASING.md) and local builds (spinwatch-core). TrueNAS names the image only for a registered app.
+// Keep matching historical captures from the retired -dev packages.
 const SPINWATCH_IMAGE = /(?:^|\/)spinwatch[/-](?:core|probe)(?:-dev)?(?:[:@]|$)/;
 
 export const spinwatch: Program = {
@@ -19,8 +18,10 @@ export const spinwatch: Program = {
 	fixtures: {
 		match: [
 			{ process: 'bun', containerImage: 'ghcr.io/justo/spinwatch/core:latest' },
-			{ process: 'probe', containerImage: 'ghcr.io/justo/spinwatch/probe-dev:sha-0123abc' },
-			{ process: 'zpool', containerImage: 'ghcr.io/justo/spinwatch/probe:v1.2.0' },
+			{ process: 'probe', containerImage: 'ghcr.io/justo/spinwatch/probe:sha-0123abc' },
+			{ process: 'zpool', containerImage: 'ghcr.io/justo/spinwatch/probe:1.2.0' },
+			{ process: 'bun', containerImage: 'ghcr.io/justo/spinwatch/core:dev' },
+			{ process: 'probe', containerImage: 'ghcr.io/justo/spinwatch/probe-dev:dev' },
 			{ process: 'bun', containerImage: 'spinwatch-core:latest' },
 			{ process: 'probe', containerImage: 'ghcr.io/justo/spinwatch/probe@sha256:0123' },
 		],

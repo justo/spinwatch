@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
+import { wattEstimates } from '../../power/guess';
 import { getKbDigest, dismissKbDigest } from '../../db/queries/knowledge';
 import { guidanceView, programs, programById, signatureFingerprint } from '../../poller/attribution/knowledge/registry';
 import { causeGuidance } from '../../poller/attribution/causes/guidance';
@@ -49,6 +50,11 @@ export function knowledgeRoutes(db: Database) {
 	app.post('/drive-database/tier-changes/dismiss', c => {
 		dismissTierNotice(db);
 		return c.json({ ok: true });
+	});
+
+	app.get('/drive-database/estimates', c => {
+		const rows = db.prepare('SELECT DISTINCT model FROM disks').all() as { model: string | null }[];
+		return c.json(wattEstimates(rows.map(r => r.model)));
 	});
 
 	// Manual re-match, for iterating on signatures without a redeploy. The boot

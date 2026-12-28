@@ -21,6 +21,8 @@ export type Disk = {
 	serial: string | null;
 	spec_id: string | null;
 	current_raw_state: string | null; // e.g. "IDLE_B", "STANDBY_Z"
+	// Power levels seen in the last 30 days. Only the disk list carries them.
+	observed_states?: string[];
 	// What ZFS thinks of this drive (#209): the vdev state string from
 	// `zpool status`, e.g. FAULTED, plus zpool's free-text reason. Null when
 	// there is no reading — a pool-less drive, a probe predating #209, or a

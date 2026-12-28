@@ -1,16 +1,17 @@
 name: Run checks
-run-name: "Run checks · ${{ inputs.ref || github.ref_name }}"
+run-name: "Run checks · ${{ inputs.ref || github.head_ref || github.ref_name }}"
 
-# Manual only, to save Actions minutes: run it from the Actions tab, and
-# Release calls it as a gate before anything is built. It includes Security, so a
-# run by hand checks everything Release's gate does except the image build.
+# Runs on every PR to `develop`, by hand from the Actions tab, and as Release's
+# gate before anything is built. It includes Security, so a PR is checked for
+# everything Release's gate checks except the image build.
+#
+# There is no `push` trigger: commits reach `develop` through a PR, and Release
+# checks the SHA before it moves `main`.
 on:
+  pull_request:
+    branches: [develop]
   workflow_dispatch:
-    inputs:
-      ref:
-        description: Branch or commit to check. Blank = the branch selected above.
-        type: string
-        default: ""
+    # No ref input: code from elsewhere could poison this branch's cache.
   workflow_call:
     inputs:
       ref:
@@ -19,6 +20,12 @@ on:
 
 permissions:
   contents: read
+
+# A new push to a PR cancels that PR's older run. Manual and Release runs fall
+# back to their own run ID, so nothing cancels them.
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   probe:
@@ -136,7 +143,7 @@ jobs:
         run: ./scripts/check-validation-markers.sh
 
   # Dependency audits. Called from here rather than separately by Release, so a
-  # manual CI run fails on the same advisories a release would.
+  # PR fails on the same advisories a release would.
   security:
     name: Security
     uses: ./.github/workflows/security.yml

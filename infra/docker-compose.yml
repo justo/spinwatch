@@ -2,7 +2,7 @@
 
 services:
   probe:
-    image: ghcr.io/justo/spinwatch/probe${SPINWATCH_PACKAGE_SUFFIX:-}:${SPINWATCH_TAG:-latest}
+    image: ghcr.io/justo/spinwatch/probe:${SPINWATCH_TAG:-latest}
     pull_policy: always
     # SYS_PTRACE and unconfined AppArmor let nsenter open the host mount namespace (#148).
     cap_add:
@@ -36,7 +36,7 @@ services:
     restart: unless-stopped
 
   core:
-    image: ghcr.io/justo/spinwatch/core${SPINWATCH_PACKAGE_SUFFIX:-}:${SPINWATCH_TAG:-latest}
+    image: ghcr.io/justo/spinwatch/core:${SPINWATCH_TAG:-latest}
     pull_policy: always
     cap_drop:
       - ALL

@@ -16,6 +16,11 @@ tasks:
     desc: Test all services
     deps: [probe:test, hdddb:test, server:test, ui:test]
 
+  dev:
+    desc: Start the server and UI with hot reload
+    cmds:
+      - task --parallel --failfast server:dev ui:dev
+
   lint:
     desc: Lint all services
     deps: [probe:lint, ui:lint]

@@ -547,11 +547,7 @@ export function PoolTimelinePanel({
 																{driveName(m.drive) ? `· ${vdevRoleLabel(m.drive)}` : vdevRoleLabel(m.drive)}
 															</span>
 														)}
-														<DriveProfileButton
-															profile={m.drive.profile}
-															model={m.drive.model}
-															currentState={m.drive.current_raw_state}
-														/>
+														<DriveProfileButton disk={m.drive} />
 														<div className="dtp-stats">
 															<span style={{ fontSize: 9.5, color: 'var(--fg-3)' }}>
 																asleep{' '}

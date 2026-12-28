@@ -1,6 +1,6 @@
 import { test, expect, gotoPreview } from './fixtures';
 
-test('model-specific power mappings render without badges and Escape closes the focused dialog', async ({
+test('observed power levels render without badges and Escape closes the focused dialog', async ({
 	page,
 	consoleErrors,
 }) => {
@@ -11,9 +11,10 @@ test('model-specific power mappings render without badges and Escape closes the 
 	await button.click();
 	const dialog = page.getByTestId('drive-profile-popover');
 	await expect(dialog).toBeFocused();
-	await expect(dialog).toContainText('model-specific entry');
 	await expect(dialog.getByTestId('profile-state-ACTIVE')).toContainText('spinning');
-	await expect(dialog).not.toContainText('researched');
+	await expect(dialog.getByTestId('profile-state-STANDBY_Z')).toContainText('asleep');
+	await expect(dialog.getByTestId('profile-state-IDLE_B')).toHaveCount(0);
+	await expect(dialog).not.toContainText('assumed');
 	await page.keyboard.press('Tab');
 	await page.keyboard.press('Escape');
 	await expect(dialog).toHaveCount(0);

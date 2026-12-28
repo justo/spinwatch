@@ -163,6 +163,11 @@ export function driveTimer(raw: string | null): TimerResetObservation['driveTime
 	}
 }
 
+// APM 1–127 lets the firmware lower a drive's power whatever TrueNAS's HDD Standby says.
+export function apmSpinsDown(apm: string | null): boolean {
+	return apm !== null && /^\d+$/.test(apm) && Number(apm) >= 1 && Number(apm) <= 127;
+}
+
 // Never rounds up: evidence is never stated as longer than it was.
 export function elapsed(seconds: number): string {
 	const s = Math.max(0, Math.floor(seconds));
