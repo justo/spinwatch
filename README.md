@@ -1,4 +1,4 @@
-# SpinWatch
+# ![SpinWatch](docs/images/spinwatch-banner.png)
 
 **A TrueNAS SCALE app that tracks when your hard drives sleep and helps explain what wakes them.**
 

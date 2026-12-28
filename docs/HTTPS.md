@@ -1,3 +1,10 @@
+<a href="../README.md">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/spinwatch-on-dark.svg">
+    <img src="images/spinwatch-on-light.svg" alt="SpinWatch" width="180">
+  </picture>
+</a>
+
 # HTTPS and a dedicated IP
 
 `core` serves HTTPS itself when it is given a certificate and key. There is no
