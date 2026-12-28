@@ -1,5 +1,5 @@
 import { test, expect, stubAuth } from './fixtures';
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 // The cascade decides which face a figure gets; happy-dom does not run it.
 
@@ -52,11 +52,15 @@ const face = (l: Locator, pseudo?: string) =>
 		return [s.fontFamily.split(',')[0]!.replaceAll('"', ''), s.fontWeight, s.fontStyle].join(' ');
 	}, pseudo);
 
-test('labels and metrics use Exo 2; controls and table figures stay mono', async ({ page }) => {
+async function stubPower(page: Page) {
 	await stubAuth(page);
 	await page.route(/\/api\/disks$/, r => r.fulfill({ json: DISKS }));
 	await page.route(/\/api\/power\?/, r => r.fulfill({ json: FLEET }));
 	await page.route(/\/api\/inspection$/, r => r.fulfill({ json: { pools: [] } }));
+}
+
+test('labels and metrics use Exo 2; controls and table figures stay mono', async ({ page }) => {
+	await stubPower(page);
 	await page.goto('/power?estimate=1', { waitUntil: 'domcontentloaded' });
 
 	const table = page.getByRole('region', { name: 'Drive power' }).getByRole('table');
@@ -75,11 +79,23 @@ test('labels and metrics use Exo 2; controls and table figures stay mono', async
 	expect(await face(table.locator('td.sw-dd__est-num'), '::before')).toBe('Exo 2 500 normal');
 });
 
-test('the font request includes true italics for both families', async ({ page }) => {
-	await stubAuth(page);
-	await page.goto('/preview', { waitUntil: 'domcontentloaded' });
-	const href = await page.locator('link[href*="fonts.googleapis.com/css2"]').getAttribute('href');
-	const families = new URL(href!).searchParams.getAll('family');
-	expect(families).toContainEqual(expect.stringMatching(/^Exo 2:ital,wght@.*\b1,500\b/));
-	expect(families).toContainEqual(expect.stringMatching(/^JetBrains Mono:ital,wght@.*\b1,400\b.*\b1,500\b/));
+test('every face, true italics included, loads from the app itself', async ({ page }) => {
+	const foreign: string[] = [];
+	page.on('request', r => {
+		const url = new URL(r.url());
+		if (url.protocol !== 'data:' && url.origin !== 'http://localhost:5173') foreign.push(r.url());
+	});
+	await stubPower(page);
+	await page.goto('/power?estimate=1', { waitUntil: 'domcontentloaded' });
+	await expect(page.locator('td.sw-dd__est-num').first()).toBeVisible();
+
+	const loaded = () =>
+		page.evaluate(() =>
+			[...document.fonts]
+				.filter(f => f.status === 'loaded')
+				.map(f => [f.family.replaceAll('"', ''), f.weight, f.style].join(' ')),
+		);
+	await expect.poll(loaded).toContain('Exo 2 500 italic');
+	await expect.poll(loaded).toContain('JetBrains Mono 400 italic');
+	expect(foreign).toEqual([]);
 });

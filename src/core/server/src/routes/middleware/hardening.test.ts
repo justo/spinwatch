@@ -195,6 +195,7 @@ describe('response headers (#491)', () => {
 		const res = await makeApp().fetch(new Request('http://nas.example:7070/'));
 		const csp = res.headers.get('Content-Security-Policy') ?? '';
 		expect(csp).toContain("default-src 'self'");
+		expect(csp).not.toContain('http');
 		expect(csp).toContain("frame-ancestors 'none'");
 		expect(res.headers.get('X-Frame-Options')).toBe('DENY');
 		expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
