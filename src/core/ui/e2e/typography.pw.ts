@@ -46,11 +46,11 @@ const FLEET = {
 	})),
 };
 
-const face = (l: Locator) =>
-	l.first().evaluate(e => {
-		const s = getComputedStyle(e);
+const face = (l: Locator, pseudo?: string) =>
+	l.first().evaluate((e, p) => {
+		const s = getComputedStyle(e, p);
 		return [s.fontFamily.split(',')[0]!.replaceAll('"', ''), s.fontWeight, s.fontStyle].join(' ');
-	});
+	}, pseudo);
 
 test('labels and metrics use Exo 2; controls and table figures stay mono', async ({ page }) => {
 	await stubAuth(page);
@@ -70,6 +70,9 @@ test('labels and metrics use Exo 2; controls and table figures stay mono', async
 	expect(await face(table.locator('td.sw-dd__est-num'))).toMatch(/^JetBrains Mono \d+ italic$/);
 	for (const mono of ['.sw-nav-item', '.sw-dd__range button', '.sw-dd__tile-name'])
 		expect(await face(page.locator(mono)), mono).toMatch(/^JetBrains Mono /);
+
+	await page.setViewportSize({ width: 390, height: 844 });
+	expect(await face(table.locator('td.sw-dd__est-num'), '::before')).toBe('Exo 2 500 normal');
 });
 
 test('the font request includes true italics for both families', async ({ page }) => {

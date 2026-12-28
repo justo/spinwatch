@@ -7,7 +7,7 @@
 	--ink-4: #2a3a60; /* hairline border, divider */
 
 	/* ── Signal (foreground, dim → bright) ── */
-	--fg-4: #4a5c82; /* dimmest — taglines, section labels */
+	--fg-4: #4a5c82; /* borders, arrows and grips; too dim for text */
 	--fg-3: #6e84b0; /* tertiary text, axis labels, captions */
 	--fg-2: #a6b8dd; /* secondary text, body */
 	--fg-1: #dce6fb; /* primary text, headings */
@@ -190,8 +190,8 @@ h3,
 	color: var(--fg-1);
 	line-height: 1.25;
 }
-/* Labels that name a section or caption a value. Table headers, badges, chips,
-   axis ticks and controls stay in the mono face. */
+/* Labels that name a section or caption a value, including a stacked table's on a
+   phone. Table headers, badges, chips, axis ticks and controls stay in the mono face. */
 .eyebrow,
 .sw-tagline,
 .sw-nav-heading,
@@ -201,7 +201,8 @@ h3,
 .sw-detail-field-label,
 .sw-detail-stats span,
 .sw-insp__changes-title,
-.sw-remedy__section-title {
+.sw-remedy__section-title,
+.sw-table--stack td::before {
 	font-family: var(--font-display);
 	font-weight: 500;
 	letter-spacing: 0.12em;
@@ -565,9 +566,6 @@ a:focus-visible {
 .sw-brand .sw-wordmark {
 	font-size: 19px;
 }
-.sw-brand .sw-tagline {
-	color: var(--fg-3);
-}
 .sw-wordmark {
 	font-family: var(--font-display);
 	font-weight: 600;
@@ -581,7 +579,7 @@ a:focus-visible {
 }
 .sw-tagline {
 	font-size: 9px;
-	color: var(--fg-4);
+	color: var(--fg-3);
 	margin-top: 4px;
 }
 
@@ -3662,8 +3660,7 @@ a:focus-visible {
 		width: 76px;
 		color: var(--fg-3);
 		font-size: 9px;
-		letter-spacing: 0.1em;
-		text-transform: uppercase;
+		font-style: normal;
 	}
 	/* A cell that is its own heading — the expanded row's process line — opts out
 	   by carrying no data-label, and spans the card instead of sitting in a pair. */
@@ -4455,7 +4452,7 @@ a:focus-visible {
 .sw-detail-field-label {
 	flex: none;
 	width: 112px;
-	color: var(--fg-4);
+	color: var(--fg-3);
 	font-size: var(--t-xs);
 }
 .sw-detail-field--stack .sw-detail-field-label {
@@ -4468,11 +4465,11 @@ a:focus-visible {
 }
 .sw-detail-field-note {
 	font-size: var(--t-xs);
-	color: var(--fg-4);
+	color: var(--fg-3);
 	margin-top: -2px;
 }
 .sw-detail-empty {
-	color: var(--fg-4);
+	color: var(--fg-3);
 }
 .sw-detail-path {
 	color: var(--fg-2);
@@ -4517,7 +4514,7 @@ a:focus-visible {
 }
 .sw-detail-stats span {
 	font-size: 9px;
-	color: var(--fg-4);
+	color: var(--fg-3);
 }
 
 .sw-detail-stats .sw-detail-stat-sub {
@@ -4526,7 +4523,6 @@ a:focus-visible {
 	text-transform: none;
 	letter-spacing: 0;
 	font-size: 10px;
-	color: var(--fg-3);
 	font-variant-numeric: tabular-nums;
 }
 
@@ -4593,7 +4589,7 @@ a:focus-visible {
 	justify-content: space-between;
 	font-family: var(--font-mono);
 	font-size: 10px;
-	color: var(--fg-4);
+	color: var(--fg-3);
 }
 
 .sw-woke-tag {
@@ -4628,7 +4624,7 @@ a:focus-visible {
 }
 .sw-detail-audit-meta {
 	font-size: var(--t-xs);
-	color: var(--fg-4);
+	color: var(--fg-3);
 	overflow-wrap: anywhere;
 }
 
