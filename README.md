@@ -5,8 +5,15 @@ what wakes them, and what keeps them spinning.
 
 ## Features
 
+### Monitoring
+
 - Charts each drive's **ATA power state changes** without waking it.
 - Shows disk I/O, process activity, and power changes on one timeline per pool.
+- Alerts when a pool stops sleeping or a new process wakes it.
+- Puts a drive or an entire pool into standby on demand.
+
+### Wake detection
+
 - Identifies **likely causes of disk wakes**.
   - Host processes, shell scripts, and cron jobs
   - Processes inside TrueNAS apps and Docker containers
@@ -15,28 +22,40 @@ what wakes them, and what keeps them spinning.
   - ZFS snapshot creation, deletion, and replication
   - Scheduled rsync, Cloud Sync, and Cloud Backup tasks
   - SMART self-tests and TrueNAS background services
-- Flags **issues that prevent sleep** and suggests fixes.
-  - HDD Standby set to *Always On*
-  - Drives still spinning past their standby timer with no disk I/O
-  - Apps or the TrueNAS system dataset on the pool
-  - ZFS `atime` updates that turn file reads into writes
 - Shows which processes wake disks most often.
 - Distinguishes cached reads from reads that reach the disks.
 - Links delayed ZFS writes to the processes that likely issued them.
 - Lists the ZFS datasets each process accessed.
 - Records which SMB clients were connected when disks woke.
+
+### Sleep diagnostics
+
+- Flags **issues that prevent sleep** and suggests fixes.
+  - HDD Standby set to *Always On*
+  - Drives still spinning past their standby timer with no disk I/O
+  - Apps or the TrueNAS system dataset on the pool
+  - ZFS `atime` updates that turn file reads into writes
 - Compares sleep time and daily wakes before and after configuration changes.
-- Includes **1,200+ researched HDD models** with RPM, power states, and wattage where available.
-- Estimates **energy saved in standby** from model-specific wattage and recorded sleep time.
-- Alerts when a pool stops sleeping or a new process wakes it.
 - Offers an optional [spin-down fix](#truenas-spin-down-fix) for TrueNAS 25.10 and 27.
-- Puts a drive or an entire pool into standby on demand.
+
+### Power consumption
+
+- Estimates **energy use and standby savings** by drive and pool.
+- Matches recorded power states to wattage figures from the drive's datasheet.
+- Uses disk I/O to distinguish active power draw from idle draw.
+- Charts estimated wattage alongside wake events and disk activity.
+- Breaks down energy use by power state for a selected date range.
+- Shows energy used while idle before the standby timer expires.
+- Includes **1,200+ researched HDD models** with RPM, power states, and wattage where available.
+- Optionally fills missing wattage figures with estimates from similar drives.
 
 [Requirements](#requirements) · [Install](#install) · [How it works](#how-it-works)
 
 ## Screenshots
 
-**Drive power** · 15 wakes and 65% of the day in standby.
+**Drive power** · SpinWatch compares each standby period with the power state just
+before it. This drive drops from 3.24 W in `IDLE_B` to 1.06 W in `STANDBY_Z`, saving an
+estimated 2.18 Wh in one hour.
 
 ![A drive's 24-hour power chart with disk I/O, ZFS activity, and estimated energy saved in standby](docs/images/power.png)
 
