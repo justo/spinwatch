@@ -1,9 +1,4 @@
-<a href="../README.md">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="images/spinwatch-on-dark.svg">
-    <img src="images/spinwatch-on-light.svg" alt="SpinWatch" width="180">
-  </picture>
-</a>
+<a href="../README.md"><img src="images/spinwatch-logo.svg" alt="SpinWatch" width="160"></a>
 
 # Supported TrueNAS releases
 
