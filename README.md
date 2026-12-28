@@ -53,19 +53,28 @@ what wakes them, and what keeps them spinning.
 
 ## Screenshots
 
-**Drive power** · SpinWatch compares each standby period with the power state just
-before it. This drive drops from 3.24 W in `IDLE_B` to 1.06 W in `STANDBY_Z`, saving an
-estimated 2.18 Wh in one hour.
+These examples use 30 days of simulated activity across five drives.
 
-![A drive's 24-hour power chart with disk I/O, ZFS activity, and estimated energy saved in standby](docs/images/power.png)
+**Wake detection** · An offsite backup and a Nextcloud read woke `tank` overnight.
+A scheduled ZFS scrub kept both drives busy for nine hours.
+[Still image](docs/images/timeline.png)
 
-**Wake events** · A write from `smbd` woke three drives.
+![Timeline highlighting the rclone backup, the apache2 process in Nextcloud, and the scheduled ZFS scrub](docs/images/timeline.gif)
 
-![An expanded SMB wake showing the dataset, connected clients, and ZFS write, followed by wakes from apps and a scheduled backup](docs/images/events.png)
+**Before and after** · After rsync switched from every two hours to nightly,
+`archive` averaged 2.9 wakes per day, down from 13. Time asleep rose from 61% to 87%.
 
-**Sleep inspection** · The drive spun for nearly four hours without I/O despite a 30-minute standby timer.
+![Seven days on either side of the schedule change, with rsync wakes dropping from 76 to 7](docs/images/comparison.png)
 
-![Sleep inspection flags possible idle timer resets and suggests checking TrueNAS temperature and SMART polling](docs/images/inspection.png)
+**Drive power** · On December 18, the first day of the new schedule, `archive-1`
+woke once and spent 96% of the day in standby.
+
+![The 30-day chart shows a drop in daily power draw on December 18 and an estimated 3.11 kWh saved over the month](docs/images/power.png)
+
+**Standby savings** · Across both pools, the five drives used an estimated
+10.1 kWh in 30 days and saved 14.5 kWh by sleeping.
+
+![Estimated consumption with and without standby, broken down by pool and drive](docs/images/pools.png)
 
 ## Requirements
 
