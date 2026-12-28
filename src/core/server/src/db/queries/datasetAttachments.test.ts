@@ -8,6 +8,7 @@ import {
 	retireAllDatasetAttachments,
 	stampAttachmentFailure,
 	stampAttachmentSweep,
+	stampAttachmentsWaiting,
 	type AttachmentSnapshot,
 	type AttachmentSweep,
 } from './datasetAttachments';
@@ -176,6 +177,7 @@ describe('readSweep', () => {
 			],
 			swept: ['pool2/shared', 'pool2/backups'],
 			sweptAt: T0,
+			waiting: false,
 		});
 	});
 
@@ -192,9 +194,14 @@ describe('readSweep', () => {
 	});
 
 	test('malformed input is ignored, not thrown on', () => {
-		expect(readSweep(undefined)).toEqual({ snapshots: [], swept: [], sweptAt: null });
-		expect(readSweep('nope')).toEqual({ snapshots: [], swept: [], sweptAt: null });
-		expect(readSweep({ datasets: 'no', swept: 'no' })).toEqual({ snapshots: [], swept: [], sweptAt: null });
+		expect(readSweep(undefined)).toEqual({ snapshots: [], swept: [], sweptAt: null, waiting: false });
+		expect(readSweep('nope')).toEqual({ snapshots: [], swept: [], sweptAt: null, waiting: false });
+		expect(readSweep({ datasets: 'no', swept: 'no' })).toEqual({
+			snapshots: [],
+			swept: [],
+			sweptAt: null,
+			waiting: false,
+		});
 		expect(
 			readSweep({ datasets: [null, 7, { dataset: '' }, { dataset: 'p', attachments: 'no' }], swept: [8, ''] })
 				.snapshots,
@@ -230,7 +237,13 @@ describe('attachment sync stamp (#401)', () => {
 		stampAttachmentFailure(db, { at: T0, error: 'status 503' }, false);
 		stampAttachmentSweep(db, { at: T0 + 60, swept: ['pool2/b', 'pool2/a'] });
 
-		expect(sync(db)).toEqual({ ok_at: T0 + 60, swept: ['pool2/a', 'pool2/b'], failed_at: null, error: null });
+		expect(sync(db)).toEqual({
+			ok_at: T0 + 60,
+			swept: ['pool2/a', 'pool2/b'],
+			failed_at: null,
+			error: null,
+			waiting: false,
+		});
 	});
 
 	test('a transient failure keeps the last good sweep beside it', () => {
@@ -238,7 +251,13 @@ describe('attachment sync stamp (#401)', () => {
 		stampAttachmentSweep(db, { at: T0, swept: ['pool2/a'] });
 		stampAttachmentFailure(db, { at: T0 + 60, error: 'status 503' }, false);
 
-		expect(sync(db)).toEqual({ ok_at: T0, swept: ['pool2/a'], failed_at: T0 + 60, error: 'status 503' });
+		expect(sync(db)).toEqual({
+			ok_at: T0,
+			swept: ['pool2/a'],
+			failed_at: T0 + 60,
+			error: 'status 503',
+			waiting: false,
+		});
 	});
 
 	test('a structural failure forgets it', () => {
@@ -247,6 +266,19 @@ describe('attachment sync stamp (#401)', () => {
 		stampAttachmentFailure(db, { at: T0 + 60, error: 'status 404' }, true);
 
 		expect(sync(db)).toMatchObject({ ok_at: null, swept: [] });
+	});
+
+	test('a probe waiting for drives keeps the last good sweep and is not a failure', () => {
+		const db = openMemoryDb();
+		stampAttachmentSweep(db, { at: T0, swept: ['pool2/a'] });
+		stampAttachmentFailure(db, { at: T0 + 60, error: 'socket hang up' }, false);
+		stampAttachmentsWaiting(db);
+
+		expect(sync(db)).toEqual({ ok_at: T0, swept: ['pool2/a'], failed_at: null, error: null, waiting: true });
+	});
+
+	test('a stamp from before the probe said it waits reads as not waiting', () => {
+		expect(readAttachmentSync('{"ok_at":1,"swept":[],"failed_at":null,"error":null}')!.waiting).toBe(false);
 	});
 
 	test('garbage reads as no stamp', () => {

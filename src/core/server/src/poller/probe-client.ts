@@ -244,6 +244,8 @@ export type ProbeDatasetAttachments = {
 	// Unix seconds the probe swept at. Its cache outlives an outage, so this, not
 	// the time core fetched it, is how fresh the answer is (#401).
 	swept_at?: number;
+	// The next sweep is held back until every hard drive is awake. Absent from an older probe.
+	waiting?: boolean;
 };
 
 // The bootstrap/capability handshake from GET /info (#88). Everything here used
@@ -496,7 +498,7 @@ export class ProbeClient {
 	}
 
 	// Its own route rather than a field on /info: the sweep is a call per dataset
-	// behind a ten-minute cache, and /info is what stamps probe contact (#235).
+	// behind a cache of ten minutes or more, and /info is what stamps probe contact (#235).
 	async datasetAttachments(signal?: AbortSignal): Promise<ProbeDatasetAttachments> {
 		return this.get<ProbeDatasetAttachments>('/platform/attachments', undefined, signal);
 	}

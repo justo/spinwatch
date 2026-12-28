@@ -56,7 +56,7 @@ even for active drives. Production compose adds it with `cap_add`.
 | `0x81` | `IDLE_A` | spinning |
 | `0x80` | `IDLE` | spinning |
 | `0x83` | `IDLE_C` | low_power |
-| `0x01` | `STANDBY_Y` | sleep |
+| `0x01` | `STANDBY_Y` | low_power |
 | `0x00` | `STANDBY` | sleep |
 | cmd fail | `SLEEP` | sleep |
 
@@ -126,9 +126,11 @@ read from the drive is neither a verdict nor evidence of one.
 Whether an EPC timer can be **written** directly, and honoured, is the one open question
 — see #296. Every test so far wrote the legacy timer and read the EPC table.
 
-#### One unverified assumption in the tier table above
+#### `STANDBY_Y` is low power, not sleep
 
-`STANDBY_Y` is mapped to the `sleep` tier (motor off, platters stopped) both here and in
-`segments.ts`. That is a deliberate call, but on some vendors Standby_Y is a
-reduced-RPM-not-stopped condition. Unverified against real hardware; if it is wrong we
-are counting spinning time as sleep in the headline stat.
+Every drive database entry that defines `STANDBY_Y` has the spindle turning at reduced
+RPM (Hitachi, HGST and WD Ultrastar-lineage datasheets). Seagate's PowerChoice paper
+(TP608) says the same of its SAS drives, and its SATA manuals mark the state reserved. So
+the default tier is `low_power` (#761). Toshiba's MG08-D, MG09, MG10, MG10-D and MN10
+manuals don't mention it. If a drive does stop its motor there, we under-count its sleep
+until it gets a database entry.

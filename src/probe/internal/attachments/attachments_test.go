@@ -13,6 +13,8 @@ import (
 
 func testLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
+func alwaysAwake() bool { return true }
+
 func mountTable() map[string]string {
 	return map[string]string{
 		"/mnt/pool2":        "pool2",
@@ -31,7 +33,7 @@ func byDataset(answers map[string][]Attachment) FetchFn {
 }
 
 func TestFacts_ReportsOnlyDatasetsSomethingUses(t *testing.T) {
-	c := NewCollector(mountTable, byDataset(map[string][]Attachment{"pool2/shared": smbShare("Shared")}), testLog())
+	c := NewCollector(mountTable, alwaysAwake, byDataset(map[string][]Attachment{"pool2/shared": smbShare("Shared")}), testLog())
 
 	sweep, _ := settle(c)
 	if len(sweep.Datasets) != 1 {
@@ -66,7 +68,7 @@ func settle(c *Collector) (Sweep, bool) {
 // One dataset failing must not cost every other dataset its answer (#401). The
 // failed one stays out of Swept, so core keeps its stored rows.
 func TestFacts_AFailingDatasetIsLeftOutOfSweptAndTheRestIsServed(t *testing.T) {
-	c := NewCollector(mountTable, func(_ context.Context, dataset string) ([]Attachment, error) {
+	c := NewCollector(mountTable, alwaysAwake, func(_ context.Context, dataset string) ([]Attachment, error) {
 		if dataset == "pool2/shared" {
 			return nil, errors.New("[ENOENT] PoolDataset pool2/shared does not exist")
 		}
@@ -88,7 +90,7 @@ func TestFacts_AFailingDatasetIsLeftOutOfSweptAndTheRestIsServed(t *testing.T) {
 // Nothing read is the platform being unavailable; serving it would replace a
 // good answer with an empty one.
 func TestFacts_ASweepThatReadNothingIsNoAnswer(t *testing.T) {
-	c := NewCollector(mountTable, func(context.Context, string) ([]Attachment, error) {
+	c := NewCollector(mountTable, alwaysAwake, func(context.Context, string) ([]Attachment, error) {
 		return nil, errors.New("platform unreachable")
 	}, testLog())
 	if sweep, ok := settle(c); ok {
@@ -110,7 +112,7 @@ func TestFacts_InternalDatasetsAreNotAskedAbout(t *testing.T) {
 		"/mnt/.ix-apps/app_mounts/foo": "pool2/ix-apps/app_mounts/foo",
 	}
 	var asked []string
-	c := NewCollector(func() map[string]string { return table }, func(_ context.Context, dataset string) ([]Attachment, error) {
+	c := NewCollector(func() map[string]string { return table }, alwaysAwake, func(_ context.Context, dataset string) ([]Attachment, error) {
 		asked = append(asked, dataset)
 		return nil, nil
 	}, testLog())
@@ -128,7 +130,7 @@ func TestFacts_ADatasetMountedTwiceIsAskedOnce(t *testing.T) {
 	calls := 0
 	c := NewCollector(func() map[string]string {
 		return map[string]string{"/mnt/pool2/a": "pool2/a", "/mnt/pool2/b": "pool2/a"}
-	}, func(context.Context, string) ([]Attachment, error) {
+	}, alwaysAwake, func(context.Context, string) ([]Attachment, error) {
 		calls++
 		return smbShare("Shared"), nil
 	}, testLog())
@@ -142,7 +144,7 @@ func TestFacts_ADatasetMountedTwiceIsAskedOnce(t *testing.T) {
 // A slow call costs that dataset, not the sweep.
 func TestFacts_ASlowCallTimesOutAloneAndTheSweepContinues(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := NewCollector(mountTable, func(ctx context.Context, dataset string) ([]Attachment, error) {
+		c := NewCollector(mountTable, alwaysAwake, func(ctx context.Context, dataset string) ([]Attachment, error) {
 			if dataset == "pool2" {
 				<-ctx.Done()
 				return nil, ctx.Err()
@@ -177,7 +179,7 @@ func after(d time.Duration, asked *[]string) FetchFn {
 func TestFacts_DatasetsPastTheBudgetGoFirstNextTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var asked []string
-		c := NewCollector(mountTable, after(60*time.Millisecond, &asked), testLog())
+		c := NewCollector(mountTable, alwaysAwake, after(60*time.Millisecond, &asked), testLog())
 		c.budget = 90 * time.Millisecond
 		c.callTimeout = time.Second
 
@@ -202,7 +204,7 @@ func TestFacts_DatasetsThatFailedLastTimeGoLast(t *testing.T) {
 		table := func() map[string]string {
 			return map[string]string{"/mnt/pool2/a1": "pool2/a1", "/mnt/pool2/a2": "pool2/a2", "/mnt/pool2/z": "pool2/z"}
 		}
-		c := NewCollector(table, func(ctx context.Context, dataset string) ([]Attachment, error) {
+		c := NewCollector(table, alwaysAwake, func(ctx context.Context, dataset string) ([]Attachment, error) {
 			if dataset == "pool2/z" {
 				return nil, nil
 			}
@@ -229,7 +231,7 @@ func TestFacts_DatasetsThatFailedLastTimeGoLast(t *testing.T) {
 
 func TestFacts_StampsWhenItSwept(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
-	c := NewCollector(mountTable, byDataset(nil), testLog())
+	c := NewCollector(mountTable, alwaysAwake, byDataset(nil), testLog())
 	c.now = func() time.Time { return now }
 
 	settle(c)
@@ -243,7 +245,7 @@ func TestFacts_StampsWhenItSwept(t *testing.T) {
 // stamp it as one, and it is retried on the next request without the floor.
 func TestFacts_NoMountTableIsPendingWithoutTheFloor(t *testing.T) {
 	var table map[string]string
-	c := NewCollector(func() map[string]string { return table }, byDataset(nil), testLog())
+	c := NewCollector(func() map[string]string { return table }, alwaysAwake, byDataset(nil), testLog())
 
 	settle(c)
 	if _, err := c.Facts(); !errors.Is(err, ErrPending) {
@@ -262,7 +264,7 @@ func TestFacts_NoMountTableIsPendingWithoutTheFloor(t *testing.T) {
 func TestFacts_AnAbandonedSweepIsNotCachedButDoesBackOff(t *testing.T) {
 	fail := true
 	now := time.Now()
-	c := NewCollector(mountTable, func(context.Context, string) ([]Attachment, error) {
+	c := NewCollector(mountTable, alwaysAwake, func(context.Context, string) ([]Attachment, error) {
 		if fail {
 			return nil, errors.New("platform unreachable")
 		}
@@ -289,7 +291,7 @@ func TestFacts_AnAbandonedSweepIsNotCachedButDoesBackOff(t *testing.T) {
 // The request path never waits on a sweep.
 func TestFacts_DoesNotBlockOnASweep(t *testing.T) {
 	release := make(chan struct{})
-	c := NewCollector(mountTable, func(context.Context, string) ([]Attachment, error) {
+	c := NewCollector(mountTable, alwaysAwake, func(context.Context, string) ([]Attachment, error) {
 		<-release
 		return nil, nil
 	}, testLog())
@@ -307,7 +309,7 @@ func TestFacts_DoesNotBlockOnASweep(t *testing.T) {
 func TestReport_WarnsOnChangeAndOtherwiseStaysQuiet(t *testing.T) {
 	var buf strings.Builder
 	now := time.Now()
-	c := NewCollector(mountTable, func(_ context.Context, dataset string) ([]Attachment, error) {
+	c := NewCollector(mountTable, alwaysAwake, func(_ context.Context, dataset string) ([]Attachment, error) {
 		if dataset == "pool2/shared" {
 			return nil, errors.New("boom")
 		}
@@ -341,7 +343,7 @@ func TestReport_WarnsOnChangeAndOtherwiseStaysQuiet(t *testing.T) {
 // A middlewared restart is normal and must not blank the panel.
 func TestFacts_KeepsTheLastGoodSweepWhenThePlatformGoesAway(t *testing.T) {
 	fail := false
-	c := NewCollector(mountTable, func(context.Context, string) ([]Attachment, error) {
+	c := NewCollector(mountTable, alwaysAwake, func(context.Context, string) ([]Attachment, error) {
 		if fail {
 			return nil, errors.New("platform unreachable")
 		}
@@ -361,7 +363,7 @@ func TestFacts_KeepsTheLastGoodSweepWhenThePlatformGoesAway(t *testing.T) {
 func TestFacts_CachesUntilTTLExpires(t *testing.T) {
 	calls := 0
 	now := time.Now()
-	c := NewCollector(mountTable, func(context.Context, string) ([]Attachment, error) {
+	c := NewCollector(mountTable, alwaysAwake, func(context.Context, string) ([]Attachment, error) {
 		calls++
 		return smbShare("Shared"), nil
 	}, testLog())
@@ -385,14 +387,14 @@ func TestFacts_CachesUntilTTLExpires(t *testing.T) {
 // look, so it is no answer rather than an empty one — core would read the
 // latter as "nothing is configured anywhere" and retire every stored row.
 func TestFacts_NoMountTableIsNoAnswer(t *testing.T) {
-	c := NewCollector(func() map[string]string { return nil }, byDataset(nil), testLog())
+	c := NewCollector(func() map[string]string { return nil }, alwaysAwake, byDataset(nil), testLog())
 	if sweep, ok := settle(c); ok {
 		t.Errorf("sweep = %+v, ok = true, want no answer without a mount table", sweep)
 	}
 }
 
 func TestFacts_ReturnsACopy(t *testing.T) {
-	c := NewCollector(mountTable, byDataset(map[string][]Attachment{"pool2": smbShare("Shared")}), testLog())
+	c := NewCollector(mountTable, alwaysAwake, byDataset(map[string][]Attachment{"pool2": smbShare("Shared")}), testLog())
 	first, _ := settle(c)
 	first.Datasets[0].Dataset = "clobbered"
 	first.Datasets[0].Attachments[0].Names[0] = "clobbered"
@@ -405,4 +407,114 @@ func TestFacts_ReturnsACopy(t *testing.T) {
 	if again.Datasets[0].Attachments[0].Names[0] != "Shared" {
 		t.Error("the nested attachment slice still aliases the cache")
 	}
+}
+
+// drivesFor reports awake for the first n checks, then not.
+func drivesFor(n int) func() bool {
+	return func() bool { n--; return n >= 0 }
+}
+
+func TestHeld_NothingIsAskedWhileADriveMayBeAsleep(t *testing.T) {
+	var buf strings.Builder
+	calls, awake := 0, false
+	c := NewCollector(mountTable, func() bool { return awake }, func(context.Context, string) ([]Attachment, error) {
+		calls++
+		return nil, nil
+	}, slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})))
+
+	settle(c)
+	if _, err := c.Facts(); !errors.Is(err, ErrWaiting) {
+		t.Errorf("err = %v, want ErrWaiting: not a failure, and not merely pending", err)
+	}
+	c.inflight.Wait()
+	if calls != 0 || buf.Len() != 0 {
+		t.Errorf("calls = %d, log = %q; want no call and nothing logged", calls, buf.String())
+	}
+
+	awake = true
+	if sweep, ok := settle(c); !ok || len(sweep.Swept) != 2 {
+		t.Errorf("swept = %v, ok = %v; want the sweep on the first request with the drives awake", sweep.Swept, ok)
+	}
+	if sweep, _ := c.Facts(); sweep.Waiting {
+		t.Error("waiting = true after a finished sweep")
+	}
+}
+
+// The next one asks only for what is left, however long the drives slept.
+func TestHeld_ADriveFallingAsleepStopsTheSweepAndTheNextFinishesIt(t *testing.T) {
+	var buf strings.Builder
+	var asked []string
+	now := time.Unix(1_700_000_000, 0)
+	c := NewCollector(mountTable, drivesFor(1), func(_ context.Context, dataset string) ([]Attachment, error) {
+		asked = append(asked, dataset)
+		return smbShare(dataset), nil
+	}, slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	c.now = func() time.Time { return now }
+
+	if _, ok := settle(c); ok || len(asked) != 1 {
+		t.Fatalf("asked %v, ok = %v; want one call and no answer yet", asked, ok)
+	}
+	if len(c.lastFailed) != 0 || buf.Len() != 0 {
+		t.Errorf("failed = %v, log = %q; want an unread dataset neither failed nor logged", c.lastFailed, buf.String())
+	}
+
+	now = now.Add(37 * time.Hour)
+	c.awakeFn = alwaysAwake
+	sweep, ok := settle(c)
+	if !ok || len(asked) != 2 || asked[0] == asked[1] || len(sweep.Datasets) != 2 || len(sweep.Swept) != 2 {
+		t.Fatalf("asked %v, sweep = %+v; want each dataset asked once and both served", asked, sweep)
+	}
+	if sweep.SweptAt != 1_700_000_000 {
+		t.Errorf("swept_at = %d, want when its oldest answer was read", sweep.SweptAt)
+	}
+	// Old because of the drives, not a failure, and refreshed at once.
+	if sweep, _ := c.Facts(); !sweep.Waiting {
+		t.Error("waiting = false on an answer the drives made old")
+	}
+	c.inflight.Wait()
+	if sweep, _ := c.Facts(); sweep.Waiting || sweep.SweptAt != now.Unix() {
+		t.Errorf("sweep = %+v, want a fresh one straight after", sweep)
+	}
+}
+
+func TestHeld_TheLastSweepIsServedWholeMeanwhile(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	c := NewCollector(mountTable, alwaysAwake, byDataset(map[string][]Attachment{"pool2/shared": smbShare("Shared")}), testLog())
+	c.now = func() time.Time { return now }
+	settle(c)
+
+	now = now.Add(37 * time.Hour)
+	c.awakeFn = drivesFor(1)
+	settle(c)
+	sweep, err := c.Facts()
+	c.inflight.Wait()
+	if err != nil || len(sweep.Swept) != 2 || len(sweep.Datasets) != 1 || sweep.SweptAt != 1_700_000_000 || !sweep.Waiting {
+		t.Errorf("sweep = %+v, err = %v; want the whole last sweep, its own time, and waiting", sweep, err)
+	}
+}
+
+func TestHeld_ARealFailureIsNotPassedOffAsWaiting(t *testing.T) {
+	failing := func(context.Context, string) ([]Attachment, error) { return nil, errors.New("platform unreachable") }
+
+	first := NewCollector(mountTable, drivesFor(1), failing, testLog())
+	settle(first)
+	if _, err := first.Facts(); !errors.Is(err, ErrNoSweep) {
+		t.Errorf("err = %v, want ErrNoSweep once every call made has failed", err)
+	}
+	first.inflight.Wait()
+
+	now := time.Now()
+	c := NewCollector(mountTable, alwaysAwake, byDataset(nil), testLog())
+	c.now = func() time.Time { return now }
+	settle(c)
+	c.fetch = failing
+	now = now.Add(DefaultTTL)
+	settle(c)
+	c.awakeFn = func() bool { return false }
+	now = now.Add(DefaultTTL)
+	settle(c)
+	if sweep, err := c.Facts(); err != nil || sweep.Waiting {
+		t.Errorf("waiting = %v, err = %v; want the failure to stand while the drives sleep", sweep.Waiting, err)
+	}
+	c.inflight.Wait()
 }

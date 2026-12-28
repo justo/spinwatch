@@ -352,7 +352,7 @@ test('a drive resting out of smartctl reach after a reboot keeps its sleep and i
 	);
 });
 
-// The generic profile reads Standby Y as sleep; this model keeps its platters turning there.
+// The generic and Ultrastar profiles both classify Standby Y as low power. Only spec_id distinguishes them here.
 const ultrastar = (state: string, seconds: number): Drive => ({
 	...drive('a', state, base + seconds * 1000),
 	model: 'WDC WUH721414ALE6L4',
@@ -379,7 +379,12 @@ for (const [label, frames, tiers] of [
 test('a drive named by neither source borrows no model from the device name', async () => {
 	await replay(
 		[[cold({ ...ultrastar('STANDBY_Y', 0), model: '' })]],
-		db => expect(db.query('SELECT tier FROM disk_states').all()).toEqual([{ tier: 'sleep' }]),
+		db => {
+			const states = db
+				.query('SELECT tier, spec_id FROM disk_states JOIN disks ON disks.id = disk_states.disk_id')
+				.all();
+			expect(states).toEqual([{ tier: 'low_power', spec_id: matchSpec('').match }]);
+		},
 		[],
 		[ultrastar('ACTIVE', 0)],
 	);

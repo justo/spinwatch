@@ -59,11 +59,13 @@ import { disabledPools } from '../../db/queries/poolMonitoring';
 import { poolsWithZvols } from '../../db/queries/pools';
 import {
 	ATTACHMENTS_PENDING,
+	ATTACHMENTS_WAITING,
 	readSweep,
 	reconcileDatasetAttachments,
 	retireAllDatasetAttachments,
 	stampAttachmentFailure,
 	stampAttachmentSweep,
+	stampAttachmentsWaiting,
 } from '../../db/queries/datasetAttachments';
 import { readRegistry, reconcileScheduledTasks, retireAllScheduledTasks } from '../../db/queries/scheduledTasks';
 import { pruneJobs, readJobs, upsertJobs } from '../../db/queries/middlewareJobs';
@@ -430,16 +432,17 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			const sweep = readSweep(payload);
 			const now = unixSeconds(new Date());
 			reconcileDatasetAttachments(db, sweep, now);
-			stampAttachmentSweep(db, { at: sweep.sweptAt ?? now, swept: sweep.swept });
+			stampAttachmentSweep(db, { at: sweep.sweptAt ?? now, swept: sweep.swept, waiting: sweep.waiting });
 			attachmentsFetch.ok();
 		} catch (e) {
 			if (ac.signal.aborted) return;
 			if (probeNotReady(e)) return;
 			const now = unixSeconds(new Date());
 			try {
+				if (e instanceof ProbeHttpError && e.body === ATTACHMENTS_WAITING) return stampAttachmentsWaiting(db);
 				stampAttachmentFailure(db, { at: now, error: errString(e) }, e instanceof ProbeHttpError && e.status === 404);
 			} catch (stampErr) {
-				log.warn('failed to stamp dataset attachment failure', { err: errString(stampErr) });
+				log.warn('failed to stamp dataset attachment status', { err: errString(stampErr) });
 			}
 			if (e instanceof ProbeHttpError && e.status === 404) {
 				try {
@@ -627,7 +630,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		for (const device of reliablePower.keys()) endPowerObservation(device);
 	};
 
-	// The model decides the tier, and the generic one reads a turning Standby Y as sleep (#618).
+	// Keep the drive's power profile until smartctl can read its model again (#618).
 	const withStoredModel = (drive: Drive): Drive => {
 		const serial = drive.serial || drive.platform_serial;
 		if (drive.model || !serial) return drive;
