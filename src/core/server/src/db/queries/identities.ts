@@ -109,17 +109,23 @@ const namedGroup = (name: string): Scope => ({
 	arg: name,
 });
 
-// Two queries rather than one joined aggregate on purpose: joining io_sessions to
+// Two queries rather than one joined aggregate on purpose: joining the rollup to
 // wake_attributions through the identity multiplies the rows, and every count comes back wrong.
+// Counts and pools come from the rollup: io_sessions is pruned weeks before the wakes beside it.
 // Only the primary cause is credited with a wake; co-writers still count toward pools and activity bounds.
 function activityOf(db: Database, scope: Scope): IdentityActivity {
+	const io = db
+		.prepare(
+			`SELECT COALESCE(SUM(sessions), 0) AS sessions,
+              ROUND(COALESCE(SUM(read_count), 0))  AS reads,
+              ROUND(COALESCE(SUM(write_count), 0)) AS writes
+         FROM io_rollup_hourly WHERE ${scope.where}`,
+		)
+		.get(scope.arg) as { sessions: number; reads: number; writes: number };
+
 	const s = db
 		.prepare(
-			`SELECT COUNT(*) AS sessions,
-              COALESCE(SUM(read_count), 0)  AS reads,
-              COALESCE(SUM(write_count), 0) AS writes,
-              MIN(started_at) AS first_at,
-              MAX(ended_at)   AS last_at
+			`SELECT MIN(started_at) AS first_at, MAX(ended_at) AS last_at
          FROM io_sessions WHERE ${scope.where} AND capture_kind <> 'ebpf_io'`,
 		)
 		.get(scope.arg) as Record<string, number | null>;
@@ -137,7 +143,7 @@ function activityOf(db: Database, scope: Scope): IdentityActivity {
 		db
 			.prepare(
 				`SELECT DISTINCT pool FROM (
-           SELECT pool FROM io_sessions       WHERE ${scope.where} AND capture_kind <> 'ebpf_io'
+           SELECT pool FROM io_rollup_hourly  WHERE ${scope.where}
            UNION
            SELECT pool FROM wake_attributions WHERE ${scope.where}
          ) WHERE pool IS NOT NULL AND pool <> '' ORDER BY pool`,
@@ -150,10 +156,10 @@ function activityOf(db: Database, scope: Scope): IdentityActivity {
 		a === null ? b : b === null ? a : pick(a, b);
 
 	return {
-		sessions: Number(s.sessions ?? 0),
+		sessions: io.sessions,
 		wakes: Number(w.wakes ?? 0),
-		reads: Number(s.reads ?? 0),
-		writes: Number(s.writes ?? 0),
+		reads: io.reads,
+		writes: io.writes,
 		pools,
 		firstActivityAt: bounds(s.first_at ?? null, w.first_at ?? null, Math.min),
 		lastActivityAt: bounds(s.last_at ?? null, w.last_at ?? null, Math.max),
@@ -275,48 +281,83 @@ export type IdentityListRow = {
 	pools: string[];
 };
 
+// Unix seconds, `to` exclusive.
+export type HistoryWindow = { from: number; to: number };
+const ALL_HISTORY: HistoryWindow = { from: 0, to: Number.MAX_SAFE_INTEGER };
+
+// Each identity's IO per pool. An hour the window cuts gives a proportional share and events count
+// in the hour they began, as ioRollup/load.ts does, so a range reads the same on Power.
+function rollupTotals(db: Database, where: string, name: string | null, { from, to }: HistoryWindow) {
+	const read = (columns: string, group: string) =>
+		`SELECT identity_id, pool, ${columns} FROM io_rollup_hourly
+      WHERE ${where} AND hour_start > ?2 - 3600 AND hour_start < ?3 AND last_at >= ?2 AND ${group}`;
+	const whole = 'hour_start >= ?2 AND hour_start + 3600 <= ?3';
+	const share = '((MIN(hour_start + span, ?3) - MAX(hour_start, ?2)) * 1.0 / span)';
+	return db
+		.prepare(
+			`${read('SUM(sessions) AS sessions, SUM(read_count) AS reads, SUM(write_count) AS writes', whole)}
+        GROUP BY identity_id, pool
+       UNION ALL
+       SELECT identity_id, pool, CASE WHEN hour_start >= ?2 THEN sessions ELSE 0 END,
+              read_count * ${share}, write_count * ${share}
+         FROM (${read(
+						`hour_start, sessions, read_count, write_count, MAX(1, MIN(3600, unixepoch() - hour_start)) AS span`,
+						`NOT (${whole})`,
+					)})
+        WHERE hour_start + span > ?2`,
+		)
+		.all(name, from, to) as { identity_id: number; pool: string; sessions: number; reads: number; writes: number }[];
+}
+
 // Every identity with getIdentityActivity's totals, so a row's numbers match its detail page.
-// Each side aggregates before the join for the reason given above getIdentityActivity.
-export function listIdentities(db: Database, name?: string): IdentityListRow[] {
-	const historyFilter = name === undefined ? 'identity_id IS NOT NULL' : namedGroup(name).where;
-	const identityFilter = name === undefined ? '' : `WHERE ${I_NAME_SQL} = ?1`;
-	const params = name === undefined ? [] : [name];
-	const rows = db
+// A window keeps only the identities active in it. Wakes and IO are read apart for the reason
+// given above activityOf.
+export function listIdentities(db: Database, opts: { name?: string; window?: HistoryWindow } = {}): IdentityListRow[] {
+	const { name, window = ALL_HISTORY } = opts;
+	const scope = name === undefined ? null : namedGroup(name);
+	const historyFilter = scope?.where ?? 'identity_id IS NOT NULL';
+	const identities = db
 		.prepare(
 			`SELECT i.id, i.process, i.raw_process, i.command_line, i.user_id, i.cgroup_path,
               i.known_cause, i.container_name,
-              i.compose_project, i.compose_service, i.first_seen, i.last_seen,
-              COALESCE(w.wakes, 0) AS wakes, COALESCE(s.sessions, 0) AS sessions,
-              COALESCE(s.reads, 0) AS reads, COALESCE(s.writes, 0) AS writes
-         FROM attribution_identities i
-         LEFT JOIN (SELECT identity_id, COUNT(*) AS sessions,
-                           SUM(read_count) AS reads, SUM(write_count) AS writes
-                      FROM io_sessions WHERE ${historyFilter} AND capture_kind <> 'ebpf_io' GROUP BY identity_id) s
-                ON s.identity_id = i.id
-         LEFT JOIN (SELECT identity_id, COUNT(DISTINCT CASE WHEN is_primary = 1 THEN wake_event_id END) AS wakes
-                      FROM wake_attributions WHERE ${historyFilter} GROUP BY identity_id) w
-                ON w.identity_id = i.id
-        ${identityFilter}
-        ORDER BY wakes DESC, i.last_seen DESC, i.id`,
+              i.compose_project, i.compose_service, i.first_seen, i.last_seen
+         FROM attribution_identities i ${scope ? `WHERE ${I_NAME_SQL} = ?1` : ''}`,
 		)
-		.all(...params) as Omit<IdentityListRow, 'pools'>[];
+		.all(...(scope ? [scope.arg] : [])) as Omit<IdentityListRow, 'wakes' | 'sessions' | 'reads' | 'writes' | 'pools'>[];
 
-	const pools = new Map<number, string[]>();
+	const totals = new Map<number, Pick<IdentityListRow, 'wakes' | 'sessions' | 'reads' | 'writes' | 'pools'>>();
+	const totalOf = (id: number) => {
+		let t = totals.get(id);
+		if (!t) totals.set(id, (t = { wakes: 0, sessions: 0, reads: 0, writes: 0, pools: [] }));
+		return t;
+	};
+	for (const r of rollupTotals(db, historyFilter, name ?? null, window)) {
+		const t = totalOf(r.identity_id);
+		t.sessions += r.sessions;
+		t.reads += r.reads;
+		t.writes += r.writes;
+		if (r.pool) addUnique(t.pools, r.pool);
+	}
 	for (const r of db
 		.prepare(
-			`SELECT identity_id, pool FROM (
-           SELECT identity_id, pool FROM io_sessions       WHERE ${historyFilter} AND capture_kind <> 'ebpf_io'
-           UNION
-           SELECT identity_id, pool FROM wake_attributions WHERE ${historyFilter}
-         ) WHERE pool IS NOT NULL AND pool <> '' ORDER BY identity_id, pool`,
+			`SELECT wa.identity_id, wa.pool, COUNT(DISTINCT CASE WHEN wa.is_primary = 1 THEN wa.wake_event_id END) AS wakes
+         FROM wake_attributions wa JOIN wake_events we ON we.id = wa.wake_event_id
+        WHERE wa.${historyFilter} AND we.woken_at >= ?2 AND we.woken_at < ?3
+        GROUP BY wa.identity_id, wa.pool`,
 		)
-		.all(...params) as { identity_id: number; pool: string }[]) {
-		const list = pools.get(r.identity_id);
-		if (list) list.push(r.pool);
-		else pools.set(r.identity_id, [r.pool]);
+		.all(name ?? null, window.from, window.to) as { identity_id: number; pool: string | null; wakes: number }[]) {
+		const t = totalOf(r.identity_id);
+		t.wakes += r.wakes;
+		if (r.pool) addUnique(t.pools, r.pool);
 	}
 
-	return rows.map(r => ({ ...r, pools: pools.get(r.id) ?? [] }));
+	return identities
+		.filter(i => !opts.window || totals.has(i.id))
+		.map(i => {
+			const t = totalOf(i.id);
+			return { ...i, ...t, reads: Math.round(t.reads), writes: Math.round(t.writes), pools: t.pools.sort() };
+		})
+		.sort((a, b) => b.wakes - a.wakes || b.last_seen - a.last_seen || a.id - b.id);
 }
 
 export type ProcessApp = { container_name: string; compose_project: string; compose_service: string };
@@ -337,7 +378,8 @@ export type ProcessGroupRow = {
 	pools: string[];
 };
 
-export function listProcessGroups(db: Database): ProcessGroupRow[] {
+export function listProcessGroups(db: Database, window?: HistoryWindow): ProcessGroupRow[] {
+	const { from, to } = window ?? ALL_HISTORY;
 	const wakes = new Map(
 		(
 			db
@@ -346,14 +388,16 @@ export function listProcessGroups(db: Database): ProcessGroupRow[] {
                   COUNT(DISTINCT CASE WHEN wa.is_primary = 1 THEN wa.wake_event_id END) AS wakes
              FROM wake_attributions wa
              JOIN attribution_identities i ON i.id = wa.identity_id
+             JOIN wake_events we ON we.id = wa.wake_event_id
+            WHERE we.woken_at >= ?1 AND we.woken_at < ?2
             GROUP BY name`,
 				)
-				.all() as { name: string; wakes: number }[]
+				.all(from, to) as { name: string; wakes: number }[]
 		).map(r => [r.name, r.wakes]),
 	);
 
 	const groups = new Map<string, ProcessGroupRow>();
-	for (const r of listIdentities(db)) {
+	for (const r of listIdentities(db, { window })) {
 		const name = r.process || r.raw_process;
 		let g = groups.get(name);
 		if (!g) {
@@ -412,7 +456,7 @@ export type ProcessGroupDetail = {
 };
 
 export function getProcessGroupDetail(db: Database, name: string): ProcessGroupDetail | null {
-	const members = listIdentities(db, name);
+	const members = listIdentities(db, { name });
 	if (members.length === 0) return null;
 	const scope = namedGroup(name);
 	return {

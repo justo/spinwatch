@@ -2,7 +2,7 @@ import { describe, test, expect } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { runMigrations, migrations } from './migrations';
 import { flushIoSessions, openMemoryDb } from './index';
-import { getIdentityDetail, listIdentities } from './queries/identities';
+import { getIdentityDetail, getIdentityEvents, listIdentities } from './queries/identities';
 
 function hasColumn(db: Database, table: string, column: string): boolean {
 	const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
@@ -609,7 +609,7 @@ describe('migration 35: purge fanotify-era history', () => {
 		]);
 		const rsync = listIdentities(db).find(r => r.raw_process === 'rsync')!;
 		expect(getIdentityDetail(db, rsync.id)!.datasets).toEqual(['tank/media']);
-		expect(getIdentityDetail(db, 5)!.activity.sessions).toBe(1);
+		expect(getIdentityEvents(db, 5, 10)).toHaveLength(1);
 		expect(db.query("SELECT active_seconds FROM io_rollup_hourly WHERE process_name = 'rsync'").get()).toEqual({
 			active_seconds: 100,
 		});

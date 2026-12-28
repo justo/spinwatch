@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { containerIdentityLabel } from '@spinwatch/shared';
 import { api, type ProcessGroupItem } from '../api';
 import { processGroupPath } from '../components/identity/route';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { RequestError } from '../components/ui/RequestError';
+import { InvalidDates, RangeControls } from '../components/drives/RangeControls';
+import { listWindow, rangeLabel } from '../components/drives/range';
+import { useNow } from '../hooks/useNow';
+import { useRangeParams } from '../hooks/useRangeParams';
+import { useRequest } from '../hooks/useRequest';
 
 // One row per listed name (#573); `app` and `program` read "N …" when members differ.
 type Row = ProcessGroupItem & { app: string | null; program: string | null };
@@ -60,40 +65,40 @@ function compare(col: Column, dir: 1 | -1) {
 
 const HI_WAKES = 200;
 
+const toRow = (r: ProcessGroupItem): Row => ({
+	...r,
+	program: summarise(
+		r.programs.map(p => p.label),
+		'programs',
+	),
+	app: summarise(
+		r.apps.flatMap(a => {
+			const l = containerIdentityLabel({
+				composeProject: a.compose_project,
+				composeService: a.compose_service,
+				containerName: a.container_name,
+			});
+			return l ? [l] : [];
+		}),
+		'apps',
+	),
+});
+
 export default function Processes() {
 	const { hour12 } = useTimeFormat();
-	const [rows, setRows] = useState<Row[] | null>(null);
-	const [error, setError] = useState<string | null>(null);
+	const params = useRangeParams('all', Math.floor(useNow() / 1000));
+	const { range, fixed, rangeKey, invalidDates } = params;
 	const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'wakes', dir: -1 });
 
-	const load = useCallback(() => {
-		setError(null);
-		api.listProcessGroups().then(
-			list =>
-				setRows(
-					list.map(r => ({
-						...r,
-						program: summarise(
-							r.programs.map(p => p.label),
-							'programs',
-						),
-						app: summarise(
-							r.apps.flatMap(a => {
-								const l = containerIdentityLabel({
-									composeProject: a.compose_project,
-									composeService: a.compose_service,
-									containerName: a.container_name,
-								});
-								return l ? [l] : [];
-							}),
-							'apps',
-						),
-					})),
-				),
-			err => setError(err instanceof Error ? err.message : String(err)),
-		);
-	}, []);
-	useEffect(load, [load]);
+	const { data, error, retry, pending } = useRequest(
+		signal =>
+			invalidDates
+				? Promise.resolve([])
+				: api.listProcessGroups(listWindow(range, Math.floor(Date.now() / 1000), fixed), signal),
+		{ key: rangeKey },
+	);
+	const rows = useMemo(() => data?.map(toRow) ?? null, [data]);
+	const rangeName = fixed?.label ?? (range === 'all' ? 'all retained history' : rangeLabel(range, null));
 
 	const sorted = useMemo(() => {
 		if (!rows) return null;
@@ -109,22 +114,37 @@ export default function Processes() {
 		);
 	}
 
+	if (invalidDates)
+		return (
+			<div>
+				<RangeControls params={params} />
+				<InvalidDates />
+			</div>
+		);
+
 	return (
 		<div>
+			<RangeControls params={params} />
 			<section className="sw-card">
 				<header className="sw-card__head">
 					<span className="eyebrow">Processes seen</span>
-					{rows && <span className="sw-card__meta">{rows.length} processes · all retained history</span>}
+					{rows && (
+						<span className="sw-card__meta">
+							{rows.length} processes · {rangeName}
+						</span>
+					)}
 				</header>
 				{error && (
-					<RequestError retry={load} stale={!!rows}>
+					<RequestError retry={retry} pending={pending} stale={!!rows}>
 						Could not load processes: {error}
 					</RequestError>
 				)}
 				{!sorted && error ? null : !sorted ? (
 					<div className="loading">Loading…</div>
 				) : sorted.length === 0 ? (
-					<div className="sw-sysempty">No processes seen yet.</div>
+					<div className="sw-sysempty">
+						{range === 'all' ? 'No processes seen yet.' : 'No processes seen in this range.'}
+					</div>
 				) : (
 					<div className="sw-table-wrap">
 						<table className="sw-table sw-table--stack sw-proc-table">

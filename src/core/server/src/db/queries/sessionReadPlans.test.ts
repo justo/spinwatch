@@ -46,7 +46,7 @@ function plansOf(db: DB, read: () => unknown): string[] {
 const pooled = { pool: 'tank', from: 1000, to: 2000 };
 
 test.each<[string, (db: DB) => unknown, string[]]>([
-	['the Processes list', listProcessGroups, ['identity']],
+	['the Processes list', db => listProcessGroups(db), []],
 	['one process group', db => getProcessGroupDetail(db, 'reader-app'), ['identity']],
 	['a group’s events', db => getProcessGroupEvents(db, 'reader-app', 50), ['identity']],
 	['one identity', db => getIdentityDetail(db, 1), ['identity']],

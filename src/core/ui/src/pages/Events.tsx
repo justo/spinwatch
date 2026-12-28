@@ -10,6 +10,10 @@ import { wakeDetail } from '../components/wakeDetail';
 import { ClockIcon } from '../components/ui/ClockIcon';
 import { SmbClients, isSmbdAttribution } from '../components/SmbClients';
 import { ActionError, RequestError } from '../components/ui/RequestError';
+import { InvalidDates, RangeControls } from '../components/drives/RangeControls';
+import { type DriveRange, listWindow, type PowerWindow } from '../components/drives/range';
+import { useNow } from '../hooks/useNow';
+import { useRangeParams } from '../hooks/useRangeParams';
 
 // Both row shapes carry the container fields under the same snake_case names;
 // this is the adapter to the shared label helper (#172). The full container
@@ -294,13 +298,38 @@ function PoolFilter({
 }
 
 export default function Events() {
+	const params = useRangeParams('all', Math.floor(useNow() / 1000));
+	const [pool, setPool] = useState<string | null>(null);
+	return (
+		<div>
+			<RangeControls params={params} />
+			{params.invalidDates ? (
+				<InvalidDates />
+			) : (
+				<EventList key={params.rangeKey} range={params.range} fixed={params.fixed} pool={pool} setPool={setPool} />
+			)}
+		</div>
+	);
+}
+
+// Remounted for each range: everything it holds, in-flight pages included, belongs to one.
+function EventList({
+	range,
+	fixed,
+	pool,
+	setPool,
+}: {
+	range: DriveRange;
+	fixed: PowerWindow | undefined;
+	pool: string | null;
+	setPool: (pool: string | null) => void;
+}) {
 	const { hour12 } = useTimeFormat();
 	const drives = useStore(s => s.drives);
 	const [events, setEvents] = useState<WakeEvent[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [loaded, setLoaded] = useState(false);
 	const [loadError, setLoadError] = useState<string | null>(null);
-	const [pool, setPool] = useState<string | null>(null);
 	const poolRef = useRef(pool);
 	// Bumped on every filter change: a response from before it belongs to a list that is gone,
 	// even when the filter has since come back to the same value.
@@ -318,6 +347,13 @@ export default function Events() {
 	const [attrErrors, setAttrErrors] = useState<Record<number, boolean>>({});
 	const [attrCache, setAttrCache] = useState<Record<number, WakeAttribution[]>>({});
 
+	const windowNow = useCallback(() => listWindow(range, Math.floor(Date.now() / 1000), fixed), [range, fixed]);
+	// The API's `to` is inclusive.
+	const pageWindow = useCallback(() => {
+		const { from, to } = windowNow();
+		return { ...(from !== undefined && { from }), ...(to !== undefined && { to: to - 1 }) };
+	}, [windowNow]);
+
 	// One fetch at a time: a burst of wakes in one tick collapses into a single follow-up.
 	const inFlight = useRef<Promise<void> | null>(null);
 	const again = useRef(false);
@@ -332,15 +368,20 @@ export default function Events() {
 				try {
 					const asked = poolRef.current;
 					const gen = generation.current;
+					const within = pageWindow();
 					const { events: e, nextCursor: next } = await api.getEventsPage({
 						limit: PAGE_SIZE,
+						...within,
 						...(asked ? { pool: asked } : {}),
 					});
 					if (gen !== generation.current) {
 						again.current = true;
 						continue;
 					}
-					setEvents(prev => [...prev.filter(w => !e.some(x => x.id === w.id)), ...e].sort(newestFirst));
+					const { from = 0 } = within;
+					setEvents(prev =>
+						[...prev.filter(w => w.woken_at >= from && !e.some(x => x.id === w.id)), ...e].sort(newestFirst),
+					);
 					if (!sizedHistory.current) {
 						sizedHistory.current = true;
 						nextCursor.current = next;
@@ -356,7 +397,7 @@ export default function Events() {
 		};
 		inFlight.current = run();
 		return inFlight.current;
-	}, []);
+	}, [pageWindow]);
 
 	useEffect(() => {
 		load().finally(() => setLoading(false));
@@ -388,6 +429,7 @@ export default function Events() {
 			const { events: e, nextCursor: next } = await api.getEventsPage({
 				limit: PAGE_SIZE,
 				before,
+				...pageWindow(),
 				...(asked ? { pool: asked } : {}),
 			});
 			if (gen !== generation.current) return;
@@ -435,6 +477,8 @@ export default function Events() {
 			useStore.subscribe((state, prev) => {
 				const wake = state.latestWakeEvent;
 				if (!wake || wake === prev.latestWakeEvent || (poolRef.current && wake.pool !== poolRef.current)) return;
+				const { from = 0, to = Infinity } = windowNow();
+				if (wake.woken_at < from || wake.woken_at >= to) return;
 				if (wake.attribution_updated && attrAsked.current.has(wake.id)) void loadAttributions(wake.id);
 				setEvents(rows => {
 					if (!rows.some(w => w.id === wake.id)) return [wake, ...rows].sort(newestFirst);
@@ -443,7 +487,7 @@ export default function Events() {
 				});
 				void load();
 			}),
-		[load, loadAttributions],
+		[load, loadAttributions, windowNow],
 	);
 
 	function toggle(id: number) {
@@ -479,7 +523,13 @@ export default function Events() {
 					<div className="loading">Loading…</div>
 				) : events.length === 0 && loadError ? null : events.length === 0 ? (
 					<div className="events-empty">
-						<p>{pool ? `No wake events recorded for ${pool}.` : 'No wake events recorded yet.'}</p>
+						<p>
+							{range === 'all'
+								? pool
+									? `No wake events recorded for ${pool}.`
+									: 'No wake events recorded yet.'
+								: `No wake events${pool ? ` for ${pool}` : ''} in this range.`}
+						</p>
 					</div>
 				) : (
 					<div className="sw-table-wrap">
