@@ -7,7 +7,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/justo/spinwatch/src/probe/internal/discovery"
 	"github.com/justo/spinwatch/src/probe/internal/drives"
+	"github.com/justo/spinwatch/src/probe/internal/platform"
 	"github.com/justo/spinwatch/src/probe/internal/zfs"
 )
 
@@ -148,6 +150,70 @@ func TestPoolAwake_NotAfterStandbyWasRequested(t *testing.T) {
 	}
 }
 
+func assertAwake(t *testing.T, srv *Server, when string, want bool) {
+	t.Helper()
+	if got := srv.PoolAwake("tank"); got != want {
+		t.Errorf("%s: PoolAwake = %v, want %v", when, got, want)
+	}
+	if got := srv.EveryPoolAwake(); got != want {
+		t.Errorf("%s: EveryPoolAwake = %v, want %v", when, got, want)
+	}
+}
+
+func TestAwake_NotOnAPollDuringStandby(t *testing.T) {
+	for name, result := range map[string]error{"standby succeeds": nil, "standby fails": errors.New("boom")} {
+		opts, counts := countingOpts(always(0xff), "/dev/sda")
+		opts.PoolNames = func() []string { return []string{"tank"} }
+		opts.PoolStatus = hdds("/dev/sda1")
+		var srv *Server
+		opts.Standby = func(string) error {
+			doGet(t, srv.Handler(), "/drives")
+			assertAwake(t, srv, name+", still running", false)
+			return result
+		}
+		srv = buildServer(opts)
+		doPost(t, srv.Handler(), "/sleep?device=/dev/sda")
+		assertAwake(t, srv, name+", returned", false)
+		if got := counts.powerMode.Load(); got != 1 {
+			t.Errorf("%s: %d power reads, want only the poll's own", name, got)
+		}
+		doGet(t, srv.Handler(), "/drives")
+		assertAwake(t, srv, name+", polled again", true)
+	}
+}
+
+// The power read is shared, so a poll that starts after standby can still be
+// answered by a command sent before it.
+func TestAwake_NotOnAPowerReadSentBeforeStandbyThatFinishesLate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		opts := defaultOpts()
+		opts.Pools = poolsOf("/dev/sda")
+		opts.PoolNames = func() []string { return []string{"tank"} }
+		opts.PoolStatus = hdds("/dev/sda1")
+		opts.ATA = testATA(func(device string) (drives.SGIOResult, error) {
+			<-release
+			return reply(0xff)(device)
+		}, sn001)
+		srv := buildServer(opts)
+		poll := func() { doGet(t, srv.Handler(), "/drives") }
+
+		go poll()
+		synctest.Wait()
+		time.Sleep(time.Second)
+		doPost(t, srv.Handler(), "/sleep?device=/dev/sda")
+		time.Sleep(time.Second)
+		go poll()
+		synctest.Wait()
+		close(release)
+		synctest.Wait()
+		assertAwake(t, srv, "both polls answered by the earlier command", false)
+
+		poll()
+		assertAwake(t, srv, "polled again", true)
+	})
+}
+
 func TestEveryPoolAwake_OneSleepingOrUnknownDriveInAnyPoolHoldsItBack(t *testing.T) {
 	pool2 := func(state byte) func(string) byte {
 		return func(device string) byte {
@@ -226,6 +292,54 @@ func TestEveryPoolAwake_NoPoolsIsDiscoveryPending(t *testing.T) {
 	if buildServer(opts).EveryPoolAwake() {
 		t.Error("EveryPoolAwake = true before any pool is known")
 	}
+}
+
+func TestEveryPoolAwake_WaitsForACurrentPoolList(t *testing.T) {
+	member := func(name, pool string) platform.Disk { return platform.Disk{DevName: name, Pool: &pool} }
+	disks, queryErr := []platform.Disk{member("sda", "tank")}, error(nil)
+	discovered := discovery.New(discovery.Options{
+		Disks:   func(context.Context) ([]platform.Disk, error) { return disks, queryErr },
+		Aliases: func() (map[string]string, error) { return nil, nil },
+		Log:     discardLog,
+	})
+	sdb := byte(0x00)
+	opts := defaultOpts()
+	opts.Pools, opts.PoolNames = discovered.Pools, discovered.Names
+	opts.ATA = testATA(replyBy(func(device string) byte {
+		if device == "/dev/sdb" {
+			return sdb
+		}
+		return 0xff
+	}), sn001)
+	opts.PoolStatus = func(ctx context.Context, pool string) (zfs.PoolStatus, error) {
+		if pool == "pool2" {
+			return hdds("/dev/sdb1")(ctx, pool)
+		}
+		return hdds("/dev/sda1")(ctx, pool)
+	}
+	srv := buildServer(opts)
+	srv.SetDiscovery(func() DiscoveryStatus { return DiscoveryStatus{Stale: discovered.Status().Stale} })
+	refreshAndPoll := func(when string, want bool) {
+		t.Helper()
+		if err := discovered.Refresh(t.Context()); !errors.Is(err, queryErr) {
+			t.Fatalf("%s: Refresh = %v, want %v", when, err, queryErr)
+		}
+		doGet(t, srv.Handler(), "/drives")
+		if got := srv.EveryPoolAwake(); got != want {
+			t.Errorf("%s: EveryPoolAwake = %v, want %v", when, got, want)
+		}
+		if !srv.PoolAwake("tank") {
+			t.Errorf("%s: PoolAwake(tank) = false, want it to rest on its own drives alone", when)
+		}
+	}
+
+	refreshAndPoll("current", true)
+	disks, queryErr = append(disks, member("sdb", "pool2")), errors.New("boom")
+	refreshAndPoll("disk.query failed", false)
+	queryErr = nil
+	refreshAndPoll("recovered, new pool asleep", false)
+	sdb = 0xff
+	refreshAndPoll("recovered, new pool awake", true)
 }
 
 // Longer than PoolAwake's, so a sweep runs on to the next poll, and still an end

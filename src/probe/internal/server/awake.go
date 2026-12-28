@@ -28,6 +28,11 @@ func (s *Server) PoolAwake(pool string) bool { return s.poolAwake(pool, awakeRea
 // every imported pool. No pools means discovery is pending, so it is false. The boot
 // pool is left out: TrueNAS keeps it busy, and a VM's virtual boot disk is never readable.
 func (s *Server) EveryPoolAwake() bool {
+	// A stale list may lack a pool imported since. Asked before the list is read, so
+	// a refresh in between can only make the list newer.
+	if s.discoveryFn != nil && s.discoveryFn().Stale {
+		return false
+	}
 	pools := s.poolNamesFn()
 	asleep := func(pool string) bool {
 		return !attachments.BootPool(pool) && !s.poolAwake(pool, sweepReadingMaxAge)

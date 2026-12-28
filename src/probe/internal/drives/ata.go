@@ -25,8 +25,10 @@ type ATA struct {
 	power    *powerModeReader
 	identity *identityCache
 
-	mu   sync.Mutex
-	last map[string]PowerReading
+	mu        sync.Mutex
+	last      map[string]PowerReading
+	standbys  map[string]int       // Standby calls in flight
+	standbyAt map[string]time.Time // when the latest one returned
 }
 
 func NewATA(cfg ATAConfig) *ATA {
@@ -46,9 +48,11 @@ func NewATA(cfg ATAConfig) *ATA {
 		cfg.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	return &ATA{
-		power:    newPowerModeReader(cfg.PassThrough, cfg.Wait),
-		identity: newIdentityCache(cfg.Inventory, cfg.Spawn, cfg.Log),
-		last:     map[string]PowerReading{},
+		power:     newPowerModeReader(cfg.PassThrough, cfg.Wait),
+		identity:  newIdentityCache(cfg.Inventory, cfg.Spawn, cfg.Log),
+		last:      map[string]PowerReading{},
+		standbys:  map[string]int{},
+		standbyAt: map[string]time.Time{},
 	}
 }
 
@@ -74,18 +78,31 @@ func (a *ATA) Read(device, kernelName, platformSerial string) (ATAReading, error
 }
 
 // Last is device's most recent power reading, sending nothing: the zero reading,
-// which is not awake, for a device the last poll left out.
+// which is not awake, for a device the last poll left out or one whose command
+// was sent before its latest Standby returned.
 func (a *ATA) Last(device string) PowerReading {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.last[device]
+	last := a.last[device]
+	if a.standbys[device] > 0 || !last.submittedAt.After(a.standbyAt[device]) {
+		return PowerReading{}
+	}
+	return last
 }
 
-// Forget drops device's last reading, for a caller about to change its power state.
-func (a *ATA) Forget(device string) {
+// Standby runs send, after which Last trusts only a command sent later: a poll
+// that overlaps it can report the drive as it was before.
+func (a *ATA) Standby(device string, send StandbyFn) error {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	delete(a.last, device)
+	a.standbys[device]++
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.standbys[device]--
+		a.standbyAt[device] = time.Now()
+	}()
+	return send(device)
 }
 
 // Retain forgets the identity and last reading of every device not polled this tick.
