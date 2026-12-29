@@ -30,14 +30,18 @@ export type AttachmentSweep = {
 	swept: string[];
 	// When the probe swept; null from a probe too old to say.
 	sweptAt?: number | null;
+	// The probe is holding its next sweep back until every hard drive is awake.
+	waiting?: boolean;
 };
 
-// The probe re-sweeps every 10 minutes (its DefaultTTL); an answer older than
-// twice that is a cache served through a failing sweep, not a reading.
+// The probe re-sweeps every 10 minutes (its DefaultTTL) while every hard drive is
+// awake. Unless it says it is waiting for them, twice that is a failing sweep.
 export const ATTACHMENTS_STALE_SECONDS = 2 * 600;
 
-// The probe's 503 body while its first sweep is still running: not a failure.
+// The probe's 503 bodies before its first sweep has finished, neither a failure:
+// still running, and held back until every hard drive is awake.
 export const ATTACHMENTS_PENDING = 'attachments sweep pending';
+export const ATTACHMENTS_WAITING = 'attachments sweep waiting for drives';
 
 type Row = {
 	dataset: string;
@@ -64,7 +68,7 @@ function toAttachment(row: Row): DatasetAttachment {
 // The probe is a separate process on its own release cycle, so this validates
 // rather than casts.
 export function readSweep(raw: unknown): AttachmentSweep {
-	if (!raw || typeof raw !== 'object') return { snapshots: [], swept: [], sweptAt: null };
+	if (!raw || typeof raw !== 'object') return { snapshots: [], swept: [], sweptAt: null, waiting: false };
 	const payload = raw as Record<string, unknown>;
 	const snapshots = readSnapshots(payload.datasets);
 	// A probe that does not report its coverage can only be taken at its word
@@ -74,7 +78,8 @@ export function readSweep(raw: unknown): AttachmentSweep {
 		? payload.swept.filter((d): d is string => typeof d === 'string' && d !== '')
 		: snapshots.map(s => s.dataset);
 	const sweptAt = typeof payload.swept_at === 'number' && payload.swept_at > 0 ? payload.swept_at : null;
-	return { snapshots, swept: [...new Set([...swept, ...snapshots.map(s => s.dataset)])], sweptAt };
+	const waiting = payload.waiting === true;
+	return { snapshots, swept: [...new Set([...swept, ...snapshots.map(s => s.dataset)])], sweptAt, waiting };
 }
 
 function readSnapshots(raw: unknown): AttachmentSnapshot[] {
@@ -151,6 +156,7 @@ export type AttachmentSync = {
 	swept: string[];
 	failed_at: number | null;
 	error: string | null;
+	waiting: boolean;
 };
 
 const SYNC_KEY = 'attachments_sync';
@@ -165,6 +171,7 @@ export function readAttachmentSync(raw: string | undefined): AttachmentSync | nu
 			swept: Array.isArray(v.swept) ? v.swept.filter((d): d is string => typeof d === 'string') : [],
 			failed_at: typeof v.failed_at === 'number' ? v.failed_at : null,
 			error: typeof v.error === 'string' ? v.error : null,
+			waiting: v.waiting === true,
 		};
 	} catch {
 		return null;
@@ -176,8 +183,21 @@ function currentSync(db: Database): AttachmentSync | null {
 	return readAttachmentSync(row?.value);
 }
 
-export function stampAttachmentSweep(db: Database, sweep: { at: number; swept: string[] }): void {
-	const sync: AttachmentSync = { ok_at: sweep.at, swept: [...sweep.swept].sort(), failed_at: null, error: null };
+export function stampAttachmentSweep(db: Database, sweep: { at: number; swept: string[]; waiting?: boolean }): void {
+	const sync: AttachmentSync = {
+		ok_at: sweep.at,
+		swept: [...sweep.swept].sort(),
+		failed_at: null,
+		error: null,
+		waiting: sweep.waiting ?? false,
+	};
+	upsertConfig(db, { [SYNC_KEY]: JSON.stringify(sync) });
+}
+
+// The probe has read nothing since it started; what an earlier one read still stands.
+export function stampAttachmentsWaiting(db: Database): void {
+	const last = currentSync(db) ?? { ok_at: null, swept: [] };
+	const sync: AttachmentSync = { ...last, failed_at: null, error: null, waiting: true };
 	upsertConfig(db, { [SYNC_KEY]: JSON.stringify(sync) });
 }
 
@@ -194,6 +214,7 @@ export function stampAttachmentFailure(
 		swept: prev?.swept ?? [],
 		failed_at: failure.at,
 		error: failure.error,
+		waiting: false,
 	};
 	upsertConfig(db, { [SYNC_KEY]: JSON.stringify(sync) });
 }

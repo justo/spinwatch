@@ -12,6 +12,9 @@ describe('releaseOf', () => {
 		['TrueNAS-25.04.2.4', '25.04'],
 		['25.4.2', '25.04'],
 		['26.0.0-BETA.3', '26.00'],
+		['25.10-1', '25.10'],
+		['25.10.0.BETA', '25.10'],
+		['25.10.0-', null],
 		['TS-27.0.0-RC.1', '27.00'],
 		// system.info's `version`, as captured on the rigs (#439).
 		['27.0.0-RC.1', '27.00'],
@@ -25,6 +28,11 @@ describe('releaseOf', () => {
 	for (const [input, want] of cases) {
 		test(`${JSON.stringify(input)} → ${want}`, () => expect(releaseOf(input)).toBe(want));
 	}
+	test('a long malformed version is rejected in linear time', () => {
+		const start = performance.now();
+		expect(releaseOf(`25.10${'.0'.repeat(50_000)}!`)).toBeNull();
+		expect(performance.now() - start).toBeLessThan(1000);
+	});
 });
 
 describe('versionGate', () => {

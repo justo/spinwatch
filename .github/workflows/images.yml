@@ -1,217 +1,200 @@
 name: Build images (no push)
 run-name: "Build images · ${{ inputs.ref }}"
 
-# Release checks the images before moving main, then publishes them.
-# Publish dev images uses separate packages. Manual builds never publish.
 on:
   workflow_call:
     inputs:
       ref:
-        description: Commit or branch to build.
         type: string
         required: true
-      push:
-        description: Push the built images to GHCR.
-        type: boolean
-        default: false
-      latest:
-        description: Also tag the images `latest`. Only a stable versioned release should do this.
-        type: boolean
-        default: false
+      mode:
+        description: check, dev, release-check or release
+        type: string
+        default: check
       version:
-        description: >
-          Release version, e.g. 0.2.0. Set only for a versioned release — it adds
-          semver tags and bakes the exact version into the image. Left blank, the
-          build reports `<VERSION>+<sha>` instead.
         type: string
         default: ""
-      package_suffix:
-        description: >
-          Appended to the package name, e.g. `-dev` for a disposable build that
-          must never share a package with a release.
-        type: string
-        default: ""
-      dev_tag:
-        description: Also move the `dev` tag on a `-dev` package. Off to publish a sha tag only.
+      candidate:
         type: boolean
-        default: true
+        default: false
+      dev_tag:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       ref:
-        description: Branch or commit to build (build only — nothing is published).
+        description: Branch or commit to build without publishing.
         type: string
         default: develop
+      verify_pins:
+        description: Pull and boot the existing SHA pair instead of building.
+        type: boolean
+        default: false
 
-# No `permissions:` block on purpose. A called workflow's own permissions cap the
-# token *below* what the calling job granted — they are not merged with it. This
-# file previously declared `contents: read`, which silently stripped the
-# `packages: write` that `release.yml`'s publish job grants, and every push to
-# GHCR failed with "installation not allowed to Create organization package".
-#
-# Leaving it unset means the token is exactly what the caller asked for: read-only
-# for the build pass, plus `packages: write` for the publish pass. Declaring
-# `packages: write` here instead would be an *elevation* request on the build call,
-# which grants it nothing and risks the run failing outright.
-#
-# On a manual dispatch there is no caller, so the repository's default token
-# permissions apply. That path builds only — it never logs in and never pushes.
-
+# The caller grants packages:write only for publishing.
 env:
-  REGISTRY: ghcr.io
+  MODE: ${{ inputs.verify_pins && 'verify' || inputs.mode || 'check' }}
+  RELEASE_VERSION: ${{ inputs.version }}
+  CANDIDATE: ${{ inputs.candidate }}
+  REGISTRY: ghcr.io/justo/spinwatch
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.source.outputs.commit }}
+      short: ${{ steps.plan.outputs.short }}
+      base: ${{ steps.plan.outputs.base }}
+      version: ${{ steps.plan.outputs.version }}
+      core: ${{ steps.plan.outputs.core }}
+      probe: ${{ steps.plan.outputs.probe }}
+    steps:
+      # Use the dispatch workflow's scripts even when building an older ref.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        id: source
+        with:
+          ref: ${{ inputs.ref }}
+          path: source
+          sparse-checkout: VERSION
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+      - name: Test image tag policy
+        run: python3 -B -m unittest discover -s scripts -p test_image_tags.py
+      - name: Resolve both pins before building either image
+        id: plan
+        env:
+          REVISION: ${{ steps.source.outputs.commit }}
+        run: |
+          export BASE_VERSION="$(git -C source show HEAD:VERSION)"
+          python3 scripts/image_tags.py plan >> "$GITHUB_OUTPUT"
+          echo "base=$BASE_VERSION" >> "$GITHUB_OUTPUT"
+          echo "short=${REVISION:0:7}" >> "$GITHUB_OUTPUT"
+
   images:
     name: ${{ matrix.name }} image
+    needs: plan
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: probe
-            dockerfile: src/probe/Dockerfile
-            build-args: ""
-          - name: core
-            dockerfile: src/core/Dockerfile
-            build-args: |
-              UI_BUILD_SCRIPT=build
+        name: [probe, core]
+    env:
+      PIN: ${{ needs.plan.outputs[matrix.name] }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      SHORT: ${{ needs.plan.outputs.short }}
+      CACHE: ${{ matrix.name }}${{ inputs.mode == 'dev' && '-dev' || '' }}
     steps:
-      # A suffixed package is disposable by construction, so it must never carry
-      # a tag something deploys from. The caller not asking is the first guard;
-      # this is the one that survives a caller wired up wrong.
-      - name: Refuse release tags on a disposable package
-        if: inputs.package_suffix != '' && (inputs.latest || inputs.version != '')
-        run: |
-          echo "::error::latest and version are release tags; a '${{ inputs.package_suffix }}' package cannot carry them."
-          exit 1
-
       - uses: actions/checkout@v7
-        id: checkout
         with:
-          ref: ${{ inputs.ref }}
-
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          path: source
+          persist-credentials: false
       - uses: actions/setup-go@v6
         if: matrix.name == 'probe'
         with:
-          go-version-file: src/probe/go.mod
-          cache-dependency-path: src/probe/go.sum
-
+          go-version-file: source/src/probe/go.mod
+          cache-dependency-path: source/src/probe/go.sum
       - name: Check the Probe API spec
         if: matrix.name == 'probe'
-        working-directory: src/probe
+        working-directory: source/src/probe
         run: go test ./internal/server -run '^TestOpenAPI' -count=1
 
-      - uses: docker/setup-buildx-action@v4
-
-      # Everything here is read from the checked-out tree, not from `github.sha`:
-      # this workflow is usually called to build a commit other than the one that
-      # triggered the run, and `github.sha` would name the wrong commit.
-      #
-      # /api/system reports both values. The short SHA matches the image's own
-      # `sha-<short>` tag, which is how a running container is traced back to the
-      # build that produced it.
-      - name: Build identity
-        id: id
-        env:
-          VERSION_INPUT: ${{ inputs.version }}
+      - name: Boot existing pin
+        if: env.PIN != '' && (env.MODE == 'release-check' || env.MODE == 'verify')
         run: |
-          set -euo pipefail
-          short=$(git rev-parse --short=7 HEAD)
-          if [ -n "$VERSION_INPUT" ]; then
-            # A real release: the version stands alone and VERSION was bumped to
-            # match in the same commit.
-            version="$VERSION_INPUT"
-          else
-            version="$(cat VERSION)+${short}"
-          fi
-          echo "short=$short"     >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Building $version ($short)"
+          image="$REGISTRY/${{ matrix.name }}@$PIN"
+          docker pull "$image"
+          scripts/boot-check.sh ${{ matrix.name }} "$image" "$VERSION" "$SHORT"
 
-      - name: Log in to GHCR
-        if: inputs.push
-        uses: docker/login-action@v4
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
+      - uses: docker/setup-buildx-action@v4
+        if: env.PIN == ''
       - name: Image metadata
+        if: env.PIN == ''
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ${{ env.REGISTRY }}/justo/spinwatch/${{ matrix.name }}${{ inputs.package_suffix }}
-          # A versioned release checks out the bump commit created after dispatch.
-          labels: org.opencontainers.image.revision=${{ steps.checkout.outputs.commit }}
-          # `sha-<short>` is immutable, one per commit, and is the rollback
-          # handle. `X.Y.Z` is immutable too, and appears only on a versioned
-          # release. Only stable releases move `latest`.
-          #
-          # No `X.Y` / `X` tags on purpose: those exist so a deployment can track
-          # a version line without naming a version, and nothing here does that —
-          # a catalog install pins an exact version.
-          #
-          # All of these are driven off explicit values rather than `type=sha` or
-          # `{{is_default_branch}}`, because those read the triggering ref — which
-          # is `develop` here, not what is being built.
-          tags: |
-            type=raw,value=sha-${{ steps.id.outputs.short }}
-            type=raw,value=latest,enable=${{ inputs.latest == true }}
-            type=raw,value=dev,enable=${{ inputs.package_suffix == '-dev' && inputs.dev_tag }}
-            type=semver,pattern={{version}},value=${{ inputs.version }},enable=${{ inputs.version != '' }}
-          # Otherwise a semver tag would add `latest` on its own.
+          images: ${{ env.REGISTRY }}/${{ matrix.name }}
+          labels: org.opencontainers.image.revision=${{ needs.plan.outputs.sha }}
+          tags: type=raw,value=sha-${{ env.SHORT }}
           flavor: latest=false
 
-      # Loaded into the runner's docker so it can be started — the attested
-      # build below cannot be. Same builder, so that build reuses these layers.
-      - name: Build ${{ matrix.name }} image for the boot check
+      - name: Build for the boot check
+        if: env.PIN == ''
         uses: docker/build-push-action@v7
         with:
-          context: .
-          file: ${{ matrix.dockerfile }}
+          context: source
+          file: source/src/${{ matrix.name }}/Dockerfile
           load: true
           tags: spinwatch-${{ matrix.name }}:bootcheck
-          build-args: |
-            ${{ matrix.build-args }}
-            ${{ matrix.name == 'core' && format('SPINWATCH_VERSION={0}', steps.id.outputs.version) || '' }}
-            ${{ matrix.name == 'core' && format('SPINWATCH_COMMIT={0}', steps.id.outputs.short) || '' }}
-          cache-from: type=gha,scope=${{ matrix.name }}${{ inputs.package_suffix }}
+          build-args: &build-args |
+            ${{ matrix.name == 'core' && 'UI_BUILD_SCRIPT=build' || '' }}
+            ${{ matrix.name == 'core' && format('SPINWATCH_VERSION={0}', env.VERSION) || '' }}
+            ${{ matrix.name == 'core' && format('SPINWATCH_COMMIT={0}', env.SHORT) || '' }}
+          cache-from: type=gha,scope=${{ env.CACHE }}
           provenance: false
           sbom: false
-
-      # Before anything is pushed, on every path that builds (#247).
       - name: Boot check
-        run: scripts/boot-check.sh ${{ matrix.name }} spinwatch-${{ matrix.name }}:bootcheck
+        if: env.PIN == ''
+        run: scripts/boot-check.sh ${{ matrix.name }} spinwatch-${{ matrix.name }}:bootcheck "$VERSION" "$SHORT"
 
-      - name: Build ${{ matrix.name }} image
+      - uses: docker/login-action@v4
+        if: env.PIN == '' && (env.MODE == 'dev' || env.MODE == 'release')
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Retrying a failed job can reuse an earlier plan after a partial push.
+      - name: Recheck SHA before pushing
+        id: recheck
+        if: env.PIN == '' && (env.MODE == 'dev' || env.MODE == 'release')
+        run: python3 scripts/image_tags.py recheck "${{ matrix.name }}" >> "$GITHUB_OUTPUT"
+      - name: Build attested image
+        if: env.PIN == '' && steps.recheck.outputs.pin == ''
         uses: docker/build-push-action@v7
         with:
-          context: .
-          file: ${{ matrix.dockerfile }}
-          push: ${{ inputs.push == true }}
+          context: source
+          file: source/src/${{ matrix.name }}/Dockerfile
+          push: ${{ inputs.mode == 'dev' || inputs.mode == 'release' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # Only core declares these; passing them to probe would emit an
-          # unconsumed-build-arg warning on every build.
-          build-args: |
-            ${{ matrix.build-args }}
-            ${{ matrix.name == 'core' && format('SPINWATCH_VERSION={0}', steps.id.outputs.version) || '' }}
-            ${{ matrix.name == 'core' && format('SPINWATCH_COMMIT={0}', steps.id.outputs.short) || '' }}
-          # Dev builds get their own scope: arbitrary branches writing mode=max
-          # layers into the release scope would evict what a release reuses.
-          cache-from: type=gha,scope=${{ matrix.name }}${{ inputs.package_suffix }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}${{ inputs.package_suffix }}
-          # Attached to the pushed image as attestation manifests (#482): what built
-          # it from which commit, and what it contains.
+          build-args: *build-args
+          cache-from: type=gha,scope=${{ env.CACHE }}
+          cache-to: type=gha,mode=max,scope=${{ env.CACHE }}
           provenance: mode=max
           sbom: true
 
-      - name: Summary
-        if: inputs.push
-        run: |
-          {
-            echo "### \`${{ matrix.name }}\` published"
-            echo
-            echo '```'
-            echo "${{ steps.meta.outputs.tags }}"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+  promote:
+    name: Verify and tag the pair
+    needs: [plan, images]
+    if: inputs.mode == 'dev' || inputs.mode == 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify registry images and promote by digest
+        env:
+          REVISION: ${{ needs.plan.outputs.sha }}
+          BASE_VERSION: ${{ needs.plan.outputs.base }}
+          PLANNED_VERSION: ${{ needs.plan.outputs.version }}
+          CORE_PIN: ${{ needs.plan.outputs.core }}
+          PROBE_PIN: ${{ needs.plan.outputs.probe }}
+          MOVE_DEV: ${{ inputs.dev_tag }}
+        run: python3 scripts/image_tags.py promote | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash

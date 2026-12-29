@@ -33,7 +33,7 @@ const SPINNING: StateStyle = { fill: '#3FA8CE', text: '#7FD3E8' };
 // on the watt scale.
 //
 // `standby` takes the deep navy because it IS the floor in practice: STANDBY /
-// STANDBY_Y / STANDBY_Z all mean motor off, and no EPC timer goes lower. `sleep`
+// STANDBY_Z both mean motor off, and no EPC timer goes lower. `sleep`
 // is a shade darker only to mark ATA SLEEP as the state past the floor —
 // command-only, and a bus reset to leave.
 const STATE_STYLES: Record<string, StateStyle> = {

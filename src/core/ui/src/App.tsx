@@ -6,6 +6,7 @@ import { TouchTitles } from './components/TouchTitles';
 import { TimeFormatProvider } from './hooks/useTimeFormat';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { useSseConnection } from './hooks/useSseConnection';
+import { useUnsavedSettingsWarning } from './hooks/useUnsavedSettingsWarning';
 import { useMediaQuery, NAV_DRAWER_QUERY } from './hooks/useMediaQuery';
 import { useStore } from './store';
 import 'react-tooltip/dist/react-tooltip.css';
@@ -15,6 +16,7 @@ import Login from './pages/Login';
 import { CreateAdmin, ConnectPlatform } from './pages/Setup';
 import Dashboard from './pages/Dashboard';
 import Events from './pages/Events';
+import DriveModels from './pages/DriveModels';
 import Drives, { LegacyPowerRedirect } from './pages/Drives';
 import Timeline from './pages/Timeline';
 import Settings from './pages/Settings';
@@ -46,7 +48,7 @@ import { useRequest } from './hooks/useRequest';
 import { RequestError } from './components/ui/RequestError';
 
 // Only these pages draw data the live stream updates; elsewhere the notice is noise.
-const LIVE_ROUTES = ['/', '/power', '/timeline', '/events'];
+const LIVE_ROUTES = ['/', '/power', '/timeline', '/events', '/models'];
 
 export function LiveInterruptedBanner() {
 	const { pathname } = useLocation();
@@ -103,6 +105,7 @@ function DetailHistory() {
 // auth has cleared, so the SSE stream and initial loads carry the session.
 function AuthenticatedApp({ platform, platformError }: { platform: PlatformStatus | null; platformError?: ReactNode }) {
 	useSseConnection();
+	useUnsavedSettingsWarning();
 	const [navOpen, setNavOpen] = useState(false);
 	const isDrawer = useMediaQuery(NAV_DRAWER_QUERY);
 	const { data: compat } = useProbeCompat();
@@ -205,6 +208,7 @@ function AuthenticatedApp({ platform, platformError }: { platform: PlatformStatu
 									<Route path="/inspection" element={<Inspection />} />
 									<Route path="/changes" element={<SystemChanges />} />
 									<Route path="/settings" element={<Settings />} />
+									<Route path="/models" element={<DriveModels />} />
 									<Route path="/system" element={<System />} />
 									<Route path="/logs" element={<Logs />} />
 									{/* Probe-only until core logged there too (#34); kept for old links. */}

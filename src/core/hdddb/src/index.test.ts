@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { matchSpec, resolveTier, resolveVariant } from './index';
-import type { RawPowerState } from '@spinwatch/shared';
+import { defaultPowerTier, type RawPowerState } from '@spinwatch/shared';
 import { HDDDB } from '../data/generated/hdddb';
 
 // Model strings below are realistic (family + firmware suffix) because upstream
@@ -65,12 +65,12 @@ describe('resolveTier — Seagate Exos (EPC)', () => {
 		expect(resolveTier('IDLE_B', spec)).toBe('spinning');
 	});
 
-	test('IDLE_C → low_power', () => {
+	test('IDLE_C and STANDBY_Y → low_power', () => {
 		expect(resolveTier('IDLE_C', spec)).toBe('low_power');
+		expect(resolveTier('STANDBY_Y', spec)).toBe('low_power');
 	});
 
-	test('STANDBY_Y, STANDBY, STANDBY_Z, SLEEP → sleep', () => {
-		expect(resolveTier('STANDBY_Y', spec)).toBe('sleep');
+	test('STANDBY, STANDBY_Z, SLEEP → sleep', () => {
 		expect(resolveTier('STANDBY', spec)).toBe('sleep');
 		expect(resolveTier('STANDBY_Z', spec)).toBe('sleep');
 		expect(resolveTier('SLEEP', spec)).toBe('sleep');
@@ -267,6 +267,13 @@ describe('unknown states cannot be assigned power levels by a curated entry', ()
 		expect(resolveTier('UNKNOWN 0x7f', spec)).toBe('unreadable');
 		expect(resolveTier('constructor', spec)).toBe('unreadable');
 	});
+});
+
+test('the STANDBY_Y default matches every entry that defines it', () => {
+	const tiers = HDDDB.flatMap(spec => spec.states?.STANDBY_Y?.tier ?? []);
+	expect(tiers.length).toBeGreaterThan(0);
+	expect(new Set(tiers)).toEqual(new Set([defaultPowerTier('STANDBY_Y')!]));
+	expect(resolveTier('STANDBY_Y', matchSpec('NO SUCH MODEL'))).toBe('low_power');
 });
 
 describe('timeline and hdddb sleep verdicts agree', () => {

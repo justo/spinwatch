@@ -1,4 +1,4 @@
-import { STREAM_PING_MS } from '@spinwatch/shared';
+import { normalizeRawPowerState, STREAM_PING_MS } from '@spinwatch/shared';
 import { useEffect } from 'react';
 import { type Alert, AUTH_EXPIRED_EVENT, auth as authApi, type Tier, type WakeEvent } from '../api';
 import { useStore } from '../store';
@@ -95,7 +95,8 @@ export function useSseConnection(): void {
 				tier: Tier;
 				recorded_at: number;
 			};
-			if (useStore.getState().drives[d.disk_id] === undefined) {
+			const known = useStore.getState().drives[d.disk_id];
+			if (known === undefined) {
 				reloadForUnknownDisk();
 				return;
 			}
@@ -103,6 +104,8 @@ export function useSseConnection(): void {
 				id: d.disk_id,
 				current_raw_state: d.raw_state,
 				current_tier: d.tier,
+				// Readings that name no power level are ignored where these are listed.
+				observed_states: [...new Set([...(known.observed_states ?? []), normalizeRawPowerState(d.raw_state)])],
 				last_state_change: d.recorded_at,
 				// The probe just reported this disk, so it is present by definition —
 				// without this a drive that returns stays drawn as missing until the

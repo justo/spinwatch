@@ -71,7 +71,7 @@ function Events({ events, hour12 }: { events: IdentityEvent[]; hour12: boolean }
 	if (events.length === 0) {
 		return (
 			<p className="sw-detail-prose sw-detail-empty">
-				No events recorded. Turn on Track pool activity in Settings to record them.
+				No events recorded. Turn on Record I/O history in Settings to record them.
 			</p>
 		);
 	}

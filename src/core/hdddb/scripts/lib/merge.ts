@@ -27,7 +27,7 @@ export function mergeFamilies(upstream: FamilyMatch[], overlays: Overlay[], matc
 			const scope = overlay.model_match;
 			const match = scope === undefined ? entry.match : `^(?=(?:${entry.match}))(?:${scope})$`;
 			const spec: DriveSpec = { name: entry.name, match };
-			for (const field of ['power_mgmt', 'states', 'notes', 'variants'] as const) {
+			for (const field of ['power_mgmt', 'states', 'notes', 'tip', 'variants'] as const) {
 				if (overlay[field] !== undefined) Object.assign(spec, { [field]: overlay[field] });
 			}
 			entries.push({ spec, overlay });

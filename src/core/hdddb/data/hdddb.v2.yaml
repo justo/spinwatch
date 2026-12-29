@@ -9,6 +9,7 @@ models:
     states: ultrastar-reduced-y
     watts: hc310-6tb
     apm: hc310-sata
+    tip: Turning on APM turns off EPC.
     notes: &hc310-notes >-
       APM and EPC are alternatives: enabling APM disables EPC. APM levels 128-191 allow
       parked heads at full RPM; 1-127 allow reduced-RPM idle; 192-254 restrict deeper idle.
@@ -30,6 +31,7 @@ models:
     states: ultrastar-reduced-y
     watts: hc310-6tb
     apm: hc310-sata
+    tip: Turning on APM turns off EPC.
     notes: *hc310-notes
   hus726t6tale6l4:
     names: ['HGST HUS726T6TALE6L4']
@@ -39,6 +41,7 @@ models:
     states: ultrastar-reduced-y
     watts: hc310-6tb
     apm: hc310-sata
+    tip: Turning on APM turns off EPC.
     notes: *hc310-notes
   hus726t4tale6l0:
     names: ['HGST HUS726T4TALE6L0']
@@ -48,6 +51,7 @@ models:
     states: ultrastar-reduced-y
     watts: hc310-4tb
     apm: hc310-sata
+    tip: Turning on APM turns off EPC.
     notes: *hc310-notes
   hus726t4tale6l1:
     names: ['HGST HUS726T4TALE6L1']
@@ -57,6 +61,7 @@ models:
     states: ultrastar-reduced-y
     watts: hc310-4tb
     apm: hc310-sata
+    tip: Turning on APM turns off EPC.
     notes: *hc310-notes
   hus726t4tale6l4:
     names: ['HGST HUS726T4TALE6L4']
@@ -66,6 +71,7 @@ models:
     states: ultrastar-reduced-y
     watts: hc310-4tb
     apm: hc310-sata
+    tip: Turning on APM turns off EPC.
     notes: *hc310-notes
   hus726t4tala6l0:
     names: ['HGST HUS726T4TALA6L0']
@@ -75,6 +81,7 @@ models:
     states: ultrastar-reduced-y
     watts: hc310-512n
     apm: hc310-sata
+    tip: Turning on APM turns off EPC.
     notes: *hc310-notes
   hus726t4tala6l1:
     names: ['HGST HUS726T4TALA6L1']
@@ -84,6 +91,7 @@ models:
     states: ultrastar-reduced-y
     watts: hc310-512n
     apm: hc310-sata
+    tip: Turning on APM turns off EPC.
     notes: *hc310-notes
   hus726t4tala6l4:
     names: ['HGST HUS726T4TALA6L4']
@@ -93,6 +101,7 @@ models:
     states: ultrastar-reduced-y
     watts: hc310-512n
     apm: hc310-sata
+    tip: Turning on APM turns off EPC.
     notes: *hc310-notes
   hus726t2tala6l4:
     names: ['HGST HUS726T2TALA6L4']
@@ -102,6 +111,7 @@ models:
     states: ultrastar-reduced-y
     watts: hc310-512n
     apm: hc310-sata
+    tip: Turning on APM turns off EPC.
     notes: *hc310-notes
   hus726t2tala6l0:
     names: ['HGST HUS726T2TALA6L0']
@@ -111,6 +121,7 @@ models:
     states: ultrastar-reduced-y
     watts: hc310-512n
     apm: hc310-sata
+    tip: Turning on APM turns off EPC.
     notes: *hc310-notes
   hus728t8tale6l4:
     names: ['HGST HUS728T8TALE6L4']
@@ -163,6 +174,7 @@ models:
     states: ultrastar-reduced-y
     watts: hc530-14tb
     apm: hc530-sata
+    tip: Turning on APM turns off EPC.
     notes: &hc530-notes >-
       APM and EPC are alternatives: enabling APM disables EPC. APM levels 128-191 allow
       parked heads at full RPM; 1-127 allow reduced-RPM idle; 192-254 restrict deeper idle.
@@ -186,6 +198,7 @@ models:
     states: ultrastar-reduced-y
     watts: hc530-14tb
     apm: hc530-sata
+    tip: Turning on APM turns off EPC.
     notes: *hc530-notes
   wuh721414ale604:
     names:
@@ -239,15 +252,17 @@ state_maps:
         Load_Cycle_Count.
     IDLE_B:
       tier: spinning
+      label: heads parked
       note: >-
         Heads unloaded; spindle remains at full speed. The manual calls this low-power idle; the name
         does not mean reduced RPM.
-    IDLE_C: { tier: low_power, note: Heads unloaded and spindle turning at reduced speed. }
-    STANDBY_Y: { tier: low_power, note: Heads unloaded and spindle turning at reduced speed. }
+    IDLE_C: { tier: low_power, label: 'heads parked, reduced RPM', note: Heads unloaded and spindle turning at reduced speed. }
+    STANDBY_Y: { tier: low_power, label: 'heads parked, reduced RPM', note: Heads unloaded and spindle turning at reduced speed. }
     STANDBY: sleep
     STANDBY_Z: { tier: sleep, note: Spindle stopped. }
     SLEEP:
       tier: sleep
+      label: needs a reset to wake
       note: >-
         Spindle stopped. Leaving sleep requires a reset; stopped-spindle standby can resume on a
         media-access command.

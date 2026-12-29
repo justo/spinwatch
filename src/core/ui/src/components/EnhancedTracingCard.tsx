@@ -1,57 +1,14 @@
-import { useEffect, useState } from 'react';
-import type { EnhancedTracingSetting } from '@spinwatch/shared';
-import { api } from '../api';
+import type { SettingsConfig } from './settings/useSettingsConfig';
 import { Card } from './ui/Card';
-import { ActionError } from './ui/RequestError';
 import { Toggle } from './ui/Toggle';
 
-export function EnhancedTracingCard() {
-	const [setting, setSetting] = useState<EnhancedTracingSetting | null>(null);
-	const [busy, setBusy] = useState(false);
-	const [loadFailed, setLoadFailed] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-
-	const loaded = setting !== null;
-
-	useEffect(() => {
-		if (busy) return;
-		let cancelled = false;
-		let timer: ReturnType<typeof setTimeout>;
-		const refresh = async () => {
-			try {
-				const next = await api.getEnhancedTracing();
-				if (cancelled) return;
-				setSetting(next);
-				setLoadFailed(false);
-			} catch {
-				if (!cancelled) setLoadFailed(true);
-			}
-			if (!cancelled) timer = setTimeout(refresh, 5000);
-		};
-		timer = setTimeout(refresh, loaded ? 5000 : 0);
-		return () => {
-			cancelled = true;
-			clearTimeout(timer);
-		};
-	}, [busy, loaded]);
-
-	async function choose(enabled: boolean) {
-		setBusy(true);
-		setError(null);
-		try {
-			setSetting(enabled ? await api.setEnhancedTracing(true) : await api.clearEnhancedTracing());
-		} catch (err) {
-			setError((err as Error).message);
-		} finally {
-			setBusy(false);
-		}
-	}
-
+export function EnhancedTracingCard({ config }: { config: SettingsConfig }) {
+	const { data: setting, error: loadFailed } = config.tracing;
 	const effective = setting?.effective;
 	const since = effective?.since_ms;
 	return (
-		<Card title="Enhanced tracing">
-			<div className="sw-set-row">
+		<Card title="Enhanced tracing" id="enhanced-tracing">
+			<div className="sw-set-row sw-set-row--switch">
 				<div>
 					<div className="sw-set-label">Trace ZFS writes</div>
 					<div className="sw-set-help">
@@ -69,6 +26,7 @@ export function EnhancedTracingCard() {
 									</>
 								)}
 								{effective?.reason && <div>{effective.reason}</div>}
+								{loadFailed && <div>Could not refresh. This may be out of date.</div>}
 							</>
 						) : loadFailed ? (
 							'Could not load enhanced tracing'
@@ -77,14 +35,16 @@ export function EnhancedTracingCard() {
 						)}
 					</div>
 				</div>
-				<Toggle
-					label="Enhanced tracing"
-					checked={setting?.requested ?? false}
-					onChange={choose}
-					disabled={!setting || busy}
-				/>
+				<div className="sw-set-control">
+					<Toggle
+						label="Enhanced tracing"
+						checked={config.value('enhanced-tracing') === 'true'}
+						onChange={v => config.edit('enhanced-tracing', String(v))}
+						disabled={!setting}
+						busy={config.saving}
+					/>
+				</div>
 			</div>
-			{error && <ActionError>{error}</ActionError>}
 		</Card>
 	);
 }

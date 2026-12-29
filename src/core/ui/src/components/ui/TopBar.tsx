@@ -16,6 +16,7 @@ const SCREENS: Record<string, ScreenMeta> = {
 	'/inspection': { title: 'Sleep inspection', subtitle: 'What could keep a pool awake' },
 	'/changes': { title: 'System Patches', subtitle: 'Fixes for drives that will not sleep' },
 	'/settings': { title: 'Settings', subtitle: 'Polling, platform & data' },
+	'/models': { title: 'Drive models', subtitle: 'Drive database by model' },
 	'/system': { title: 'System', subtitle: 'Host, poll loop & probe compatibility' },
 	'/logs': { title: 'Logs', subtitle: 'Live probe log', group: 'Probe' },
 	'/events': { title: 'Events', subtitle: 'Wake events' },

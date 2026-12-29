@@ -353,7 +353,7 @@ describe('timer_reset alert and the Sleep inspection row', () => {
 		const a = drive(db, '/dev/sda');
 		quiet(db, a);
 		pass(db, [timerResetRule]);
-		const page = buildSleepInspection(db, NOW, { pollIntervalSeconds: 30 });
+		const page = buildSleepInspection(db, new Map(), NOW, { pollIntervalSeconds: 30 });
 		const row = page.pools
 			.flatMap(p => p.disks)
 			.find(d => d.disk_id === a)!
@@ -370,7 +370,7 @@ describe('timer_reset alert and the Sleep inspection row', () => {
 		pass(db, [timerResetRule]);
 		busy(db, a);
 		pass(db, [timerResetRule], NOW + DWELL);
-		const page = buildSleepInspection(db, NOW + DWELL, { pollIntervalSeconds: 30 });
+		const page = buildSleepInspection(db, new Map(), NOW + DWELL, { pollIntervalSeconds: 30 });
 		const row = page.pools
 			.flatMap(p => p.disks)
 			.find(d => d.disk_id === a)!
@@ -384,7 +384,7 @@ describe('timer_reset alert and the Sleep inspection row', () => {
 		const a = drive(db, '/dev/sda');
 		quiet(db, a, 42, NOW);
 		const verdict = (poll: number) => {
-			const page = buildSleepInspection(db, NOW, { pollIntervalSeconds: poll });
+			const page = buildSleepInspection(db, new Map(), NOW, { pollIntervalSeconds: poll });
 			return page.pools
 				.flatMap(p => p.disks)
 				.find(d => d.disk_id === a)!

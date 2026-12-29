@@ -36,6 +36,7 @@ export type Model = {
 	states?: string;
 	watts?: string;
 	apm?: string;
+	tip?: string;
 	notes?: string;
 };
 
@@ -119,9 +120,11 @@ function readStates(raw: unknown, ctx: string): StateMap {
 	const states: StateMap = {};
 	for (const [state, value] of Object.entries(mapping(raw, ctx))) {
 		assert(STATES.has(state), `${ctx}: unknown state '${state}'`);
-		const entry = typeof value === 'string' ? { tier: value } : mapping(value, `${ctx}.${state}`, ['tier', 'note']);
+		const entry =
+			typeof value === 'string' ? { tier: value } : mapping(value, `${ctx}.${state}`, ['tier', 'label', 'note']);
 		states[state] = {
 			tier: oneOf(entry.tier, TIERS, `${ctx}.${state}`),
+			...('label' in entry && { label: text(entry.label, `${ctx}.${state}.label`) }),
 			...('note' in entry && { note: text(entry.note, `${ctx}.${state}.note`) }),
 		};
 	}
@@ -191,6 +194,7 @@ const MODEL_KEYS = [
 	'states',
 	'watts',
 	'apm',
+	'tip',
 	'notes',
 ];
 
@@ -224,6 +228,7 @@ function readModel(raw: unknown, ctx: string, id: string): Model {
 		...reference('states'),
 		...reference('watts'),
 		...reference('apm'),
+		...(model.tip !== undefined && { tip: text(model.tip, `${ctx}.tip`) }),
 		...(model.notes !== undefined && { notes: text(model.notes, `${ctx}.notes`) }),
 	};
 }
