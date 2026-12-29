@@ -21,7 +21,7 @@ what wakes them, and what keeps them spinning.
   - ZFS scrubs, resilvers, rebuilds, TRIM, initialization, and RAIDZ expansion
   - ZFS snapshot creation, deletion, and replication
   - Scheduled rsync, Cloud Sync, and Cloud Backup tasks
-  - SMART self-tests and TrueNAS background services
+  - TrueNAS background services
 - Shows which processes wake disks most often.
 - Distinguishes cached reads from reads that reach the disks.
 - Links delayed ZFS writes to the processes that likely issued them.
