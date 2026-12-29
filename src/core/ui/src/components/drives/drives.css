@@ -1012,18 +1012,6 @@
 .sw-drvset .sw-input.sw-drvset__desc {
 	width: 170px;
 }
-.sw-drvset__value {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-}
-.sw-drvset__value.is-different,
-.sw-drvset__mark {
-	color: var(--info);
-}
-.sw-drvset__mark {
-	font-weight: 600;
-}
 .sw-drvset td.sw-drvset__problem {
 	color: var(--alert);
 	white-space: normal;

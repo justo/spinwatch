@@ -15,7 +15,6 @@ import { useRequest } from '../../hooks/useRequest';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { ActionError, RequestError } from '../ui/RequestError';
-import { differing } from './driveSettings';
 import { powerPath } from './range';
 
 type Drafts = Record<string, Partial<DriveSettingsValues>>;
@@ -107,12 +106,6 @@ export function DriveSettingsTable() {
 	}
 	if (drives.length === 0) return null;
 
-	const differs = {
-		hdd_standby: differing(drives.map(d => ({ id: d.identifier, pool: d.pool, value: value(d, 'hdd_standby') }))),
-		adv_power_mgmt: differing(drives.map(d => ({ id: d.identifier, pool: d.pool, value: value(d, 'adv_power_mgmt') }))),
-	};
-	const anyDiffers = differs.hdd_standby.size + differs.adv_power_mgmt.size > 0;
-
 	return (
 		<Card title="Drive settings" meta="Saved in TrueNAS" flush>
 			{request.error && (
@@ -146,36 +139,26 @@ export function DriveSettingsTable() {
 									<td data-label="Pool">{d.pool ?? '—'}</td>
 									{SELECTS.map(({ field, label, values, text }) => {
 										const current = value(d, field);
-										const odd = differs[field].has(d.identifier);
-										const note = `Not the same across ${d.pool}`;
 										return (
 											<td key={field} data-label={label}>
-												<span className={`sw-drvset__value${odd ? ' is-different' : ''}`}>
-													{locked ? (
-														text(current)
-													) : (
-														<select
-															className={`sw-input${edited(d, field) ? ' is-unsaved' : ''}`}
-															aria-label={`${label}, ${d.name}`}
-															value={current}
-															disabled={saving}
-															onChange={e => edit(d, field, e.target.value)}
-														>
-															{!values.includes(d[field]) && <option value={d[field]}>{text(d[field])}</option>}
-															{values.map(v => (
-																<option key={v} value={v}>
-																	{text(v)}
-																</option>
-															))}
-														</select>
-													)}
-													{odd && (
-														<span className="sw-drvset__mark" title={note}>
-															<span aria-hidden="true">≠</span>
-															<span className="sw-visually-hidden">{note}</span>
-														</span>
-													)}
-												</span>
+												{locked ? (
+													text(current)
+												) : (
+													<select
+														className={`sw-input${edited(d, field) ? ' is-unsaved' : ''}`}
+														aria-label={`${label}, ${d.name}`}
+														value={current}
+														disabled={saving}
+														onChange={e => edit(d, field, e.target.value)}
+													>
+														{!values.includes(d[field]) && <option value={d[field]}>{text(d[field])}</option>}
+														{values.map(v => (
+															<option key={v} value={v}>
+																{text(v)}
+															</option>
+														))}
+													</select>
+												)}
 											</td>
 										);
 									})}
@@ -216,14 +199,6 @@ export function DriveSettingsTable() {
 				</table>
 			</div>
 			<footer className="sw-drvset__foot">
-				{anyDiffers && (
-					<p>
-						<span className="sw-drvset__mark" aria-hidden="true">
-							≠
-						</span>{' '}
-						marks a setting that is not the same across its pool.
-					</p>
-				)}
 				{locked ? (
 					<p>
 						{locked.reason}{' '}

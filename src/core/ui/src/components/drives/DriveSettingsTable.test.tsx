@@ -3,7 +3,6 @@ import { MemoryRouter } from 'react-router';
 import type { DriveSettings, DriveSettingsList } from '@spinwatch/shared';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../../api';
-import { differing } from './driveSettings';
 import { DriveSettingsTable } from './DriveSettingsTable';
 
 const drive = (name: string, p: Partial<DriveSettings> = {}): DriveSettings => ({
@@ -37,22 +36,11 @@ const button = (name: string) => screen.getByRole('button', { name });
 
 afterEach(() => vi.restoreAllMocks());
 
-test('a drive off its pool’s majority differs, and a pool with no majority differs throughout', () => {
-	const row = (id: string, pool: string | null, value: string) => ({ id, pool, value });
-	expect([...differing([row('a', 'p', '64'), row('b', 'p', '127'), row('c', 'p', '127')])]).toEqual(['a']);
-	expect([...differing([row('a', 'p', '64'), row('b', 'p', '127')])]).toEqual(['a', 'b']);
-	expect([...differing([row('a', 'p', '1'), row('b', 'q', '2'), row('c', null, '3'), row('d', null, '4')])]).toEqual(
-		[],
-	);
-});
-
-test('sends only what changed, with the value it replaces, and follows the edit in the marks', async () => {
+test('sends only what changed, with the value it replaces', async () => {
 	const get = await show([drive('sda'), drive('sdb', { adv_power_mgmt: '64' }), drive('sdc')]);
-	expect(screen.getAllByText('Not the same across tank')).toHaveLength(1);
 	expect(button('Save')).toBeDisabled();
 	pick('APM, sdb', '127');
 	pick('Description, sda', 'bay 1');
-	expect(screen.queryByText('Not the same across tank')).toBeNull();
 	expect(screen.getByText(/can wake it/)).toBeInTheDocument();
 
 	const saved = [drive('sda', { description: 'bay 1' }), drive('sdb'), drive('sdc')];
