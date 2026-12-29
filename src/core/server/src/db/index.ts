@@ -448,6 +448,7 @@ export function pruneRetention(
 	db: Database,
 	retentionDays: number,
 	now: number = Math.floor(Date.now() / 1000),
+	sessionDays: number = retentionDays,
 ): { states: number; wakes: number; vdevStates: number } {
 	if (!Number.isFinite(retentionDays) || retentionDays <= 0) {
 		return { states: 0, wakes: 0, vdevStates: 0 };
@@ -460,7 +461,8 @@ export function pruneRetention(
 		// when retention matters most.
 		const vdevStates = db.prepare('DELETE FROM vdev_state_history WHERE recorded_at < ?').run(cutoff).changes;
 		db.prepare('DELETE FROM platter_busy_hourly WHERE hour_start + 3600 <= ?').run(cutoff);
-		pruneRollup(db, cutoff);
+		// Process totals come from the rollup, so it stays as long as the sessions listed beside them.
+		if (sessionDays > 0) pruneRollup(db, Math.min(cutoff, now - sessionDays * 86_400));
 		// Count wake_events explicitly rather than via `.changes`: a wake's member
 		// rows (wake_event_disks) and attributions cascade-delete, and bun's
 		// `.changes` includes those cascaded rows — which would overcount wakes.

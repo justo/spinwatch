@@ -171,7 +171,7 @@ async function stubData(page: Page) {
 	await page.route(/\/api\/power\?/, r => r.fulfill({ json: FLEET_POWER }));
 	await page.route(/\/api\/events(\?|$)/, r => r.fulfill({ json: EVENTS }));
 	await page.route(/\/api\/identities$/, r => r.fulfill({ json: IDENTITIES }));
-	await page.route(/\/api\/process-groups$/, r => r.fulfill({ json: PROCESS_GROUPS }));
+	await page.route(/\/api\/process-groups(\?|$)/, r => r.fulfill({ json: PROCESS_GROUPS }));
 	await page.route(/\/api\/alerts/, r => r.fulfill({ json: { alerts: [], unacked: 0, total: 0 } }));
 	await page.route(/\/api\/config$/, r => r.fulfill({ json: {} }));
 	await page.route(/\/api\/inspection$/, r => r.fulfill({ json: INSPECTION }));

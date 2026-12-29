@@ -1,4 +1,3 @@
-import { SAVE_TO_APPLY } from './settings/changes';
 import type { SettingsConfig } from './settings/useSettingsConfig';
 import { Card } from './ui/Card';
 import { Toggle } from './ui/Toggle';
@@ -8,7 +7,7 @@ export function EnhancedTracingCard({ config }: { config: SettingsConfig }) {
 	const effective = setting?.effective;
 	const since = effective?.since_ms;
 	return (
-		<Card title="Enhanced tracing" id="enhanced-tracing" meta={SAVE_TO_APPLY}>
+		<Card title="Enhanced tracing" id="enhanced-tracing">
 			<div className="sw-set-row sw-set-row--switch">
 				<div>
 					<div className="sw-set-label">Trace ZFS writes</div>

@@ -1,4 +1,6 @@
-# SpinWatch
+<h1 align="center">
+  <img src="docs/images/spinwatch-logo.svg" alt="SpinWatch" width="280">
+</h1>
 
 SpinWatch monitors hard drives on TrueNAS SCALE. It shows when disks sleep,
 what wakes them, and what keeps them spinning.

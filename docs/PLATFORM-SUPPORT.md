@@ -1,3 +1,5 @@
+<a href="../README.md"><img src="images/spinwatch-logo.svg" alt="SpinWatch" width="160"></a>
+
 # Supported TrueNAS releases
 
 The version policy scoping every ticket under #224.
