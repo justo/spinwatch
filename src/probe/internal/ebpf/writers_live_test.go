@@ -18,10 +18,7 @@ import (
 )
 
 func TestRuntimeWriterHooksOnZFS(t *testing.T) {
-	dir, name := os.Getenv("SPINWATCH_EBPF_DIR"), os.Getenv("SPINWATCH_EBPF_DATASET")
-	if dir == "" || name == "" {
-		t.Skip("set SPINWATCH_EBPF_DIR and SPINWATCH_EBPF_DATASET to run on a ZFS dataset")
-	}
+	dir, name := testDataset(t, livePool(t))
 	c := openOrSkip(t, Config{})
 	ds := watch(t, c, dir, name)
 	file, err := os.CreateTemp(dir, "spinwatch-writer-")
@@ -43,10 +40,7 @@ func TestRuntimeWriterHooksOnZFS(t *testing.T) {
 	// Writer rows wait for the pool's first sync after writers start.
 	firstSync := func() {
 		t.Helper()
-		pool, _, _ := strings.Cut(name, "/")
-		if out, err := exec.Command("zpool", "sync", pool).CombinedOutput(); err != nil {
-			t.Fatalf("zpool sync: %v: %s", err, out)
-		}
+		run(t, "zpool", "sync", ds.Pool())
 	}
 	check := func(snap Snapshot, wantWriter bool) {
 		t.Helper()
@@ -104,9 +98,7 @@ func TestRuntimeWriterHooksOnZFS(t *testing.T) {
 
 // A child started during Off briefly holds copies of the probe's perf FDs, so removals can fail with EBUSY.
 func TestReturnProbesAreRemovedWhileChildrenStart(t *testing.T) {
-	if os.Getenv("SPINWATCH_EBPF_DIR") == "" {
-		t.Skip("set SPINWATCH_EBPF_DIR on a ZFS system to toggle real return probes")
-	}
+	livePool(t)
 	before := returnEvents(t)
 	c := openOrSkip(t, Config{})
 	busy := 0
@@ -188,10 +180,7 @@ func TestOpenRemovesEventsAKilledProbeLeftAndKeepsARunningOnes(t *testing.T) {
 // A copy_file_range that cannot clone reads and writes inside its own call. The nested write must be
 // the verified writer, and replacing the outer call's stash entry must not count as a lost return.
 func TestCopyFallbackKeepsItsWriterOnZFS(t *testing.T) {
-	dir, name := os.Getenv("SPINWATCH_EBPF_DIR"), os.Getenv("SPINWATCH_EBPF_DATASET")
-	if dir == "" || name == "" {
-		t.Skip("set SPINWATCH_EBPF_DIR and SPINWATCH_EBPF_DATASET to run on a ZFS dataset")
-	}
+	dir, name := testDataset(t, livePool(t))
 	c := openOrSkip(t, Config{})
 	if symbolOf(c.Report(), HookCopyRange) == "" {
 		t.Skip("copy_range hook not attached on this kernel")

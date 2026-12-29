@@ -198,8 +198,9 @@ issued from `z_rd_int` threads, and the rows name that thread.
 
 ZFS ships no BTF, so three fields are read at fixed offsets. Each was derived
 from the OpenZFS source for 2.3.0, 2.3.9 and 2.4.4, the versions in TrueNAS
-25.04, 25.10 and 27. `TestZFS` with `SPINWATCH_EBPF_COLD_FILE` covers
-all three, and passed on the 25.04, 25.10 and 27 rigs on 2026-12-29.
+25.04, 25.10 and 27. The live tests cover all three (see
+[What the live tests prove](#what-the-live-tests-prove)), and passed on the
+25.04, 25.10 and 27 rigs on 2026-12-29.
 
 | Field | Offset | Why it holds |
 |---|---|---|
@@ -556,52 +557,59 @@ has every declared field. `fill_process` reads the task through
 `bpf_get_current_task_btf()` instead: the verifier knows that pointer's type,
 so plain loads through it are allowed and cost no helper call.
 
-`loader_linux_test.go` loads and attaches for real. Without `CAP_BPF` +
-`CAP_PERFMON` (or `CAP_SYS_ADMIN`) it skips, unless
-`SPINWATCH_EBPF_REQUIRE=1` is set, which makes it fail. With the
-capabilities, any failure to load or attach fails the test.
+### On a real system
+
+The live tests load, attach and drive real ZFS. Give them a pool on a test
+machine. They create their own datasets there, named `spinwatch-test-…`, and
+destroy only those. The pool must be otherwise idle, or its other reads fail
+the disk read test. Never use one that holds data you care about.
+
+```bash
+CGO_ENABLED=0 go test -c -o ebpf.test ./internal/ebpf/
+# copy ebpf.test onto a pool: TrueNAS mounts /tmp noexec
+sudo SPINWATCH_EBPF_POOL=tank ./ebpf.test -test.v -test.run 'TestOpen|ZFS|WhileChildrenStart'
+```
+
+With `SPINWATCH_EBPF_POOL` set, missing privileges fail the run. Without it, the
+ZFS tests skip. The rest skip without `CAP_BPF` + `CAP_PERFMON` or
+`CAP_SYS_ADMIN`; with them, they need the ZFS module loaded.
+
+Run them on every new TrueNAS release before supporting it. Most of what they
+check would break silently at runtime: capture would stay `active` and rows would
+go missing.
+
+### What the live tests prove
+
+| The programs rely on | Checked by |
+|---|---|
+| every hooked symbol exists (only `zpl_page_mkwrite` may be missing) | `TestZFS` |
+| each ZPL hook's argument position, and that its commits run on the calling thread | `TestZFS`: each call alone in a drain, on a POSIX and an NFSv4 ACL dataset. An attached hook that nothing exercised fails |
+| read and write syscalls reach `zpl_iter_read` or `zpl_iter_write` | `TestEveryReadAndWriteCallIsSeenOnZFS`: exact bytes for plain, vectored, `O_DIRECT`, `RWF_DSYNC`, `sendfile` and `splice` calls. `io_uring` has no case |
+| each dataset has its own device, the one in mountinfo | `TestZFS` |
+| `zio_read` arguments, `spa_name`, and that only ARC misses call it | `TestDiskReadsAreARCMissesOnZFS`: exactly one disk read per uncached record, none when cached |
+| `blk_prop` and its embedded bit | the same test: none for blocks embedded in their pointer |
+| `spa_sync` arguments, `spa_name`, and one call per txg | `TestEverySyncedTxgIsSeenOnceOnZFS`, against the pool's `txgs` kstat |
+| `tx_txg` | `TestZFS`: every successful change gets a verified writer row |
+
+`TestZFS` also checks failed calls (`rmdir` of a non-empty directory, an
+`XATTR_CREATE` of an existing name, a malformed NFSv4 ACL), which must produce no
+writer row, and commits on an unwatched dataset, which must not be credited.
+
+They cannot find a write path nobody thought of: a new syscall or ops callback
+needs a new case.
+
+The rest check the loader:
 
 - `TestOpenAttachesAndCountsExecs` runs 200 short-lived execs and expects
   all 200, with comm, a nonzero start time and argv.
-- `TestZFS` runs on a dataset given in the environment:
-  - `SPINWATCH_EBPF_DIR`: a scratch directory on the dataset.
-  - `SPINWATCH_EBPF_DATASET`: the dataset's name.
-  - `SPINWATCH_EBPF_COLD_FILE` (optional): a file on the dataset that is not
-    in ARC. The pool's misses for it should be about size ÷ recordsize, with
-    the first one the test's own, and a warm repeat should give none.
-  - `SPINWATCH_EBPF_RECORDSIZE` (optional): defaults to 128 KiB.
-  - `SPINWATCH_EBPF_UNWATCHED_DIR` (optional): a directory on another,
-    unwatched ZFS dataset. One thread makes a watched call there, then
-    punches holes in a file there, and none of those commits may be
-    credited.
-
-  Each metadata hook runs alone in a drain and must produce a write row for
-  the test process on the dataset. The test also checks the dev check, that
-  every txg the test's writes went into is seen syncing, that a child's
-  failed `rmdir` of a non-empty directory is never credited as a writer, and
-  exact completed bytes. Setting and removing a `user.*` xattr, a `trusted.*`
-  xattr and a POSIX ACL, setting an NFSv4 ACL, `fallocate` on an existing empty
-  file, and `FICLONE` and `copy_file_range` onto one each run alone in a drain
-  too. Each must produce one write event and a writer row for the test process.
-  A failed `XATTR_CREATE` and a malformed NFSv4 ACL must produce activity and no
-  writer row. A hook that did not attach is logged and skipped, and so are a
-  clone on a pool that cannot clone and an ACL type the dataset does not use.
-  Run it on an `acltype=posix` and an `acltype=nfsv4` dataset to cover both.
-- `TestRuntimeWriterHooksOnZFS` turns writers on and off on the same dataset
-  and checks that activity continues.
-- `TestOpenRemovesEventsAKilledProbeLeftAndKeepsARunningOnes` needs no dataset.
+- `TestRuntimeWriterHooksOnZFS` turns writers on and off and checks that activity
+  continues. `TestReturnProbesAreRemovedWhileChildrenStart` does it 50 times while
+  other processes start.
+- `TestOpenRemovesEventsAKilledProbeLeftAndKeepsARunningOnes` needs no pool.
 - `TestCopyFallbackKeepsItsWriterOnZFS` makes `copy_file_range` fall back to
   copying with writers on. It expects verified writer rows and no unpaired call.
 - `TestWatch` keeps the capture running for `SPINWATCH_EBPF_WATCH_SECONDS` on
-  the same dataset and logs every row, one line each, while another workload
-  runs. `SPINWATCH_EBPF_UNITS` picks the optional units: `bytes,txg_writers`
-  (default), `bytes`, `txg_writers` or `none`. Use it for TXG ground-truth
-  and overhead runs.
-
-Run them as root on a test machine, never against a pool that holds data you
-care about:
-
-```bash
-go test -c -o ebpf.test ./internal/ebpf/
-sudo SPINWATCH_EBPF_REQUIRE=1 SPINWATCH_EBPF_DIR=/mnt/tank/scratch SPINWATCH_EBPF_DATASET=tank/scratch ./ebpf.test -test.v -test.run 'TestOpen|OnZFS|TestZFS'
-```
+  the dataset `SPINWATCH_EBPF_DATASET` mounted at `SPINWATCH_EBPF_DIR`, and logs
+  every row, one line each, while another workload runs. `SPINWATCH_EBPF_UNITS`
+  picks the optional units: `bytes,txg_writers` (default), `bytes`,
+  `txg_writers` or `none`. Use it for TXG ground-truth and overhead runs.
