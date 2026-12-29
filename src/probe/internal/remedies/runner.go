@@ -128,7 +128,7 @@ func (r *Runner) Run(ctx context.Context, req Request) Result {
 		return fail(res, CodeFingerprint, "the plan does not match the one confirmed")
 	}
 
-	s, closeFn, failed := r.session(ctx, req.Credential, res)
+	s, closeFn, failed := r.session(ctx, req.Credential, writeRole, res)
 	if failed != nil {
 		return *failed
 	}
@@ -152,7 +152,7 @@ func (r *Runner) Validate(ctx context.Context, cred Credential) Result {
 		return fail(res, CodeBusy, "another remedy action is running")
 	}
 	defer r.mu.Unlock()
-	_, closeFn, failed := r.session(ctx, cred, res)
+	_, closeFn, failed := r.session(ctx, cred, writeRole, res)
 	if failed != nil {
 		return *failed
 	}
@@ -161,7 +161,7 @@ func (r *Runner) Validate(ctx context.Context, cred Credential) Result {
 	return res
 }
 
-func (r *Runner) session(ctx context.Context, cred Credential, res Result) (session, func(), *Result) {
+func (r *Runner) session(ctx context.Context, cred Credential, role string, res Result) (session, func(), *Result) {
 	cfg := cred.config()
 	conn, err := r.open(ctx, cfg)
 	if err != nil {
@@ -176,7 +176,7 @@ func (r *Runner) session(ctx context.Context, cred Credential, res Result) (sess
 		out := fail(res, CodeFailed, "could not read what the key may do: "+scrubbed(err, cred.Key))
 		return session{}, nil, &out
 	}
-	if !priv.FullAdmin && !slices.Contains(priv.Roles, writeRole) {
+	if !priv.FullAdmin && !slices.Contains(priv.Roles, role) {
 		closeFn()
 		out := fail(res, CodeMissingRole, "the key's user is not a Full Admin")
 		return session{}, nil, &out

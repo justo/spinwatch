@@ -59,7 +59,7 @@ function stillCurrent(db: Database, platform: PlatformCredential): boolean {
 }
 
 // Identify the destination before sending any stored write key.
-async function readTarget(db: Database, probe: RemedyProbe) {
+async function readTarget(db: Database, probe: Pick<RemedyProbe, 'validatePlatformCredential'>) {
 	const platform = getPlatformCredential(db);
 	if (!platform) throw new Error('Connect SpinWatch to TrueNAS first (Settings › TrueNAS).');
 	const identity = await probe.validatePlatformCredential(lend(platform, platform));
@@ -103,6 +103,28 @@ function audit(db: Database, action: string, id: RemedyId, res: RemedyActionResu
 	else log.warn('remedy action failed', { ...fields, message: res.message });
 }
 
+type Refusal = { refused: string };
+
+// Which key writes, decided on the live answer: an admin connection key writes
+// itself; otherwise the separate write key does, on the NAS it was stored for.
+export async function openWriteAccess(db: Database, probe: Pick<RemedyProbe, 'validatePlatformCredential'>) {
+	let target: Awaited<ReturnType<typeof readTarget>>;
+	try {
+		target = await readTarget(db, probe);
+	} catch (e) {
+		return { refused: errString(e) } satisfies Refusal;
+	}
+	const no = (refused: string): Refusal => ({ refused });
+	if (!confirmTarget(db, target)) return no(CONNECTION_CHANGED);
+	const key = target.fullAdmin ? { ...target.platform, hostId: target.hostId } : getRemedyWriteKey(db);
+	if (!key) return no(NEEDS_ADMIN_KEY);
+	if (!key.hostId) return no('Re-enter the write key to bind it to this NAS.');
+	if (key.hostId !== target.hostId) {
+		return no('The stored write key belongs to a different NAS. Delete it and enter a key for this NAS.');
+	}
+	return { target, credential: lend(target.platform, key) };
+}
+
 async function send(
 	db: Database,
 	probe: RemedyProbe,
@@ -111,23 +133,9 @@ async function send(
 	body: Omit<Parameters<RemedyProbe['remedyAction']>[0], 'action' | 'credential' | 'recorded'> | null,
 	now: number,
 ): Promise<RemedyActionResult> {
-	let target: Awaited<ReturnType<typeof readTarget>>;
-	try {
-		target = await readTarget(db, probe);
-	} catch (e) {
-		return refused('unavailable', errString(e));
-	}
-	if (!confirmTarget(db, target)) return refused('unavailable', CONNECTION_CHANGED);
-	// An admin connection key writes itself; otherwise the separate write key does.
-	const key = target.fullAdmin ? { ...target.platform, hostId: target.hostId } : getRemedyWriteKey(db);
-	if (!key) return refused('unavailable', NEEDS_ADMIN_KEY);
-	if (!key.hostId) return refused('unavailable', 'Re-enter the write key to bind it to this NAS.');
-	if (key.hostId !== target.hostId) {
-		return refused(
-			'unavailable',
-			'The stored write key belongs to a different NAS. Delete it and enter a key for this NAS.',
-		);
-	}
+	const access = await openWriteAccess(db, probe);
+	if ('refused' in access) return refused('unavailable', access.refused);
+	const { target, credential } = access;
 	if (action === 'apply') {
 		const facts = { ...managedFacts(db), platformAdmin: target.fullAdmin };
 		const blocker = managedBlocker(r, versionGate(r.targets, target.version), target.version, facts);
@@ -149,7 +157,7 @@ async function send(
 	}
 	let res: RemedyActionResult;
 	try {
-		res = await probe.remedyAction({ action, credential: lend(target.platform, key), ...body, recorded });
+		res = await probe.remedyAction({ action, credential, ...body, recorded });
 	} catch (e) {
 		// No answer means no ids to record: what was created, if anything, the next
 		// tagged read shows, and a second apply keeps it rather than duplicating it.

@@ -29,6 +29,12 @@ type Disk struct {
 	// arrives null for some disks; a null leaves the string empty.
 	Serial string `json:"serial"`
 	Model  string `json:"model"`
+	// Middleware's key for the physical disk, which disk.update takes.
+	Identifier   string `json:"identifier"`
+	Size         *int64 `json:"size"`
+	Description  string `json:"description"`
+	TransferMode string `json:"transfermode"`
+	RotationRate *int   `json:"rotationrate"`
 }
 
 // DiskIdentity is what disk.query knows about a drive without asking it.

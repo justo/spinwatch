@@ -1097,6 +1097,59 @@ paths:
           $ref: "#/components/responses/JSONError"
           description: The probe has no platform transport.
 
+  /platform/disks:
+    get:
+      operationId: getPlatformDisks
+      summary: List the disk settings saved in TrueNAS
+      description: Read live from `disk.query`, which does not touch a drive. Saved settings are not evidence that a drive applied them.
+      responses:
+        "200":
+          description: Every disk TrueNAS lists.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DiskSettings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The probe has no disk settings reader.
+          content:
+            text/plain:
+              schema: { type: string }
+        "503":
+          $ref: "#/components/responses/PlatformDataUnavailable"
+          description: Disk settings could not be read, or probe preflight or discovery is incomplete.
+    post:
+      operationId: updatePlatformDisks
+      summary: Save drive settings in TrueNAS
+      description: >
+        Available in diagnostic mode. The supplied write credential is used for
+        this request only and needs Full Admin or DISK_WRITE. Changing HDD
+        Standby or APM makes TrueNAS send both to the drive, which can wake it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DiskUpdate"
+      responses:
+        "200":
+          description: Result, with an outcome per drive once TrueNAS accepted the credential.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiskUpdateResult"
+        "400":
+          $ref: "#/components/responses/JSONError"
+          description: Invalid JSON body.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/JSONError"
+          description: The probe cannot change drive settings.
+
   /remedies/action:
     post:
       operationId: postRemedyAction
@@ -1432,6 +1485,69 @@ components:
           $ref: "#/components/schemas/PlatformPrivilege"
         key:
           $ref: "#/components/schemas/PlatformKeyStatus"
+
+    DiskSettings:
+      type: object
+      required: [name, identifier, serial, model, size, description, transfer_mode, rotation_rate, hdd_standby, adv_power_mgmt]
+      properties:
+        name: { type: string, description: Kernel name such as `sda`. }
+        identifier: { type: string, description: TrueNAS key for the physical disk. }
+        serial: { type: string }
+        model: { type: string }
+        size: { type: [integer, "null"], description: Bytes. }
+        description: { type: string }
+        transfer_mode: { type: string }
+        rotation_rate: { type: [integer, "null"] }
+        hdd_standby: { type: string, description: "`ALWAYS ON` or minutes." }
+        adv_power_mgmt: { type: string, description: "`DISABLED` or a level." }
+
+    DiskValues:
+      type: object
+      additionalProperties: false
+      properties:
+        description: { type: string, maxLength: 120 }
+        hdd_standby: { type: string, enum: ["ALWAYS ON", "5", "10", "20", "30", "60", "120", "180", "240", "300", "330"] }
+        adv_power_mgmt: { type: string, enum: ["DISABLED", "1", "64", "127", "128", "192", "254"] }
+
+    DiskUpdate:
+      type: object
+      additionalProperties: false
+      required: [credential, changes]
+      properties:
+        credential:
+          $ref: "#/components/schemas/RemedyCredential"
+        changes:
+          type: array
+          minItems: 1
+          maxItems: 256
+          items:
+            type: object
+            additionalProperties: false
+            required: [identifier, expected, set]
+            properties:
+              identifier: { type: string }
+              expected:
+                description: The value each changed field replaces. A mismatch is a conflict and nothing is written.
+                $ref: "#/components/schemas/DiskValues"
+              set:
+                $ref: "#/components/schemas/DiskValues"
+
+    DiskUpdateResult:
+      type: object
+      required: [ok, code, message, disks]
+      properties:
+        ok: { type: boolean }
+        code: { type: string, enum: [ok, partial, failed, invalid, busy, unreachable, auth_failed, missing_role] }
+        message: { type: string }
+        disks:
+          type: array
+          items:
+            type: object
+            required: [identifier, code, message]
+            properties:
+              identifier: { type: string }
+              code: { type: string, enum: [ok, conflict, failed] }
+              message: { type: string }
 
     RemedyCredential:
       type: object

@@ -112,6 +112,7 @@ type Server struct {
 	drivetempFn   func() (bool, error)
 	sensorsFn     func() []SensorStatus
 	remedies      *remedies.Runner
+	disksFn       func(context.Context) ([]platform.Disk, error)
 	platformFn    func() platform.Status
 	setCredential func(platform.Config) error
 	validateCred  func(context.Context, platform.Config) platform.Verdict
@@ -256,7 +257,10 @@ func (s *Server) SetTagged(read func(ctx context.Context, prefix string) (platfo
 	s.taggedFn = read
 }
 
-// SetRemedies serves POST /remedies/action and /remedies/credential/validate
+// SetDisks serves GET /platform/disks: the disk settings TrueNAS holds, read live.
+func (s *Server) SetDisks(read func(context.Context) ([]platform.Disk, error)) { s.disksFn = read }
+
+// SetRemedies serves POST /remedies/action, /remedies/credential/validate and /platform/disks
 // (#430): the only routes that change the NAS, each with a key lent for that request.
 func (s *Server) SetRemedies(r *remedies.Runner) { s.remedies = r }
 
@@ -325,6 +329,8 @@ func (s *Server) registerRoutes(register func(string, func(http.ResponseWriter, 
 	register("GET /platform/schedules", s.gated(s.handleSchedules))
 	register("GET /platform/jobs", s.gated(s.handleJobs))
 	register("GET /platform/tagged", s.gated(s.handleTagged))
+	register("GET /platform/disks", s.gated(s.handleDisks))
+	register("POST /platform/disks", s.handleUpdateDisks)
 	register("POST /remedies/action", s.handleRemedyAction)
 	register("POST /remedies/credential/validate", s.handleRemedyValidate)
 	register("PUT /platform/credential", s.handlePlatformCredential)

@@ -5,7 +5,7 @@ const helpers: [string, () => Promise<unknown>][] = [
 	['request', () => api.getDisks()],
 	['request (POST)', () => api.ackAlert(1)],
 	['requestWithReason', () => api.setPoolMonitored('tank', false)],
-	['remedyAction', () => api.undoRemedy('apm' as never)],
+	['confirmedAction', () => api.undoRemedy('apm' as never)],
 	['maintenanceRequest', () => api.resetDatabase()],
 	['deleteChangeMarker', () => api.deleteChangeMarker(1)],
 ];
@@ -56,7 +56,7 @@ test('a 500 with a JSON reason surfaces the reason', async () => {
 test.each([
 	['request', () => api.getDisks()],
 	['requestWithReason', () => api.setPoolMonitored('tank', false)],
-	['remedyAction', () => api.undoRemedy('apm' as never)],
+	['confirmedAction', () => api.undoRemedy('apm' as never)],
 	['maintenanceRequest', () => api.resetDatabase()],
 ])('%s rejects a 200 whose body is not JSON', async (_name, call) => {
 	fetchMock.mockResolvedValueOnce(new Response('<!doctype html><title>proxy</title>', { status: 200 }));

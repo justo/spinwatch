@@ -359,7 +359,12 @@ export type AuthVars = { principal?: string };
 // Whatever a token's access, these stay with a signed-in browser: the TrueNAS
 // keys and remedy actions, database maintenance, and minting tokens (#496).
 const SESSION_ONLY_PATHS = ['/api/keys', '/api/maintenance/'];
-const SESSION_ONLY_WRITES = ['/api/platform/credential', '/api/remedies/', '/api/enhanced-tracing'];
+const SESSION_ONLY_WRITES = [
+	'/api/platform/credential',
+	'/api/remedies/',
+	'/api/drive-settings',
+	'/api/enhanced-tracing',
+];
 const READ_METHODS = new Set(['GET', 'HEAD']);
 
 const under = (path: string, prefixes: string[]) =>

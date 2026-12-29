@@ -236,6 +236,7 @@ func runProbe() int {
 	srv.SetZFSAtime(zfs.NewAtimeCollector(datasets.Table, poolNames, srv.PoolAwake, log).Datasets)
 	srv.SetPlatform(middleware.Status, middleware.SetCredential, middleware.Validate)
 	srv.SetTagged(middleware.TaggedEntries)
+	srv.SetDisks(middleware.Disks)
 	srv.SetRemedies(remedies.NewRunner(middleware.OpenSession, log))
 	srv.SetDrivetemp(kmod.Drivetemp)
 	srv.SetSensors(sensors.Failures)

@@ -47,7 +47,7 @@ func runner(f *fakeMiddleware) *Runner {
 
 func TestWriteAllowlistIsExact(t *testing.T) {
 	want := []string{"auth.me", "core.get_jobs", "cronjob.create", "cronjob.delete", "cronjob.query", "cronjob.run",
-		"initshutdownscript.create", "initshutdownscript.delete", "initshutdownscript.query"}
+		"disk.query", "disk.update", "initshutdownscript.create", "initshutdownscript.delete", "initshutdownscript.query"}
 	if !slices.Equal(writeAllowlist, want) {
 		t.Fatalf("write allowlist changed: %v", writeAllowlist)
 	}

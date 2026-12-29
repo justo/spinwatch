@@ -145,10 +145,10 @@ network port.
   three added capabilities, the host PID namespace and `/dev`. It does not run
   `privileged`, and neither container mounts the Docker socket.
 - **TrueNAS access is read-only by default.** A Readonly Admin key can't change anything.
-- **Write access is optional.** Only the spin-down fix uses it. Connect with an admin key
-  and SpinWatch uses it for that too; keep the read-only key and you enter a Full Admin
-  key on the fix's card instead, which you can delete at any time. Either can change
-  anything on the NAS.
+- **Write access is optional.** Only the spin-down fix and editing drive settings on
+  **Drives** use it. Connect with an admin key and SpinWatch uses it for those too; keep
+  the read-only key and you enter a Full Admin key in **System Patches** instead, which
+  you can delete at any time. Either can change anything on the NAS.
 - **SpinWatch talks only to the NAS it runs on.** The probe refuses any TrueNAS address
   that isn't one of this NAS's own, so a key is never sent to another machine.
 - **Nothing leaves the NAS.** History is kept in SQLite on a local volume. There is no

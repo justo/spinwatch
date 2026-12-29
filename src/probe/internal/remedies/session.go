@@ -11,7 +11,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/platform"
 )
 
-// The write allowlist: exactly what apply and undo need, and a test fails if it
+// The write allowlist: exactly what apply, undo and the drive settings need, and a test fails if it
 // grows. The read-only allowlist in internal/platform is not consulted or changed.
 var writeAllowlist = []string{
 	"auth.me",
@@ -20,6 +20,8 @@ var writeAllowlist = []string{
 	"cronjob.delete",
 	"cronjob.query",
 	"cronjob.run",
+	"disk.query",
+	"disk.update",
 	"initshutdownscript.create",
 	"initshutdownscript.delete",
 	"initshutdownscript.query",

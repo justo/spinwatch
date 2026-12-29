@@ -28,6 +28,7 @@ import { maintenanceRoutes } from './maintenance';
 import { platformRoutes } from './platform';
 import { inspectionRoutes } from './inspection';
 import { remedyRoutes } from './remedies';
+import { driveSettingsRoutes } from './driveSettings';
 import { changesRoutes } from './changes';
 import { powerRoutes } from './power';
 import { preferencesRoutes } from './preferences';
@@ -78,6 +79,7 @@ export function apiRoutes(
 	app.route('/', platformRoutes(db, probe));
 	app.route('/', inspectionRoutes(db, pollIntervalSeconds));
 	app.route('/', remedyRoutes(db, pollIntervalSeconds, probe));
+	app.route('/', driveSettingsRoutes(db, probe));
 	app.route('/', changesRoutes(db));
 	app.route('/', preferencesRoutes(db));
 	app.route('/', diagnosticsRoutes(db));

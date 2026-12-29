@@ -272,7 +272,7 @@ export default function Settings() {
 						<Card title="System Patches" id="system-patches">
 							<ConfigToggle
 								label="Show System Patches"
-								help="Fixes SpinWatch can apply to the NAS"
+								help="Fixes SpinWatch can apply to the NAS. Also allows editing drive settings on Drives."
 								checked={config.value(SYSTEM_CHANGES_KEY) === 'true'}
 								disabled={!ready || config.saving}
 								onChange={v => config.edit(SYSTEM_CHANGES_KEY, String(v))}

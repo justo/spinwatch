@@ -17,6 +17,7 @@ const show = (at = '/models') =>
 
 beforeEach(() => {
 	useStore.setState({ drives: {}, lastUpdated: null, drivesError: null, drivesPending: false });
+	vi.spyOn(api, 'getDriveSettings').mockResolvedValue({ drives: [], locked: null });
 	vi.spyOn(api, 'getWattEstimates').mockResolvedValue({ 'EXAMPLE-1': { IDLE_C: { watts: 3.94, basis: 'x' } } });
 });
 afterEach(() => vi.restoreAllMocks());
