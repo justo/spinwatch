@@ -97,6 +97,28 @@ func TestBusyReturnProbesAreRemovedByALaterDrain(t *testing.T) {
 	}
 }
 
+func TestEventsLeftByAKilledProbeAreRemovedAndNothingElse(t *testing.T) {
+	left, live := "spinwatch_"+strings.Repeat("A2", 13)+"/ret", "spinwatch_"+strings.Repeat("B7", 13)+"/ret"
+	others := []string{"spinwatch_other/ret", "kprobes/spinwatch", "spinwatch_" + strings.Repeat("a2", 13) + "/ret", left + "s"}
+	c := fakeCapture(t)
+	f := &fakeTraceFS{registered: map[string]bool{}, busy: map[string]bool{live: true}}
+	c.removeEvent = f.remove
+	var listing strings.Builder
+	for _, event := range append([]string{left, live}, others...) {
+		f.registered[event] = true
+		listing.WriteString("r256:" + event + " zpl_iter_read\n")
+	}
+	if n := c.removeListedEvents([]byte(listing.String())); n != 1 {
+		t.Errorf("removed %d, want 1", n)
+	}
+	if !slices.Equal(f.attempts, []string{left, live}) || f.registered[left] {
+		t.Errorf("tried %v, still registered %v", f.attempts, f.left())
+	}
+	if len(c.staleEvents) != 0 {
+		t.Errorf("another probe's event queued for retry: %v", c.staleEvents)
+	}
+}
+
 func TestTracingTurnsOnWhileOldRemovalsArePending(t *testing.T) {
 	c, f := tracingOn(t, "old/ret")
 	f.busy["old/ret"] = true

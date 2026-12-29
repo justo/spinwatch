@@ -38,18 +38,19 @@ type spinwatchDiskReadKey struct {
 type spinwatchDrop uint32
 
 const (
-	spinwatchDropDROP_ACTIVITY_FULL      spinwatchDrop = 0
-	spinwatchDropDROP_DISK_READS_FULL    spinwatchDrop = 1
-	spinwatchDropDROP_TXG_SYNCS_FULL     spinwatchDrop = 2
-	spinwatchDropDROP_EXECS_FULL         spinwatchDrop = 3
-	spinwatchDropDROP_BYTES_FULL         spinwatchDrop = 4
-	spinwatchDropDROP_TXG_WRITERS_FULL   spinwatchDrop = 5
-	spinwatchDropDROP_NO_BUFFER          spinwatchDrop = 6
-	spinwatchDropDROP_POOL_NAME_TOO_LONG spinwatchDrop = 7
-	spinwatchDropDROP_RW_CALL_UNPAIRED   spinwatchDrop = 8
-	spinwatchDropDROP_META_CALL_UNPAIRED spinwatchDrop = 9
-	spinwatchDropDROP_CALL_TXGS_FULL     spinwatchDrop = 10
-	spinwatchDropDROP_COUNT              spinwatchDrop = 11
+	spinwatchDropDROP_ACTIVITY_FULL        spinwatchDrop = 0
+	spinwatchDropDROP_DISK_READS_FULL      spinwatchDrop = 1
+	spinwatchDropDROP_TXG_SYNCS_FULL       spinwatchDrop = 2
+	spinwatchDropDROP_EXECS_FULL           spinwatchDrop = 3
+	spinwatchDropDROP_BYTES_FULL           spinwatchDrop = 4
+	spinwatchDropDROP_TXG_WRITERS_FULL     spinwatchDrop = 5
+	spinwatchDropDROP_NO_BUFFER            spinwatchDrop = 6
+	spinwatchDropDROP_POOL_NAME_TOO_LONG   spinwatchDrop = 7
+	spinwatchDropDROP_RW_CALL_UNPAIRED     spinwatchDrop = 8
+	spinwatchDropDROP_META_CALL_UNPAIRED   spinwatchDrop = 9
+	spinwatchDropDROP_CALL_TXGS_FULL       spinwatchDrop = 10
+	spinwatchDropDROP_TX_DATASET_UNMATCHED spinwatchDrop = 11
+	spinwatchDropDROP_COUNT                spinwatchDrop = 12
 )
 
 type spinwatchExecKey struct {
@@ -207,14 +208,15 @@ type spinwatchRecordTypes struct {
 	ZplCall struct {
 		_                structs.HostLayout
 		StartNs          uint64
+		Sb               uint64
 		DatasetId        uint32
 		Hook             uint32
 		FirstTxg         uint64
 		TxgSpan          uint32
 		TxgOverflow      uint32
+		ForeignTx        uint32
 		WriterGeneration uint32
 		TxgCommits       [64]uint32
-		_                [4]byte
 	}
 	Hook uint32
 	Op   uint32
@@ -240,14 +242,15 @@ type spinwatchTxgWriterKey struct {
 type spinwatchZplCall struct {
 	_                structs.HostLayout
 	StartNs          uint64
+	Sb               uint64
 	DatasetId        uint32
 	Hook             uint32
 	FirstTxg         uint64
 	TxgSpan          uint32
 	TxgOverflow      uint32
+	ForeignTx        uint32
 	WriterGeneration uint32
 	TxgCommits       [64]uint32
-	_                [4]byte
 }
 
 // Names of all BPF objects in the ELF.

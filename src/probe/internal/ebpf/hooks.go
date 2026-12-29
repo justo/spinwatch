@@ -113,6 +113,15 @@ var unitParts = map[Unit][]part{
 	UnitTxgWriters: {partReturns, partTxg},
 }
 
+// programOf names each hook's program.
+var programOf = func() map[Hook]string {
+	programs := map[Hook]string{}
+	for _, s := range slices.Concat(coreHooks, partHooks[partReturns], partHooks[partTxg]) {
+		programs[s.hook] = s.program
+	}
+	return programs
+}()
+
 // partsFor lists the parts the switched-on units need, each once, in a fixed order.
 func partsFor(units []Unit) []part {
 	var parts []part

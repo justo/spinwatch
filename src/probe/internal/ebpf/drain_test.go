@@ -210,6 +210,7 @@ type fixture struct {
 	execs    *fakeSlot[spinwatchExecKey, spinwatchExecRecord]
 	calls    []uint64
 	drops    []uint64
+	skips    []uint64
 	tank     uint32
 }
 
@@ -236,7 +237,7 @@ func newFixture(t *testing.T, withBytes bool) *fixture {
 // newFixtureOn fills c, which may sit inside a Capture, with fake buffers and counters.
 func newFixtureOn(t *testing.T, c *collector, withBytes bool) *fixture {
 	t.Helper()
-	f := &fixture{c: c, calls: make([]uint64, hookCount), drops: make([]uint64, dropCount)}
+	f := &fixture{c: c, calls: make([]uint64, hookCount), drops: make([]uint64, dropCount), skips: make([]uint64, hookCount)}
 	mono := counter(10 * uint64(time.Second))
 	var last uint64
 	tick := func() uint64 { last = mono(); return last }
@@ -246,7 +247,9 @@ func newFixtureOn(t *testing.T, c *collector, withBytes bool) *fixture {
 		t.Fatal(err)
 	}
 	f.tank = w.entries[50]
-	c.counters = func() ([]uint64, []uint64, error) { return slices.Clone(f.calls), slices.Clone(f.drops), nil }
+	c.counters = func() (calls, drops, skips []uint64, err error) {
+		return slices.Clone(f.calls), slices.Clone(f.drops), slices.Clone(f.skips), nil
+	}
 	c.devSample = func() (uint32, error) { return 50, nil }
 	c.decode = decoder{datasets: datasets, pools: newBindings[string]()}
 	c.mono = tick
@@ -315,7 +318,7 @@ func TestLossCountedAfterTheSwapIsInsideTheReportedWindow(t *testing.T) {
 	f := newFixture(t, false)
 	counters := f.c.counters
 	var observed time.Time
-	f.c.counters = func() ([]uint64, []uint64, error) {
+	f.c.counters = func() (calls, drops, skips []uint64, err error) {
 		f.c.mono()
 		observed = f.c.now()
 		f.drops[DropActivityFull]++ // the new buffer fills during this read
@@ -324,6 +327,21 @@ func TestLossCountedAfterTheSwapIsInsideTheReportedWindow(t *testing.T) {
 	snap := f.c.drain()
 	if snap.Dropped[StreamActivity] != 1 || snap.DroppedUntil.Before(observed) || !snap.DroppedUntil.After(snap.Through[StreamActivity]) {
 		t.Errorf("dropped %v until %v, through %v", snap.Dropped, snap.DroppedUntil, snap.Through[StreamActivity])
+	}
+}
+
+func TestProgramsTheKernelSkippedAreLossOnTheStreamsTheyFeed(t *testing.T) {
+	f := newFixture(t, true)
+	f.skips[HookRead], f.skips[HookExec], f.skips[HookCreate], f.skips[HookTxCommit] = 7, 2, 1, 4
+	snap := f.c.drain()
+	if want := map[Stream]uint64{StreamActivity: 8, StreamExecs: 2, StreamBytes: 7}; !maps.Equal(snap.Dropped, want) {
+		t.Errorf("dropped %v, want %v and nothing for streams that are off", snap.Dropped, want)
+	}
+	if snap.Drops[DropProgramSkipped] != 14 {
+		t.Errorf("drops by reason %v, want 14 skipped", snap.Drops)
+	}
+	if again := f.c.drain(); len(again.Dropped) != 0 || len(again.Drops) != 0 {
+		t.Errorf("the same skips were counted again: %v %v", again.Dropped, again.Drops)
 	}
 }
 
@@ -379,7 +397,7 @@ func TestCollectorDecodesExecs(t *testing.T) {
 
 func TestCounterFailureIsReportedOnEveryStream(t *testing.T) {
 	f := newFixture(t, true)
-	f.c.counters = func() ([]uint64, []uint64, error) { return nil, nil, errors.New("eperm") }
+	f.c.counters = func() (calls, drops, skips []uint64, err error) { return nil, nil, nil, errors.New("eperm") }
 	snap := f.c.drain()
 	for _, s := range []Stream{StreamActivity, StreamExecs, StreamBytes} {
 		if err := snap.Errors[s]; err == nil || !strings.Contains(err.Error(), "eperm") {
