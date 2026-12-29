@@ -55,10 +55,10 @@ what wakes them, and what keeps them spinning.
 
 ## Screenshots
 
-These examples use 30 days of simulated activity across five drives.
+These examples use 30 days of simulated activity across eight drives.
 
-**Wake detection** · An offsite backup and a Nextcloud read woke `tank` overnight.
-A scheduled ZFS scrub kept both drives busy for nine hours.
+**Wake detection** · A 26-minute offsite backup and a Nextcloud read woke `tank`
+overnight. A scheduled ZFS scrub kept all five RAIDZ1 drives busy for nine hours.
 [Still image](docs/images/timeline.png)
 
 ![Timeline highlighting the rclone backup, the apache2 process in Nextcloud, and the scheduled ZFS scrub](docs/images/timeline.gif)
@@ -73,8 +73,8 @@ woke once and spent 96% of the day in standby.
 
 ![The 30-day chart shows a drop in daily power draw on December 18 and an estimated 3.11 kWh saved over the month](docs/images/power.png)
 
-**Standby savings** · Across both pools, the five drives used an estimated
-10.1 kWh in 30 days and saved 14.5 kWh by sleeping.
+**Standby savings** · Across both pools, the eight drives used an estimated
+16.2 kWh in 30 days and saved 22.4 kWh by sleeping.
 
 ![Estimated consumption with and without standby, broken down by pool and drive](docs/images/pools.png)
 
