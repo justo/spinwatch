@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { describeDrive } from './index';
+import { HDDDB } from '../data/generated/hdddb';
+import { describeDrive, resolveTierEntry } from './index';
 
 const tierOf = (model: string, state: string) => describeDrive(model).states.find(s => s.state === state);
 
@@ -33,8 +34,17 @@ describe('describeDrive', () => {
 		const p = describeDrive('GB1000EAFJL');
 		expect(p.researched).toBe(false);
 		expect(p.power_mgmt).toBe('unknown');
-		expect(p.states.slice(0, 9).every(s => s.source === 'base')).toBe(true);
+		expect(p.states.slice(1, 9).every(s => s.source === 'base')).toBe(true);
 		expect(tierOf('GB1000EAFJL', 'IDLE_C')?.tier).toBe('low_power');
+	});
+
+	test('ACTIVE is spinning on every entry, and never an assumption', () => {
+		for (const spec of HDDDB) {
+			const { tier, source } = resolveTierEntry('ACTIVE or IDLE', spec);
+			expect(tier).toBe('spinning');
+			expect(source).toBe(spec.states?.ACTIVE ? 'researched' : 'standard');
+		}
+		expect(tierOf('HGST HUS726T4TALE6L4', 'ACTIVE')).toEqual({ state: 'ACTIVE', tier: 'spinning', source: 'standard' });
 	});
 
 	test('an unmatched or missing model is the generic entry', () => {
