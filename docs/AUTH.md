@@ -1,3 +1,5 @@
+<a href="../README.md"><img src="images/spinwatch-logo.svg" alt="SpinWatch" width="160"></a>
+
 # Authentication
 
 SpinWatch's `core` service is the only browser-facing surface: it serves the SPA,

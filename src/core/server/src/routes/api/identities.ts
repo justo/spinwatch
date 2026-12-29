@@ -75,17 +75,25 @@ export function identitiesRoutes(db: Database) {
 	});
 
 	// Every identity listed under one name (#573): what the Processes page shows by default.
-	app.get('/process-groups', c =>
-		c.json(
-			listProcessGroups(db).map(({ known_causes, ...g }) => ({
-				...g,
-				programs: known_causes.flatMap(id => {
-					const p = programById(id);
-					return p ? [{ id: p.id, label: p.label }] : [];
+	// `from`/`to` narrow it to what each process did in that window; without them, all history.
+	app.get('/process-groups', c => {
+		const { from, to } = c.req.query();
+		const window = { from: Number(from ?? 0), to: Number(to ?? Number.MAX_SAFE_INTEGER) };
+		if (!Number.isSafeInteger(window.from) || !Number.isSafeInteger(window.to) || window.from >= window.to) {
+			return c.json({ error: 'bad range' }, 400);
+		}
+		return c.json(
+			listProcessGroups(db, from === undefined && to === undefined ? undefined : window).map(
+				({ known_causes, ...g }) => ({
+					...g,
+					programs: known_causes.flatMap(id => {
+						const p = programById(id);
+						return p ? [{ id: p.id, label: p.label }] : [];
+					}),
 				}),
-			})),
-		),
-	);
+			),
+		);
+	});
 
 	app.get('/process-groups/:name', c => {
 		const detail = getProcessGroupDetail(db, c.req.param('name'));

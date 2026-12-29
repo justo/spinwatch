@@ -751,6 +751,17 @@ export const migrations: Migration[] = [
 		},
 	},
 	{
+		id: 43,
+		name: 'index hourly IO by process',
+		up(db) {
+			// Covers the Processes reads, which otherwise walk every hour kept. History is unlimited by default.
+			db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_io_rollup_identity
+          ON io_rollup_hourly(identity_id, pool, hour_start, last_at, sessions, read_count, write_count);
+      `);
+		},
+	},
+	{
 		id: 44,
 		name: 'where to send alert notifications (#38)',
 		up(db) {

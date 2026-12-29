@@ -332,7 +332,10 @@ export const api = {
 		request<{ guidance: KbGuidance | null }>(`/api/knowledge/guidance/${source}/${encodeURIComponent(name)}`),
 	getIdentityEvents: (id: number, limit?: number) =>
 		request<IdentityEvent[]>(`/api/identities/${id}/events${limit ? `?limit=${limit}` : ''}`),
-	listProcessGroups: () => request<ProcessGroupItem[]>('/api/process-groups'),
+	listProcessGroups: (window: { from?: number; to?: number } = {}, signal?: AbortSignal) => {
+		const q = new URLSearchParams(window as Record<string, string>).toString();
+		return request<ProcessGroupItem[]>(`/api/process-groups${q ? '?' + q : ''}`, { signal });
+	},
 	getProcessGroup: (name: string) => request<ProcessGroupDetail>(`/api/process-groups/${encodeURIComponent(name)}`),
 	getProcessGroupEvents: (name: string, limit?: number) =>
 		request<IdentityEvent[]>(`/api/process-groups/${encodeURIComponent(name)}/events${limit ? `?limit=${limit}` : ''}`),

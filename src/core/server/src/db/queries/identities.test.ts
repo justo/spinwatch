@@ -20,6 +20,7 @@ import {
 	listProcessGroups,
 	MAX_IDENTITY_DATASETS,
 } from './identities';
+import { addSession, HOUR } from '../../ioRollup/rollup';
 
 const NOW = 1_770_000_000;
 
@@ -66,6 +67,9 @@ function attachSession(db: ReturnType<typeof openMemoryDb>, identityId: number, 
 	};
 	flushIoSessions(db, [s]);
 	db.prepare('UPDATE io_sessions SET identity_id = ? WHERE id = ?').run(identityId, s.id);
+	if (s.capture_kind === 'ebpf_io') return;
+	db.exec('DELETE FROM io_rollup_hourly WHERE identity_id IS NULL');
+	addSession(db, { ...s, identity_id: identityId });
 }
 
 describe('getIdentityDetail', () => {
@@ -96,6 +100,30 @@ describe('getIdentityDetail', () => {
 });
 
 describe('getIdentityActivity', () => {
+	const hourOf = (t: number) => Math.floor(t / HOUR) * HOUR;
+
+	test('dates activity whose sessions are gone, to the hour it began', () => {
+		const db = openMemoryDb();
+		const id = upsertIdentity(db, fields(), NOW);
+		const old = NOW - 60 * 86_400;
+		attachSession(db, id, { started_at: old, ended_at: old + 100 });
+		attachSession(db, id, { started_at: NOW - 300, ended_at: NOW - 200 });
+		db.exec(`DELETE FROM io_sessions WHERE started_at = ${old}`);
+		expect(getIdentityActivity(db, id)).toMatchObject({
+			sessions: 2,
+			firstActivityAt: hourOf(old),
+			lastActivityAt: NOW - 200,
+		});
+
+		db.exec('DELETE FROM io_sessions');
+		db.exec(`DELETE FROM io_rollup_hourly WHERE hour_start > ${old}`);
+		expect(getIdentityActivity(db, id)).toMatchObject({
+			sessions: 1,
+			firstActivityAt: hourOf(old),
+			lastActivityAt: old + 100,
+		});
+	});
+
 	test('totals sessions and their IO', () => {
 		const db = openMemoryDb();
 		const id = upsertIdentity(db, fields(), NOW);
@@ -435,6 +463,87 @@ describe('process groups (#573)', () => {
 	test('an identity reports how many share its name', () => {
 		const { db, ia } = twoClients();
 		expect(getIdentityDetail(db, ia)!.groupSize).toBe(2);
+	});
+});
+
+describe('process groups over a window', () => {
+	const HOUR = 3600;
+	const T = Math.floor(NOW / HOUR) * HOUR;
+
+	function seeded() {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		const old = fields({ rawProcess: 'rsync', process: 'rsync', knownCause: null });
+		const recent = fields({ rawProcess: 'smbd', process: 'smbd', knownCause: null });
+		const wake = (at: number, identity: IdentityFields) =>
+			insertWake(db, {
+				device: '/dev/sda',
+				pool: 'tank',
+				woken_at: at,
+				attributions: [
+					{
+						source: 'disk_read',
+						process_name: identity.process,
+						read_count: 1,
+						write_count: 0,
+						first_event_at: at,
+						last_event_at: at,
+						confidence: 'high',
+						pool: 'tank',
+						identity,
+						is_primary: true,
+					},
+				],
+			});
+		wake(T - 10 * HOUR, old);
+		wake(T - 10 * HOUR + 60, recent);
+		wake(T, recent);
+		const rsync = upsertIdentity(db, old, NOW);
+		attachSession(db, rsync, { pool: 'pool2', started_at: T - 10 * HOUR, ended_at: T - 10 * HOUR + 60 });
+		// Six hours at 100 reads an hour, the last of them starting at T.
+		attachSession(db, upsertIdentity(db, recent, NOW), {
+			started_at: T - 5 * HOUR,
+			ended_at: T + HOUR,
+			read_count: 600,
+			write_count: 60,
+		});
+		return db;
+	}
+	const list = (db: ReturnType<typeof openMemoryDb>, from: number, to: number) =>
+		listProcessGroups(db, { from, to }).map(g => [g.name, g.wakes, g.sessions, g.reads, g.writes, g.pools]);
+
+	test('lists only what was active, with the wakes and IO that fall inside', () => {
+		const db = seeded();
+		expect(list(db, T - 2 * HOUR, T + HOUR)).toEqual([['smbd', 1, 0, 300, 30, ['tank']]]);
+		expect(list(db, T - 11 * HOUR, T - 9 * HOUR)).toEqual([
+			['smbd', 1, 0, 0, 0, ['tank']],
+			['rsync', 1, 1, 3, 1, ['pool2', 'tank']],
+		]);
+		expect(list(db, T + 2 * HOUR, T + 3 * HOUR)).toEqual([]);
+	});
+
+	test('an hour cut by either end gives its share, and the end is exclusive', () => {
+		const db = seeded();
+		expect(list(db, T - HOUR / 2, T + HOUR / 4)).toEqual([['smbd', 1, 0, 75, 8, ['tank']]]);
+		expect(list(db, T - HOUR, T)).toEqual([['smbd', 0, 0, 100, 10, ['tank']]]);
+	});
+
+	test('counts outlive the pruned sessions, and match the process page', () => {
+		const db = seeded();
+		const before = listProcessGroups(db);
+		db.exec('DELETE FROM io_sessions');
+		expect(listProcessGroups(db)).toEqual(before);
+		for (const g of before) {
+			const { wakes, sessions, reads, writes, pools } = getProcessGroupDetail(db, g.name)!.activity;
+			expect({ wakes, sessions, reads, writes, pools }).toEqual({
+				wakes: g.wakes,
+				sessions: g.sessions,
+				reads: g.reads,
+				writes: g.writes,
+				pools: g.pools,
+			});
+		}
+		expect(before.find(g => g.name === 'smbd')).toMatchObject({ sessions: 1, reads: 600, writes: 60 });
 	});
 });
 

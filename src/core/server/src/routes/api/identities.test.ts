@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 import type { Database } from 'bun:sqlite';
 import { insertState, openMemoryDb, registerDisk } from '../../db';
+import { addSession } from '../../ioRollup/rollup';
 import { EventStream } from '../../stream';
 import { apiRoutes } from './index';
 
@@ -28,6 +29,16 @@ function event(db: Database, id: number, startedAt: number, o: Partial<{ open: n
         capture_kind)
      VALUES ('restic', 'tank', 'tank/backups', ?, ?, ?, 1, 60, ?, ?, 'ebpf_activity')`,
 	).run(startedAt, startedAt + 60, o.reads ?? 5, o.open ?? 0, id);
+	addSession(db, {
+		pool: 'tank',
+		process_name: 'restic',
+		identity_id: id,
+		started_at: startedAt,
+		ended_at: startedAt + 60,
+		read_count: o.reads ?? 5,
+		write_count: 1,
+		active_seconds: 60,
+	});
 }
 
 type EventRow = {
@@ -162,5 +173,25 @@ describe('datasets', () => {
 		expect(detail).not.toHaveProperty('captured_by');
 		const group = (await (await get(a, '/process-groups/restic')).json()) as { members: Record<string, unknown>[] };
 		expect(group.members[0]).not.toHaveProperty('captured_by');
+	});
+});
+
+describe('GET /process-groups', () => {
+	test('narrows to a window, and refuses one it cannot read', async () => {
+		const a = app();
+		identity(a.db);
+		const names = async (query: string) =>
+			((await (await get(a, `/process-groups${query}`)).json()) as { name: string }[]).map(g => g.name);
+		a.db.run(
+			`INSERT INTO io_rollup_hourly (pool, hour_start, proc_key, identity_id, process_name, read_count, sessions, last_at)
+       VALUES ('tank', ?, 'i:1', 1, 'restic', 5, 1, ?)`,
+			[T - (T % 3600), T],
+		);
+		expect(await names('')).toEqual(['restic']);
+		expect(await names(`?from=${T - 7200}&to=${T + 7200}`)).toEqual(['restic']);
+		expect(await names(`?from=${T + 7200}`)).toEqual([]);
+		for (const query of ['?from=abc', `?from=${T}&to=${T}`, '?to=-1']) {
+			expect((await get(a, `/process-groups${query}`)).status).toBe(400);
+		}
 	});
 });
