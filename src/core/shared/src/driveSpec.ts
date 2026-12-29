@@ -8,7 +8,8 @@ export type WattageSource = 'datasheet' | 'measured' | 'review' | 'community';
 // Per-state entry in a DriveSpec.states map.
 export type StateEntry = {
 	tier: Tier;
-	note?: string; // known quirks or caveats for this state on this drive
+	note?: string; // research record: known quirks or caveats; not shown in the app
+	label?: string; // a few words shown beside the tier, e.g. "heads parked"
 };
 
 // Capacity/RPM variant of a drive family — carries optional wattage data.
@@ -27,7 +28,8 @@ export type DriveSpec = {
 	match: string; // regex string; compiled case-insensitively at runtime
 	power_mgmt?: PowerMgmt;
 	states?: Partial<Record<RawPowerState, StateEntry>>;
-	notes?: string; // drive-level caveats (firmware bugs, APM interactions, etc.)
+	notes?: string; // research record: caveats and sources; not shown in the app
+	tip?: string; // one short line shown to the user
 	variants?: DriveVariant[];
 };
 
@@ -53,7 +55,7 @@ export type ProfileState = {
 	state: RawPowerState;
 	tier: Tier;
 	source: ProfileStateSource;
-	note?: string;
+	label?: string;
 };
 
 // What hdddb knows about one drive model, as the browser API ships it.
@@ -63,7 +65,11 @@ export type DriveProfile = {
 	generic: boolean;
 	researched: boolean;
 	power_mgmt: PowerMgmt;
-	notes: string | null;
+	tip: string | null;
 	states: ProfileState[];
 	variant: DriveVariant | null;
 };
+
+// Estimated watts for the levels a model has no datasheet figure for, by model
+// ('' where a drive reports none) and state. The Power page's Estimate mode uses the same figures.
+export type WattEstimates = Record<string, Partial<Record<RawPowerState, { watts: number; basis: string }>>>;

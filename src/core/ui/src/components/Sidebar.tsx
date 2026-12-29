@@ -5,6 +5,8 @@ import { useAuth } from '../hooks/useAuth';
 import { useSystemChangesEnabled } from '../hooks/useSystemChangesEnabled';
 import spinwatchIcon from '../assets/spinwatch-icon.svg';
 import { useState } from 'react';
+import { useStore } from '../store';
+import { selectHasSettingsEdits } from '../store/settingsSlice';
 
 type IconName =
 	| 'dashboard'
@@ -15,6 +17,7 @@ type IconName =
 	| 'markers'
 	| 'events'
 	| 'processes'
+	| 'models'
 	| 'settings'
 	| 'system'
 	| 'logs'
@@ -57,6 +60,7 @@ const NAV_SECTIONS: { title: string; items: NavEntry[] }[] = [
 	{
 		title: 'Manage',
 		items: [
+			{ to: '/models', label: 'Drive models', icon: 'models' },
 			{ to: '/system', label: 'System', icon: 'system' },
 			{ to: '/changes', label: 'System Patches', icon: 'changes' },
 			{ to: '/settings', label: 'Settings', icon: 'settings' },
@@ -119,6 +123,14 @@ function NavIcon({ name }: { name: IconName }) {
 					<path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" />
 				</>
 			)}
+			{/* A platter and its head arm. */}
+			{name === 'models' && (
+				<>
+					<rect x="4" y="2" width="16" height="20" rx="1.5" />
+					<circle cx="12" cy="10" r="5" />
+					<path d="M12 10h.01M16 19l-3.5-6" />
+				</>
+			)}
 			{name === 'settings' && (
 				<>
 					<circle cx="12" cy="12" r="3" />
@@ -153,7 +165,14 @@ function NavIcon({ name }: { name: IconName }) {
 	);
 }
 
-function NavItem({ to, label, icon, end, onNavigate }: NavEntry & { onNavigate?: () => void }) {
+function NavItem({
+	to,
+	label,
+	icon,
+	end,
+	unsaved,
+	onNavigate,
+}: NavEntry & { unsaved?: boolean; onNavigate?: () => void }) {
 	return (
 		<NavLink
 			to={to}
@@ -163,6 +182,11 @@ function NavItem({ to, label, icon, end, onNavigate }: NavEntry & { onNavigate?:
 		>
 			<NavIcon name={icon} />
 			{label}
+			{unsaved && (
+				<span className="sw-unsaved-dot" title="Unsaved changes">
+					<span className="sw-visually-hidden">, unsaved changes</span>
+				</span>
+			)}
 		</NavLink>
 	);
 }
@@ -174,6 +198,7 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 	const [signingOut, setSigningOut] = useState(false);
 	const { status: authStatus, logout } = useAuth();
 	const changes = useSystemChangesEnabled();
+	const unsavedSettings = useStore(selectHasSettingsEdits);
 	const showSignOut = authStatus?.authenticated ?? false;
 
 	return (
@@ -196,7 +221,12 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 						{section.items
 							.filter(item => item.to !== '/changes' || changes === true)
 							.map(item => (
-								<NavItem key={item.to} {...item} onNavigate={onNavigate} />
+								<NavItem
+									key={item.to}
+									{...item}
+									unsaved={item.to === '/settings' && unsavedSettings}
+									onNavigate={onNavigate}
+								/>
 							))}
 					</div>
 				))}

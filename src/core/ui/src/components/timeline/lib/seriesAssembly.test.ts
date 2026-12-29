@@ -48,10 +48,10 @@ describe('rawToTimelineState', () => {
 	it('maps raw power modes to drawn states', () => {
 		expect(rawToTimelineState('ACTIVE')).toBe('active');
 		expect(rawToTimelineState('IDLE_B')).toBe('idle');
-		// IDLE_C is reduced-RPM, not asleep: its own level.
+		// Reduced RPM, not asleep: its own level.
 		expect(rawToTimelineState('IDLE_C')).toBe('idle_c');
+		expect(rawToTimelineState('STANDBY_Y')).toBe('idle_c');
 		expect(rawToTimelineState('STANDBY')).toBe('standby');
-		expect(rawToTimelineState('STANDBY_Y')).toBe('standby');
 		expect(rawToTimelineState('STANDBY_Z')).toBe('standby');
 		expect(rawToTimelineState('SLEEP')).toBe('sleep');
 		expect(rawToTimelineState('WHATEVER')).toBe('unknown');

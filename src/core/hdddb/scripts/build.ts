@@ -34,6 +34,10 @@ function assert(cond: boolean, msg: string): asserts cond {
 	if (!cond) throw new Error(msg);
 }
 
+// The app shows these beside a value, so they must stay a few words long.
+const SHOWN_MAX = 48;
+const isShort = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length <= SHOWN_MAX;
+
 function validateStatesMap(states: Raw, ctx: string): void {
 	assert(typeof states === 'object', `${ctx}: states must be an object`);
 	for (const [key, val] of Object.entries(states)) {
@@ -41,6 +45,7 @@ function validateStatesMap(states: Raw, ctx: string): void {
 		const se = val as Raw;
 		assert(VALID_TIERS.has(se.tier as string), `${ctx}.${key}: invalid tier '${se.tier}'`);
 		if (se.note !== undefined) assert(typeof se.note === 'string', `${ctx}.${key}: note must be string`);
+		if (se.label !== undefined) assert(isShort(se.label), `${ctx}.${key}: label must be 1-${SHOWN_MAX} characters`);
 	}
 }
 
@@ -61,6 +66,7 @@ function validateEntry(e: Raw, i: number): void {
 	if (e.states !== undefined) validateStatesMap(e.states as Raw, `${ctx}.states`);
 
 	if (e.notes !== undefined) assert(typeof e.notes === 'string', `${ctx}: notes must be string`);
+	if (e.tip !== undefined) assert(isShort(e.tip), `${ctx}: tip must be 1-${SHOWN_MAX} characters`);
 
 	if (e.variants !== undefined) {
 		assert(Array.isArray(e.variants), `${ctx}: variants must be array`);

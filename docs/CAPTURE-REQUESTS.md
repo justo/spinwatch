@@ -221,15 +221,6 @@ time midclt call disk.query '[]' '{"extra": {"pools": true}}' > /dev/null
 smartctl -n standby -i /dev/sdX; echo "exit=$?"    # 2 means still in standby
 ```
 
-The `GET /zfs/atime` walk (#77, `zfs.defaultAtimeTTL`) runs every ten minutes and
-makes the same assumption: the rig's `/proc/diskstats` showed no reads, but on
-sparse files. Same test, a pool parked, on the array:
-
-```sh
-time zfs get -H -p -r -t filesystem -o name,property,value,source atime,relatime <pool> > /dev/null
-smartctl -n standby -i /dev/sdX; echo "exit=$?"    # 2 means still in standby
-```
-
 ---
 
 ## 10. Scheduled-task matching — retired (#323)
@@ -286,6 +277,12 @@ SATA drive behind the array's SAS HBA (mpt3sas) must print vendor `ATA` or
 monitoring. Send the full listing, since a SAS drive on the same HBA is the
 counter-example the rule needs.
 
+- **Serial spelling**. For a SATA drive behind the HBA, compare `serial` from
+  `midclt call disk.query` with `serial_number` from
+  `smartctl --json --nocheck=standby --device=sat --info /dev/sdX`. `GET /drives`
+  sends the first as `platform_serial` until smartctl reads the drive (#618), and
+  a different spelling puts the drive on a second row after every restart. Run smartctl on a drive that
+  is already awake, since it sends IDENTIFY DEVICE. Say only whether they match.
 - **Fixed-format sense**. On a drive or HBA where sg_raw prints `Fixed format`,
   send the full output of
   `sg_raw -R -vvv /dev/sdX 85 06 20 00 00 00 00 00 00 00 00 00 00 00 e5 00`

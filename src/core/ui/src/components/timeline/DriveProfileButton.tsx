@@ -1,34 +1,18 @@
-import type { DriveProfile, PowerMgmt, ProfileState } from '@spinwatch/shared';
+import { Link } from 'react-router';
+import { normalizeRawPowerState } from '@spinwatch/shared';
+import type { ProfileState } from '@spinwatch/shared';
+import type { Disk } from '../../api';
+import { ASSUMED_TITLE, isAssumed, modelPath, POWER_MGMT_LABEL, TIER_TEXT } from '../drives/profile';
+import { fmtWatts } from '../drives/range';
 import { InfoPopover } from '../ui/InfoPopover';
 
-const POWER_MGMT_LABEL: Record<PowerMgmt, string> = {
-	epc: 'EPC',
-	apm: 'APM',
-	both: 'EPC + APM',
-	unknown: 'unknown',
+const TIER_COLOR: Record<ProfileState['tier'], string> = {
+	spinning: 'var(--accent)',
+	low_power: 'var(--fg-1)',
+	sleep: 'var(--fg-2)',
+	unreadable: 'var(--fg-3)',
+	unsupported: 'var(--fg-3)',
 };
-
-const TIER_LABEL: Record<ProfileState['tier'], { text: string; color: string }> = {
-	spinning: { text: 'spinning', color: 'var(--accent)' },
-	low_power: { text: 'low power', color: 'var(--fg-1)' },
-	sleep: { text: 'asleep', color: 'var(--fg-2)' },
-	unreadable: { text: 'unreadable', color: 'var(--fg-3)' },
-	unsupported: { text: 'unsupported', color: 'var(--fg-3)' },
-};
-
-const SOURCE_LABEL: Record<ProfileState['source'], string> = {
-	researched: '',
-	base: 'unverified default',
-	fallback: 'unverified default',
-	probe: 'not a power level',
-	unrecognised: 'unrecognised reading',
-};
-
-function entryKind(p: DriveProfile): string {
-	if (p.generic) return 'no match · generic fallback';
-	if (p.researched) return 'model-specific entry';
-	return 'smartmontools entry · unverified defaults';
-}
 
 function InfoIcon() {
 	return (
@@ -50,145 +34,84 @@ function InfoIcon() {
 	);
 }
 
-const sectionLabel = { fontSize: 9, color: 'var(--fg-3)', letterSpacing: '0.08em', marginBottom: 4 } as const;
+const cell = { padding: '2px 4px' } as const;
 
-export function DriveProfileButton({
-	profile,
-	model,
-	currentState,
-}: {
-	profile: DriveProfile;
-	model: string | null;
-	currentState: string | null;
-}) {
-	// An omitted state is often deliberate (an APM drive has no IDLE_A); one the
-	// drive is actually reporting is evidence the entry is incomplete.
-	const currentFallback = profile.states.find(
-		s => s.state === currentState && (s.source === 'fallback' || s.source === 'base'),
-	);
-	const shownStates = profile.states.map(s =>
-		s.state === 'UNKNOWN' && currentState?.startsWith('UNKNOWN 0x')
-			? { ...s, state: currentState as ProfileState['state'] }
-			: s,
-	);
-	const watts = profile.variant?.wattage;
-	const hasWatts = watts && Object.keys(watts).length > 0;
+// Only what this drive has been seen doing; everything else about its model is on Drive models.
+export function DriveProfileButton({ disk }: { disk: Disk }) {
+	const { profile, model } = disk;
+	const reading =
+		disk.present !== false && disk.current_raw_state ? normalizeRawPowerState(disk.current_raw_state) : null;
+	const seen = new Set(disk.observed_states);
+	// The drive's unknown byte takes the place of the entry's UNKNOWN row.
+	const states = profile.states
+		.map(s => (s.state === 'UNKNOWN' && reading?.startsWith('UNKNOWN 0x') ? { ...s, state: reading } : s))
+		.filter(s =>
+			s.source === 'probe' || s.source === 'unrecognised'
+				? s.state === reading && s.state !== 'UNSUPPORTED'
+				: s.state === reading || seen.has(s.state),
+		);
+	const watts = profile.variant?.wattage ?? {};
+	const summary = [
+		profile.generic ? null : model,
+		profile.variant?.rpm && `${profile.variant.rpm} RPM`,
+		profile.power_mgmt !== 'unknown' && POWER_MGMT_LABEL[profile.power_mgmt],
+	].filter(Boolean);
+	const name = profile.generic ? (model ?? 'Model not reported') : profile.name;
 
 	return (
 		<InfoPopover
 			icon={<InfoIcon />}
-			label={`Drive database details for ${profile.name}`}
-			dialogLabel={`${profile.name} — drive database`}
+			label={`Drive details for ${name}`}
+			dialogLabel={`${name} — drive details`}
+			width={300}
 			testId="drive-profile-popover"
 			buttonTestId="drive-profile-button"
 		>
 			<div>
-				<div style={{ fontWeight: 600, color: 'var(--fg-0)' }}>{profile.name}</div>
-				<div style={{ fontSize: 10, color: 'var(--fg-3)', userSelect: 'all' }}>{model ?? 'model unknown'}</div>
+				<div style={{ fontWeight: 600, color: 'var(--fg-0)' }}>{name}</div>
+				{summary.length > 0 && <div style={{ fontSize: 10, color: 'var(--fg-3)' }}>{summary.join(' · ')}</div>}
 			</div>
 
-			<div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '3px 10px', fontSize: 10.5 }}>
-				<span style={{ color: 'var(--fg-3)' }}>entry</span>
-				<span>{entryKind(profile)}</span>
-				<span style={{ color: 'var(--fg-3)' }}>power mgmt</span>
-				<span>{POWER_MGMT_LABEL[profile.power_mgmt]}</span>
-				{profile.variant?.rpm !== undefined && (
-					<>
-						<span style={{ color: 'var(--fg-3)' }}>rpm</span>
-						<span>{profile.variant.rpm}</span>
-					</>
-				)}
-			</div>
-
-			<div>
-				<div style={sectionLabel}>POWER STATES → SPINWATCH TIER</div>
+			{states.length > 0 && (
 				<table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 10.5 }}>
+					<caption style={{ textAlign: 'left', fontSize: 10, color: 'var(--fg-3)', paddingBottom: 4 }}>
+						Seen in the last 30 days
+					</caption>
 					<tbody>
-						{shownStates.map(s => {
-							const current = currentState === s.state;
-							const tier = TIER_LABEL[s.tier];
-							const w = watts?.[s.state];
+						{states.map(s => {
+							const current = s.state === reading;
 							return (
 								<tr
 									key={s.state}
 									data-testid={`profile-state-${s.state}`}
-									title={s.note}
-									style={{
-										background: current ? 'var(--ink-2)' : undefined,
-										borderTop: s.state === 'UNKNOWN' ? '1px solid var(--ink-3)' : undefined,
-									}}
+									style={{ background: current ? 'var(--ink-2)' : undefined }}
 								>
-									<td style={{ padding: '2px 4px', fontWeight: current ? 700 : 400, whiteSpace: 'nowrap' }}>
-										{current ? '● ' : ''}
+									<td style={{ ...cell, fontWeight: current ? 700 : 400, whiteSpace: 'nowrap' }}>
 										{s.state}
-										{s.note ? ' *' : ''}
+										{current && <span style={{ fontWeight: 400, color: 'var(--fg-3)' }}> · now</span>}
 									</td>
-									<td style={{ padding: '2px 4px', color: tier.color }}>{tier.text}</td>
-									<td
-										style={{
-											padding: '2px 4px',
-											color: s.source === 'fallback' || s.source === 'base' ? 'var(--warn)' : 'var(--fg-3)',
-											fontSize: 9.5,
-										}}
-									>
-										{SOURCE_LABEL[s.source]}
+									<td style={{ ...cell, color: TIER_COLOR[s.tier] }}>
+										{TIER_TEXT[s.tier]}
+										{isAssumed(s) && !profile.generic && (
+											<span title={ASSUMED_TITLE} style={{ color: 'var(--fg-3)' }}>
+												{' '}
+												(assumed)
+											</span>
+										)}
 									</td>
-									{hasWatts && (
-										<td
-											style={{
-												padding: '2px 4px',
-												textAlign: 'right',
-												color: 'var(--fg-2)',
-												whiteSpace: 'nowrap',
-											}}
-										>
-											{w !== undefined ? `${w} W` : ''}
-										</td>
-									)}
+									<td style={{ ...cell, textAlign: 'right', color: 'var(--fg-2)', whiteSpace: 'nowrap' }}>
+										{watts[s.state] === undefined ? '' : fmtWatts(watts[s.state]!)}
+									</td>
 								</tr>
 							);
 						})}
 					</tbody>
 				</table>
-				{hasWatts && profile.variant?.source && (
-					<div style={{ fontSize: 9.5, color: 'var(--fg-3)', marginTop: 3 }}>
-						wattage source: {profile.variant.source}
-					</div>
-				)}
-			</div>
-
-			{profile.states.some(s => s.note) && (
-				<div>
-					<div style={sectionLabel}>STATE NOTES</div>
-					{profile.states
-						.filter(s => s.note)
-						.map(s => (
-							<div key={s.state} style={{ fontSize: 10.5, marginBottom: 3 }}>
-								<b>{s.state}</b>: {s.note}
-							</div>
-						))}
-				</div>
 			)}
 
-			{profile.notes && (
-				<div>
-					<div style={sectionLabel}>NOTES</div>
-					<div style={{ fontSize: 10.5, lineHeight: 1.45 }}>{profile.notes}</div>
-				</div>
-			)}
-
-			{currentState === 'UNSUPPORTED' && (
-				<div style={{ fontSize: 10, color: 'var(--fg-2)', lineHeight: 1.4 }}>
-					Non-ATA drive: the rows above do not apply.
-				</div>
-			)}
-
-			{currentFallback && (
-				<div data-testid="profile-incomplete" style={{ fontSize: 10, color: 'var(--warn)', lineHeight: 1.4 }}>
-					The mapping for {currentFallback.state} is an inherited ATA default, unverified for this model. It is an
-					estimate; specifications or observations can improve this entry.
-				</div>
-			)}
+			{reading === 'UNSUPPORTED' && <div>SpinWatch cannot read this drive’s power state.</div>}
+			{profile.generic && <div style={{ color: 'var(--warn)' }}>Not in the drive database.</div>}
+			<Link to={modelPath(model)}>Full details →</Link>
 		</InfoPopover>
 	);
 }

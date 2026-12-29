@@ -9,7 +9,7 @@
 //   matchSpec(model)            → DriveSpec
 //   resolveTier(state, spec)    → Tier
 //   resolveVariant(model, spec) → DriveVariant | null
-//   resolveTierEntry(state, spec) → { tier, source, note? }
+//   resolveTierEntry(state, spec) → { tier, source, label? }
 //   describeDrive(model)        → DriveProfile  (browser API: what hdddb knows)
 //   tierFingerprint             → string
 
@@ -58,14 +58,14 @@ export function resolveTier(rawState: string, spec: DriveSpec): Tier {
 export function resolveTierEntry(
 	rawState: string,
 	spec: DriveSpec,
-): { tier: Tier; source: ProfileStateSource; note?: string } {
+): { tier: Tier; source: ProfileStateSource; label?: string } {
 	const key = normalizeRawPowerState(rawState);
 	if (key.startsWith('UNKNOWN')) return { tier: 'unreadable', source: 'unrecognised' };
 	// Ahead of the entry's own map: these name no power level, so no entry may tier them (#204, #356).
 	if (key === 'UNREADABLE') return { tier: 'unreadable', source: 'probe' };
 	if (key === 'UNSUPPORTED') return { tier: 'unsupported', source: 'probe' };
 	const own = Object.hasOwn(spec.states ?? {}, key) ? spec.states?.[key] : undefined;
-	if (own) return { tier: own.tier, source: 'researched', ...(own.note ? { note: own.note } : {}) };
+	if (own) return { tier: own.tier, source: 'researched', ...(own.label ? { label: own.label } : {}) };
 	const base = defaultPowerTier(key);
 	if (base) return { tier: base, source: spec.states ? 'fallback' : 'base' };
 	return { tier: 'unreadable', source: 'unrecognised' };
@@ -109,7 +109,7 @@ export function describeDrive(model: string | null | undefined): DriveProfile {
 		generic: spec === GENERIC_ENTRY.spec,
 		researched: spec.states !== undefined,
 		power_mgmt: spec.power_mgmt ?? 'unknown',
-		notes: spec.notes?.trim() || null,
+		tip: spec.tip ?? null,
 		states: PROFILE_STATES.map(state => ({ state, ...resolveTierEntry(state, spec) })),
 		variant: resolveVariant(model, spec),
 	};

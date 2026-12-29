@@ -218,6 +218,18 @@ describe('buildSleepInspection', () => {
 			expect(atime(db).summary).toContain('not known');
 		});
 
+		test('unknown for a pool the probe has not read, while another pool has its answer', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			member(db, '/dev/sdb', 'pool2');
+			report(db, [on('pool2', { atime: 'off' })]);
+			const row = (pool: string) =>
+				find(buildSleepInspection(db, NOW).pools.find(p => p.pool === pool)!.checks, 'atime');
+			expect(row('tank')).toMatchObject({ verdict: 'unknown', facts: [] });
+			expect(row('tank').summary).toStartWith('Not read yet. ');
+			expect(row('pool2')).toMatchObject({ verdict: 'ok', summary: 'atime is off on pool2.' });
+		});
+
 		test('atime off everywhere says so, with no finding', () => {
 			const db = setup();
 			member(db, '/dev/sda', 'tank');
@@ -607,6 +619,46 @@ describe('buildSleepInspection', () => {
 
 			expect(c.verdict).toBe('unknown');
 			expect(c.summary).toContain("could not be read (the probe's last successful sweep was 3h ago)");
+		});
+
+		test('before any sweep it says not read yet, and why when the probe is waiting for drives', () => {
+			const summary = (sync: object | null) => {
+				const db = setup();
+				member(db, '/dev/sda', 'tank');
+				if (sync) stamp(db, sync);
+				const c = find(buildSleepInspection(db, NOW).pools[0]!.checks, 'configured');
+				expect(c).toMatchObject({ verdict: 'unknown', facts: [] });
+				return c.summary;
+			};
+
+			expect(summary(null)).toContain('on this pool; share/app attachments not read yet; ');
+			expect(summary({ ok_at: null, swept: [], failed_at: null, error: null, waiting: true })).toContain(
+				'share/app attachments not read yet (SpinWatch waits until it sees every hard drive in the NAS awake, to avoid waking one); ',
+			);
+		});
+
+		test('a pool added since the last sweep is not read yet, not failed, while the probe waits for drives', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			stamp(db, { ok_at: NOW - 76 * H, swept: ['pool2'], failed_at: null, error: null, waiting: true });
+			const c = find(buildSleepInspection(db, NOW).pools[0]!.checks, 'configured');
+
+			expect(c.verdict).toBe('unknown');
+			expect(c.summary).toContain('share/app attachments not read yet (SpinWatch waits');
+			expect(c.summary).not.toContain('could not be read');
+		});
+
+		test('an old sweep is an answer with its age while the probe waits for drives', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			stamp(db, { ok_at: NOW - 76 * H, swept: ['tank'], failed_at: null, error: null, waiting: true });
+			const c = find(buildSleepInspection(db, NOW).pools[0]!.checks, 'configured');
+
+			expect(c.verdict).toBe('none');
+			expect(c.summary).toStartWith(
+				'0 scheduled tasks and 0 share/app attachments on this pool (last read 3d ago; SpinWatch waits until it sees',
+			);
+			expect(c.summary).not.toContain('could not be read');
 		});
 
 		test('a sweep that read this pool makes zero a measurement', () => {

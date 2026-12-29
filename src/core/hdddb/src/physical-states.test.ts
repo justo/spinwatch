@@ -2052,8 +2052,8 @@ test('HA210 keeps rotating Y, its recovery-current distinction and its own nativ
 			expect(resolveTierEntry('IDLE', spec).source).toBe('fallback');
 			expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 			expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
-			expect(resolveTierEntry('IDLE_C', spec).note).toContain('maximum user-mode power');
-			expect(resolveTierEntry('STANDBY_Y', spec).note).toContain('full spin-up power');
+			expect(spec.states?.IDLE_C?.note).toContain('maximum user-mode power');
+			expect(spec.states?.STANDBY_Y?.note).toContain('full spin-up power');
 		}
 	}
 	for (const model of [

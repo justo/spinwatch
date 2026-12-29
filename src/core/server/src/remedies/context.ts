@@ -8,7 +8,7 @@ import { readRemedyStatuses } from '../db/queries/remedyStatus';
 import { getRemedyWriteKeyInfo } from '../db/queries/remedyWriteKey';
 import { platformKeyIsAdmin } from '../db/queries/remedyTarget';
 import { type InspectionMember, monitoredMembers, observeMembersTimerReset } from '../inspection';
-import { driveTimer, elapsed, type TimerResetObservation } from '../inspection/timerReset';
+import { apmSpinsDown, driveTimer, elapsed, type TimerResetObservation } from '../inspection/timerReset';
 import { ALWAYS_ON } from '../poller/alerts/rules/standbyDisabled';
 import { probeIsRecordingAt } from '../presence';
 import { REMEDIES } from './registry';
@@ -58,11 +58,6 @@ export function gatherEvidence(db: Database, now: number, pollIntervalSeconds?: 
 		const o = observed.get(m.diskId);
 		return o ? [timerResetEvidence(m, m.pool, o)] : [];
 	});
-}
-
-// APM 1–127 lets the firmware spin a drive down whatever TrueNAS's HDD Standby says.
-function apmSpinsDown(apm: string | null): boolean {
-	return apm !== null && /^\d+$/.test(apm) && Number(apm) >= 1 && Number(apm) <= 127;
 }
 
 function sleptRecently(db: Database, diskIds: number[], now: number): Set<number> {

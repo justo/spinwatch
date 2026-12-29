@@ -5,9 +5,16 @@ import { createTimelineSlice, type TimelineSlice, type ViewState } from './timel
 import { createAlertsSlice, type AlertsSlice } from './alertsSlice';
 import { createIdentitySlice, type IdentitySlice } from './identitySlice';
 import { createDashboardSlice, type DashboardSlice } from './dashboardSlice';
+import { createSettingsSlice, type SettingsSlice } from './settingsSlice';
 import type { Disk, Alert } from '../api';
 
-export type RootState = DrivesSlice & ConnectionSlice & TimelineSlice & AlertsSlice & IdentitySlice & DashboardSlice;
+export type RootState = DrivesSlice &
+	ConnectionSlice &
+	TimelineSlice &
+	AlertsSlice &
+	IdentitySlice &
+	DashboardSlice &
+	SettingsSlice;
 
 export const useStore = create<RootState>()((...a) => ({
 	...createDrivesSlice(...a),
@@ -16,6 +23,7 @@ export const useStore = create<RootState>()((...a) => ({
 	...createAlertsSlice(...a),
 	...createIdentitySlice(...a),
 	...createDashboardSlice(...a),
+	...createSettingsSlice(...a),
 }));
 
 export const selectDrives = (s: RootState): Disk[] => Object.values(s.drives);

@@ -96,6 +96,8 @@ func TestParseAtime_NoSourceIsNone(t *testing.T) {
 	}
 }
 
+func alwaysAwake(string) bool { return true }
+
 func newTestAtimeCollector(fetch atimeFetchFn) (*AtimeCollector, *time.Time) {
 	now := time.Unix(1_800_000_000, 0)
 	c := NewAtimeCollector(
@@ -103,6 +105,7 @@ func newTestAtimeCollector(fetch atimeFetchFn) (*AtimeCollector, *time.Time) {
 			return map[string]string{"/mnt/tank": "tank", "/mnt/tank/media": "tank/media"}
 		},
 		func() []string { return []string{"tank"} },
+		alwaysAwake,
 		nil,
 	)
 	c.fetch = fetch
@@ -181,5 +184,124 @@ func TestAtimeCollector_EmptyMountTableIsNotCached(t *testing.T) {
 	c.mountTableFn = mountTable
 	if _, ok := c.Datasets(); !ok {
 		t.Error("a pending mount table must not start the retry floor")
+	}
+}
+
+// twoPools is a collector over tank and pool2 whose power states the test sets,
+// counting the reads each pool gets.
+type twoPools struct {
+	*AtimeCollector
+	now     *time.Time
+	asleep  map[string]bool
+	reads   map[string]int
+	failing string
+	mounts  map[string]string
+	pools   []string
+}
+
+func newTwoPools() *twoPools {
+	p := &twoPools{
+		asleep: map[string]bool{},
+		reads:  map[string]int{},
+		mounts: map[string]string{"/mnt/tank": "tank", "/mnt/tank/media": "tank/media", "/mnt/pool2": "pool2"},
+		pools:  []string{"pool2", "tank"},
+	}
+	p.AtimeCollector, p.now = newTestAtimeCollector(func(pools []string) (string, error) {
+		for _, pool := range pools {
+			p.reads[pool]++
+			if pool == p.failing {
+				return "", errors.New("boom")
+			}
+		}
+		if reflect.DeepEqual(pools, []string{"pool2"}) {
+			return "pool2\tatime\toff\tlocal\npool2\trelatime\ton\tdefault\n", nil
+		}
+		return tankAtime, nil
+	})
+	p.mountTableFn = func() map[string]string { return p.mounts }
+	p.poolNamesFn = func() []string { return p.pools }
+	p.awakeFn = func(pool string) bool { return !p.asleep[pool] }
+	return p
+}
+
+func (p *twoPools) names() []string {
+	datasets, _ := p.Datasets()
+	names := []string{}
+	for _, d := range datasets {
+		names = append(names, d.Dataset)
+	}
+	return names
+}
+
+func TestAtimeCollector_SleepingPoolIsNotReadAndOthersStillAre(t *testing.T) {
+	p := newTwoPools()
+	all := []string{"pool2", "tank", "tank/media"}
+	if got := p.names(); !reflect.DeepEqual(got, all) {
+		t.Fatalf("first read = %v, want %v", got, all)
+	}
+	p.asleep["tank"] = true
+	for range 12 {
+		*p.now = p.now.Add(11 * time.Minute)
+		if got := p.names(); !reflect.DeepEqual(got, all) {
+			t.Fatalf("got %v, want the sleeping pool's last answer kept: %v", got, all)
+		}
+	}
+	if p.reads["tank"] != 1 || p.reads["pool2"] != 13 {
+		t.Errorf("reads = %v, want tank left alone and pool2 read every TTL", p.reads)
+	}
+	p.asleep["tank"] = false
+	p.names()
+	if p.reads["tank"] != 2 {
+		t.Errorf("tank read %d times, want a refresh on the first request after it wakes", p.reads["tank"])
+	}
+}
+
+func TestAtimeCollector_FirstReadWaitsForThePoolToWake(t *testing.T) {
+	p := newTwoPools()
+	p.asleep["tank"], p.asleep["pool2"] = true, true
+	if got, ok := p.Datasets(); ok {
+		t.Fatalf("got %+v with every pool asleep, want no answer", got)
+	}
+	p.asleep["pool2"] = false
+	if got, ok := p.Datasets(); !ok || len(got) != 1 || got[0].Dataset != "pool2" {
+		t.Fatalf("got %+v ok=%v, want pool2 alone while tank is unread", got, ok)
+	}
+	if p.reads["tank"] != 0 {
+		t.Errorf("tank read %d times while asleep, want 0", p.reads["tank"])
+	}
+	p.asleep["tank"] = false
+	if got := p.names(); !reflect.DeepEqual(got, []string{"pool2", "tank", "tank/media"}) {
+		t.Errorf("got %v, want tank read as soon as it wakes", got)
+	}
+}
+
+func TestAtimeCollector_RemovedDatasetAndPoolLeaveWhileAsleep(t *testing.T) {
+	p := newTwoPools()
+	p.names()
+	p.asleep["tank"], p.asleep["pool2"] = true, true
+	delete(p.mounts, "/mnt/tank/media")
+	if got := p.names(); !reflect.DeepEqual(got, []string{"pool2", "tank"}) {
+		t.Errorf("got %v, want tank/media gone with its mount", got)
+	}
+	p.pools = []string{"pool2"}
+	if got := p.names(); !reflect.DeepEqual(got, []string{"pool2"}) {
+		t.Errorf("got %v, want an exported pool gone", got)
+	}
+	p.pools = []string{"pool2", "tank"}
+	if got := p.names(); !reflect.DeepEqual(got, []string{"pool2"}) {
+		t.Errorf("got %v, want a pool that returns asleep to be unread, not remembered", got)
+	}
+}
+
+func TestAtimeCollector_OnePoolFailingDoesNotStopTheOther(t *testing.T) {
+	p := newTwoPools()
+	p.failing = "pool2"
+	if got := p.names(); !reflect.DeepEqual(got, []string{"tank", "tank/media"}) {
+		t.Errorf("got %v, want tank despite pool2 failing", got)
+	}
+	*p.now = p.now.Add(time.Minute)
+	p.names()
+	if p.reads["pool2"] != 1 || p.reads["tank"] != 1 {
+		t.Errorf("reads = %v, want pool2 backing off alone", p.reads)
 	}
 }

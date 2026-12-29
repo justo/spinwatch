@@ -173,6 +173,8 @@ export type StandbyTiming = {
 	loose: number;
 	typical: Interval | null;
 	lastFit: number | null;
+	// The newest timed standby still fits, so the pattern has not since been broken.
+	current: boolean;
 	// Idle periods past `longerThan`, where this timing would have predicted standby.
 	longerThan: number;
 	longer: number;
@@ -200,6 +202,7 @@ export function judgeTiming(onsets: Onset[], timerSeconds: number, h: History, w
 		loose: early.filter(o => o.idle.max - o.idle.min > MARGIN_SECONDS).length,
 		typical: null,
 		lastFit: null,
+		current: false,
 		longerThan: fit.at + MARGIN_SECONDS,
 		longer: 0,
 	};
@@ -214,5 +217,6 @@ export function judgeTiming(onsets: Onset[], timerSeconds: number, h: History, w
 	// Fitting ranges are at most a margin wide, which already covers one poll of slack here.
 	const longer = countLongerPeriods(h, window, out.longerThan, compared);
 	const pattern = fitting * 2 > compared.length + longer ? 'repeated_early' : 'regular_onsets_only';
-	return { ...out, pattern, typical, lastFit: fit.onsets[fitting - 1]!.at, longer };
+	const lastFit = fit.onsets[fitting - 1]!.at;
+	return { ...out, pattern, typical, lastFit, current: lastFit === compared.at(-1)!.at, longer };
 }

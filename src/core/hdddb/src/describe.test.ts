@@ -4,14 +4,22 @@ import { describeDrive } from './index';
 const tierOf = (model: string, state: string) => describeDrive(model).states.find(s => s.state === state);
 
 describe('describeDrive', () => {
-	test('a researched family reports its name, power management and notes', () => {
+	test('a researched family reports its name, power management and state labels', () => {
 		const p = describeDrive('ST16000NM001G-2KK103');
 		expect(p.name).toBe('Seagate Exos X16');
 		expect(p.researched).toBe(true);
 		expect(p.generic).toBe(false);
 		expect(p.power_mgmt).toBe('epc');
-		expect(p.notes).toContain('PowerChoice EPC');
-		expect(tierOf('ST16000NM001G-2KK103', 'IDLE_A')?.note).toContain('Load_Cycle_Count');
+		expect(tierOf('ST16000NM001G-2KK103', 'IDLE_B')?.label).toBe('heads parked');
+		expect(tierOf('ST16000NM001G-2KK103', 'IDLE_C')?.label).toBe('heads parked, reduced RPM');
+	});
+
+	test('the research notes stay out of the profile, and a tip is included', () => {
+		const p = describeDrive('WDC WD80EFAX-68KNBN0');
+		expect(p.tip).toBe('Spins at 7200 RPM, even if it reports 5400.');
+		expect(describeDrive('ST16000NM001G-2KK103').tip).toBeNull();
+		expect(JSON.stringify(p)).not.toContain('IDENTIFY DEVICE');
+		expect(p.states.some(s => 'note' in s)).toBe(false);
 	});
 
 	test('a state missing from a researched map takes the ATA default, marked fallback (#396)', () => {

@@ -6,6 +6,7 @@ import { SleepDriveButton } from '../timeline/SleepDriveButton';
 import { fmtDur } from '../timeline/lib/format';
 import { vdevRoleLabel } from '../timeline/lib/vdevRole';
 import { driveName, stateWord } from './FleetStrip';
+import { modelPath } from './profile';
 
 export function DriveHead({ disk, now, nowSec }: { disk: Disk; now: PowerNow | null; nowSec: number }) {
 	const present = disk.present !== false;
@@ -27,13 +28,11 @@ export function DriveHead({ disk, now, nowSec }: { disk: Disk; now: PowerNow | n
 					</span>
 				</div>
 				<div className="sw-dd__head-sub">
-					{[
-						disk.profile.generic ? disk.model : disk.profile.name,
-						disk.model && !disk.profile.generic ? disk.model : null,
-						variant?.rpm ? `${variant.rpm} rpm` : null,
-					]
-						.filter(Boolean)
-						.join(' · ') || 'unknown model'}
+					<Link to={modelPath(disk.model)} title="What the drive database knows about this model">
+						{[disk.profile.generic ? null : disk.profile.name, disk.model].filter(Boolean).join(' · ') ||
+							'unknown model'}
+					</Link>
+					{variant?.rpm ? ` · ${variant.rpm} RPM` : ''}
 					{' · pool '}
 					<span className="sw-fg-1">{disk.pool ?? '—'}</span>
 					{disk.pool && vdevRoleLabel(disk) && ` · ${vdevRoleLabel(disk)}`}

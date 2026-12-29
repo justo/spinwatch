@@ -34,14 +34,15 @@ describe('hasNoReading', () => {
 });
 
 describe('isSleep', () => {
-	test('any STANDBY* or SLEEP is sleep', () => {
+	test('STANDBY, STANDBY_Z and SLEEP are sleep', () => {
 		expect(isSleep('STANDBY')).toBe(true);
-		expect(isSleep('STANDBY_Y')).toBe(true);
+		expect(isSleep('STANDBY_Z')).toBe(true);
 		expect(isSleep('SLEEP')).toBe(true);
 	});
 	test('spinning states are not sleep', () => {
 		expect(isSleep('ACTIVE')).toBe(false);
 		expect(isSleep('IDLE_A')).toBe(false);
+		expect(isSleep('STANDBY_Y')).toBe(false);
 	});
 	test('UNSUPPORTED is not sleep', () => {
 		expect(isSleep('UNSUPPORTED')).toBe(false);

@@ -75,10 +75,10 @@ function alternatives(members: Member[]): string {
 
 // 'tiers' splits entries only where the state-to-tier map differs, which is all the fingerprint covers.
 export function lower(doc: Doc, detail: 'facts' | 'tiers'): Overlay[] {
-	const head = ({ states: id, power_mgmt, notes }: Model) => {
+	const head = ({ states: id, power_mgmt, tip, notes }: Model) => {
 		const states = Object.entries(id ? doc.stateMaps.get(id)! : {}).sort(([a], [b]) => (a < b ? -1 : 1));
 		if (detail === 'tiers') return JSON.stringify(states.map(([state, { tier }]) => [state, tier]));
-		return JSON.stringify([power_mgmt, notes ?? null, states]);
+		return JSON.stringify([power_mgmt, tip ?? null, notes ?? null, states]);
 	};
 	const variantFor = (members: Member[]): DriveVariant[] => {
 		const { rpm, rpm_source, watts } = members[0]!.model;
@@ -96,7 +96,7 @@ export function lower(doc: Doc, detail: 'facts' | 'tiers'): Overlay[] {
 	};
 	return familiesOf(doc).flatMap(family =>
 		groupBy(membersOf(doc, family).sort(byText), ({ model }) => head(model)).map((members): Overlay => {
-			const { power_mgmt, states, notes } = members[0]!.model;
+			const { power_mgmt, states, tip, notes } = members[0]!.model;
 			const parts = groupBy(members, ({ model }) => JSON.stringify([model.rpm, model.rpm_source, model.watts]));
 			const variants = parts.flatMap(variantFor);
 			return {
@@ -104,6 +104,7 @@ export function lower(doc: Doc, detail: 'facts' | 'tiers'): Overlay[] {
 				model_match: alternatives(members),
 				power_mgmt,
 				...(states && { states: doc.stateMaps.get(states)! }),
+				...(tip && { tip }),
 				...(notes && { notes }),
 				...(variants.length > 0 && { variants }),
 			};
@@ -148,8 +149,8 @@ function verify({ upstream, matches, v2: { doc } }: Sources, entries: Entry[], t
 	for (const model of doc.models.values()) {
 		const table = model.watts === undefined ? undefined : doc.powerTables.get(model.watts)!;
 		const states = model.states === undefined ? undefined : doc.stateMaps.get(model.states)!;
-		const { family, power_mgmt, notes, rpm } = model;
-		const want = [family, power_mgmt, states, notes, rpm, table?.watts, table?.source ?? model.rpm_source];
+		const { family, power_mgmt, tip, notes, rpm } = model;
+		const want = [family, power_mgmt, states, tip, notes, rpm, table?.watts, table?.source ?? model.rpm_source];
 		for (const sample of model.spellings.flatMap(({ samples }) => samples)) {
 			const spec = find(sample);
 			const variant = spec?.variants?.find(({ match }) => new RegExp(match, 'i').test(sample));
@@ -157,6 +158,7 @@ function verify({ upstream, matches, v2: { doc } }: Sources, entries: Entry[], t
 				spec?.name,
 				spec?.power_mgmt,
 				spec?.states,
+				spec?.tip,
 				spec?.notes,
 				variant?.rpm,
 				variant?.wattage,

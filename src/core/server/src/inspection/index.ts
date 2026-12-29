@@ -59,7 +59,7 @@ import { NOT_READ, PAUSED } from './copy';
 import { POWER_POLL_SINCE_KEY } from '../db/queries/powerPolls';
 import { readConfig } from '../poller/loop/config';
 import { parseIntOr } from '../presence';
-import { type EarlyStandbyObservation, earlyStandbyCheck, observeEarlyStandby } from './earlyStandby';
+import { apmSuspect, type EarlyStandbyObservation, earlyStandbyCheck, observeEarlyStandby } from './earlyStandby';
 import { observeTimerReset, type TimerResetObservation, timerResetCheck } from './timerReset';
 import { listMarkers } from '../db/queries/changeMarkers';
 import { affectsDrive } from '../changes/comparison';
@@ -616,6 +616,8 @@ function poolConfigured(ctx: Ctx, pool: string, data: PoolData): InspectionCheck
 	});
 }
 
+const WAITS_FOR_DRIVES = 'SpinWatch waits until it sees every hard drive in the NAS awake, to avoid waking one';
+
 // "0 attachments" is a measurement only when a sweep answered for a dataset on
 // this pool (#401); otherwise the count is of whatever was stored before.
 function attachmentsRead(
@@ -631,20 +633,26 @@ function attachmentsRead(
 			value: `${since(ctx.now, sync.failed_at)}: ${sync.error ?? 'unknown error'}`,
 		});
 	}
-	const unread = (reason: string) => ({
+	const kept = stored > 0 ? `, ${stored} kept from an earlier read` : '';
+	const missing = (what: string) => ({
 		known: false,
-		phrase: `on this pool; share/app attachments could not be read (${reason})${
-			stored > 0 ? `, ${stored} kept from an earlier read` : ''
-		}`,
+		phrase: `on this pool; share/app attachments ${what}${kept}`,
 		facts,
 	});
-	if (sync?.ok_at == null) return unread('the probe has not completed a sweep');
-	if (ctx.now - sync.ok_at > ATTACHMENTS_STALE_SECONDS)
-		return unread(`the probe's last successful sweep was ${since(ctx.now, sync.ok_at)}`);
+	const unread = (reason: string) => missing(`could not be read (${reason})`);
+	const notYet = missing(sync?.waiting ? `not read yet (${WAITS_FOR_DRIVES})` : 'not read yet');
+	if (sync?.ok_at == null) return sync?.failed_at == null ? notYet : unread('the probe has not completed a sweep');
+	const old = ctx.now - sync.ok_at > ATTACHMENTS_STALE_SECONDS;
+	if (old && !sync.waiting) return unread(`the probe's last successful sweep was ${since(ctx.now, sync.ok_at)}`);
 	const swept = sync.swept.filter(d => onPool(pool, d)).length;
-	if (swept === 0) return unread('no dataset on this pool was read');
+	if (swept === 0) return sync.waiting ? notYet : unread('no dataset on this pool was read');
 	facts.push({ label: 'Attachments · datasets read', value: `${swept}, ${since(ctx.now, sync.ok_at)}` });
-	return { known: true, phrase: `and ${stored} share/app attachment${stored === 1 ? '' : 's'} on this pool`, facts };
+	const note = old ? ` (last read ${since(ctx.now, sync.ok_at)}; ${WAITS_FOR_DRIVES})` : '';
+	return {
+		known: true,
+		phrase: `and ${stored} share/app attachment${stored === 1 ? '' : 's'} on this pool${note}`,
+		facts,
+	};
 }
 
 function parseNames(raw: string): string {
@@ -746,7 +754,7 @@ function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[], data: 
 function diskEarlyStandby(ctx: Ctx, m: Member): InspectionCheck {
 	const o = ctx.earlyStandby.get(m.diskId);
 	const current = o?.standby === m.standby && o.standbyChangedAt === m.standbyChangedAt;
-	return earlyStandbyCheck(current ? o : undefined, ctx.now);
+	return earlyStandbyCheck(current ? o : undefined, ctx.now, apmSuspect(m));
 }
 
 const CONFIGURED = 'Configured in TrueNAS';

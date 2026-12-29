@@ -41,6 +41,7 @@ export class StateTracker {
 	// First non-empty serial seen for each device this session — the fingerprint
 	// of the physical drive behind a /dev/sdX path. See swappedSerial.
 	private readonly firstSerial = new Map<string, string>();
+	private readonly lastDisk = new Map<string, number>();
 
 	// Returns a Transition when the canonicalised state differs from the previous
 	// one, otherwise null. A device's first observation transitions from ''.
@@ -50,6 +51,16 @@ export class StateTracker {
 		if (state === previous) return null;
 		this.lastState.set(device, state);
 		return { device, from: previous ?? '', to: state, at };
+	}
+
+	// A device that now names another disk makes its next reading that disk's first.
+	// The serial baseline stays, so smartctl can still report the swap.
+	changedDisk(device: string, diskId: number): boolean {
+		const previous = this.lastDisk.get(device);
+		this.lastDisk.set(device, diskId);
+		if (previous === undefined || previous === diskId) return false;
+		this.lastState.delete(device);
+		return true;
 	}
 
 	// swappedSerial reports whether the physical drive behind a device path
@@ -76,6 +87,7 @@ export class StateTracker {
 	forget(device: string): void {
 		this.lastState.delete(device);
 		this.firstSerial.delete(device);
+		this.lastDisk.delete(device);
 	}
 
 	knownDevices(): string[] {

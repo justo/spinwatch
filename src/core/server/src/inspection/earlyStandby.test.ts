@@ -119,6 +119,63 @@ describe('early standby', () => {
 	test('the copy claims neither a motor state nor a cause', async () => {
 		const { summary } = (await run({})).check;
 		expect(summary).not.toMatch(/APM|EPC|RPM|spun|spinn|motor|asleep|stopped/i);
+		const apm = earlyStandbyCheck(await run({}), NOW, '1');
+		expect(`${apm.summary} ${apm.remedy!.text}`).not.toMatch(/RPM|spun|spinn|motor|asleep|stopped/i);
+	});
+
+	describe('APM', () => {
+		const shown = async (s: Scenario, set: { apm?: string; model?: string; epc?: object }) => {
+			const db = world();
+			const id = drive(db, { standby: '60', ...s });
+			db.prepare('UPDATE disks SET adv_power_mgmt = ?, model = ?, epc = ? WHERE id = ?').run(
+				set.apm ?? null,
+				set.model ?? null,
+				set.epc ? JSON.stringify(set.epc) : null,
+				id,
+			);
+			const { pools } = await loadSleepInspection(db, NOW, { pollIntervalSeconds: 30 });
+			return pools[0]!.disks[0]!.checks.find(c => c.id === 'early_standby')!;
+		};
+		const z = (minutes: number) => ({ supported: true, standby_z: { enabled: true, ms: minutes * 60_000 } });
+		const named = { verdict: 'flag', alerts: [], remedy: { text: expect.stringContaining('Set APM to 128') } };
+
+		test.each(['1', '64', '127'])('warns when APM level %s could explain early standby', async apm => {
+			const c = await shown({}, { apm });
+			expect(c).toMatchObject(named);
+			expect(c.remedy?.text).toContain('try 192 or disable APM');
+			expect(c.summary).toBe(
+				`Usually reports standby 8–12 min after the last I/O, not the 60 min set in TrueNAS. APM level ${apm} may be why. Levels below 128 let a drive enter standby on its own timer.`,
+			);
+		});
+
+		test('a Standby Z timer matching HDD Standby does not clear APM', async () => {
+			expect(await shown({}, { apm: '1', epc: z(60) })).toMatchObject(named);
+		});
+
+		test.each([
+			['APM is off', { apm: 'DISABLED' }],
+			['APM is set to 128', { apm: '128' }],
+			['APM is set to 192', { apm: '192' }],
+			['TrueNAS reported no level', {}],
+			['the model is known for EPC alone', { apm: '1', model: 'ST18000NT001-3NF101' }],
+			['the drive has a shorter Standby Z timer', { apm: '1', epc: z(10) }],
+		])('it is not named when %s', async (_, set) => {
+			const c = await shown({}, set);
+			expect(c.verdict).toBe('info');
+			expect(c.summary).toContain('SpinWatch can’t tell');
+			expect(c.remedy).toBeUndefined();
+		});
+
+		// The pattern outlives an APM change by up to a week.
+		test('it is not named once the latest standby waited for HDD Standby', async () => {
+			const c = await shown({ sleepAfter: i => (i === CYCLES - 1 ? 60 : 10) }, { apm: '127' });
+			expect(c.verdict).toBe('info');
+			expect(c.remedy).toBeUndefined();
+		});
+
+		test('it is not named without a pattern', async () => {
+			expect((await shown({ sleepAfter: () => 60 }, { apm: '1' })).remedy).toBeUndefined();
+		});
 	});
 
 	// `fit` standbys after 10 min and `other` after 2, then quiet periods the drive stayed awake through.

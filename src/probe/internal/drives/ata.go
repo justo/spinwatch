@@ -3,6 +3,9 @@ package drives
 import (
 	"io"
 	"log/slog"
+	"maps"
+	"slices"
+	"sync"
 	"time"
 )
 
@@ -21,6 +24,11 @@ type ATAConfig struct {
 type ATA struct {
 	power    *powerModeReader
 	identity *identityCache
+
+	mu        sync.Mutex
+	last      map[string]PowerReading
+	standbys  map[string]int       // Standby calls in flight
+	standbyAt map[string]time.Time // when the latest one returned
 }
 
 func NewATA(cfg ATAConfig) *ATA {
@@ -40,8 +48,11 @@ func NewATA(cfg ATAConfig) *ATA {
 		cfg.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	return &ATA{
-		power:    newPowerModeReader(cfg.PassThrough, cfg.Wait),
-		identity: newIdentityCache(cfg.Inventory, cfg.Spawn, cfg.Log),
+		power:     newPowerModeReader(cfg.PassThrough, cfg.Wait),
+		identity:  newIdentityCache(cfg.Inventory, cfg.Spawn, cfg.Log),
+		last:      map[string]PowerReading{},
+		standbys:  map[string]int{},
+		standbyAt: map[string]time.Time{},
 	}
 }
 
@@ -59,9 +70,45 @@ func (a *ATA) Read(device, kernelName, platformSerial string) (ATAReading, error
 	if err != nil {
 		return ATAReading{}, err
 	}
+	a.mu.Lock()
+	a.last[device] = power
+	a.mu.Unlock()
 	identity := a.identity.Identity(device, platformSerial, power.Awake)
 	return ATAReading{PowerReading: power, Identity: identity}, nil
 }
 
-// Retain forgets cached identity for every device not polled this tick.
-func (a *ATA) Retain(devices []string) { a.identity.Retain(devices) }
+// Last is device's most recent power reading, sending nothing: the zero reading,
+// which is not awake, for a device the last poll left out or one whose command
+// was sent before its latest Standby returned.
+func (a *ATA) Last(device string) PowerReading {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	last := a.last[device]
+	if a.standbys[device] > 0 || !last.submittedAt.After(a.standbyAt[device]) {
+		return PowerReading{}
+	}
+	return last
+}
+
+// Standby runs send, after which Last trusts only a command sent later: a poll
+// that overlaps it can report the drive as it was before.
+func (a *ATA) Standby(device string, send StandbyFn) error {
+	a.mu.Lock()
+	a.standbys[device]++
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.standbys[device]--
+		a.standbyAt[device] = time.Now()
+	}()
+	return send(device)
+}
+
+// Retain forgets the identity and last reading of every device not polled this tick.
+func (a *ATA) Retain(devices []string) {
+	a.identity.Retain(devices)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	maps.DeleteFunc(a.last, func(device string, _ PowerReading) bool { return !slices.Contains(devices, device) })
+}

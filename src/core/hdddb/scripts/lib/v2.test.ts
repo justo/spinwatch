@@ -11,7 +11,7 @@ import { parseDoc } from './v2-schema';
 type Model = { names?: string[]; patterns?: string[]; [key: string]: unknown };
 type RawDoc = {
 	models: Record<string, Model>;
-	state_maps: Record<string, Record<string, string | { tier: string; note?: string }>>;
+	state_maps: Record<string, Record<string, string | { tier: string; label?: string; note?: string }>>;
 	power_tables: Record<string, { samples?: number; watts: Record<string, number> }>;
 	apm_policies: Record<string, { bands: { delay?: { at_min_s: number } }[] }>;
 };
@@ -42,13 +42,15 @@ function compile(v2: (raw: RawDoc) => void = () => {}, curated?: (raw: RawCurate
 const shipped = compile();
 const HC310 = 'HGST HUS726T6TALE6L4';
 const model = (raw: RawDoc) => raw.models.hus726t6tale6l4!;
-const ownMap = (raw: RawDoc, entry: string | { tier: string; note: string }) => {
+const ownMap = (raw: RawDoc, entry: string | { tier: string; label?: string; note?: string }) => {
 	raw.state_maps.own = { ...raw.state_maps['ultrastar-reduced-y']!, IDLE_B: entry };
 	model(raw).states = 'own';
 };
 
 test.each<[string, (raw: RawDoc) => void]>([
 	['note', raw => (model(raw).notes = 'Changed.')],
+	['tip', raw => (model(raw).tip = 'Changed.')],
+	['state label', raw => ownMap(raw, { tier: 'spinning', label: 'Changed.' })],
 	['state note', raw => ownMap(raw, { tier: 'spinning', note: 'Changed.' })],
 	['capability', raw => (model(raw).power_mgmt = 'apm')],
 ])('a %s edit on one model keeps samples and the tier fingerprint', (_what, change) => {

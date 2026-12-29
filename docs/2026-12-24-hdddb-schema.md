@@ -70,7 +70,7 @@ precedence exceptions explicitly and test the competing names. A family
 label alone grants no model-specific facts. A missing reference leaves that
 category unknown. Reject dangling references, multiple owners of a name,
 unknown keys or versions, invalid states and non-finite or negative watts.
-Preserve optional state notes and model notes through compilation. Keep
+Preserve optional state labels and notes, and model tips and notes, through compilation. Keep
 evidence and document revisions in the research record and PR per #410.
 
 New tables contribute once to the global estimate. Migrated tables keep their
