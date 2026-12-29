@@ -59,9 +59,16 @@ These examples use 30 days of simulated activity across eight drives.
 
 **Wake detection** · A 26-minute offsite backup and a Nextcloud read woke `tank`
 overnight. A scheduled ZFS scrub kept all five RAIDZ1 drives busy for nine hours.
-[Still image](docs/images/timeline.png)
+[View all five drives (still image)](docs/images/timeline.png)
 
 ![Timeline highlighting the rclone backup, the apache2 process in Nextcloud, and the scheduled ZFS scrub](docs/images/timeline.gif)
+
+<details>
+<summary>See why the offsite backup woke the disks</summary>
+
+![Clicking the rclone event shows a read that missed the ZFS cache, the affected dataset, and the TrueNAS Cloud Sync schedule](docs/images/wake-details.gif)
+
+</details>
 
 **Before and after** · After rsync switched from every two hours to nightly,
 `archive` averaged 2.9 wakes per day, down from 13. Time asleep rose from 61% to 87%.
