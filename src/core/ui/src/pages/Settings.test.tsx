@@ -176,11 +176,11 @@ describe('Settings: what has been saved and what has not (#719)', () => {
 		vi.spyOn(api, 'patchConfig').mockRejectedValue(new Error('write interrupted'));
 		page('#data');
 		const history = await type('Drive history', '30');
-		const sessions = await type('Activity sessions', '1');
+		const sessions = await type('I/O history', '1');
 		vi.mocked(api.getConfig).mockResolvedValue({ retention_days: '30', continuous_retention_days: '14' });
 		await userEvent.click(screen.getByRole('button', { name: 'Save 2 changes' }));
 		expect(await within(panel()).findByRole('alert')).toHaveTextContent('write interrupted');
-		expect(list('Unsaved')).toBe('Activity sessions 14 days → 1 day');
+		expect(list('Unsaved')).toBe('I/O history 14 days → 1 day');
 		expect(list('Changed this visit')).toBe('Drive history 30 days · saved');
 		await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
 		expect(history).toHaveValue(30);
@@ -287,8 +287,8 @@ describe('Settings: switches and choices wait for Save', () => {
 
 	test('a switch with no reply or readback is unconfirmed, and Retry loads the stored value', async () => {
 		vi.spyOn(api, 'patchConfig').mockRejectedValue(new Error('lost reply'));
-		page('#pool-activity');
-		const toggle = screen.getByRole('switch', { name: 'Track pool activity' });
+		page('#io-history');
+		const toggle = screen.getByRole('switch', { name: 'Record I/O history' });
 		await waitFor(() => expect(toggle).toBeEnabled());
 		vi.mocked(api.getConfig).mockRejectedValue(new Error('unreachable'));
 		await userEvent.click(toggle);
@@ -300,20 +300,20 @@ describe('Settings: switches and choices wait for Save', () => {
 		await userEvent.click(retry);
 		await waitFor(() => expect(toggle).toBeEnabled());
 		expect(toggle).toHaveAttribute('aria-checked', 'false');
-		expect(list('Changed this visit')).toBe('Track pool activity off · applied');
+		expect(list('Changed this visit')).toBe('Record I/O history off · applied');
 		expect(list('Unsaved')).toBeNull();
 	});
 
 	test('a rejected switch remains a draft until Discard', async () => {
 		vi.spyOn(api, 'patchConfig').mockRejectedValue(new Error('offline'));
-		page('#pool-activity');
-		const toggle = screen.getByRole('switch', { name: 'Track pool activity' });
+		page('#io-history');
+		const toggle = screen.getByRole('switch', { name: 'Record I/O history' });
 		await waitFor(() => expect(toggle).toBeChecked());
 		await userEvent.click(toggle);
 		await userEvent.click(screen.getByRole('button', { name: 'Save 1 change' }));
 		expect(await screen.findByRole('alert')).toHaveTextContent('Save failed: offline');
 		expect(toggle).not.toBeChecked();
-		expect(list('Unsaved')).toBe('Track pool activity on → off');
+		expect(list('Unsaved')).toBe('Record I/O history on → off');
 		await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
 		expect(toggle).toBeChecked();
 	});
@@ -348,14 +348,14 @@ describe('Settings: switches and choices wait for Save', () => {
 		await open('Attribution');
 		const trace = screen.getByRole('switch', { name: 'Enhanced tracing' });
 		await userEvent.click(trace);
-		await userEvent.click(screen.getByRole('switch', { name: 'Track pool activity' }));
+		await userEvent.click(screen.getByRole('switch', { name: 'Record I/O history' }));
 		await userEvent.click(screen.getByRole('button', { name: 'Save 3 changes' }));
 		expect(patch).toHaveBeenCalledExactlyOnceWith({
 			poll_interval_seconds: '60',
 			continuous_attribution_enabled: 'false',
 		});
 		expect(list('Unsaved')).toBe('Enhanced tracing off → on');
-		expect(list('Changed this visit')).toContain('Track pool activity off · applied');
+		expect(list('Changed this visit')).toContain('Record I/O history off · applied');
 		await userEvent.click(screen.getByRole('button', { name: 'Save 1 change' }));
 		expect(set).toHaveBeenCalledTimes(2);
 		expect(patch).toHaveBeenCalledTimes(1);
@@ -383,7 +383,7 @@ describe('Settings: switches and choices wait for Save', () => {
 		vi.spyOn(api, 'patchConfig').mockResolvedValue({ ok: true });
 		page('#attribution');
 		await type('Sample interval', '20');
-		await userEvent.click(screen.getByRole('switch', { name: 'Track pool activity' }));
+		await userEvent.click(screen.getByRole('switch', { name: 'Record I/O history' }));
 		await waitFor(() => expect(screen.getByRole('spinbutton', { name: 'Session gap' })).toBeDisabled());
 		expect(screen.getByRole('spinbutton', { name: 'Sample interval' })).toBeEnabled();
 	});

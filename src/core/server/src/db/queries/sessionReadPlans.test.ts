@@ -26,7 +26,7 @@ function plansOf(db: DB, read: () => unknown): string[] {
 	const details: string[] = [];
 	const prepare = db.prepare.bind(db);
 	const explained = (sql: string) => {
-		if (sql.includes('io_sessions') || sql.includes('disk_states')) {
+		if (/io_sessions|disk_states|io_rollup_hourly/.test(sql)) {
 			const plan = prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[];
 			details.push(...plan.map(p => p.detail));
 		}
@@ -47,7 +47,7 @@ function plansOf(db: DB, read: () => unknown): string[] {
 const pooled = { pool: 'tank', from: 1000, to: 2000 };
 
 test.each<[string, (db: DB) => unknown, string[]]>([
-	['the Processes list', listProcessGroups, ['identity']],
+	['the Processes list', db => listProcessGroups(db), []],
 	['one process group', db => getProcessGroupDetail(db, 'reader-app'), ['identity']],
 	['a group’s events', db => getProcessGroupEvents(db, 'reader-app', 50), ['identity']],
 	['one identity', db => getIdentityDetail(db, 1), ['identity']],
@@ -61,6 +61,16 @@ test.each<[string, (db: DB) => unknown, string[]]>([
 	const used = [...new Set(plan.match(/idx_io_sessions_\w+/g))].sort();
 	expect(used).toEqual(indexes.map(name => `idx_io_sessions_logical_${name}`));
 	expect(plan).not.toMatch(/SCAN (io_sessions|s|other)\b/);
+});
+
+test.each<[string, (db: DB) => unknown]>([
+	['one process', db => getIdentityDetail(db, 1)],
+	['a process group', db => getProcessGroupDetail(db, 'reader-app')],
+])('%s finds its hourly IO by index alone', (_, read) => {
+	const db = seeded();
+	const plan = plansOf(db, () => read(db)).join('\n');
+	expect(plan).toContain('SEARCH io_rollup_hourly USING COVERING INDEX idx_io_rollup_identity (identity_id=?');
+	expect(plan).not.toContain('SCAN io_rollup_hourly');
 });
 
 test('awake I/O reads only the window, and each drive’s one state before it', () => {

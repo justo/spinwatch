@@ -12,8 +12,8 @@ export const RANGES: { key: DriveRange; label: string }[] = [
 
 export const RANGE_PARAMS: Record<DriveRange, string> = { day: '24h', month: '30d', year: '365d', all: 'all' };
 
-export function presetRange(value: string | null): DriveRange {
-	return RANGES.find(({ key }) => key === value || RANGE_PARAMS[key] === value)?.key ?? 'day';
+export function presetRange(value: string | null, fallback: DriveRange = 'day'): DriveRange {
+	return RANGES.find(({ key }) => key === value || RANGE_PARAMS[key] === value)?.key ?? fallback;
 }
 
 export function powerPath(id?: number | string): string {
@@ -102,6 +102,12 @@ export function rangeQuery(
 			? 'all'
 			: String(daysBack(now, range === 'month' ? 30 : 365));
 	return { from, to, bin: 'day', tz: viewerTimeZone() };
+}
+
+// The bounds a list asks for; a preset runs to now, so a wake arriving later still belongs.
+export function listWindow(range: DriveRange, now: number, window?: PowerWindow): { from?: number; to?: number } {
+	if (window) return { from: window.from, to: window.to };
+	return range === 'all' ? {} : { from: Number(rangeQuery(range, now).from) };
 }
 
 export function fleetQuery(range: DriveRange, now: number) {

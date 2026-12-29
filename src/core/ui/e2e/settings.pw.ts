@@ -176,7 +176,7 @@ test('at 400% zoom a tall changes bar leaves the form and its own links reachabl
 	await page.getByRole('spinbutton', { name: 'Poll interval' }).fill('60');
 	const sections = page.getByRole('navigation', { name: 'Settings sections' });
 	await sections.getByRole('link', { name: 'Attribution' }).press('Enter');
-	await page.getByRole('switch', { name: 'Track pool activity' }).press('Space');
+	await page.getByRole('switch', { name: 'Record I/O history' }).press('Space');
 	await sections.getByRole('link', { name: 'TrueNAS' }).press('Enter');
 	await page.locator('#platform-key').fill('example-only');
 	await sections.getByRole('link', { name: 'Data' }).press('Enter');
