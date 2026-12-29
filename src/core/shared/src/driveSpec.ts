@@ -47,9 +47,10 @@ export type DiscoveredProfile = {
 
 // 'researched' includes specifications and observations; evidence lives in PRs.
 // Where a profile row's tier came from. 'fallback' is a state a researched entry
-// omits, which takes the ATA base tier; 'probe' is UNREADABLE or UNSUPPORTED;
+// omits, which takes the ATA base tier; 'standard' is ACTIVE, which means spinning
+// on every drive, so it is never an assumption; 'probe' is UNREADABLE or UNSUPPORTED;
 // 'unrecognised' is UNKNOWN or any other string the base does not name.
-export type ProfileStateSource = 'researched' | 'base' | 'fallback' | 'probe' | 'unrecognised';
+export type ProfileStateSource = 'researched' | 'standard' | 'base' | 'fallback' | 'probe' | 'unrecognised';
 
 export type ProfileState = {
 	state: RawPowerState;

@@ -66,6 +66,7 @@ export function resolveTierEntry(
 	if (key === 'UNSUPPORTED') return { tier: 'unsupported', source: 'probe' };
 	const own = Object.hasOwn(spec.states ?? {}, key) ? spec.states?.[key] : undefined;
 	if (own) return { tier: own.tier, source: 'researched', ...(own.label ? { label: own.label } : {}) };
+	if (key === 'ACTIVE') return { tier: 'spinning', source: 'standard' };
 	const base = defaultPowerTier(key);
 	if (base) return { tier: base, source: spec.states ? 'fallback' : 'base' };
 	return { tier: 'unreadable', source: 'unrecognised' };
