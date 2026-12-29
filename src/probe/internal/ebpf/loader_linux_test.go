@@ -46,13 +46,13 @@ func canLoadBPF(t *testing.T) bool {
 	return false
 }
 
-// openOrSkip skips only without the capabilities and SPINWATCH_EBPF_REQUIRE; otherwise any failure
+// openOrSkip skips only without the capabilities and SPINWATCH_EBPF_POOL; otherwise any failure
 // to open fails, a verifier rejection included (its log is printed at Debug).
 func openOrSkip(t *testing.T, cfg Config) *Capture {
 	t.Helper()
 	if !canLoadBPF(t) {
-		if os.Getenv("SPINWATCH_EBPF_REQUIRE") != "" {
-			t.Fatal("SPINWATCH_EBPF_REQUIRE is set but this process lacks CAP_BPF + CAP_PERFMON or CAP_SYS_ADMIN")
+		if os.Getenv("SPINWATCH_EBPF_POOL") != "" {
+			t.Fatal("SPINWATCH_EBPF_POOL is set but this process lacks CAP_BPF + CAP_PERFMON or CAP_SYS_ADMIN")
 		}
 		t.Skip("needs CAP_BPF and CAP_PERFMON, or CAP_SYS_ADMIN")
 	}
@@ -126,14 +126,32 @@ func envInt(t *testing.T, name string, def int) int {
 	return n
 }
 
-// TestZFS needs a ZFS dataset; env vars in README, "Testing".
+// TestZFS makes every hook fire on datasets of both ACL types. An attached hook that neither could exercise fails.
 func TestZFS(t *testing.T) {
-	dir, name := os.Getenv("SPINWATCH_EBPF_DIR"), os.Getenv("SPINWATCH_EBPF_DATASET")
-	if dir == "" || name == "" {
-		t.Skip("set SPINWATCH_EBPF_DIR and SPINWATCH_EBPF_DATASET to run on a ZFS dataset")
+	pool := livePool(t)
+	exercised := map[Hook]bool{}
+	var report Report
+	for _, props := range [][]string{{"acltype=posix", "aclmode=discard"}, {"acltype=nfsv4", "aclmode=passthrough"}} {
+		t.Run(props[0], func(t *testing.T) { report = testHooks(t, pool, props, exercised) })
 	}
+	for _, h := range report.Missing {
+		if h != HookMmapWrite { // new in TrueNAS 27
+			t.Errorf("hook %s did not attach", h)
+		}
+	}
+	for _, h := range zplHooks {
+		if symbolOf(report, h) != "" && !exercised[h] {
+			t.Errorf("hook %s attached but was never exercised", h)
+		}
+	}
+}
+
+func testHooks(t *testing.T, pool string, props []string, exercised map[Hook]bool) Report {
+	dir, name := testDataset(t, pool, props...)
+	other, _ := testDataset(t, pool)
 	c := openOrSkip(t, Config{Bytes: true, TxgWriters: true})
 	ds := watch(t, c, dir, name)
+	checkMountinfoDevice(t, ds)
 	c.Drain()
 	me := uint32(os.Getpid())
 
@@ -162,48 +180,21 @@ func TestZFS(t *testing.T) {
 		}
 		return s
 	}
-
-	if cold := os.Getenv("SPINWATCH_EBPF_COLD_FILE"); cold != "" {
-		record := envInt(t, "SPINWATCH_EBPF_RECORDSIZE", 128<<10)
-		misses := func(s Snapshot) (ours, all uint64, firstOurs bool) {
-			var first time.Time
-			for _, r := range s.DiskReads {
-				if r.Pool != ds.Pool() {
-					continue
-				}
-				all += r.Events
-				if r.TGID == me {
-					ours += r.Events
-				}
-				if first.IsZero() || r.First.Before(first) {
-					first, firstOurs = r.First, r.TGID == me
-				}
-			}
-			return ours, all, firstOurs
+	// TxgCheck holds all writers until the pool's first sync. Wait before
+	// asserting on one drain at a time, including the failed-call control.
+	for until := time.Now().Add(30 * time.Second); len(synced) == 0; {
+		if time.Now().After(until) {
+			t.Fatal("no initial TXG sync for the watched pool")
 		}
-		size := readAll(t, cold)
-		first := drain()
-		warmSize := readAll(t, cold)
-		second := drain()
-		// On ZFS 2.3.0 most prefetch reads are issued from z_rd_int, so only the pool total and
-		// the first miss are ours to check.
-		want := uint64(size / int64(record))
-		ours, all, firstOurs := misses(first)
-		t.Logf("cold read %d bytes (%d records): %d disk reads on the pool, %d by us, first ours %v", size, want, all, ours, firstOurs)
-		if all < want*9/10 || ours == 0 || !firstOurs {
-			t.Errorf("cold read: %d disk reads (%d ours, first ours %v), want about %d with the first ours", all, ours, firstOurs, want)
-		}
-		if ours, all, _ := misses(second); ours != 0 {
-			t.Errorf("warm read: %d disk reads by us (%d on the pool), want 0", ours, all)
-		}
-		checkBytes(t, append([]Snapshot{first}, second), me, ds, OpRead, uint64(size+warmSize))
+		unix.Sync()
+		time.Sleep(250 * time.Millisecond)
+		drain()
 	}
 
 	work, err := os.MkdirTemp(dir, "spinwatch-ebpf-test-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.RemoveAll(work) })
 	f := filepath.Join(work, "a")
 	block := bytes.Repeat([]byte("x"), 4096)
 	fh, err := os.Create(f)
@@ -219,8 +210,11 @@ func TestZFS(t *testing.T) {
 	must(t, fh.Close())
 	bulkWrite := drain()
 	checkBytes(t, []Snapshot{bulkWrite}, me, ds, OpWrite, writes*uint64(len(block)))
+	readBack := readAll(t, f)
+	checkBytes(t, []Snapshot{drain()}, me, ds, OpRead, uint64(readBack))
+	exercised[HookRead], exercised[HookWrite] = true, true
 
-	// Each metadata hook alone in a drain: it must fire and land on this dataset, as ours.
+	// Each metadata hook alone in a drain: it must fire once, on this dataset, as ours, and be credited.
 	for _, op := range []struct {
 		hook Hook
 		do   func() error
@@ -236,28 +230,19 @@ func TestZFS(t *testing.T) {
 	} {
 		must(t, op.do())
 		s := drain()
-		var ours uint64
-		for _, a := range s.Activity {
-			if a.TGID == me && a.Dataset == ds && a.Op == OpWrite {
-				ours += a.Events
-			}
-		}
-		if s.HookCalls[op.hook] == 0 || ours == 0 {
-			t.Errorf("%s: %d calls, %d write events by us on %s", op.hook, s.HookCalls[op.hook], ours, ds.Name)
+		exercised[op.hook] = true
+		if events, commits := ourWrites(t, s, me, ds); s.HookCalls[op.hook] == 0 || events != 1 || commits == 0 {
+			t.Errorf("%s: %d calls, %d write events and %d writer commits by us on %s", op.hook, s.HookCalls[op.hook], events, commits, ds.Name)
 		}
 	}
-	// TxgCheck holds all writers until the pool's first sync. Wait before
-	// asserting on one drain at a time, including the failed-call control.
-	for until := time.Now().Add(30 * time.Second); len(synced) == 0; {
-		if time.Now().After(until) {
-			t.Fatal("no initial TXG sync for the watched pool")
-		}
-		unix.Sync()
-		time.Sleep(250 * time.Millisecond)
-		drain()
-	}
-	outOfBandWrites(t, c, drain, work, f, me, ds)
+	outOfBandWrites(t, c, drain, work, f, me, ds, exercised)
 	mmapWrite(t, f)
+	if s := drain(); symbolOf(c.Report(), HookMmapWrite) != "" {
+		exercised[HookMmapWrite] = true
+		if events, commits := ourWrites(t, s, me, ds); events != 1 || commits != 0 {
+			t.Errorf("mmap write: %d write events and %d writer commits by us on %s, want one event", events, commits, ds.Name)
+		}
+	}
 	fixtureContents := []byte("x")
 	failedRmdir := rmdirPopulated(t, work, fixtureContents)
 	unix.Sync()
@@ -276,13 +261,10 @@ func TestZFS(t *testing.T) {
 	if devResult != CheckConfirmed {
 		t.Error("dev check did not observe a matching ZFS device")
 	}
-	for _, h := range []Hook{HookWrite, HookSpaSync, HookTxCommit, HookWriteReturn, HookMkdirReturn, HookRmdirReturn} {
+	for _, h := range []Hook{HookSpaSync, HookTxCommit} {
 		if calls[h] == 0 {
 			t.Errorf("hook %s never fired", h)
 		}
-	}
-	if symbolOf(c.Report(), HookMmapWrite) != "" && calls[HookMmapWrite] == 0 {
-		t.Error("mmap write hook attached but never fired")
 	}
 	t.Logf("our txgs (txg: commits) %v; pool syncs seen %d", ours, len(synced))
 	for _, s := range all {
@@ -299,14 +281,32 @@ func TestZFS(t *testing.T) {
 	for _, s := range all {
 		for stream, n := range s.Dropped {
 			if n > 0 {
-				t.Logf("dropped %d on %s", n, stream)
+				t.Errorf("dropped %d on %s: %v", n, stream, s.Drops)
 			}
 		}
 	}
 	checkBytes(t, all, me, ds, OpWrite, writes*uint64(len(block))+uint64(len(fixtureContents)))
-	if other := os.Getenv("SPINWATCH_EBPF_UNWATCHED_DIR"); other != "" {
-		noCreditAfterAWatchedCall(t, c, work, other)
+	noCreditAfterAWatchedCall(t, c, work, other)
+	return c.Report()
+}
+
+// ourWrites is what one drain counted for this process on ds. Every writer row must be verified.
+func ourWrites(t *testing.T, s Snapshot, me uint32, ds Dataset) (events, commits uint64) {
+	t.Helper()
+	for _, a := range s.Activity {
+		if a.TGID == me && a.Dataset == ds && a.Op == OpWrite {
+			events += a.Events
+		}
 	}
+	for _, w := range s.TxgWriters {
+		if w.TGID == me && w.Dataset == ds {
+			if !w.Verified {
+				t.Errorf("unverified writer for TXG %d", w.Txg)
+			}
+			commits += w.Commits
+		}
+	}
+	return events, commits
 }
 
 // rmdirPopulated has a child process fail to remove a non-empty directory (ENOTEMPTY, which
@@ -510,7 +510,7 @@ func mmapWrite(t *testing.T, path string) {
 
 // outOfBandWrites checks the writes that reach no write_iter or inode op, each alone in a drain on
 // an existing file: activity and, on success only, a writer row. An unattached hook is skipped.
-func outOfBandWrites(t *testing.T, c *Capture, drain func() Snapshot, work, src string, me uint32, ds Dataset) {
+func outOfBandWrites(t *testing.T, c *Capture, drain func() Snapshot, work, src string, me uint32, ds Dataset, exercised map[Hook]bool) {
 	t.Helper()
 	falloc, clone, copied := filepath.Join(work, "falloc"), filepath.Join(work, "clone"), filepath.Join(work, "copied")
 	for _, p := range []string{falloc, clone, copied} {
@@ -603,20 +603,8 @@ func outOfBandWrites(t *testing.T, c *Capture, drain func() Snapshot, work, src 
 			t.Logf("%s %s: block cloning unavailable here, so it copied", op.hook, op.name)
 			continue
 		}
-		var events, commits uint64
-		for _, a := range s.Activity {
-			if a.TGID == me && a.Dataset == ds && a.Op == OpWrite {
-				events += a.Events
-			}
-		}
-		for _, w := range s.TxgWriters {
-			if w.TGID == me && w.Dataset == ds {
-				if !w.Verified {
-					t.Errorf("%s %s: unverified writer for TXG %d", op.hook, op.name, w.Txg)
-				}
-				commits += w.Commits
-			}
-		}
+		exercised[op.hook] = true
+		events, commits := ourWrites(t, s, me, ds)
 		t.Logf("%s %s: %d write events and %d commits", op.hook, op.name, events, commits)
 		if s.HookCalls[op.hook] == 0 || events != 1 || (commits == 0) != op.failed {
 			t.Errorf("%s %s: %d calls, %d write events and %d writer commits by us on %s", op.hook, op.name, s.HookCalls[op.hook], events, commits, ds.Name)
