@@ -113,10 +113,7 @@ export function TrackTogglesMenu() {
 						aria-labelledby={`${menuId}-now`}
 						style={{ borderTop: '1px solid var(--ink-3)', padding: '5px 8px 6px' }}
 					>
-						<div
-							id={`${menuId}-now`}
-							style={{ fontSize: 9, color: 'var(--fg-3)', letterSpacing: '0.08em', marginBottom: 4 }}
-						>
+						<div id={`${menuId}-now`} className="eyebrow" style={{ fontSize: 9, marginBottom: 4 }}>
 							NOW MARKER
 						</div>
 						<div style={{ display: 'flex', gap: 4 }}>
