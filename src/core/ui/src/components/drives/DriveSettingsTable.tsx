@@ -219,6 +219,10 @@ export function DriveSettingsTable() {
 							<Button type="button" variant="ghost" onClick={cancel} disabled={!unsaved || saving}>
 								Cancel
 							</Button>
+							<p className="sw-drvset__warn">
+								Save changes these settings in TrueNAS itself. They apply system-wide and stay in effect even if
+								SpinWatch is stopped or removed.
+							</p>
 							{status &&
 								(status.ok ? (
 									<span className="sw-set-status sw-set-status--ok" role="status">

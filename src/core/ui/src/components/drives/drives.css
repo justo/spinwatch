@@ -1027,6 +1027,13 @@
 .sw-drvset__foot p {
 	margin: 0;
 }
+.sw-drvset__foot .sw-set-actions {
+	flex-wrap: wrap;
+}
+.sw-drvset__foot .sw-drvset__warn {
+	flex: 1 1 260px;
+	color: var(--warn);
+}
 
 /* Drive model cards */
 .sw-models {
