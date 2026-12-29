@@ -95,7 +95,6 @@ enum drop {
 	DROP_RW_CALL_UNPAIRED,   /* a watched read/write call never met its return: bytes and txgs lost */
 	DROP_META_CALL_UNPAIRED, /* the same for a metadata call: txgs lost */
 	DROP_CALL_TXGS_FULL,     /* a successful call exceeded the stash's TXG capacity */
-	DROP_TX_DATASET_UNMATCHED, /* a successful change committed only to other datasets */
 	DROP_COUNT,
 };
 
@@ -170,13 +169,11 @@ struct exec_record {
 /* The watched ZPL call a thread is in (see zpl_calls). */
 struct zpl_call {
 	__u64 start_ns; /* entry time; Go retires entries whose return never came */
-	__u64 sb;       /* the dataset's struct super_block, to tell its transactions from others */
 	__u32 dataset_id;
 	__u32 hook;
 	__u64 first_txg;
 	__u32 txg_span; /* highest recorded offset + 1; zero until the first commit */
 	__u32 txg_overflow;
-	__u32 foreign_tx; /* 1 once the call committed a transaction of another dataset */
 	__u32 writer_generation;
 	__u32 txg_commits[CALL_TXG_WINDOW]; /* zero for every TXG the call skipped */
 };
@@ -413,7 +410,7 @@ static __always_inline enum drop unpaired(__u32 hook)
  * zpl_iter_read and zpl_iter_write in this thread, which take the slot over
  * and credit themselves. It has committed nothing by then, so nothing is lost.
  */
-static __always_inline void open_call(enum hook hook, __u32 dataset_id, struct super_block *sb)
+static __always_inline void open_call(enum hook hook, __u32 dataset_id)
 {
 	if (hook == HOOK_MMAP_WRITE)
 		return;
@@ -435,7 +432,6 @@ static __always_inline void open_call(enum hook hook, __u32 dataset_id, struct s
 
 	struct zpl_call fresh = {
 		.start_ns = bpf_ktime_get_ns(),
-		.sb = (__u64)sb,
 		.dataset_id = dataset_id,
 		.hook = hook,
 		.writer_generation = generation,
@@ -462,7 +458,7 @@ static __always_inline int on_zpl_call(enum hook hook, struct super_block *sb)
 		*sample = dev;
 
 	dataset_id = bpf_map_lookup_elem(&watched_datasets, &dev);
-	open_call(hook, dataset_id ? *dataset_id : 0, sb);
+	open_call(hook, dataset_id ? *dataset_id : 0);
 	if (!dataset_id)
 		return 0;
 	buffer = current_buffer(&activity);
@@ -774,39 +770,14 @@ int sched_process_exec(void *ctx)
  * txgs, and only if the call succeeded (close_call). A commit outside any
  * watched call, or in a call that then fails, is never counted.
  *
- * Neither is a commit to another dataset. A read() into an mmap'd file faults
- * its pages in, and each fault updates that file's mtime from inside the read.
- *
  * Raw ZFS layout, no BTF: struct dmu_tx begins with list_t tx_holds (24
  * bytes on Linux: size_t list_offset + struct list_head), then the
  * tx_objset, tx_dir and tx_pool pointers, so tx_txg is at byte 48 in
  * OpenZFS 2.3.0, 2.3.9 and 2.4.4 (include/sys/dmu_tx.h,
  * include/os/linux/spl/sys/list.h). Go checks every credited txg against the
- * pool's spa_sync txgs and turns the unit off if they disagree. zfsvfs_t
- * begins with the z_vfs, z_sb and z_parent pointers, so z_os is at byte 24 in
- * the same versions (include/os/linux/zfs/sys/zfs_vfsops_os.h).
+ * pool's spa_sync txgs and turns the unit off if they disagree.
  */
-#define DMU_TX_OBJSET_OFFSET 24
-#define ZFSVFS_OS_OFFSET 24
-
-/* struct dmu_tx from tx_objset to tx_txg. */
-struct tx_head {
-	__u64 objset;
-	__u64 dir;
-	__u64 pool;
-	__u64 txg;
-};
-
-/* Read at the commit: a rollback or receive gives a mounted dataset a new objset. */
-static __always_inline __u64 call_objset(const struct zpl_call *call)
-{
-	const struct super_block *sb = (const struct super_block *)call->sb;
-	const void *zfsvfs = BPF_CORE_READ(sb, s_fs_info);
-	__u64 objset = 0;
-
-	bpf_probe_read_kernel(&objset, sizeof(objset), zfsvfs + ZFSVFS_OS_OFFSET);
-	return objset;
-}
+#define DMU_TX_TXG_OFFSET 48
 
 static __always_inline void remember_txg(struct zpl_call *call, __u64 txg)
 {
@@ -831,7 +802,7 @@ int BPF_KPROBE(dmu_tx_commit, const void *tx)
 {
 	__u32 tid = current_tid();
 	struct zpl_call *call;
-	struct tx_head head;
+	__u64 txg = 0;
 	__u32 generation = writer_generation();
 
 	if (!generation)
@@ -840,14 +811,10 @@ int BPF_KPROBE(dmu_tx_commit, const void *tx)
 	call = bpf_map_lookup_elem(&zpl_calls, &tid);
 	if (!call || call->writer_generation != generation)
 		return 0;
-	if (bpf_probe_read_kernel(&head, sizeof(head), tx + DMU_TX_OBJSET_OFFSET))
+	if (bpf_probe_read_kernel(&txg, sizeof(txg), tx + DMU_TX_TXG_OFFSET))
 		return 0;
-	if (head.objset != call_objset(call)) {
-		call->foreign_tx = 1;
-		return 0;
-	}
 
-	remember_txg(call, head.txg);
+	remember_txg(call, txg);
 	return 0;
 }
 
@@ -875,17 +842,10 @@ static __always_inline int close_call(enum hook entry_hook, enum hook return_hoo
 	if (!open || open->hook != entry_hook)
 		return 0;
 	dataset_id = open->dataset_id;
-	call.txg_span = 0;
-	if (ok && generation && open->writer_generation == generation) {
-		/*
-		 * A successful change commits to its own dataset, so finding only other
-		 * datasets' commits means the objset offsets are wrong on this ZFS.
-		 */
-		if (open->txg_span)
-			call = *open;
-		else if (open->foreign_tx && entry_hook != HOOK_READ)
-			bump(&drops, DROP_TX_DATASET_UNMATCHED);
-	}
+	if (ok && generation && open->writer_generation == generation && open->txg_span)
+		call = *open;
+	else
+		call.txg_span = 0;
 	bpf_map_delete_elem(&zpl_calls, &tid);
 	if (!ok || !((count_bytes && nbytes) || call.txg_span))
 		return 0;

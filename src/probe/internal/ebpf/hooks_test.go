@@ -325,14 +325,3 @@ func TestHookStatesFollowAttachmentAndUnits(t *testing.T) {
 		t.Errorf("bytes on: %v", states)
 	}
 }
-
-func TestEveryHookHasAProgramAndAStreamItsLossReaches(t *testing.T) {
-	for h := Hook(1); h < hookCount; h++ {
-		if programOf[h] == "" {
-			t.Errorf("hook %s has no program", h)
-		}
-		if want := slices.Contains(zplHooks, h); slices.Contains(fedBy(h), StreamActivity) != want {
-			t.Errorf("hook %s feeds %v", h, fedBy(h))
-		}
-	}
-}

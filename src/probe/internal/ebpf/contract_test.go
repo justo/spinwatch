@@ -51,8 +51,7 @@ func TestGoEnumsMirrorTheC(t *testing.T) {
 		DropBytesFull: spinwatchDropDROP_BYTES_FULL, DropTxgWritersFull: spinwatchDropDROP_TXG_WRITERS_FULL,
 		DropNoBuffer: spinwatchDropDROP_NO_BUFFER, DropPoolNameTooLong: spinwatchDropDROP_POOL_NAME_TOO_LONG,
 		DropRWCallUnpaired: spinwatchDropDROP_RW_CALL_UNPAIRED, DropMetaCallUnpaired: spinwatchDropDROP_META_CALL_UNPAIRED,
-		DropCallTxgsFull: spinwatchDropDROP_CALL_TXGS_FULL, DropTxDatasetUnmatched: spinwatchDropDROP_TX_DATASET_UNMATCHED,
-		dropCount: spinwatchDropDROP_COUNT,
+		DropCallTxgsFull: spinwatchDropDROP_CALL_TXGS_FULL, dropCount: spinwatchDropDROP_COUNT,
 	}
 	for g, c := range drops {
 		if uint32(g) != uint32(c) {

@@ -26,7 +26,7 @@ explains how the code works.
   holds other maps, which lets Go swap a whole table in one update.
 - **BTF / CO-RE**: the kernel describes its own structs in BTF
   (`/sys/kernel/btf/vmlinux`). CO-RE rewrites each struct field offset in our
-  object at load time to match the running kernel. ZFS ships no BTF, so five
+  object at load time to match the running kernel. ZFS ships no BTF, so three
   ZFS fields are read at fixed offsets (see [Raw ZFS offsets](#raw-zfs-offsets)).
 - **`const volatile`** global: a constant Go sets before loading. The verifier
   removes code behind a false one.
@@ -152,7 +152,7 @@ Every op except a read counts as `write`, metadata changes included.
 | exec | raw tracepoint `sched_process_exec` | current task, its `mm→arg_start/arg_end` | every exec on the host (not filtered), seen in the new program |
 | read/write return | kretprobes on `zpl_iter_read/write` | return value | both units |
 | metadata returns | kretprobes on the metadata, xattr, ACL, fallocate, clone and copy range symbols above | return value | `txg_writers` unit. A return whose optional entry is missing is skipped and reads `missing` |
-| tx commit | `dmu_tx_commit` | `dmu_tx→tx_objset`, `tx_txg`; the call's `zfsvfs→z_os` (raw offsets) | `txg_writers` unit |
+| tx commit | `dmu_tx_commit` | `dmu_tx→tx_txg` (raw offset) | `txg_writers` unit |
 
 The optional hooks from xattr down cover writes that reach neither
 `write_iter` nor the other inode operations above. Each symbol is the callback
@@ -196,18 +196,16 @@ issued from `z_rd_int` threads, and the rows name that thread.
 
 ## Raw ZFS offsets
 
-ZFS ships no BTF, so five fields are read at fixed offsets. Each was derived
+ZFS ships no BTF, so three fields are read at fixed offsets. Each was derived
 from the OpenZFS source for 2.3.0, 2.3.9 and 2.4.4, the versions in TrueNAS
-25.04, 25.10 and 27. `TestZFS` with `SPINWATCH_EBPF_COLD_FILE` and
-`TestReadIntoAnotherDatasetsMmapIsNoWriterOnZFS` cover all five, and passed on
-the 25.04, 25.10 and 27 rigs on 2026-12-29.
+25.04, 25.10 and 27. `TestZFS` with `SPINWATCH_EBPF_COLD_FILE` covers
+all three, and passed on the 25.04, 25.10 and 27 rigs on 2026-12-29.
 
 | Field | Offset | Why it holds |
 |---|---|---|
 | `spa_t.spa_name` | 0 | first member of `struct spa`, `char[ZFS_MAX_DATASET_NAME_LEN]` |
 | `blkptr_t.blk_prop` | 48 | on-disk format: three 16-byte DVAs, then `blk_prop`. Bit 39 is `BP_IS_EMBEDDED` |
-| `dmu_tx_t.tx_objset`, `tx_txg` | 24, 48 | see below |
-| `zfsvfs_t.z_os` | 24 | follows three pointers: `z_vfs`, `z_sb`, `z_parent` (`include/os/linux/zfs/sys/zfs_vfsops_os.h`). `super_block.s_fs_info` points at the `zfsvfs_t` |
+| `dmu_tx_t.tx_txg` | 48 | see below |
 
 `tx_txg` derivation (`include/sys/dmu_tx.h`, `include/os/linux/spl/sys/list.h`):
 `struct dmu_tx` begins with `list_t tx_holds`. On Linux the SPL `list_t` is
@@ -215,9 +213,7 @@ the 25.04, 25.10 and 27 rigs on 2026-12-29.
 bytes. Three pointers follow (`tx_objset`, `tx_dir`, `tx_pool`, 24 bytes), so
 `tx_txg` is at 48 in all three versions. A different offset would read a
 pointer or a list field. `TxgCheck` catches that at runtime and switches the
-unit off (see [Self-checks](#self-checks-and-fallback)). A wrong `tx_objset` or
-`z_os` offset would match no commit to its call, which every successful write
-then reports as `tx_dataset_unmatched` [loss](#loss).
+unit off (see [Self-checks](#self-checks-and-fallback)).
 
 The pool-name filter compares the first 64 bytes of `spa_name`. A name of 63
 bytes or more fills that buffer, so the kernel cannot tell it from a longer
@@ -331,11 +327,10 @@ return probe.**
 1. **Entry** of a watched call opens the thread's entry (dataset, hook, start
    time). An unwatched call removes any entry the thread has.
 2. **`dmu_tx_commit`** in that thread uses the first observed TXG as slot
-   zero, then adds to the count at `txg - first_txg`. A transaction on another
-   dataset is ignored: its objset is not the one the call's superblock has now.
-   The stash holds 64 consecutive TXG IDs and keeps skipped slots at zero. A
-   commit outside the window, or a count beyond the slot's 32-bit capacity,
-   marks the stash incomplete.
+   zero, then adds to the count at `txg - first_txg`. The stash holds 64
+   consecutive TXG IDs and keeps skipped slots at zero. A commit outside the
+   window, or a count beyond the slot's 32-bit capacity, marks the stash
+   incomplete.
 3. **Return** of the same hook deletes the entry. A successful call credits
    its bytes and only the TXGs whose counts are positive. If the stash is
    incomplete, the return also counts one `call_txgs_full` drop. Metadata
@@ -355,10 +350,13 @@ no commits yet, so nothing is lost and no drop is counted. The outer return
 then finds no entry and credits nothing.
 
 `zpl_page_mkwrite` has no return probe and never touches the stash. It can
-fault inside another ZPL call, such as a `read()` into an mmap'd buffer. Each
-such fault commits a transaction for the mapped file's mtime, on every release.
-The objset comparison keeps it from making the reader a writer of its own
-dataset. Like any other mmap write, it is credited to nobody.
+fault inside another ZPL call, such as a `read()` into an mmap'd buffer.
+
+Known limit: each such fault commits a transaction for the mapped file's mtime,
+on every release, and the stash credits it to the outer call. A `read()` from
+one dataset into a writable mapping of a file on another therefore makes the
+reader a writer of the dataset it read. If the file is on another pool,
+`TxgCheck` can stop the unit. No ordinary program is known to do this.
 
 ### Return probe capacity
 
@@ -454,9 +452,8 @@ reports capture as unavailable until the probe restarts.
 
 ## Loss
 
-Every event that passes a filter is either counted or dropped with a reason,
-and so is every program run the kernel skipped. The reasons map to streams as
-follows:
+Every event that passes a filter is either counted or dropped with a reason.
+The `drops` reasons map to streams as follows:
 
 | Drop | Lost from |
 |---|---|
@@ -465,17 +462,13 @@ follows:
 | `rw_call_unpaired` | `bytes`, `txg_writers`: a watched read/write never met its return |
 | `meta_call_unpaired` | `txg_writers`: the same for a metadata call |
 | `call_txgs_full` | `txg_writers`: a successful call had commits beyond the 64-ID window or a slot's counter capacity |
-| `tx_dataset_unmatched` | `txg_writers`: a successful change committed only to other datasets, so the objset offsets are wrong on this ZFS |
-| `program_skipped` | the streams that program feeds (`fedBy`) |
 | `pool_name_too_long` | none: such a pool can never be watched |
 
-`program_skipped` is the kernel's own count (`recursion_misses`), read from each
-program on every drain. A CPU runs no kprobe program while a `bpf()` map call
-on it is unfinished. TrueNAS 27's kernel lets a real-time thread preempt the
-probe inside that call, and in rig tests the ZFS calls that then ran on the CPU
-were skipped. None were on 27 without real-time threads, or on 25.04 and 25.10.
-The kernel skips before any filter, so the count can include events nobody
-watches.
+Known limit: a CPU runs no kprobe program while a `bpf()` map call on it is
+unfinished. TrueNAS 27's kernel lets a real-time thread preempt the probe inside
+that call, and the ZFS calls that then run on the CPU are missed with no drop.
+It took artificial real-time threads to see it on a rig. The kernel's count is
+`recursion_misses` in the probe's `/proc/<pid>/fdinfo`.
 
 `Snapshot.Dropped` has an entry only for streams that are running. It counts
 losses bounded by the start of the previous counter read and the end of this
@@ -597,9 +590,6 @@ capabilities, any failure to load or attach fails the test.
 - `TestRuntimeWriterHooksOnZFS` turns writers on and off on the same dataset
   and checks that activity continues.
 - `TestOpenRemovesEventsAKilledProbeLeftAndKeepsARunningOnes` needs no dataset.
-- `TestReadIntoAnotherDatasetsMmapIsNoWriterOnZFS` reads the dataset into an
-  mmap'd file in `SPINWATCH_EBPF_UNWATCHED_DIR` and expects no writer row. Run
-  it with that directory on the same pool and on another one.
 - `TestCopyFallbackKeepsItsWriterOnZFS` makes `copy_file_range` fall back to
   copying with writers on. It expects verified writer rows and no unpaired call.
 - `TestWatch` keeps the capture running for `SPINWATCH_EBPF_WATCH_SECONDS` on

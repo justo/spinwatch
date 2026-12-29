@@ -133,11 +133,10 @@ flush observable while the contributor set remains incomplete.
 Load the C programs with cilium/ebpf and CO-RE. `file.f_inode` moved from byte
 40 to byte 32 on 27, so resolve kernel fields with BTF. Check ZFS hook arguments
 and raw layouts against the matching builds, including `spa_name` at offset 0,
-`blk_prop` at byte 48 with embedded bit 39, `dmu_tx.tx_objset` and `tx_txg`, and
-`zfsvfs.z_os`. Attach the first available rename variant. Check loader decoding
-without reading pool data and confirm a watched activity row or the latest ZPL
-device sample against host mountinfo. A quiet system leaves that runtime check
-pending.
+`blk_prop` at byte 48 with embedded bit 39, and `dmu_tx.tx_txg`. Attach the first
+available rename variant. Check loader decoding without reading pool data and
+confirm a watched activity row or the latest ZPL device sample against host
+mountinfo. A quiet system leaves that runtime check pending.
 
 The optional units start off. Each return hook requests 256 in-flight slots
 through tracefs, using a detached mount if needed. The loader reports the

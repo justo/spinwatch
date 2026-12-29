@@ -90,15 +90,15 @@ type collector struct {
 	transfers  *stream[spinwatchActivityKey, perCPU]
 	txgWriters *stream[spinwatchTxgWriterKey, perCPU]
 
-	counters  func() (calls, drops, skips []uint64, err error)
+	counters  func() (calls, drops []uint64, err error)
 	devSample func() (uint32, error)
 	stash     stashMap // nil while no unit is loaded
 	decode    decoder
 	mono      func() uint64
 	now       func() time.Time
 
-	prevCalls, prevDrops, prevSkips []uint64
-	lossSince                       uint64 // monotonic time of the last counter read: where the next Dropped window starts
+	prevCalls, prevDrops []uint64
+	lossSince            uint64 // monotonic time of the last counter read: where the next Dropped window starts
 }
 
 func (c *collector) drain() Snapshot {
@@ -122,9 +122,10 @@ func (c *collector) drainLocked(at anchor) Snapshot {
 
 	snap.Activity = drainInto(c.activity, &snap, at, dec.activity)
 	snap.DiskReads = drainInto(c.diskReads, &snap, at, dec.diskRead)
+	// Writers before syncs: TxgCheck stops the unit when a writer row is ahead of every sync it has seen.
+	snap.TxgWriters = drainInto(c.txgWriters, &snap, at, dec.txgWriter)
 	snap.TxgSyncs = drainInto(c.txgSyncs, &snap, at, dec.txgSync)
 	snap.Transfers = drainInto(c.transfers, &snap, at, dec.transfer)
-	snap.TxgWriters = drainInto(c.txgWriters, &snap, at, dec.txgWriter)
 	// Take the exec watermark after the I/O streams so their newest rows can be enriched.
 	snap.Execs = drainInto(c.execs, &snap, at, dec.exec)
 	sortBy(snap.Activity, func(r Activity) time.Time { return r.First })
@@ -145,7 +146,7 @@ func (c *collector) drainLocked(at anchor) Snapshot {
 // can run past Through into the next snapshot's rows (README, "Loss").
 func (c *collector) addLoss(snap *Snapshot, at anchor) {
 	readAt := c.mono()
-	calls, drops, skips, err := c.counters()
+	calls, drops, err := c.counters()
 	if err != nil {
 		for s := range snap.Through {
 			snap.Errors[s] = errors.Join(snap.Errors[s], fmt.Errorf("drop counters unreadable: %w", err))
@@ -175,16 +176,8 @@ func (c *collector) addLoss(snap *Snapshot, at anchor) {
 			}
 		}
 	}
-	for hook, n := range deltas[Hook](c.prevSkips, skips) {
-		lost[DropProgramSkipped] += n
-		for _, s := range fedBy(hook) {
-			if _, on := snap.Through[s]; on {
-				snap.Dropped[s] += n
-			}
-		}
-	}
 	snap.DroppedSince, snap.DroppedUntil = at.wallOf(c.lossSince), at.wallOf(c.mono())
-	c.prevCalls, c.prevDrops, c.prevSkips, c.lossSince = calls, drops, skips, readAt
+	c.prevCalls, c.prevDrops, c.lossSince = calls, drops, readAt
 }
 
 func drainInto[K, V, T any](s *stream[K, V], snap *Snapshot, at anchor, decode func(K, V) (T, bool)) []T {

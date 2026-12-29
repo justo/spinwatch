@@ -76,7 +76,6 @@ struct pt_regs {
 
 struct super_block {
 	__u32 s_dev; /* dev_t: (major << 20) | minor, an anonymous device per ZFS dataset */
-	void *s_fs_info; /* the dataset's zfsvfs_t */
 } __attribute__((preserve_access_index));
 
 struct inode {

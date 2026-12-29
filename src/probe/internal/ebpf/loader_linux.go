@@ -423,33 +423,12 @@ func (c *Capture) Close() error {
 	return errors.Join(errs...)
 }
 
-func (c *Capture) readCounters() (calls, drops, skips []uint64, err error) {
+func (c *Capture) readCounters() (calls, drops []uint64, err error) {
 	if calls, err = sumPerCPU(c.maps.HookCalls, uint32(hookCount)); err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
-	if drops, err = sumPerCPU(c.maps.Drops, uint32(dropCount)); err != nil {
-		return nil, nil, nil, err
-	}
-	skips, err = c.readSkips()
-	return calls, drops, skips, err
-}
-
-// readSkips is how often the kernel did not run each hook's program because its CPU was already
-// inside a BPF operation (README, "Loss"). Only the kernel can count these.
-func (c *Capture) readSkips() ([]uint64, error) {
-	skips := make([]uint64, hookCount)
-	for h, name := range programOf {
-		p := c.programs[name]
-		if p == nil {
-			continue
-		}
-		stats, err := p.Stats()
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", name, err)
-		}
-		skips[h] = stats.RecursionMisses
-	}
-	return skips, nil
+	drops, err = sumPerCPU(c.maps.Drops, uint32(dropCount))
+	return calls, drops, err
 }
 
 func sumPerCPU(m *ebpf.Map, n uint32) ([]uint64, error) {

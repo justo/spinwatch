@@ -3,7 +3,6 @@ package ebpf
 import (
 	"bytes"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -98,7 +97,7 @@ func (o Op) String() string {
 	return "op(" + strconv.Itoa(int(o)) + ")"
 }
 
-// Drop is why an event was not recorded. Those before dropCount mirror `enum drop`.
+// Drop mirrors `enum drop`: why an event that passed the filter was not recorded.
 type Drop uint32
 
 const (
@@ -113,10 +112,7 @@ const (
 	DropRWCallUnpaired
 	DropMetaCallUnpaired
 	DropCallTxgsFull
-	DropTxDatasetUnmatched
 	dropCount
-	// DropProgramSkipped is the kernel's own count: programs it did not run, before any filter.
-	DropProgramSkipped
 )
 
 var dropNames = [...]string{
@@ -125,12 +121,11 @@ var dropNames = [...]string{
 	DropBytesFull: "bytes_full", DropTxgWritersFull: "txg_writers_full",
 	DropNoBuffer: "no_buffer", DropPoolNameTooLong: "pool_name_too_long",
 	DropRWCallUnpaired: "rw_call_unpaired", DropMetaCallUnpaired: "meta_call_unpaired",
-	DropCallTxgsFull: "call_txgs_full", DropTxDatasetUnmatched: "tx_dataset_unmatched",
-	DropProgramSkipped: "program_skipped",
+	DropCallTxgsFull: "call_txgs_full",
 }
 
 func (d Drop) String() string {
-	if int(d) < len(dropNames) && dropNames[d] != "" {
+	if d < dropCount {
 		return dropNames[d]
 	}
 	return "drop(" + strconv.Itoa(int(d)) + ")"
@@ -155,41 +150,18 @@ var StreamCapacity = map[Stream]int{
 }
 
 // lostBy maps a drop reason to the streams that lost events to it. A pool name too long to
-// watch is not a loss: such a pool can never be watched. For DropProgramSkipped see fedBy.
+// watch is not a loss: such a pool can never be watched.
 var lostBy = map[Drop][]Stream{
-	DropActivityFull:       {StreamActivity},
-	DropDiskReadsFull:      {StreamDiskReads},
-	DropTxgSyncsFull:       {StreamTxgSyncs},
-	DropExecsFull:          {StreamExecs},
-	DropBytesFull:          {StreamBytes},
-	DropTxgWritersFull:     {StreamTxgWriters},
-	DropRWCallUnpaired:     {StreamBytes, StreamTxgWriters},
-	DropMetaCallUnpaired:   {StreamTxgWriters},
-	DropCallTxgsFull:       {StreamTxgWriters},
-	DropTxDatasetUnmatched: {StreamTxgWriters},
-	DropNoBuffer:           {StreamActivity, StreamDiskReads, StreamTxgSyncs, StreamExecs, StreamBytes, StreamTxgWriters},
-}
-
-// fedBy lists the streams a hook's program feeds, so what one it did not run for may be missing from.
-func fedBy(h Hook) []Stream {
-	switch h {
-	case HookZioRead:
-		return []Stream{StreamDiskReads}
-	case HookSpaSync:
-		return []Stream{StreamTxgSyncs}
-	case HookExec:
-		return []Stream{StreamExecs}
-	case HookMmapWrite:
-		return []Stream{StreamActivity}
-	case HookRead, HookWrite:
-		return []Stream{StreamActivity, StreamBytes, StreamTxgWriters}
-	case HookReadReturn, HookWriteReturn:
-		return []Stream{StreamBytes, StreamTxgWriters}
-	}
-	if slices.Contains(zplHooks, h) {
-		return []Stream{StreamActivity, StreamTxgWriters}
-	}
-	return []Stream{StreamTxgWriters}
+	DropActivityFull:     {StreamActivity},
+	DropDiskReadsFull:    {StreamDiskReads},
+	DropTxgSyncsFull:     {StreamTxgSyncs},
+	DropExecsFull:        {StreamExecs},
+	DropBytesFull:        {StreamBytes},
+	DropTxgWritersFull:   {StreamTxgWriters},
+	DropRWCallUnpaired:   {StreamBytes, StreamTxgWriters},
+	DropMetaCallUnpaired: {StreamTxgWriters},
+	DropCallTxgsFull:     {StreamTxgWriters},
+	DropNoBuffer:         {StreamActivity, StreamDiskReads, StreamTxgSyncs, StreamExecs, StreamBytes, StreamTxgWriters},
 }
 
 // Unit is an optional, separately switched part of the sensor set.

@@ -116,6 +116,38 @@ func TestAFailedTxgCheckStopsWritersAndServesNoneOfTheirRows(t *testing.T) {
 	}
 }
 
+func TestWritersOfTxgsThatSyncDuringADrainAreVerified(t *testing.T) {
+	c, writers, _ := writingCapture(t)
+	c.decode.pools.commitAdd("tank", 1)
+	stream, syncs := newFakeStream[spinwatchTxgKey, perCPU](StreamTxgSyncs, c.mono)
+	c.txgSyncs = stream
+	at := perCPU{{Events: 1, FirstNs: c.writerStarted, LastNs: c.writerStarted}}
+	txg := uint64(1000)
+	// After each swap the pool syncs ten more txgs, each with a writer.
+	busy := func() {
+		for range 10 {
+			txg++
+			syncs.live.rows[spinwatchTxgKey{PoolId: 1, Txg: txg}] = at
+			writers.live.rows[spinwatchTxgWriterKey{DatasetId: 1, Txg: txg}] = at
+		}
+	}
+	swapSyncs, swapWriters := c.txgSyncs.install, c.txgWriters.install
+	c.txgSyncs.install = func(next buffer[spinwatchTxgKey, perCPU]) error { defer busy(); return swapSyncs(next) }
+	c.txgWriters.install = func(next buffer[spinwatchTxgWriterKey, perCPU]) error { defer busy(); return swapWriters(next) }
+	busy()
+	for range 3 {
+		snap := c.Drain()
+		if err := snap.Errors[StreamTxgWriters]; err != nil || len(snap.TxgWriters) < 10 {
+			t.Fatalf("%d writer rows, error %v", len(snap.TxgWriters), err)
+		}
+		for _, w := range snap.TxgWriters {
+			if !w.Verified {
+				t.Errorf("txg %d unverified", w.Txg)
+			}
+		}
+	}
+}
+
 func TestTheGenerationNeverWrapsToAClosedGate(t *testing.T) {
 	c := fakeCapture(t)
 	c.writerGeneration = ^uint32(0)

@@ -54,7 +54,7 @@ func TestEnumNames(t *testing.T) {
 	if HookRead.String() != "read" || HookTxCommit.String() != "tx_commit" || Hook(99).String() != "hook(99)" {
 		t.Error("hook names")
 	}
-	if DropRWCallUnpaired.String() != "rw_call_unpaired" || DropProgramSkipped.String() != "program_skipped" || dropCount.String() != "drop(12)" || Drop(99).String() != "drop(99)" {
+	if DropRWCallUnpaired.String() != "rw_call_unpaired" || Drop(99).String() != "drop(99)" {
 		t.Error("drop names")
 	}
 	if OpWrite.String() != "write" || Op(7).String() != "op(7)" {
