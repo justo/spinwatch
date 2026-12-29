@@ -1316,10 +1316,219 @@ a:focus-visible {
 
 /* ── Settings (design) ───────────────────────────────── */
 .sw-settings {
+	display: grid;
+	grid-template-columns: minmax(0, 720px);
+	gap: 14px 24px;
+}
+.sw-set-nav {
+	display: flex;
+	gap: 4px;
+	border-bottom: 1px solid var(--ink-3);
+	scroll-margin-block: 90px;
+}
+.sw-set-nav .sw-tab {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	text-decoration: none;
+	white-space: nowrap;
+}
+.sw-set-main,
+.sw-set-section {
 	display: flex;
 	flex-direction: column;
 	gap: 14px;
-	max-width: 720px;
+	min-width: 0;
+}
+.sw-set-section[hidden] {
+	display: none;
+}
+.sw-set-section .sw-card {
+	outline: none;
+	scroll-margin-block: 90px;
+}
+.sw-set-section .sw-card__body > :is(.sw-set-row, .sw-db-row):first-child {
+	padding-top: 2px;
+}
+.sw-set-section .sw-card__body > :is(.sw-set-row, .sw-db-row):last-child {
+	padding-bottom: 2px;
+}
+/* One width for every unit, so the fields beside them line up. */
+.sw-set-section .sw-unit {
+	min-width: 7ch;
+}
+.sw-unsaved-dot {
+	flex: none;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--warn);
+}
+
+/* Changes made this visit (#719): a column beside the cards when there is room, otherwise a bar that
+   stays at the bottom of the screen. */
+.sw-chg {
+	position: sticky;
+	bottom: max(10px, env(safe-area-inset-bottom));
+	z-index: 40;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px 14px;
+	background: var(--ink-2);
+	border: var(--border-strong);
+	border-radius: var(--r-md);
+	box-shadow: var(--shadow-menu);
+	font-size: var(--t-sm);
+	outline: none;
+}
+.sw-chg.is-pending {
+	border-color: color-mix(in oklab, var(--warn) 60%, var(--ink-4));
+}
+.sw-chg__head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+}
+.sw-chg__headline {
+	font-size: 12px;
+	color: var(--fg-0);
+}
+.is-pending .sw-chg__headline {
+	color: var(--warn);
+}
+.sw-chg__list {
+	list-style: none;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	max-height: 16dvh;
+	overflow-y: auto;
+	/* Room for the links' focus ring, which the scroller would clip. */
+	margin: -2px;
+	padding: 2px;
+}
+.sw-chg__item {
+	display: flex;
+	gap: 8px;
+	line-height: 1.45;
+	color: var(--fg-3);
+}
+.sw-chg__item.is-unsaved,
+.sw-chg__item.is-waiting {
+	--mark: var(--warn);
+}
+.sw-chg__item.is-saved,
+.sw-chg__item.is-applied {
+	--mark: var(--ok);
+}
+.sw-chg__item.is-failed {
+	--mark: var(--alert);
+}
+.sw-chg__mark {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 12px;
+	height: 1.45em;
+	color: var(--mark, var(--fg-3));
+}
+.sw-chg__dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: currentColor;
+}
+.sw-chg__text {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.sw-chg__name {
+	color: var(--fg-1);
+	margin-right: 4px;
+}
+.sw-chg__item.is-waiting .sw-chg__value,
+.sw-chg__item.is-failed .sw-chg__value {
+	color: var(--mark);
+}
+.sw-chg__error {
+	color: var(--alert);
+	overflow-wrap: anywhere;
+}
+.sw-chg__key {
+	color: var(--warn);
+	line-height: 1.5;
+}
+.sw-chg__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.sw-chg__visit {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+@media (max-width: 1179px) {
+	/* Leave room for the header, one focused control and its scroll margins, even at high zoom. */
+	.sw-chg {
+		max-height: max(80px, calc(100dvh - 154px));
+		overflow-y: auto;
+		scroll-padding-block: 4px;
+	}
+	.sw-chg > * {
+		flex-shrink: 0;
+	}
+	/* Kept for screen readers, whose status line has to exist before it can change. */
+	.sw-chg.is-idle {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		border: 0;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+	/* The headline already says it, and the bar covers what is behind it. */
+	.sw-chg:not(.is-pending) .sw-chg__visit > .eyebrow {
+		display: none;
+	}
+}
+.is-pending .sw-chg__visit {
+	border-top: 1px dashed var(--ink-4);
+	padding-top: 8px;
+}
+.sw-chg__rule {
+	color: var(--fg-3);
+	line-height: 1.5;
+}
+@media (min-width: 1180px) {
+	.sw-settings {
+		grid-template-columns: minmax(0, 720px) minmax(240px, 300px);
+	}
+	.sw-set-nav {
+		grid-column: 1 / -1;
+	}
+	.sw-chg {
+		align-self: start;
+		top: 20px;
+		bottom: auto;
+		z-index: auto;
+		background: var(--ink-1);
+		border: var(--border-1);
+		box-shadow: none;
+	}
+	.sw-chg.is-pending {
+		border-color: color-mix(in oklab, var(--warn) 60%, var(--ink-4));
+	}
+	.sw-chg__name {
+		display: block;
+	}
+	.sw-chg__list {
+		max-height: 32dvh;
+	}
 }
 .sw-set-row {
 	display: grid;
@@ -1342,6 +1551,15 @@ a:focus-visible {
 	margin-top: 3px;
 	font-family: var(--font-mono);
 }
+.sw-set-note {
+	font-size: 10px;
+}
+.sw-set-note > * {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	margin-top: 3px;
+}
 .sw-set-control {
 	display: flex;
 	align-items: center;
@@ -1360,6 +1578,12 @@ a:focus-visible {
 }
 .sw-set-status--ok {
 	color: var(--ok);
+}
+.sw-btn[aria-disabled="true"],
+.sw-toggle[aria-disabled="true"],
+.sw-dset-seg[aria-busy="true"] {
+	opacity: 0.6;
+	cursor: progress;
 }
 .sw-set-status--alert {
 	color: var(--alert);
@@ -1443,6 +1667,15 @@ a:focus-visible {
 	padding-top: 14px;
 	border-top: 1px dashed var(--ink-3);
 	margin-top: 6px;
+}
+.sw-set-row + .sw-platform-form,
+.sw-set-row + .sw-platform-methods {
+	border-top: 0;
+	margin-top: 0;
+}
+.sw-platform-form + .sw-set-row {
+	border-top: 1px dashed var(--ink-3);
+	margin-top: 14px;
 }
 .sw-platform-field {
 	display: flex;
@@ -1882,12 +2115,37 @@ a:focus-visible {
 	width: 90px;
 	text-align: right;
 }
+.sw-input.is-unsaved {
+	border-color: var(--warn);
+}
+.sw-input[aria-invalid="true"] {
+	border-color: var(--alert);
+}
 .sw-input:focus {
 	outline: 1px solid var(--accent);
 	border-color: var(--accent);
 }
 .sw-input:disabled {
 	opacity: 0.4;
+}
+.sw-set-row .sw-input {
+	color-scheme: dark;
+}
+.sw-set-nav a,
+.sw-set-main :is(input, button, a[href], [tabindex="0"]) {
+	/* Clear the pinned header and the changes bar, whose height the page measures. */
+	scroll-margin-block: 90px calc(var(--sw-chg-height, 0px) + 24px);
+}
+@media (min-width: 769px) and (max-width: 1179px) {
+	/* The header is outside the scroller here. Leave room for the focused control
+	   between the scroller's padding and the sticky bar, even in landscape. */
+	.sw-set-nav a,
+	.sw-set-main :is(input, button, a[href], [tabindex="0"]) {
+		scroll-margin-block: 24px calc(var(--sw-chg-height, 0px) + 40px);
+	}
+	.sw-chg {
+		max-height: max(80px, calc(100dvh - 180px));
+	}
 }
 
 /* ── Logs ───────────────────────────────────────────── */
@@ -3261,8 +3519,23 @@ a:focus-visible {
 	.sw-db-row > * {
 		justify-self: start;
 	}
+	/* A switch is narrow enough to stay at the end of its row. */
+	.sw-set-row--switch {
+		grid-template-columns: 1fr auto;
+		gap: 16px;
+	}
 	.sw-set-control {
 		flex-wrap: wrap;
+	}
+	/* Every section stays in view: a scrolling strip would hide the last ones. */
+	.sw-set-nav {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 0;
+	}
+	.sw-set-nav .sw-tab {
+		justify-content: center;
+		padding: 9px 4px;
 	}
 
 	/* System page fields: the 120px label gutter costs more than it explains. */
@@ -3429,6 +3702,15 @@ a:focus-visible {
 	.prb-chip,
 	.tlx-toolbar-btn {
 		min-height: 32px;
+	}
+	.sw-dset-seg-btn {
+		min-height: 32px;
+	}
+	/* The switch is 18px tall; a finger gets the row around it. */
+	.sw-toggle::before {
+		content: "";
+		position: absolute;
+		inset: -11px -8px;
 	}
 	.sw-menu-btn,
 	.sw-drawer-close {
@@ -5377,11 +5659,7 @@ a:focus-visible {
 	color: var(--fg-1);
 }
 
-.sw-diagnostics-jump {
-	align-self: flex-start;
-}
 .sw-diagnostics {
-	scroll-margin-block-start: 80px;
 	display: grid;
 	gap: 12px;
 	font-size: 12px;
@@ -5400,7 +5678,7 @@ a:focus-visible {
 	gap: 8px 16px;
 }
 .sw-diagnostics-sections legend {
-	padding: 0;
+	padding: 0 0 8px;
 }
 .sw-diagnostics-sections .sw-set-help {
 	flex-basis: 100%;

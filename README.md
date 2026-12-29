@@ -22,8 +22,8 @@ nothing on the NAS unless you ask it to.
 ## What you get
 
 - **A timeline per pool and drive.** Active, idle and standby, each wake, the processes
-  doing I/O, scrubs and scheduled tasks, all on one axis. Drives that report EPC states
-  (`IDLE_A/B/C`, `STANDBY_Y`) show those too.
+  doing I/O, scrubs and scheduled tasks, all on one axis. Drives that report reduced-RPM
+  states (`IDLE_C`, `STANDBY_Y`) also show low power.
 - **A page per drive with its power use.** Estimate energy use and standby savings
   using wattage data for roughly 900 HDD models.
 - **Wake causes.** See which process, app or container touched the pool or whether
@@ -31,7 +31,7 @@ nothing on the NAS unless you ask it to.
   wake also shows whether the drive read or wrote data and which SMB clients were
   connected, when that information is available.
 - **Activity between wakes.** Process details list the ZFS datasets touched.
-  **Settings → Enhanced tracing** is off by default and can be enabled during an
+  **Settings → Attribution → Enhanced tracing** is off by default and can be enabled during an
   investigation to verify which processes contributed to a ZFS transaction group.
   I/O samples identify datasets and omit the paths of the files accessed.
 - **Explanations.** Known causes come with what the program is, why it touches disks,
@@ -196,21 +196,21 @@ Check the preview before sharing.
 
 ## Development
 
-Requires Go 1.26.11+, Bun, and [Task](https://taskfile.dev).
+For local development, use Bun, Node.js (20.19+ on 20.x or 22.12+), and
+[Task](https://taskfile.dev). Run these commands from the repository root.
 
 ```bash
 (cd src/core && bun install --frozen-lockfile)
-task build
-task test
-task server:seed    # demo database with fictional data, no NAS needed
-
-# server and UI, in separate terminals
-(cd src/core/server && DB_PATH=./demo.db bun run --watch src/index.ts)
-(cd src/core/ui && bun run dev)
+task server:seed
+task dev
 ```
 
-Sign in to the demo with `admin` / `spinwatch`. Formatting, linting and per-service
-details are in the `AGENTS.md` files.
+Open [http://localhost:5173](http://localhost:5173) and sign in with
+`admin` / `spinwatch`. The demo uses fictional data and runs without a NAS.
+To reset the demo database, stop `task dev` before running `task server:seed` again.
+
+Building or testing the probe requires Go 1.26.11+. See [AGENTS.md](AGENTS.md)
+for build, test, and formatting commands.
 
 ## License
 

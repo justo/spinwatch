@@ -17,6 +17,7 @@ import type {
 	PlatterIoResponse,
 	PoolMonitoring,
 	SleepInspection,
+	WattEstimates,
 	ManagedPreview,
 	RemedyActionResult,
 	RemedyId,
@@ -319,6 +320,7 @@ export const api = {
 	getKbDigest: () => request<KbDigest>('/api/knowledge/digest'),
 	dismissKbDigest: () => request<{ ok: boolean }>('/api/knowledge/digest/dismiss', { method: 'POST' }),
 	getTierNotice: () => request<TierNotice>('/api/drive-database/tier-changes'),
+	getWattEstimates: () => request<WattEstimates>('/api/drive-database/estimates'),
 	dismissTierNotice: () => request<{ ok: boolean }>('/api/drive-database/tier-changes/dismiss', { method: 'POST' }),
 	getKbPrograms: () => request<{ fingerprint: string; programs: KbProgram[] }>('/api/knowledge/programs'),
 	listIdentities: () => request<IdentityListItem[]>('/api/identities'),
@@ -351,7 +353,7 @@ export const api = {
 			body: JSON.stringify({ value }),
 		}),
 	patchConfig: (patch: Record<string, string>) =>
-		request<{ ok: boolean }>('/api/config', {
+		requestWithReason<{ ok: boolean }>('/api/config', {
 			method: 'PATCH',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify(patch),

@@ -1,10 +1,8 @@
-import { useEffect, useState } from 'react';
 import type { PoolMonitoring } from '@spinwatch/shared';
-import { api } from '../api';
-import { useStore } from '../store';
 import { Card } from './ui/Card';
 import { Toggle } from './ui/Toggle';
-import { ActionError } from './ui/RequestError';
+import { RequestError } from './ui/RequestError';
+import type { SettingsConfig } from './settings/useSettingsConfig';
 
 export function poolHelp(p: PoolMonitoring): string {
 	if (p.state === 'flash_only') return 'No spinning drives. SSD pools are never monitored';
@@ -14,55 +12,30 @@ export function poolHelp(p: PoolMonitoring): string {
 	return parts.join(' · ');
 }
 
-// Saves on each switch rather than with the form above: a pool switched off
-// stops being polled on the next tick, so there is no draft worth holding.
-export function PoolsCard() {
-	const [pools, setPools] = useState<PoolMonitoring[] | null>(null);
-	const [busy, setBusy] = useState<string | null>(null);
-	const [error, setError] = useState<string | null>(null);
-
-	useEffect(() => {
-		api
-			.getPoolMonitoring()
-			.then(setPools)
-			.catch(() => setError('Could not load pools'));
-	}, []);
-
-	async function toggle(pool: string, monitored: boolean) {
-		setBusy(pool);
-		setError(null);
-		try {
-			setPools(await api.setPoolMonitored(pool, monitored));
-			// The drive list hides a switched-off pool, and the app loads it once.
-			void useStore.getState().loadDrives();
-		} catch (err) {
-			setError((err as Error).message);
-		} finally {
-			setBusy(null);
-		}
-	}
-
+export function PoolsCard({ config }: { config: SettingsConfig }) {
+	const { data: pools, error: loadFailed, retry: load } = config.pools;
 	return (
-		<Card title="Pools">
-			{pools === null && !error && <div className="sw-set-help">Loading pools…</div>}
+		<Card title="Pools" id="pools">
+			{loadFailed && <RequestError retry={load}>Could not load pools</RequestError>}
+			{pools === null && !loadFailed && <div className="sw-set-help">Loading pools…</div>}
 			{pools?.length === 0 && <div className="sw-set-help">No pools reported yet.</div>}
 			{pools?.map(p => (
-				<div key={p.pool} className="sw-set-row">
+				<div key={p.pool} className="sw-set-row sw-set-row--switch">
 					<div>
 						<div className="sw-set-label">{p.pool}</div>
 						<div className="sw-set-help">{poolHelp(p)}</div>
 					</div>
 					<div className="sw-set-control">
 						<Toggle
-							checked={p.state === 'monitored'}
-							disabled={p.state === 'flash_only' || busy !== null}
+							checked={p.state !== 'flash_only' && config.value(`pool:${p.pool}`) === 'true'}
+							disabled={p.state === 'flash_only'}
+							busy={config.saving}
 							label={`Monitor ${p.pool}`}
-							onChange={v => toggle(p.pool, v)}
+							onChange={v => config.edit(`pool:${p.pool}`, String(v))}
 						/>
 					</div>
 				</div>
 			))}
-			{error && <ActionError>{error}</ActionError>}
 		</Card>
 	);
 }

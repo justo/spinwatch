@@ -68,6 +68,8 @@ type PowerReading struct {
 	Registers *ATAStatus
 	CheckedAt time.Time
 	Err       error
+
+	submittedAt time.Time
 }
 
 func unreadable(err error) PowerReading { return PowerReading{State: Unreadable, Err: err} }
@@ -268,6 +270,7 @@ func (r *powerModeReader) run(device string, call *powerCall) {
 		if !res.submittedAt.IsZero() {
 			submitted, completed = res.submittedAt, res.completedAt
 		}
+		call.reading.submittedAt = submitted
 		if call.reading.Registers != nil {
 			count := call.reading.Registers.Count
 			switch {

@@ -33,14 +33,19 @@ type Fact struct {
 type Sweep struct {
 	Datasets []Fact   `json:"datasets"`
 	Swept    []string `json:"swept"`
-	// Unix seconds. The cache outlives an outage, so core needs this to tell a
-	// fresh answer from the last good one served while every call fails.
+	// Unix seconds the sweep began, so its oldest answer. The cache outlives an
+	// outage: core needs this to tell a fresh answer from the last good one.
 	SweptAt int64 `json:"swept_at"`
+	// The next sweep is due and held back until every hard drive is awake, so an
+	// old SweptAt is not a failure.
+	Waiting bool `json:"waiting"`
 }
 
 var (
 	// The first sweep is still running: not a failure, and core must not record one.
 	ErrPending = errors.New("attachments sweep pending")
+	// The first sweep is held back until every hard drive is awake: not a failure either.
+	ErrWaiting = errors.New("attachments sweep waiting for drives")
 	ErrNoSweep = errors.New("no attachment sweep has succeeded")
 )
 
@@ -50,18 +55,22 @@ type FetchFn func(ctx context.Context, dataset string) ([]Attachment, error)
 // NAS, against data that changes when a human edits a share — hence the cache.
 type Collector struct {
 	mountTableFn func() map[string]string // mountpoint → dataset
-	fetch        FetchFn
-	ttl          time.Duration
-	callTimeout  time.Duration
-	budget       time.Duration
-	now          func() time.Time
-	log          *slog.Logger
+	// Asked before every call: middleware reads every dataset on every imported pool
+	// to answer for one, and a cache miss would wake a sleeping drive.
+	awakeFn     func() bool
+	fetch       FetchFn
+	ttl         time.Duration
+	callTimeout time.Duration
+	budget      time.Duration
+	now         func() time.Time
+	log         *slog.Logger
 
 	mu          sync.Mutex
 	cached      *Sweep
 	cachedAt    time.Time
-	abandonedAt time.Time
-	failedOnce  bool
+	held        Sweep // what a sweep held back part-way has read, for the next to finish
+	waiting     bool
+	abandonedAt time.Time // when the last sweep that asked read nothing; zero once one reads
 	lastFailed  map[string]bool
 	sweeping    bool
 	inflight    sync.WaitGroup
@@ -84,15 +93,17 @@ const (
 	maxDatasetWarns = 5
 )
 
-func NewCollector(mountTableFn func() map[string]string, fetch FetchFn, log *slog.Logger) *Collector {
+func NewCollector(mountTableFn func() map[string]string, awake func() bool, fetch FetchFn, log *slog.Logger) *Collector {
 	return &Collector{
 		mountTableFn: mountTableFn,
+		awakeFn:      awake,
 		fetch:        fetch,
 		ttl:          DefaultTTL,
 		callTimeout:  defaultCallTimeout,
 		budget:       defaultBudget,
 		now:          time.Now,
 		log:          log,
+		lastFailed:   map[string]bool{},
 	}
 }
 
@@ -105,13 +116,18 @@ func (c *Collector) Facts() (Sweep, error) {
 	if c.stale() && !c.backingOff() && !c.sweeping {
 		c.sweeping = true
 		c.inflight.Add(1)
-		go c.sweep(c.history())
+		go c.sweep(c.history(), c.held)
 	}
-	if c.cached != nil {
-		return c.cached.clone(), nil
-	}
-	if c.failedOnce {
+	failing := !c.abandonedAt.IsZero()
+	switch {
+	case c.cached != nil:
+		sweep := c.cached.clone()
+		sweep.Waiting = c.waiting && !failing
+		return sweep, nil
+	case failing:
 		return Sweep{}, ErrNoSweep
+	case c.waiting:
+		return Sweep{}, ErrWaiting
 	}
 	return Sweep{}, ErrPending
 }
@@ -143,33 +159,39 @@ func (c *Collector) backingOff() bool {
 	return !c.abandonedAt.IsZero() && c.now().Sub(c.abandonedAt) < retryFloor
 }
 
-func (c *Collector) sweep(h history) {
+func (c *Collector) sweep(h history, held Sweep) {
 	defer c.inflight.Done()
-	r := c.collect(h)
+	r := c.collect(h, held)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.sweeping = false
+	c.waiting = r.held
 	c.report(r)
-	if r.attempted == 0 && r.unreached == 0 && !r.ok {
-		// Nothing to ask yet (discovery pending): retried on the next request, no floor.
+	if r.attempted == 0 && (r.held || r.unreached == 0 && !r.ok) {
+		// Nothing asked (a drive asleep, or discovery pending): retried on the next request, no floor.
 		return
 	}
-	c.lastFailed = map[string]bool{}
+	for _, d := range r.sweep.Swept {
+		delete(c.lastFailed, d)
+	}
 	for d := range r.failed {
 		c.lastFailed[d] = true
 	}
-	if r.ok {
-		c.cachedAt = c.now()
-		r.sweep.SweptAt = c.cachedAt.Unix()
-		c.cached = &r.sweep
-		c.abandonedAt = time.Time{}
+	if !r.ok {
+		// An abandoned sweep leaves the stale answer standing: a middlewared restart
+		// must not blank the panel.
+		c.abandonedAt = c.now()
 		return
 	}
-	// An abandoned sweep leaves the stale answer standing: a middlewared restart
-	// must not blank the panel.
-	c.failedOnce = true
-	c.abandonedAt = c.now()
+	c.abandonedAt = time.Time{}
+	if r.held {
+		c.held = r.sweep
+		return
+	}
+	c.cached, c.cachedAt, c.held = &r.sweep, time.Unix(r.sweep.SweptAt, 0), Sweep{}
+	// Finished over several awake spells, it is due again at once and old for the same reason.
+	c.waiting = c.stale()
 }
 
 // Deep, not shallow: a Fact holds a slice of Attachment and each of those holds
@@ -190,15 +212,16 @@ func (s Sweep) clone() Sweep {
 type result struct {
 	sweep     Sweep
 	ok        bool
+	held      bool // stopped, or never started, because a hard drive may be asleep
 	attempted int
 	failed    map[string]error
 	unreached int
-	reason    string // why there is no answer, when there is none and nothing failed
+	reason    string // why it did not finish, when nothing failed
 }
 
 // A failed dataset is left out of Swept and the rest is served, so core keeps
 // its stored rows. ok=false is an answer the caller must not cache.
-func (c *Collector) collect(h history) result {
+func (c *Collector) collect(h history, held Sweep) result {
 	if c.fetch == nil || c.mountTableFn == nil {
 		return result{reason: "no transport"}
 	}
@@ -208,16 +231,27 @@ func (c *Collector) collect(h history) result {
 	}
 	paths := sweepable(mountTable)
 	if len(paths) == 0 {
-		return result{ok: true, reason: "only internal datasets mounted", sweep: Sweep{Datasets: []Fact{}, Swept: []string{}}}
+		return result{ok: true, reason: "only internal datasets mounted", sweep: c.begin()}
+	}
+	if held.SweptAt == 0 {
+		held = c.begin()
+	}
+	// Read before an earlier sweep was held back, so not asked again.
+	for _, dataset := range held.Swept {
+		delete(paths, dataset)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), c.budget)
 	defer cancel()
 
-	r := result{failed: map[string]error{}, sweep: Sweep{Datasets: []Fact{}, Swept: []string{}}}
+	r := result{failed: map[string]error{}, sweep: held.clone()}
 	for i, dataset := range order(paths, h) {
 		if ctx.Err() != nil {
 			r.unreached = len(paths) - i
+			break
+		}
+		if !c.awakeFn() {
+			r.held, r.reason = true, "a hard drive is asleep or its state is unknown"
 			break
 		}
 		callCtx, callCancel := context.WithTimeout(ctx, c.callTimeout)
@@ -246,6 +280,10 @@ func (c *Collector) collect(h history) result {
 	return r
 }
 
+func (c *Collector) begin() Sweep {
+	return Sweep{Datasets: []Fact{}, Swept: []string{}, SweptAt: c.now().Unix()}
+}
+
 // sweepable inverts the mount table to dataset → path, one entry per dataset
 // (`.system/cores` is mounted twice), minus what middleware cannot resolve.
 func sweepable(mountTable map[string]string) map[string]string {
@@ -266,7 +304,7 @@ func sweepable(mountTable map[string]string) map[string]string {
 // <pool>/ix-applications on 25.04, skipped anyway at the cost of a leftover's own attachments.
 func internalDataset(name string) bool {
 	pool, _, _ := strings.Cut(name, "/")
-	if pool == "boot-pool" || pool == "freenas-boot" {
+	if BootPool(pool) {
 		return true
 	}
 	for _, internal := range []string{".system", "ix-applications", "ix-apps", ".ix-virt"} {
@@ -276,6 +314,9 @@ func internalDataset(name string) bool {
 	}
 	return false
 }
+
+// BootPool reports whether pool is the one TrueNAS runs from, under either name it has had.
+func BootPool(pool string) bool { return pool == "boot-pool" || pool == "freenas-boot" }
 
 // Never-asked and over-budget datasets first, then answered ones, then those
 // that failed last time — a failure may hang to callTimeout, and failures first
@@ -306,8 +347,8 @@ func order(paths map[string]string, h history) []string {
 // report logs at Warn when what failed changes, and again hourly while it
 // persists; an unchanged failure in between is Debug. Recovery is Info.
 func (c *Collector) report(r result) {
-	if r.attempted == 0 && r.unreached == 0 {
-		c.log.Debug("dataset attachment sweep skipped", "reason", r.reason)
+	if r.attempted == 0 && r.unreached == 0 || r.held && len(r.failed) == 0 {
+		c.log.Debug("dataset attachment sweep not finished", "reason", r.reason, "swept", len(r.sweep.Swept))
 		return
 	}
 	if len(r.failed) == 0 && r.unreached == 0 {

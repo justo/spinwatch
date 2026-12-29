@@ -14,7 +14,7 @@ const MINIMUMS: { value: AlertSeverity; label: string }[] = [
 const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // The topic URL is write-only (#38), so a saved one shows as an empty field that says so.
-export function NotificationsCard() {
+export function NotificationsCard({ onUnsavedChange }: { onUnsavedChange?: (unsaved: boolean) => void }) {
 	const [saved, setSaved] = useState<NotificationSettings | null>(null);
 	const [loadError, setLoadError] = useState<string | null>(null);
 	const [loadAttempt, setLoadAttempt] = useState(0);
@@ -65,6 +65,10 @@ export function NotificationsCard() {
 
 	const dirty = saved !== null && (url.trim() !== '' || (saved.configured && minimum !== saved.min_severity));
 
+	useEffect(() => {
+		onUnsavedChange?.(dirty);
+	}, [onUnsavedChange, dirty]);
+
 	const save = () =>
 		run('save', async () => {
 			apply(await api.saveNotifications({ min_severity: minimum, ...(url.trim() && { url: url.trim() }) }));
@@ -82,7 +86,7 @@ export function NotificationsCard() {
 		});
 
 	return (
-		<Card title="Notifications">
+		<Card title="Notifications" id="notifications">
 			{loadError && (
 				<RequestError retry={() => setLoadAttempt(n => n + 1)}>
 					Could not load notification settings: {loadError}

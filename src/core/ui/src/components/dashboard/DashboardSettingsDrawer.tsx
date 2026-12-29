@@ -4,6 +4,7 @@ import type { StatCardSetting } from '../../store/dashboardSlice';
 import type { NowMarkerStyle } from '../timeline/NowMarker';
 import { PRESETS } from '../timeline/lib/timeWindow';
 import { Section } from '../identity/sections';
+import { Segmented } from '../ui/Segmented';
 import { Toggle } from '../ui/Toggle';
 import { STAT_CARDS } from './statCards';
 
@@ -30,35 +31,6 @@ function Row({ label, help, children }: { label: string; help?: string; children
 				{help && <span className="sw-dset-help">{help}</span>}
 			</div>
 			{children}
-		</div>
-	);
-}
-
-function Segmented<T extends string>({
-	label,
-	options,
-	value,
-	onChange,
-}: {
-	label: string;
-	options: { key: T; label: string }[];
-	value: T;
-	onChange: (v: T) => void;
-}) {
-	return (
-		<div className="sw-dset-seg" role="radiogroup" aria-label={label}>
-			{options.map(o => (
-				<button
-					key={o.key}
-					type="button"
-					role="radio"
-					aria-checked={value === o.key}
-					className={'sw-dset-seg-btn' + (value === o.key ? ' is-on' : '')}
-					onClick={() => onChange(o.key)}
-				>
-					{o.label}
-				</button>
-			))}
 		</div>
 	);
 }

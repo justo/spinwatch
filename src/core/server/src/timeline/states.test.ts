@@ -56,7 +56,7 @@ describe('queryStateTiles', () => {
 		const { at, tiles, disk } = setup();
 		at('IDLE_A', T0 - 1);
 		for (let i = 0; i < 50; i++) at(i % 2 ? 'IDLE_A' : 'IDLE_B', T0 + i * 30);
-		at('STANDBY_Y', T0 + 2000);
+		at('STANDBY', T0 + 2000);
 		at('STANDBY_Z', T0 + 2030);
 		expect(disk(tiles(1)[0]!)).toEqual({ start: code('idle'), t: [2000], s: [code('standby')], truncated: false });
 	});

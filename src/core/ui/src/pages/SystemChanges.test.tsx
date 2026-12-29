@@ -47,7 +47,7 @@ describe('Patches page', () => {
 		vi.spyOn(api, 'getRemedies').mockResolvedValue({ enabled: false, remedies: [] });
 		const { container } = page();
 		await waitFor(() => expect(container.querySelector('[data-state="disabled"]')).not.toBeNull());
-		expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
+		expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings#system-patches');
 		expect(container.querySelector('[data-remedy]')).toBeNull();
 	});
 

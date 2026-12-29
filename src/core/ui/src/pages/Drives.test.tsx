@@ -601,8 +601,8 @@ describe('below the timeline', () => {
 		expect(screen.getByRole('dialog')).toHaveTextContent(/busy time is priced at the idle wattage/);
 	});
 
-	test('the drive’s alerts and drive database notes are listed', async () => {
-		const d = disk({ profile: { ...GENERIC_PROFILE, notes: 'A drive database note.' } });
+	test('the drive’s alerts are listed', async () => {
+		const d = disk();
 		mockApi([d]);
 		useStore.getState().setAlerts([
 			{
@@ -622,7 +622,12 @@ describe('below the timeline', () => {
 		]);
 		renderAt();
 		expect(await screen.findByText('An alert about this drive')).toBeInTheDocument();
-		expect(screen.getByText('A drive database note.')).toBeInTheDocument();
+	});
+
+	test('the model name links to its Drive models entry', async () => {
+		mockApi([disk()]);
+		renderAt();
+		expect(await screen.findByRole('link', { name: 'MODEL-A' })).toHaveAttribute('href', '/models#model-model-a');
 	});
 });
 

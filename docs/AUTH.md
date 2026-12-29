@@ -64,7 +64,7 @@ Two independent ways to authenticate:
    login flow entirely, and wins over a cookie when both are present. Two flavours
    are accepted:
    - the static `API_TOKEN` env var, and
-   - **DB-backed keys** created from the **Settings → API Access** page. Each is a
+   - **DB-backed keys** created in **Settings → Account → API Access**. Each is a
      random `sw_…` token stored only as a SHA-256 hash — the plaintext is shown
      once at creation and never again. Keys are listed (name, prefix, created /
      last-used) and can be revoked from the same page; revocation is immediate.
@@ -133,7 +133,7 @@ step 2 with the reason shown. A *transient* failure — `middlewared` restarting
 during a system update — does not: that shows a banner and reconnects.
 
 A key created with an expiry is warned about **a week ahead**, as a banner on
-every page and a row in Settings → TrueNAS Platform, so it can be replaced
+every page and a row in Settings → TrueNAS, so it can be replaced
 before it dies rather than after. SpinWatch reads the expiry from the NAS with
 `api_key.query`, looking up its own key by the `<id>-` prefix. That read needs
 `API_KEY_READ`, which `READONLY_ADMIN` includes; a key without it still works,
@@ -251,8 +251,8 @@ same hostname. Rows are deleted by:
   Separate sessions have separate lockouts so that someone holding a copied
   cookie cannot lock the owner out of the change that evicts them from another
   session. API keys survive it: anyone who held a
-  session could have minted one, so after a suspected leak check **Settings → API
-  Access** for keys you don't recognise and revoke them.
+  session could have minted one, so after a suspected leak check **Settings →
+  Account → API Access** for keys you don't recognise and revoke them.
 - `AUTH_RESET` and a database **reset**.
 - **Expiry.** An expired row is refused, and the next sign-in prunes it.
 
@@ -299,7 +299,7 @@ through a visitor's browser. Undecided; tracked on #504.
 
 ## Database maintenance (export / import / reset)
 
-**Settings → Database** exposes three whole-database operations, backed by
+**Settings → Data → Database** exposes three whole-database operations, backed by
 `POST /api/maintenance/{export,import,reset}`. They require authentication like
 the rest of `/api`, and carry three further controls the rest of the API does
 not, because an export holds everything else the server knows.

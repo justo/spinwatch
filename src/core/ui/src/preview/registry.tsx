@@ -19,6 +19,8 @@ import { Card } from '../components/ui/Card';
 import { StatPill } from '../components/ui/StatPill';
 import { AlertList } from '../components/AlertList';
 import { DatabaseCard } from '../components/DatabaseCard';
+import { ChangesPanel } from '../components/settings/ChangesPanel';
+import { describeEdit } from '../components/settings/changes';
 import { RemedyCard } from '../components/RemedyCard';
 import { remedyFixture } from '../test/remedyFixture';
 import { IdentityPanel } from '../components/IdentityPanel';
@@ -446,7 +448,7 @@ const PREVIEW_PROFILE: DriveProfile = {
 	generic: false,
 	researched: true,
 	power_mgmt: 'epc',
-	notes: 'EPC drive; idle sub-states keep full RPM.',
+	tip: null,
 	states: [
 		{ state: 'ACTIVE', tier: 'spinning', source: 'researched' },
 		{ state: 'IDLE_B', tier: 'spinning', source: 'researched' },
@@ -465,6 +467,7 @@ const POOL_DRIVES: Disk[] = [
 		serial: DTP_SERIAL,
 		spec_id: null,
 		current_raw_state: 'ACTIVE',
+		observed_states: ['ACTIVE', 'STANDBY_Z'],
 		current_tier: 'spinning',
 		last_state_change: null,
 		last_seen_at: null,
@@ -903,6 +906,50 @@ export const registry: PreviewEntry[] = [
 		key: 'database',
 		label: 'Settings · database',
 		node: <DatabasePreview />,
+	},
+	{
+		key: 'settings-changes',
+		label: 'Settings · changes panel (unsaved, applied, waiting and failed)',
+		node: (
+			<div style={{ width: 300 }}>
+				<ChangesPanel
+					keyState="idle"
+					notificationsUnsaved={false}
+					unsaved={[describeEdit('poll_interval_seconds', '30', '60')]}
+					saving={false}
+					saveError="offline"
+					lastSaved={null}
+					changes={[
+						{
+							id: 'enhanced-tracing',
+							label: 'Enhanced tracing',
+							value: 'on',
+							anchor: 'enhanced-tracing',
+							state: 'applied',
+						},
+						{
+							id: 'log-level:probe',
+							label: 'Probe log level',
+							value: 'debug',
+							anchor: 'logging',
+							state: 'waiting',
+							note: 'the probe is not answering',
+						},
+						{
+							id: 'pool:tank',
+							label: 'Pool tank',
+							value: 'not monitored',
+							anchor: 'pools',
+							state: 'failed',
+							note: 'offline',
+						},
+					]}
+					onSave={() => {}}
+					onDiscard={() => {}}
+					onClear={() => {}}
+				/>
+			</div>
+		),
 	},
 	{
 		key: 'remedy-offered',

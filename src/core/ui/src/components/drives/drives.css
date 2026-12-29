@@ -986,3 +986,185 @@
 .sw-dd__stats.sw-stat-row {
 	margin-bottom: 0;
 }
+
+/* Drive models page */
+.sw-models {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+.sw-model {
+	scroll-margin-block-start: 16px;
+}
+@media (max-width: 768px) {
+	/* The document scrolls here, under the sticky top bar. */
+	.sw-model {
+		scroll-margin-block-start: 88px;
+	}
+}
+.sw-model__head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px 24px;
+	padding: 12px 14px;
+}
+.sw-model__title {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 10px;
+}
+.sw-model__name {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 600;
+	color: var(--fg-0);
+	overflow-wrap: anywhere;
+}
+.sw-model__facts {
+	margin-top: 2px;
+	font-family: var(--font-mono);
+	font-size: 11px;
+	color: var(--fg-3);
+	overflow-wrap: anywhere;
+}
+.sw-model__saves {
+	display: flex;
+	gap: 18px;
+	margin: 0;
+	text-align: right;
+}
+.sw-model__saves dt {
+	font-size: 9px;
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+	color: var(--fg-3);
+}
+.sw-model__saves dd {
+	margin: 0;
+	font-family: var(--font-display);
+	font-size: 15px;
+	font-weight: 600;
+	color: var(--fg-0);
+}
+.sw-model__saves div:last-child dd {
+	color: var(--accent);
+}
+.sw-model__assumed,
+.sw-model__saves div dd.sw-model__assumed {
+	font-style: italic;
+	color: var(--fg-3);
+}
+.sw-model__level .sw-model__assumed,
+.sw-table__num .sw-model__assumed {
+	position: relative;
+}
+/* Hung outside the text, so a marked figure still lines up with the ones below it. */
+.sw-model__assumed .sw-info-btn {
+	position: absolute;
+	bottom: 0;
+	left: 100%;
+	/* Stays inside the cell's own padding, or the last column would scroll. */
+	padding: 6px 2px;
+	font-size: 9px;
+	font-style: normal;
+	font-weight: 600;
+	line-height: 1;
+}
+.sw-model__table {
+	table-layout: fixed;
+	border-top: var(--border-1);
+}
+.sw-model__table th,
+.sw-model__table td {
+	padding-inline: 14px;
+	vertical-align: baseline;
+}
+.sw-model__table td {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+/* Fixed layout takes column widths from the header even when its text is hidden. */
+.sw-model__table tr > :nth-child(1) {
+	width: 110px;
+}
+.sw-model__table tr > :nth-child(3) {
+	width: 90px;
+}
+.sw-model__table tr > :nth-child(4) {
+	width: 36%;
+}
+.sw-model__level {
+	white-space: nowrap;
+}
+.sw-model__note {
+	color: var(--fg-2);
+}
+.sw-model__tip {
+	margin: 0;
+	padding: 8px 14px;
+	font-size: 11px;
+	color: var(--fg-2);
+}
+.sw-model__more summary {
+	padding: 8px 14px;
+	font-size: 11px;
+	color: var(--fg-3);
+	cursor: pointer;
+}
+.sw-model__more summary {
+	border-top: 1px dashed var(--ink-3);
+}
+/* The table's last row already draws this line. */
+.sw-model__table + .sw-model__more summary {
+	border-top: 0;
+}
+/* Keep the headers available to screen readers and the first row in the table layout. */
+.sw-model__table ~ .sw-model__more th {
+	padding-block: 0;
+	border-bottom: 0;
+}
+.sw-model__table ~ .sw-model__more th span {
+	position: absolute;
+	clip-path: inset(50%);
+}
+@media (hover: hover) {
+	.sw-model__more summary:hover {
+		color: var(--fg-1);
+	}
+}
+@media (max-width: 600px) {
+	.sw-model__saves {
+		width: 100%;
+		justify-content: space-between;
+		text-align: left;
+	}
+	.sw-model__table th {
+		padding: 0;
+		border-bottom: 0;
+	}
+	.sw-model__table th span {
+		position: absolute;
+		clip-path: inset(50%);
+	}
+	.sw-model__table td {
+		padding-inline: 6px 4px;
+	}
+	.sw-model__table td:first-child {
+		padding-left: 14px;
+	}
+	.sw-model__table tr > :nth-child(1) {
+		width: 82px;
+	}
+	.sw-model__table tr > :nth-child(2) {
+		width: 92px;
+	}
+	.sw-model__table tr > :nth-child(3) {
+		width: 60px;
+	}
+	.sw-model__table tr > :nth-child(4) {
+		width: auto;
+	}
+}

@@ -161,23 +161,7 @@ func runProbe() int {
 	})
 	placements.SetPoolNames(poolNames)
 
-	// Keyed off the same live dataset table as placement, so a dataset mounted
-	// after startup is swept on the next collection (#235).
-	attached := attachments.NewCollector(datasets.Table, func(ctx context.Context, dataset string) ([]attachments.Attachment, error) {
-		found, err := middleware.DatasetAttachments(ctx, dataset)
-		if err != nil {
-			return nil, err
-		}
-		out := make([]attachments.Attachment, 0, len(found))
-		for _, a := range found {
-			out = append(out, attachments.Attachment{Type: a.Type, Service: a.Service, Names: a.Names})
-		}
-		return out, nil
-	}, log)
-
 	registry := schedules.NewCollector(datasets.Table, middleware.ScheduledTasks, log)
-
-	atime := zfs.NewAtimeCollector(datasets.Table, poolNames, log)
 
 	jobStore := jobs.NewStore()
 	if err := middleware.WatchJobs(ctx, jobs.MethodNames(), jobStore.Apply, jobStore.Seeded); err != nil {
@@ -246,16 +230,30 @@ func runProbe() int {
 		}
 	})
 	srv.SetPlacement(placements.Facts)
-	srv.SetAttachments(attached.Facts)
 	srv.SetSchedules(registry.Registry)
 	srv.SetJobs(jobStore.Since)
 	srv.SetZFSSnapshots(snapshotStore.Query)
-	srv.SetZFSAtime(atime.Datasets)
+	srv.SetZFSAtime(zfs.NewAtimeCollector(datasets.Table, poolNames, srv.PoolAwake, log).Datasets)
 	srv.SetPlatform(middleware.Status, middleware.SetCredential, middleware.Validate)
 	srv.SetTagged(middleware.TaggedEntries)
 	srv.SetRemedies(remedies.NewRunner(middleware.OpenSession, log))
 	srv.SetDrivetemp(kmod.Drivetemp)
 	srv.SetSensors(sensors.Failures)
+
+	// Keyed off the same live dataset table as placement, so a dataset mounted
+	// after startup is swept on the next collection (#235).
+	attached := attachments.NewCollector(datasets.Table, srv.EveryPoolAwake, func(ctx context.Context, dataset string) ([]attachments.Attachment, error) {
+		found, err := middleware.DatasetAttachments(ctx, dataset)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]attachments.Attachment, 0, len(found))
+		for _, a := range found {
+			out = append(out, attachments.Attachment{Type: a.Type, Service: a.Service, Names: a.Names})
+		}
+		return out, nil
+	}, log)
+	srv.SetAttachments(attached.Facts)
 
 	// Never block on discovery before listening: a key installed from core's UI
 	// reaches the probe over this socket, so waiting first can only time out.

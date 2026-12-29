@@ -65,6 +65,14 @@ describe('ApiKeysCard', () => {
 		await waitFor(() => expect(deleteApiKey).toHaveBeenCalledWith(1));
 	});
 
+	test('a failed load can be retried', async () => {
+		getApiKeys.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([KEY]);
+		render(<ApiKeysCard />);
+		expect(await screen.findByRole('alert')).toHaveTextContent('Could not load API keys');
+		fireEvent.click(screen.getByText('Retry'));
+		expect(await screen.findByText('backup')).toBeInTheDocument();
+	});
+
 	test('generate is disabled until a name is entered', async () => {
 		render(<ApiKeysCard />);
 		await screen.findByText('No API keys yet.');

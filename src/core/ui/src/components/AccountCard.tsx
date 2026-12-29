@@ -48,7 +48,6 @@ export function AccountCard() {
 					setError(null);
 					setDone(false);
 				}}
-				onKeyDown={e => e.key === 'Enter' && submit()}
 			/>
 		</label>
 	);

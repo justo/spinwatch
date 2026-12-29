@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
-import { api } from '../api';
-import { useTimeFormat } from '../hooks/useTimeFormat';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, useBeforeUnload, useLocation, useNavigate } from 'react-router';
+import { SYSTEM_CHANGES_KEY } from '@spinwatch/shared';
+import { useStore } from '../store';
 import { Card } from '../components/ui/Card';
-import { Button } from '../components/ui/Button';
-import { Toggle } from '../components/ui/Toggle';
+import { Segmented } from '../components/ui/Segmented';
+import { RequestError } from '../components/ui/RequestError';
 import { ApiKeysCard } from '../components/ApiKeysCard';
 import { AccountCard } from '../components/AccountCard';
-import { PlatformCard } from '../components/PlatformCard';
+import { PlatformCard, type KeyState } from '../components/PlatformCard';
 import { DatabaseCard } from '../components/DatabaseCard';
 import { DiagnosticsCard } from '../components/DiagnosticsCard';
 import { PoolsCard } from '../components/PoolsCard';
@@ -14,376 +15,338 @@ import { NotificationsCard } from '../components/NotificationsCard';
 import { EnhancedTracingCard } from '../components/EnhancedTracingCard';
 import { LogLevelCard } from '../components/LogLevelCard';
 import { StoredWriteKey } from '../components/remedies/StoredWriteKey';
-import { SYSTEM_CHANGES_KEY, systemChangesEnabled } from '@spinwatch/shared';
-import { setSystemChangesEnabled } from '../hooks/useSystemChangesEnabled';
-import { ActionError, RequestError } from '../components/ui/RequestError';
+import { ChangesPanel } from '../components/settings/ChangesPanel';
+import { ConfigToggle } from '../components/settings/ConfigToggle';
+import type { NumberKey } from '../components/settings/numberSettings';
+import { NumberRow } from '../components/settings/NumberRow';
+import { useSettingsConfig } from '../components/settings/useSettingsConfig';
 
-type Draft = {
-	poll_interval_seconds: number;
-	ping_interval_seconds: number;
-	epc_recheck_hours: number;
-	retention_days: number;
-	attribution_window_seconds: number;
-	continuous_attribution_enabled: boolean;
-	continuous_sample_interval_seconds: number;
-	session_gap_seconds: number;
-	continuous_retention_days: number;
-	platter_io_retention_days: number;
-	system_changes_enabled: boolean;
-};
+type Section = { id: string; label: string; numbers: NumberKey[]; cards: string[] };
 
-function parseDraft(cfg: Record<string, string>): Draft {
-	return {
-		poll_interval_seconds: parseInt(cfg.poll_interval_seconds ?? '30'),
-		ping_interval_seconds: parseInt(cfg.ping_interval_seconds ?? '5'),
-		epc_recheck_hours: parseInt(cfg.epc_recheck_hours ?? '6'),
-		retention_days: parseInt(cfg.retention_days ?? '0'),
-		attribution_window_seconds: parseInt(cfg.attribution_window_seconds ?? '5'),
-		continuous_attribution_enabled: cfg.continuous_attribution_enabled === 'true',
-		continuous_sample_interval_seconds: parseInt(cfg.continuous_sample_interval_seconds ?? '10'),
-		session_gap_seconds: parseInt(cfg.session_gap_seconds ?? '120'),
-		continuous_retention_days: parseInt(cfg.continuous_retention_days ?? '7'),
-		platter_io_retention_days: parseInt(cfg.platter_io_retention_days ?? '30'),
-		system_changes_enabled: systemChangesEnabled(cfg),
-	};
+const SECTIONS: Section[] = [
+	{
+		id: 'monitoring',
+		label: 'Monitoring',
+		numbers: ['poll_interval_seconds', 'ping_interval_seconds', 'epc_recheck_hours'],
+		cards: ['pools', 'notifications'],
+	},
+	{
+		id: 'attribution',
+		label: 'Attribution',
+		numbers: ['attribution_window_seconds', 'continuous_sample_interval_seconds', 'session_gap_seconds'],
+		cards: ['enhanced-tracing', 'io-history'],
+	},
+	{
+		id: 'data',
+		label: 'Data',
+		numbers: ['retention_days', 'continuous_retention_days', 'platter_io_retention_days'],
+		cards: [],
+	},
+	{ id: 'truenas', label: 'TrueNAS', numbers: [], cards: ['system-patches', 'platform-key'] },
+	{ id: 'account', label: 'Account', numbers: [], cards: ['display'] },
+	{ id: 'diagnostics', label: 'Diagnostics', numbers: [], cards: ['logging'] },
+];
+
+// A hash names a section, a card or a number field. Each opens the section it is in.
+function sectionOf(anchor: string): Section {
+	return (
+		SECTIONS.find(
+			s => s.id === anchor || s.cards.includes(anchor) || (s.numbers as readonly string[]).includes(anchor),
+		) ?? SECTIONS[0]!
+	);
 }
 
 export default function Settings() {
-	const [saved, setSaved] = useState<Draft | null>(null);
-	const [draft, setDraft] = useState<Draft | null>(null);
-	const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+	const config = useSettingsConfig();
+	const { saved, unsaved, changes } = config;
+	const saveRef = useRef<HTMLButtonElement>(null);
 	const [connectionRevision, setConnectionRevision] = useState(0);
-
-	const [loadError, setLoadError] = useState<string | null>(null);
-	const [loadAttempt, setLoadAttempt] = useState(0);
+	const [keyState, setKeyState] = useState<KeyState>('idle');
+	const keyPending = keyState !== 'idle';
+	const [notificationsUnsaved, setNotificationsUnsaved] = useState(false);
+	const separatePending = keyPending || notificationsUnsaved;
+	useBeforeUnload(
+		useCallback(
+			(event: BeforeUnloadEvent) => {
+				if (separatePending && !useStore.getState().settingsReplaced) event.preventDefault();
+			},
+			[separatePending],
+		),
+	);
+	const [lastSaved, setLastSaved] = useState<number | null>(null);
+	const onKeyStateChange = useCallback((state: KeyState) => {
+		setKeyState(state);
+		// Clearing a key draft must not announce an earlier save again.
+		setLastSaved(null);
+	}, []);
+	const onNotificationsUnsaved = useCallback((next: boolean) => {
+		setNotificationsUnsaved(next);
+		setLastSaved(null);
+	}, []);
+	const panel = useRef<HTMLElement>(null);
+	const nav = useRef<HTMLElement>(null);
+	const page = useRef<HTMLDivElement>(null);
+	const main = useRef<HTMLDivElement>(null);
+	const navigate = useNavigate();
+	const { hash, key: visit } = useLocation();
+	const anchor = hash.slice(1);
+	const active = sectionOf(anchor);
+	const ready = saved !== null;
 
 	useEffect(() => {
-		setLoadError(null);
-		api.getConfig().then(
-			cfg => {
-				const d = parseDraft(cfg);
-				setSaved(d);
-				setDraft(d);
-			},
-			e => setLoadError(e instanceof Error ? e.message : String(e)),
-		);
-	}, [loadAttempt]);
+		if (!anchor) return;
+		if (SECTIONS.some(s => s.id === anchor)) {
+			nav.current?.scrollIntoView({ block: 'nearest' });
+			return;
+		}
+		const target = document.getElementById(anchor);
+		target?.scrollIntoView({ block: 'center' });
+		target?.focus({ preventScroll: true });
+		// `visit` changes on every navigation, so following the same link twice still lands;
+		// `ready` because a number field cannot take focus until its value has loaded.
+	}, [anchor, visit, ready]);
 
-	function set<K extends keyof Draft>(key: K, val: Draft[K]) {
-		setDraft(prev => (prev ? { ...prev, [key]: val } : prev));
-		setStatus('idle');
-	}
+	// At high zoom the error can push Save out of view without resizing the bar.
+	useEffect(() => {
+		const control = document.activeElement;
+		if (config.saveError && control && panel.current?.contains(control)) {
+			control.scrollIntoView({ block: 'nearest' });
+		}
+	}, [config.saveError]);
+
+	// The bar grows as changes are listed, and late content pushes rows down: either can hide the
+	// control in use. One already scrolled off is left alone, so the page never jumps back to it.
+	useEffect(() => {
+		const [bar, content] = [panel.current, main.current];
+		if (!bar || !content) return;
+		let onScreen = false;
+		const inUse = () => {
+			const control = document.activeElement;
+			return control?.matches('.sw-set-main :is(input, button, a[href], [tabindex="0"])') ? control : null;
+		};
+		const onFocus = () => {
+			onScreen = true;
+		};
+		const onScroll = () => {
+			const at = inUse()?.getBoundingClientRect();
+			onScreen = !!at && at.bottom > 0 && at.top < window.innerHeight;
+		};
+		const observer = new ResizeObserver(() => {
+			page.current?.style.setProperty('--sw-chg-height', `${bar.offsetHeight}px`);
+			const control = inUse();
+			if (!control || !onScreen) return;
+			const [a, b] = [control.getBoundingClientRect(), bar.getBoundingClientRect()];
+			const beside = a.left >= b.right || a.right <= b.left;
+			if (a.bottom > (beside ? window.innerHeight : b.top)) control.scrollIntoView({ block: 'nearest' });
+		});
+		observer.observe(bar);
+		observer.observe(content);
+		content.addEventListener('focusin', onFocus);
+		// Captured, because which ancestor scrolls depends on the screen size.
+		window.addEventListener('scroll', onScroll, { capture: true, passive: true });
+		return () => {
+			observer.disconnect();
+			content.removeEventListener('focusin', onFocus);
+			window.removeEventListener('scroll', onScroll, { capture: true });
+		};
+	}, []);
 
 	async function save() {
-		if (!draft) return;
-		setStatus('saving');
-		try {
-			await api.patchConfig({
-				poll_interval_seconds: String(draft.poll_interval_seconds),
-				ping_interval_seconds: String(draft.ping_interval_seconds),
-				epc_recheck_hours: String(draft.epc_recheck_hours),
-				retention_days: String(draft.retention_days),
-				attribution_window_seconds: String(draft.attribution_window_seconds),
-				continuous_attribution_enabled: String(draft.continuous_attribution_enabled),
-				continuous_sample_interval_seconds: String(draft.continuous_sample_interval_seconds),
-				session_gap_seconds: String(draft.session_gap_seconds),
-				continuous_retention_days: String(draft.continuous_retention_days),
-				platter_io_retention_days: String(draft.platter_io_retention_days),
-				[SYSTEM_CHANGES_KEY]: String(draft.system_changes_enabled),
-			});
-			setSaved(draft);
-			setSystemChangesEnabled(draft.system_changes_enabled);
-			setStatus('saved');
-			setTimeout(() => setStatus('idle'), 2500);
-		} catch {
-			setStatus('error');
+		if (config.saving || unsaved.length === 0) return;
+		const invalid = unsaved.find(e => e.error);
+		if (invalid) {
+			void navigate({ hash: invalid.key }, { replace: true });
+			return;
 		}
+		const fromPanel = panel.current?.contains(document.activeElement);
+		const count = await config.save();
+		if (!count) return;
+		setLastSaved(count);
+		if (count !== unsaved.length) return;
+		// The Save button is gone by now, and focus would fall back to the page.
+		if (fromPanel) panel.current?.focus();
 	}
 
-	function cancel() {
-		if (saved) setDraft({ ...saved });
-		setStatus('idle');
+	function discard() {
+		if (config.saving) return;
+		config.discard();
+		setLastSaved(null);
+		panel.current?.focus();
 	}
 
-	const { hour12, setHour12 } = useTimeFormat();
-	const dirty = draft && saved && JSON.stringify(draft) !== JSON.stringify(saved);
+	const numbers = (...keys: NumberKey[]) =>
+		keys.map(key => (
+			<NumberRow
+				key={key}
+				name={key}
+				config={config}
+				justSaved={changes.some(c => c.id === key)}
+				idle={
+					(key === 'continuous_sample_interval_seconds' || key === 'session_gap_seconds') &&
+					config.value('continuous_attribution_enabled') !== 'true'
+				}
+				onEnter={() => saveRef.current?.focus()}
+			/>
+		));
 
-	if (!draft && loadError) {
-		return (
-			<div className="sw-settings">
-				<RequestError retry={() => setLoadAttempt(n => n + 1)}>Could not load settings: {loadError}</RequestError>
-				<DiagnosticsCard />
-			</div>
-		);
-	}
-	if (!draft) return <div className="loading">Loading settings…</div>;
+	const section = (id: string, children: ReactNode) => (
+		<section
+			className="sw-set-section"
+			aria-label={SECTIONS.find(s => s.id === id)!.label}
+			hidden={active.id !== id}
+			data-section={id}
+		>
+			{children}
+		</section>
+	);
 
 	return (
-		<div className="sw-settings">
-			<a className="sw-btn sw-btn--ghost sw-diagnostics-jump" href="#diagnostics">
-				Report a problem
-			</a>
-			<Card title="Display">
-				<div className="sw-set-row">
-					<div>
-						<div className="sw-set-label">Time format</div>
-						<div className="sw-set-help">Applies to graphs and event timestamps</div>
-					</div>
-					<div className="sw-set-control">
-						<Button variant={hour12 ? 'primary' : 'secondary'} onClick={() => setHour12(true)}>
-							12h
-						</Button>
-						<Button variant={!hour12 ? 'primary' : 'secondary'} onClick={() => setHour12(false)}>
-							24h
-						</Button>
-					</div>
-				</div>
-			</Card>
+		<div className="sw-settings" ref={page}>
+			<nav className="sw-set-nav" aria-label="Settings sections" ref={nav}>
+				{SECTIONS.map(s => (
+					<Link
+						key={s.id}
+						to={{ hash: s.id }}
+						className={'sw-tab' + (s === active ? ' sw-tab--on' : '')}
+						aria-current={s === active ? 'true' : undefined}
+					>
+						{s.label}
+						{(unsaved.some(e => sectionOf(e.anchor) === s) ||
+							(s.id === 'truenas' && keyPending) ||
+							(s.id === 'monitoring' && notificationsUnsaved)) && (
+							<span className="sw-unsaved-dot" title="Unsaved changes">
+								<span className="sw-visually-hidden">, unsaved changes</span>
+							</span>
+						)}
+					</Link>
+				))}
+			</nav>
 
-			<Card title="Polling">
-				<div className="sw-set-row">
-					<div>
-						<div className="sw-set-label">Poll interval</div>
-						<div className="sw-set-help">How often to query each drive's power state</div>
-					</div>
-					<div className="sw-set-control">
-						<input
-							type="number"
-							min={5}
-							max={300}
-							step={5}
-							className="sw-input"
-							value={draft.poll_interval_seconds}
-							onChange={e => set('poll_interval_seconds', parseInt(e.target.value) || 30)}
-						/>
-						<span className="sw-unit">seconds</span>
-					</div>
-				</div>
+			<div className="sw-set-main" ref={main}>
+				{config.loadError && !ready && (
+					<RequestError retry={config.retry}>
+						Some settings could not be loaded, so they cannot be changed yet: {config.loadError}
+					</RequestError>
+				)}
 
-				<div className="sw-set-row">
-					<div>
-						<div className="sw-set-label">Heartbeat interval</div>
-						<div className="sw-set-help">How often the sidebar status updates</div>
-					</div>
-					<div className="sw-set-control">
-						<input
-							type="number"
-							min={1}
-							max={60}
-							step={1}
-							className="sw-input"
-							value={draft.ping_interval_seconds}
-							onChange={e => set('ping_interval_seconds', parseInt(e.target.value) || 5)}
-						/>
-						<span className="sw-unit">seconds</span>
-					</div>
-				</div>
+				{section(
+					'monitoring',
+					<>
+						<PoolsCard config={config} />
+						<Card title="Polling">
+							{numbers('poll_interval_seconds', 'epc_recheck_hours', 'ping_interval_seconds')}
+						</Card>
+						<NotificationsCard onUnsavedChange={onNotificationsUnsaved} />
+					</>,
+				)}
 
-				<div className="sw-set-row">
-					<div>
-						<div className="sw-set-label">EPC timer recheck</div>
-						<div className="sw-set-help">How often to re-read each drive's power timers</div>
-					</div>
-					<div className="sw-set-control">
-						<input
-							type="number"
-							min={1}
-							max={720}
-							step={1}
-							className="sw-input"
-							value={draft.epc_recheck_hours}
-							onChange={e => set('epc_recheck_hours', parseInt(e.target.value) || 6)}
-						/>
-						<span className="sw-unit">hours</span>
-					</div>
-				</div>
-			</Card>
+				{section(
+					'attribution',
+					<>
+						<Card title="Wake attribution">{numbers('attribution_window_seconds')}</Card>
+						<EnhancedTracingCard config={config} />
+						<Card title="I/O history" id="io-history">
+							<ConfigToggle
+								label="Record I/O history"
+								help="Log which processes read and write each pool. Wakes are recorded either way."
+								checked={config.value('continuous_attribution_enabled') === 'true'}
+								disabled={!ready || config.saving}
+								onChange={v => config.edit('continuous_attribution_enabled', String(v))}
+							/>
+							{numbers('continuous_sample_interval_seconds', 'session_gap_seconds')}
+						</Card>
+					</>,
+				)}
 
-			<Card title="Wake Attribution">
-				<div className="sw-set-row">
-					<div>
-						<div className="sw-set-label">Attribution window</div>
-						<div className="sw-set-help">
-							Time around a wake to read ZFS, journal, snapshot and disk I/O context, and to join drive wakes on one
-							pool
-						</div>
-					</div>
-					<div className="sw-set-control">
-						<input
-							type="number"
-							min={1}
-							max={60}
-							step={1}
-							className="sw-input"
-							value={draft.attribution_window_seconds}
-							onChange={e => set('attribution_window_seconds', parseInt(e.target.value) || 5)}
-						/>
-						<span className="sw-unit">seconds</span>
-					</div>
-				</div>
-			</Card>
+				{section(
+					'data',
+					<>
+						<Card title="Retention">
+							{numbers('retention_days', 'continuous_retention_days', 'platter_io_retention_days')}
+							<p className="sw-set-help">Older records are deleted once a day and cannot be recovered.</p>
+						</Card>
+						<DatabaseCard />
+					</>,
+				)}
 
-			<Card title="Continuous IO Attribution">
-				<div className="sw-set-row">
-					<div>
-						<div className="sw-set-label">Track pool activity</div>
-						<div className="sw-set-help">Record what keeps each pool busy</div>
-					</div>
-					<div className="sw-set-control">
-						<Toggle
-							checked={draft.continuous_attribution_enabled}
-							onChange={v => set('continuous_attribution_enabled', v)}
-						/>
-					</div>
-				</div>
-
-				<div className="sw-set-row">
-					<div>
-						<div className="sw-set-label">Sample interval</div>
-						<div className="sw-set-help">How often to read new I/O</div>
-					</div>
-					<div className="sw-set-control">
-						<input
-							type="number"
-							min={1}
-							max={60}
-							step={1}
-							className="sw-input"
-							value={draft.continuous_sample_interval_seconds}
-							onChange={e => set('continuous_sample_interval_seconds', parseInt(e.target.value) || 10)}
-							disabled={!draft.continuous_attribution_enabled}
-						/>
-						<span className="sw-unit">seconds</span>
-					</div>
-				</div>
-
-				<div className="sw-set-row">
-					<div>
-						<div className="sw-set-label">Session gap</div>
-						<div className="sw-set-help">Idle time that ends a session</div>
-					</div>
-					<div className="sw-set-control">
-						<input
-							type="number"
-							min={10}
-							max={3600}
-							step={10}
-							className="sw-input"
-							value={draft.session_gap_seconds}
-							onChange={e => set('session_gap_seconds', parseInt(e.target.value) || 120)}
-							disabled={!draft.continuous_attribution_enabled}
-						/>
-						<span className="sw-unit">seconds</span>
-					</div>
-				</div>
-
-				<div className="sw-set-row">
-					<div>
-						<div className="sw-set-label">Session retention</div>
-						<div className="sw-set-help">0 = forever</div>
-					</div>
-					<div className="sw-set-control">
-						<input
-							type="number"
-							min={0}
-							max={365}
-							step={1}
-							className="sw-input"
-							value={draft.continuous_retention_days}
-							onChange={e => {
-								const n = parseInt(e.target.value);
-								set('continuous_retention_days', Number.isNaN(n) ? 0 : n);
-							}}
-							disabled={!draft.continuous_attribution_enabled}
-						/>
-						<span className="sw-unit">days</span>
-					</div>
-				</div>
-			</Card>
-
-			<Card title="Data">
-				<div className="sw-set-row">
-					<div>
-						<div className="sw-set-label">Retention period</div>
-						<div className="sw-set-help">0 = forever</div>
-					</div>
-					<div className="sw-set-control">
-						<input
-							type="number"
-							min={0}
-							max={3650}
-							step={1}
-							className="sw-input"
-							value={draft.retention_days}
-							onChange={e => {
-								const n = parseInt(e.target.value);
-								set('retention_days', Number.isNaN(n) ? 0 : n);
+				{section(
+					'truenas',
+					<>
+						<PlatformCard
+							onKeyStateChange={onKeyStateChange}
+							onConnectionChange={() => {
+								setLastSaved(null);
+								setConnectionRevision(revision => revision + 1);
 							}}
 						/>
-						<span className="sw-unit">days</span>
-					</div>
-				</div>
+						<Card title="System Patches" id="system-patches">
+							<ConfigToggle
+								label="Show System Patches"
+								help="Fixes SpinWatch can apply to the NAS"
+								checked={config.value(SYSTEM_CHANGES_KEY) === 'true'}
+								disabled={!ready || config.saving}
+								onChange={v => config.edit(SYSTEM_CHANGES_KEY, String(v))}
+							/>
+							<StoredWriteKey key={connectionRevision} />
+						</Card>
+					</>,
+				)}
 
-				<div className="sw-set-row">
-					<div>
-						<div className="sw-set-label">Platter I/O retention</div>
-						<div className="sw-set-help">Per-minute disk I/O</div>
-					</div>
-					<div className="sw-set-control">
-						<input
-							type="number"
-							min={1}
-							max={365}
-							step={1}
-							className="sw-input"
-							value={draft.platter_io_retention_days}
-							onChange={e => {
-								const n = parseInt(e.target.value);
-								set('platter_io_retention_days', Number.isNaN(n) || n < 1 ? 1 : n);
-							}}
-						/>
-						<span className="sw-unit">days</span>
-					</div>
-				</div>
-			</Card>
+				{section(
+					'account',
+					<>
+						<Card title="Display" id="display">
+							<div className="sw-set-row">
+								<div>
+									<div className="sw-set-label">Time format</div>
+									<div className="sw-set-help">Graphs and event timestamps in this browser</div>
+								</div>
+								<div className="sw-set-control">
+									<Segmented
+										label="Time format"
+										options={[
+											{ key: '12h', label: '12h' },
+											{ key: '24h', label: '24h' },
+										]}
+										value={config.value('time-format')}
+										busy={config.saving}
+										onChange={v => config.edit('time-format', v)}
+									/>
+								</div>
+							</div>
+						</Card>
+						<AccountCard />
+						<ApiKeysCard />
+					</>,
+				)}
 
-			<Card title="System Patches">
-				<div className="sw-set-row">
-					<div>
-						<div className="sw-set-label">Show System Patches</div>
-						<div className="sw-set-help">Fixes SpinWatch can apply to the NAS</div>
-					</div>
-					<div className="sw-set-control">
-						<Toggle
-							checked={draft.system_changes_enabled}
-							onChange={v => set('system_changes_enabled', v)}
-							label="Show System Patches"
-						/>
-					</div>
-				</div>
-				<StoredWriteKey key={connectionRevision} />
-			</Card>
-
-			<div className="sw-set-actions">
-				<Button variant="primary" onClick={save} disabled={!dirty || status === 'saving'}>
-					{status === 'saving' ? 'Saving…' : 'Save'}
-				</Button>
-				<Button variant="secondary" onClick={cancel} disabled={!dirty}>
-					Cancel
-				</Button>
-				{status === 'saved' && <span className="sw-set-status sw-set-status--ok">Saved</span>}
-				{status === 'error' && <ActionError>Save failed</ActionError>}
+				{section(
+					'diagnostics',
+					<>
+						<DiagnosticsCard />
+						<LogLevelCard config={config} />
+					</>,
+				)}
 			</div>
 
-			<EnhancedTracingCard />
-			<PoolsCard />
-			<NotificationsCard />
-			<PlatformCard onConnectionChange={() => setConnectionRevision(revision => revision + 1)} />
-			<LogLevelCard />
-			<AccountCard />
-			<ApiKeysCard />
-			<DatabaseCard />
-			<DiagnosticsCard />
+			<ChangesPanel
+				ref={panel}
+				unsaved={unsaved}
+				keyState={keyState}
+				notificationsUnsaved={notificationsUnsaved}
+				saving={config.saving}
+				saveRef={saveRef}
+				saveError={config.saveError}
+				lastSaved={lastSaved}
+				changes={changes}
+				onSave={() => void save()}
+				onDiscard={discard}
+				onClear={() => {
+					config.clear();
+					setLastSaved(null);
+					panel.current?.focus();
+				}}
+			/>
 		</div>
 	);
 }
