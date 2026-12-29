@@ -60,7 +60,7 @@ export const NUMBER_SETTINGS: Record<NumberKey, NumberSetting> = {
 	},
 	session_gap_seconds: {
 		label: 'Session gap',
-		help: 'Idle time that ends a session',
+		help: 'Time without I/O that ends a session',
 		unit: 'seconds',
 		fallback: '120',
 		min: 1,
@@ -73,7 +73,7 @@ export const NUMBER_SETTINGS: Record<NumberKey, NumberSetting> = {
 		min: 0,
 	},
 	continuous_retention_days: {
-		label: 'Activity sessions',
+		label: 'I/O history',
 		help: 'What kept each pool busy. 0 = forever',
 		unit: 'days',
 		fallback: '7',

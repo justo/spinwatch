@@ -8,7 +8,6 @@ import {
 import { HttpError } from '../../api';
 import { formatNumber, NUMBER_SETTINGS, numberHint, parseNumber, type NumberKey } from './numberSettings';
 
-export const SAVE_TO_APPLY = 'Save to apply';
 export type SettingKey =
 	| NumberKey
 	| 'continuous_attribution_enabled'
@@ -61,7 +60,7 @@ export function describeEdit(key: SettingKey, from: string | null, to: string): 
 	});
 	switch (key) {
 		case 'continuous_attribution_enabled':
-			return describe('Track pool activity', 'pool-activity', onOff);
+			return describe('Record I/O history', 'io-history', onOff);
 		case SYSTEM_CHANGES_KEY:
 			return describe('Show System Patches', 'system-patches', onOff);
 		case 'time-format':

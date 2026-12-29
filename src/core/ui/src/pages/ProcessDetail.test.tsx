@@ -297,7 +297,7 @@ describe('ProcessDetail', () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
 		expect(await screen.findByText(/too old to list/)).toBeInTheDocument();
-		expect(screen.queryByText(/Track pool activity/)).toBeNull();
+		expect(screen.queryByText(/Record I\/O history/)).toBeNull();
 	});
 
 	test('links to the other processes sharing its name (#573)', async () => {

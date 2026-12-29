@@ -1,4 +1,3 @@
-import { SAVE_TO_APPLY } from './settings/changes';
 import type { SettingsConfig } from './settings/useSettingsConfig';
 import { LOG_LEVEL_NAMES, type LogLevelName, type LogService, type ServiceLogLevel } from '@spinwatch/shared';
 import { Card } from './ui/Card';
@@ -38,7 +37,7 @@ export function levelHelp({ stored, current, boot, applied }: ServiceLogLevel): 
 export function LogLevelCard({ config }: { config: SettingsConfig }) {
 	const { data: levels, error: loadFailed, retry: load } = config.levels;
 	return (
-		<Card title="Logging" id="logging" meta={SAVE_TO_APPLY}>
+		<Card title="Logging" id="logging">
 			{levels === null &&
 				(loadFailed ? (
 					<RequestError retry={() => void load()}>Could not load log levels</RequestError>

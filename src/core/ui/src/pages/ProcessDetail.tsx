@@ -72,8 +72,8 @@ function Events({ events, total, hour12 }: { events: IdentityEvent[]; total: num
 		return (
 			<p className="sw-detail-prose sw-detail-empty">
 				{total > 0
-					? 'These events are too old to list. Activity sessions in Settings sets how long they are kept.'
-					: 'No events recorded. Turn on Track pool activity in Settings to record them.'}
+					? 'These events are too old to list. I/O history in Settings sets how long they are kept.'
+					: 'No events recorded. Turn on Record I/O history in Settings to record them.'}
 			</p>
 		);
 	}
