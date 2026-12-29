@@ -8,6 +8,10 @@ describe('hatchSvg', () => {
 		expect(svg).toContain("height='8'");
 	});
 
+	it('allows antialiasing on diagonal strokes at fractional display scales', () => {
+		expect(hatchSvg({ line: '#fff' })).not.toContain('crispEdges');
+	});
+
 	it('draws the main diagonal plus both corner continuations so tiles join up', () => {
 		// Three subpaths: without the corner pieces the stripes restart at every
 		// tile edge and the hatch reads as broken dashes instead of long lines.
