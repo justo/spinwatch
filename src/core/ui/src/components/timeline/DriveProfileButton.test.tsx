@@ -28,7 +28,7 @@ test('lists only the levels this drive was seen in, with watts, and marks the cu
 	expect(screen.getByTestId('profile-state-ACTIVE')).not.toHaveTextContent('now');
 	expect(pop).toHaveTextContent('EXAMPLE-1 · 7200 RPM · EPC');
 	expect(pop).not.toHaveTextContent('assumed');
-	// Both belong to the Drive models page.
+	// Both belong to the Drives page.
 	expect(pop).not.toHaveTextContent('A note about the whole entry.');
 	expect(pop).not.toHaveTextContent('datasheet');
 });

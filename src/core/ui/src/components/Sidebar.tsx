@@ -60,7 +60,7 @@ const NAV_SECTIONS: { title: string; items: NavEntry[] }[] = [
 	{
 		title: 'Manage',
 		items: [
-			{ to: '/models', label: 'Drive models', icon: 'models' },
+			{ to: '/models', label: 'Drives', icon: 'models' },
 			{ to: '/system', label: 'System', icon: 'system' },
 			{ to: '/changes', label: 'System Patches', icon: 'changes' },
 			{ to: '/settings', label: 'Settings', icon: 'settings' },
