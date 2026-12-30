@@ -15,8 +15,3 @@ tasks:
     desc: Build production images (minified UI) and ship to TrueNAS
     cmds:
       - bash infra/deploy.sh --prod {{.CLI_ARGS}}
-
-  deploy-probe-debug:
-    desc: Build dev images + ship with Delve debug probe image for remote Go debugging
-    cmds:
-      - bash infra/deploy.sh --debug {{.CLI_ARGS}}

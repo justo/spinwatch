@@ -1,8 +1,7 @@
 #!/bin/bash
-# Usage: ./deploy.sh [--prod] [--debug] [--skip-redeploy] [truenas-host]
+# Usage: ./deploy.sh [--prod] [--skip-redeploy] [truenas-host]
 #
 #   --prod           build production images (minified UI); default is dev
-#   --debug          also build and ship a Delve debug image (spinwatch-probe:debug tag)
 #   --skip-redeploy  load images only, skip the midclt redeploy step (use on first install)
 #
 # Builds images, ships them to TrueNAS, and runs remote-load.sh via SSH to
@@ -18,13 +17,11 @@
 set -euo pipefail
 
 PROD=false
-DEBUG=false
 SKIP_REDEPLOY=false
 POSITIONAL=()
 for arg in "$@"; do
   case "$arg" in
     --prod)          PROD=true ;;
-    --debug)         DEBUG=true ;;
     --skip-redeploy) SKIP_REDEPLOY=true ;;
     *)               POSITIONAL+=("$arg") ;;
   esac
@@ -60,14 +57,6 @@ REMOTE_FILES=(
   infra/remote-load.sh
 )
 
-if $DEBUG; then
-  echo "==> Building debug image..."
-  docker compose -f infra/docker-compose.yml -f infra/docker-compose.build.yml -f infra/docker-compose.debug.yml build probe
-
-  IMAGES+=(spinwatch-probe:debug)
-  REMOTE_FILES+=(infra/docker-compose.debug.yml)
-fi
-
 echo "==> Saving images to spinwatch-images.tar.gz..."
 docker save "${IMAGES[@]}" | gzip > spinwatch-images.tar.gz
 
@@ -79,18 +68,10 @@ ssh "${HOST}" "chmod +x ${REMOTE_DIR}/remote-load.sh"
 rm spinwatch-images.tar.gz
 
 REMOTE_LOAD_ARGS=""
-if $DEBUG || $SKIP_REDEPLOY; then
+if $SKIP_REDEPLOY; then
   REMOTE_LOAD_ARGS="--skip-redeploy"
 fi
 
 echo "==> Running remote-load.sh on ${HOST}..."
 # shellcheck disable=SC2029
 ssh -t "${HOST}" "sudo ${REMOTE_DIR}/remote-load.sh ${REMOTE_LOAD_ARGS}"
-
-if $DEBUG; then
-  echo ""
-  echo "==> To run with debugger attached:"
-  echo "    docker compose -f ${REMOTE_DIR}/docker-compose.yml \\"
-  echo "                   -f ${REMOTE_DIR}/docker-compose.debug.yml up"
-  echo "    Then connect GoLand to ${HOST}:2346 (probe)"
-fi
