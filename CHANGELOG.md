@@ -2,36 +2,37 @@
 
 ## 0.2.0 — 2026-12-29
 
-SpinWatch no longer wakes sleeping drives with its own background checks, and it keeps each drive's history with the right disk after a reboot. This release also adds a **Drive models** page and time ranges for **Processes** and **Events**.
+This release adds a **Drive models** page, time ranges for **Processes** and **Events**, and a reorganized **Settings** page. SpinWatch's dataset checks now wait for active drives instead of waking sleeping ones, and each drive keeps its own history after a reboot.
 
 ### Features
 
 - The new **Drive models** page shows what SpinWatch knows about each drive model in your NAS: its power levels, watts in each one and what sleep saves. Assumed values are marked. The drive popover on the Dashboard and Timeline is shorter and links to it. (#758, #774)
-- **Processes** and **Events** now have the same time range picker as **Power**: last 24 hours, month, year, all time or custom dates. Copy the link to reopen the same range. (#767)
+- **Processes** and **Events** now have the same time range picker as **Power**: last 24 hours, month, year, all time or custom dates. **Processes** totals cover the range you pick. Copy the link to reopen the same range. (#767)
 - **Settings** is grouped into Monitoring, Attribution, Data, TrueNAS, Account and Diagnostics. A changes panel lists unsaved edits from every section, and one **Save** applies them all. **Pool activity** is now called **I/O history**. (#741, #770)
-- When a drive reports standby early and its Advanced Power Management level could be the cause, **Sleep inspection** now shows a warning and suggests a level to try. (#763)
+- **Sleep inspection** now tells you when a drive's Advanced Power Management level may be putting it in standby before the **HDD Standby** time you set, and which level to try instead. (#763)
 - SpinWatch has a new wordmark and typography, and small text is easier to read. Fonts now come from the app itself, so it looks the same without internet access and no longer contacts Google. (#766, #768)
 
 ### Fixes
 
-- SpinWatch's own checks of dataset access-time settings, and of which shares, apps and tasks use each dataset, could wake sleeping drives. They now wait until the drives are active. (#765)
-- After a reboot, readings, wakes and HDD Standby changes could be recorded under the wrong drive if device names had moved. SpinWatch now matches drives by serial number from the start. History that is already mixed up is not repaired. (#755)
-- **Enhanced tracing** could turn itself off under heavy writes, or after a pool was destroyed and recreated with the same name. (#771)
-- When the CPU was very busy, SpinWatch could mistake a delay for a clock change and discard recent activity. (#771)
-- If the probe was killed while **Enhanced tracing** was on, it left kernel probes behind that slightly slowed ZFS until the next reboot. The probe now removes them when it starts. (#771)
+- SpinWatch no longer wakes sleeping drives to check dataset access-time settings or find which shares, apps and tasks use each dataset. It now waits until the drives are active. (#765)
+- Each drive keeps its own readings, wakes and HDD Standby changes after a reboot, even if its device name changes. SpinWatch now matches drives by serial number from the start. (#755)
+- Event, read and write totals on **Processes** now cover all the history SpinWatch has kept. They used to stop at the last 7 days by default. (#767)
+- **Enhanced tracing** now stays on through heavy writes, and after a pool is destroyed and recreated with the same name. (#771)
+- Recent activity is no longer discarded when the CPU is very busy. SpinWatch used to mistake the delay for a clock change. (#771)
+- If the probe is killed with **Enhanced tracing** on, it now removes its leftover kernel probes the next time it starts. They used to slow ZFS slightly until a reboot. (#771)
 - Alert checks no longer slow the server down on systems with many drives and a long history. (#756)
-- **Timeline** labeled a drive in Standby Y as `IDLE_C`. Reduced-speed states now read `LOW POWER`. (#764)
+- **Timeline** now labels reduced-speed states `LOW POWER`. Standby Y used to show as `IDLE_C`. (#764)
 
 ### Drive database
 
-- Standby Y now counts as low power, not asleep, on models without their own entry for it. The disk is still spinning at reduced speed in that state. (#764)
+- Standby Y now counts as low power on every model, because the disk is still spinning at reduced speed. Models without their own entry for it used to count as asleep, which overstated their sleep time and logged a wake when they returned to full speed. (#764)
 
 ### Upgrade notes
 
 - This release changes the database. To go back to 0.1.1, restore the `pre-migrate` backup SpinWatch takes during the upgrade; anything recorded after the upgrade is lost. (#756, #767)
-- SpinWatch reclassifies past Standby Y readings on affected drives, so their sleep time can drop. A drive that never goes deeper than Standby Y now counts as never sleeping and can raise an alert for it. Wakes already logged stay in history. (#764)
-- All-time totals on **Processes** can go up. They used to cover only the activity SpinWatch still listed, 7 days by default. (#767)
-- Access-time settings and configured tasks in **Sleep inspection** now update less often and can show as waiting for the drives. If SpinWatch can't read a drive's power state, as with SAS and some USB drives, they may never update. (#765)
+- Sleep time can drop on drives affected by the Standby Y change, because SpinWatch reclassifies their past readings. If Standby Y is the deepest state a drive reaches, it now counts as never sleeping and can raise an alert. Wakes already logged stay in history. (#764)
+- History recorded under the wrong drive before this release is not corrected. (#755)
+- In **Sleep inspection**, access-time settings and configured tasks now update only while the drives are active, so they can show as waiting. (#765)
 
 ## 0.1.1 — 2026-12-27
 
