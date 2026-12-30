@@ -93,14 +93,14 @@ diff.
 
 - Say what changed for them, not how it was done. "Timeline loads only the
   range on screen", not "tile cache keyed by range store".
-- State the new functionality or the fix, then stop. No background, no cause, no
-  account of the old behavior. "Drives keep their own history when device names
+- State the new functionality or the fix in one short line, without background,
+  cause or old behavior, unless necessary to understand the statement. "Drives keep their own history when device names
   change after a reboot", not "After a reboot, readings could be recorded under
   the wrong drive if device names had moved".
 - Be honest without being negative: lead with what works now, and prefer "stays
   on during heavy writes" to "no longer turns itself off". Never claim more than
   the PR delivers.
-- One short line per change; merge PRs that together make one change.
+- One line per change; merge PRs that together make one change.
 - Upgrade notes hold only what someone upgrading has to do, or will see change
   in their existing data. Leave out edge cases and limits.
 - Never hard-wrap. Write each paragraph and each bullet as one unbroken line,
