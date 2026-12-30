@@ -1,6 +1,7 @@
 package ebpf
 
 import (
+	"math"
 	"time"
 )
 
@@ -10,12 +11,28 @@ type anchor struct {
 	wall time.Time
 }
 
-// readAnchor brackets one wall reading between two monotonic ones and keeps their midpoint.
+const (
+	anchorBracket = 100 * time.Microsecond
+	anchorTries   = 5
+)
+
+// readAnchor brackets one wall reading between two monotonic ones and keeps their midpoint. It reads
+// again after losing the CPU inside the bracket, which would otherwise look like a wall-clock step.
 func readAnchor(mono func() uint64, now func() time.Time) anchor {
-	before := mono()
-	wall := now()
-	after := mono()
-	return anchor{mono: before + (after-before)/2, wall: wall}
+	var best anchor
+	narrowest := uint64(math.MaxUint64)
+	for range anchorTries {
+		before := mono()
+		wall := now()
+		width := mono() - before
+		if width < narrowest {
+			narrowest, best = width, anchor{mono: before + width/2, wall: wall}
+		}
+		if narrowest <= uint64(anchorBracket) {
+			break
+		}
+	}
+	return best
 }
 
 // wallOf converts a kernel event time to wall time. The result keeps the anchor's Go monotonic
