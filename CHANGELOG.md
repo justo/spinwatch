@@ -1,12 +1,12 @@
 # Changelog
 
-## 0.2.0 — 2026-12-29
+## 0.2.0 — 2026-12-30
 
-This release adds a **Drive models** page, time ranges for **Processes** and **Events**, and a reorganized **Settings** page. SpinWatch's dataset checks also wait until your drives are awake.
+This release adds a **Drives** page, time ranges for **Processes** and **Events**, and a reorganized **Settings** page. SpinWatch's dataset checks also wait until your drives are awake.
 
 ### Features
 
-- The new **Drive models** page shows power levels, watts and sleep savings for each drive model in your NAS. The drive popover is shorter and links to it. (#758, #774)
+- The new **Drives** page shows power levels, watts and sleep savings for each drive model in your NAS. The drive popover is shorter and links to it. (#758, #774)
 - **Processes** and **Events** have a time range picker: last 24 hours, month, year, all time or custom dates. (#767)
 - **Settings** is grouped by task, with a panel that lists your unsaved changes and saves them together. **Pool activity** is now called **I/O history**. (#741, #770)
 - **Sleep inspection** warns when a drive's Advanced Power Management level may be causing early standby and suggests a level to try. (#763)
