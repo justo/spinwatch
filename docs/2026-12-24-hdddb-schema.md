@@ -87,10 +87,15 @@ APM ranges are inclusive, integral, disjoint and within 1–254. Disabled,
 unreported and uncovered values stay distinct. A delay measures seconds from
 the start of idle time, using `at_min_s + (level - min) × step_s` with a
 default step of zero. Validate both endpoints. A missing delay means unknown
-for a deeper state. Normal idle has no deeper transition. HC310 can retain a
-previous head-unload delay before reducing speed. Never add that interval to
-the reduced-speed timer. Keep EPC timers and configured standby outside this
-policy. Timing cannot turn an ordinary standby reading into Standby Y.
+for a deeper state. Normal idle has no deeper transition.
+
+For the [documented HC310, HC320 and HC530 parts](2026-12-25-ata-apm-research.md),
+levels 1–127 allow an earlier head unload. Its delay defaults to 120 seconds
+but can carry over from a previous level in the 128–191 range. Record only
+the delay to reduced RPM. The manuals describe both delays as idle times,
+so the schema treats them as starting together. No drive measurement has
+verified that interpretation. Keep EPC timers and configured standby outside
+this policy. Timing cannot turn an ordinary standby reading into Standby Y.
 
 ## Test the effect of each edit
 
