@@ -68,7 +68,7 @@ One or two sentences: what this release is about.
 
 ### Fixes
 
-- What was wrong, as the user saw it. (#124)
+- What is fixed. (#124)
 
 ### Security
 
@@ -93,7 +93,13 @@ diff.
 
 - Say what changed for them, not how it was done. "Timeline loads only the
   range on screen", not "tile cache keyed by range store".
-- One line per change; merge PRs that together make one change.
+- State the new functionality or the fix, then stop. No background, no cause, no
+  account of the old behavior. "Drives keep their own history when device names
+  change after a reboot", not "After a reboot, readings could be recorded under
+  the wrong drive if device names had moved".
+- One short line per change; merge PRs that together make one change.
+- Upgrade notes hold only what someone upgrading has to do, or will see change
+  in their existing data. Leave out edge cases and limits.
 - Never hard-wrap. Write each paragraph and each bullet as one unbroken line,
   however long. GitHub Releases keeps every line break, so wrapped text comes
   out broken in the draft and the published release.
