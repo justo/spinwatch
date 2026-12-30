@@ -97,7 +97,7 @@ export async function saveDriveSettings(
 	try {
 		res = await probe.updateDiskSettings(access.credential, changes);
 	} catch (e) {
-		res = failed('unreachable', `The probe did not answer, so some changes may have been saved: ${errString(e)}`);
+		res = failed('unconfirmed', `The probe did not answer, so some changes may have been saved: ${errString(e)}`);
 	}
 	const codes = new Map(res.disks.map(d => [d.identifier, d.code]));
 	const fields = {

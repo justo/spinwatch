@@ -6,6 +6,8 @@ import {
 	type DriveSettings,
 	type DriveSettingsChange,
 	type DriveSettingsField,
+	type DriveSettingsList,
+	type DriveSettingsResult,
 	type DriveSettingsValues,
 	HDD_STANDBY_VALUES,
 	MAX_DRIVE_DESCRIPTION,
@@ -17,7 +19,8 @@ import { Card } from '../ui/Card';
 import { ActionError, RequestError } from '../ui/RequestError';
 import { powerPath } from './range';
 
-type Drafts = Record<string, Partial<DriveSettingsValues>>;
+// `expected` is the value on screen when the field was first edited, so a reload in between cannot hide a conflict.
+type Drafts = Record<string, Omit<DriveSettingsChange, 'identifier'>>;
 type Status = { ok: boolean; text: string };
 
 const CONFLICT = 'its settings changed in TrueNAS meanwhile. The table now shows those.';
@@ -36,24 +39,40 @@ const byPool = (a: DriveSettings, b: DriveSettings) =>
 	(a.pool ?? '').localeCompare(b.pool ?? '') ||
 	a.name.localeCompare(b.name, undefined, { numeric: true });
 
+function statusOf(res: DriveSettingsResult): Status {
+	if (res.ok) return { ok: true, text: 'Saved in TrueNAS.' };
+	if (res.code === 'partial') return { ok: false, text: `${res.message}. The rest are marked above.` };
+	if (res.code === 'unconfirmed') return { ok: false, text: res.message };
+	if (res.disks.length > 0) return { ok: false, text: 'Nothing was saved. The reasons are marked above.' };
+	return { ok: false, text: `Not saved: ${res.message}` };
+}
+
 /** What TrueNAS has saved for each drive, editable in place where it can be written. */
 export function DriveSettingsTable() {
 	const request = useRequest(api.getDriveSettings);
 	const [drafts, setDrafts] = useState<Drafts>({});
+	// Laid over the list it was saved from until a newer one is read.
+	const [saved, setSaved] = useState<{
+		list?: DriveSettingsList;
+		values: Record<string, Partial<DriveSettingsValues>>;
+	}>({ values: {} });
 	const [problems, setProblems] = useState<Record<string, string>>({});
 	const [status, setStatus] = useState<Status | null>(null);
 	const [saving, setSaving] = useState(false);
 
-	const drives = [...(request.data?.drives ?? [])].sort(byPool);
-	const locked = request.data?.locked ?? null;
-	const value = (d: DriveSettings, f: DriveSettingsField) => drafts[d.identifier]?.[f] ?? d[f];
+	const list = request.data;
+	const justSaved = saved.list === list ? saved.values : {};
+	const drives = (list?.drives ?? []).map(d => ({ ...d, ...justSaved[d.identifier] })).sort(byPool);
+	const locked = list?.locked ?? null;
+	const value = (d: DriveSettings, f: DriveSettingsField) => drafts[d.identifier]?.set[f] ?? d[f];
 	const edited = (d: DriveSettings, f: DriveSettingsField) => value(d, f) !== d[f];
 
 	const changes = drives.flatMap((d): DriveSettingsChange[] => {
 		const fields = DRIVE_SETTINGS_FIELDS.filter(f => edited(d, f));
 		if (fields.length === 0) return [];
-		const pick = (from: (f: DriveSettingsField) => string) => Object.fromEntries(fields.map(f => [f, from(f)]));
-		return [{ identifier: d.identifier, expected: pick(f => d[f]), set: pick(f => value(d, f)) }];
+		const draft = drafts[d.identifier]!;
+		const pick = (from: Partial<DriveSettingsValues>) => Object.fromEntries(fields.map(f => [f, from[f]]));
+		return [{ identifier: d.identifier, expected: pick(draft.expected), set: pick(draft.set) }];
 	});
 	const unsaved = changes.length > 0;
 	const sendsToDrive = changes.some(c => c.set.hdd_standby !== undefined || c.set.adv_power_mgmt !== undefined);
@@ -67,7 +86,16 @@ export function DriveSettingsTable() {
 
 	const edit = (d: DriveSettings, field: DriveSettingsField, next: string) => {
 		setStatus(null);
-		setDrafts(all => ({ ...all, [d.identifier]: { ...all[d.identifier], [field]: next } }));
+		setDrafts(all => {
+			const draft = all[d.identifier];
+			return {
+				...all,
+				[d.identifier]: {
+					expected: { [field]: d[field], ...draft?.expected },
+					set: { ...draft?.set, [field]: next },
+				},
+			};
+		});
 	};
 	const cancel = () => {
 		setDrafts({});
@@ -80,23 +108,35 @@ export function DriveSettingsTable() {
 		setProblems({});
 		try {
 			const res = await api.saveDriveSettings(changes);
-			const missed = res.disks.filter(d => d.code !== 'ok');
-			setProblems(Object.fromEntries(missed.map(d => [d.identifier, d.code === 'conflict' ? CONFLICT : d.message])));
-			// Shows what TrueNAS now has, which the edit would otherwise cover.
-			const conflicts = new Set(missed.filter(d => d.code === 'conflict').map(d => d.identifier));
-			setDrafts(all => Object.fromEntries(Object.entries(all).filter(([id]) => !conflicts.has(id))));
-			setStatus({ ok: res.ok, text: res.ok ? 'Saved in TrueNAS.' : `Not saved: ${res.message}` });
-			if (res.code === 'partial') setStatus({ ok: false, text: `${res.message}. The rest are marked above.` });
+			const codes = new Map(res.disks.map(d => [d.identifier, d.code]));
+			const wasSaved = (c: DriveSettingsChange) => res.ok || codes.get(c.identifier) === 'ok';
+			setSaved({
+				list,
+				values: {
+					...justSaved,
+					...Object.fromEntries(
+						changes.filter(wasSaved).map(c => [c.identifier, { ...justSaved[c.identifier], ...c.set }]),
+					),
+				},
+			});
+			// A conflict drops its edit too, to show what TrueNAS has now.
+			const kept = changes.filter(c => !wasSaved(c) && codes.get(c.identifier) !== 'conflict');
+			setDrafts(Object.fromEntries(kept.map(c => [c.identifier, { expected: c.expected, set: c.set }])));
+			setProblems(
+				Object.fromEntries(
+					res.disks.filter(d => d.code !== 'ok').map(d => [d.identifier, d.code === 'conflict' ? CONFLICT : d.message]),
+				),
+			);
+			setStatus(statusOf(res));
 		} catch (e) {
 			setStatus({ ok: false, text: e instanceof Error ? e.message : String(e) });
 		} finally {
 			setSaving(false);
-			// Saved edits match what is read back, so only the ones that failed stay marked.
 			request.retry();
 		}
 	};
 
-	if (!request.data) {
+	if (!list) {
 		if (!request.error) return <div className="loading">Loading drive settings…</div>;
 		return (
 			<RequestError retry={request.retry} pending={request.pending}>

@@ -77,7 +77,7 @@ test('a drive that was not saved keeps its edit and says why', async () => {
 	});
 	fireEvent.click(button('Save'));
 	expect(await screen.findByText('sda was not saved: no reply')).toBeInTheDocument();
-	expect(screen.getByRole('alert')).toHaveTextContent('nothing was saved');
+	expect(screen.getByRole('alert')).toHaveTextContent('Nothing was saved. The reasons are marked above.');
 	expect(screen.getByLabelText('APM, sda')).toHaveValue('64');
 	expect(button('Save')).toBeEnabled();
 });
@@ -97,6 +97,66 @@ test('a conflict shows the value TrueNAS has now, not the edit', async () => {
 	expect(await screen.findByText(/changed in TrueNAS meanwhile/)).toBeInTheDocument();
 	await waitFor(() => expect(screen.getByLabelText('APM, sda')).toHaveValue('1'));
 	expect(button('Save')).toBeDisabled();
+});
+
+const okFor = (...names: string[]) => ({
+	ok: true,
+	code: 'ok',
+	message: 'saved',
+	disks: names.map(n => ({ identifier: `{serial}${n}`, code: 'ok', message: 'saved' })),
+});
+
+test('a saved edit is not sent again after TrueNAS changes the value back', async () => {
+	const get = await show([drive('sda'), drive('sdb')]);
+	const save = vi.spyOn(api, 'saveDriveSettings').mockResolvedValue(okFor('sda'));
+	get.mockResolvedValue({ drives: [drive('sda', { adv_power_mgmt: '64' }), drive('sdb')], locked: null });
+	pick('APM, sda', '64');
+	fireEvent.click(button('Save'));
+	await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+
+	get.mockResolvedValue({ drives: [drive('sda'), drive('sdb', { description: 'bay 2' })], locked: null });
+	save.mockResolvedValue(okFor('sdb'));
+	pick('Description, sdb', 'bay 2');
+	fireEvent.click(button('Save'));
+	await waitFor(() => expect(screen.getByLabelText('APM, sda')).toHaveValue('127'));
+	expect(button('Save')).toBeDisabled();
+});
+
+test('a saved edit reads as saved even when the table cannot be read again', async () => {
+	const get = await show([drive('sda')]);
+	vi.spyOn(api, 'saveDriveSettings').mockResolvedValue(okFor('sda'));
+	get.mockRejectedValue(new Error('no answer'));
+	pick('APM, sda', '64');
+	fireEvent.click(button('Save'));
+	expect(await screen.findByText(/no answer/)).toBeInTheDocument();
+	expect(screen.getByLabelText('APM, sda')).toHaveValue('64');
+	expect(button('Save')).toBeDisabled();
+});
+
+test('retrying a failed save still expects the value that was on screen when it was edited', async () => {
+	const get = await show([drive('sda')]);
+	const save = vi
+		.spyOn(api, 'saveDriveSettings')
+		.mockResolvedValue({ ok: false, code: 'busy', message: 'another change to TrueNAS is running', disks: [] });
+	get.mockResolvedValue({ drives: [drive('sda', { adv_power_mgmt: '1' })], locked: null });
+	pick('APM, sda', '64');
+	fireEvent.click(button('Save'));
+	await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+	await waitFor(() => expect(button('Save')).toBeEnabled());
+	fireEvent.click(button('Save'));
+	await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+	expect(save.mock.calls[1]![0]).toEqual([
+		{ identifier: '{serial}sda', expected: { adv_power_mgmt: '127' }, set: { adv_power_mgmt: '64' } },
+	]);
+});
+
+test('a save that may have gone through is not called unsaved', async () => {
+	await show([drive('sda')]);
+	const message = 'The probe did not answer, so some changes may have been saved: timeout';
+	vi.spyOn(api, 'saveDriveSettings').mockResolvedValue({ ok: false, code: 'unconfirmed', message, disks: [] });
+	pick('APM, sda', '64');
+	fireEvent.click(button('Save'));
+	expect((await screen.findByRole('alert')).textContent).toBe(message);
 });
 
 test('without a way to write, the values are text and the reason is given', async () => {
