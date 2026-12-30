@@ -624,7 +624,7 @@ describe('below the timeline', () => {
 		expect(await screen.findByText('An alert about this drive')).toBeInTheDocument();
 	});
 
-	test('the model name links to its Drive models entry', async () => {
+	test('the model name links to its entry on the Drives page', async () => {
 		mockApi([disk()]);
 		renderAt();
 		expect(await screen.findByRole('link', { name: 'MODEL-A' })).toHaveAttribute('href', '/models#model-model-a');
