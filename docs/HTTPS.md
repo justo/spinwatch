@@ -1,3 +1,5 @@
+<a href="../README.md"><img src="images/spinwatch-logo.svg" alt="SpinWatch" width="160"></a>
+
 # HTTPS and a dedicated IP
 
 `core` serves HTTPS itself when it is given a certificate and key. There is no

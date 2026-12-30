@@ -1,3 +1,5 @@
+<a href="../README.md"><img src="images/spinwatch-logo.svg" alt="SpinWatch" width="160"></a>
+
 # Supported TrueNAS releases
 
 The version policy scoping every ticket under #224.
@@ -134,4 +136,6 @@ issue per tag.
 
 A pass: re-read every source path cited by an entry whose `verifiedIn` predates the
 tag, add signatures where a shape changed, delete any train that left the window,
-re-check the table above, run `bun test src/poller/attribution/`.
+re-check the table above, run `bun test src/poller/attribution/`. Then run the live
+eBPF tests on that release's rig ([how](../src/probe/internal/ebpf/README.md#on-a-real-system)):
+a ZFS internal that moved can leave capture `active` with rows missing.

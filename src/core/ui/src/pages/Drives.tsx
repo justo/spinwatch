@@ -1,6 +1,5 @@
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import { type ReactNode, useCallback, useEffect, useMemo } from 'react';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import type { FleetPower, FleetPowerDrive, InspectionDisk } from '@spinwatch/shared';
 import { api } from '../api';
 import type { Disk } from '../api';
@@ -8,30 +7,27 @@ import { useStore } from '../store';
 import { useNow } from '../hooks/useNow';
 import { FleetStrip } from '../components/drives/FleetStrip';
 import { DriveHead } from '../components/drives/DriveHead';
+import { InvalidDates, RangeControls } from '../components/drives/RangeControls';
 import { DriveTimeline } from '../components/drives/DriveTimeline';
 import { getDriveActivity } from '../components/drives/activity';
-import { PowerDateForm } from '../components/drives/PowerDateForm';
 import { PowerSection } from '../components/drives/PowerSection';
 import { SystemPower } from '../components/drives/SystemPower';
 import { IoAttribution } from '../components/drives/IoAttribution';
 import { AlertsPanel, IdentityPanel, InspectionPanel, PowerConfigPanel } from '../components/drives/DrivePanels';
 import {
-	type DriveRange,
 	dateKey,
 	fmtEnergy,
-	parsePowerWindow,
 	powerPath,
 	presetRange,
-	RANGES,
 	RANGE_PARAMS,
 	rangeLabel,
 	rangeQuery,
 	rangeShort,
 	shiftDate,
-	windowRange,
 } from '../components/drives/range';
 import '../components/drives/drives.css';
 import { RequestError } from '../components/ui/RequestError';
+import { dateSearch, useRangeParams } from '../hooks/useRangeParams';
 import { useRequest } from '../hooks/useRequest';
 import { useWakeCorrections } from '../hooks/useWakeCorrections';
 
@@ -187,34 +183,14 @@ export function LegacyPowerRedirect() {
 	return <Navigate replace to={{ pathname: powerPath(id), search: next.toString(), hash }} />;
 }
 
-function dateSearch(search: URLSearchParams, from: string, to: string): URLSearchParams {
-	const next = new URLSearchParams(search);
-	next.delete('range');
-	next.set('from', from);
-	next.set('to', to);
-	return next;
-}
-
 export default function Drives() {
 	const { id } = useParams();
-	const location = useLocation();
-	const [search, setSearch] = useSearchParams();
 	const navigate = useNavigate();
-	const [dateFormKey, setDateFormKey] = useState<string | null>(null);
-	const dateFormOpen = dateFormKey === location.key;
-	const fromDate = search.get('from');
-	const toDate = search.get('to');
-	const fixed = useMemo(
-		() => (fromDate === null || toDate === null ? undefined : (parsePowerWindow(fromDate, toDate) ?? undefined)),
-		[fromDate, toDate],
-	);
-	const hasDates = fromDate !== null || toDate !== null;
-	const range = fixed ? windowRange(fixed) : presetRange(search.get('range'));
-	const estimate = search.get('estimate') === '1';
 	const tick = useNow(REFRESH_MS);
 	const nowSec = Math.floor(tick / 1000);
-	const invalidDates = hasDates && (!fixed || fixed.from >= nowSec);
-	const rangeKey = hasDates ? JSON.stringify([fromDate, toDate, invalidDates]) : range;
+	const rangeParams = useRangeParams('day', nowSec);
+	const { search, setSearch, fixed, range, invalidDates, rangeKey } = rangeParams;
+	const estimate = search.get('estimate') === '1';
 	// Long ranges recompute whole histories. Completed date ranges keep their last request.
 	const refreshSec = range === 'day' ? nowSec : Math.floor(nowSec / 600) * 600;
 	const fetchSec = fixed ? (fixed.to <= nowSec ? fixed.to : Math.max(fixed.from + 1, refreshSec)) : refreshSec;
@@ -223,11 +199,6 @@ export default function Drives() {
 
 	const diskList = useRequest(api.getDisks);
 	const order = diskList.data;
-	// The shell's slot under the topbar; on a first page load it mounts in the same commit, so look again before paint.
-	const [subbar, setSubbar] = useState(() => document.getElementById('sw-subbar'));
-	useLayoutEffect(() => {
-		if (!subbar) setSubbar(document.getElementById('sw-subbar'));
-	}, [subbar]);
 	const live = useStore(s => s.drives);
 	const alerts = useStore(s => s.alerts);
 	const inspectionRequest = useRequest(api.getInspection, { interval: INSPECTION_MS });
@@ -305,15 +276,6 @@ export default function Drives() {
 		[fleet],
 	);
 
-	const setRange = (r: DriveRange) => {
-		const next = new URLSearchParams(search);
-		next.delete('from');
-		next.delete('to');
-		if (r === 'day') next.delete('range');
-		else next.set('range', RANGE_PARAMS[r]);
-		if (next.toString() !== search.toString()) setSearch(next);
-		setDateFormKey(null);
-	};
 	const setEstimate = (on: boolean) => {
 		const next = new URLSearchParams(search);
 		if (on) next.set('estimate', '1');
@@ -321,51 +283,15 @@ export default function Drives() {
 		setSearch(next, { replace: true });
 	};
 	const controls = (
-		<div className={`sw-dd__controls${estimate ? ' is-estimate' : ''}`}>
+		<RangeControls params={rangeParams} className={estimate ? 'is-estimate' : undefined}>
 			<EstimateSwitch on={estimate} onChange={setEstimate} />
-			<div className="sw-dd__range">
-				<div role="radiogroup" aria-label="Preset time ranges">
-					{RANGES.map(r => (
-						<button
-							key={r.key}
-							type="button"
-							role="radio"
-							aria-checked={!hasDates && r.key === range}
-							className={!hasDates && r.key === range ? 'is-on' : undefined}
-							onClick={() => setRange(r.key)}
-						>
-							{r.label}
-						</button>
-					))}
-				</div>
-				<button
-					type="button"
-					aria-expanded={dateFormOpen}
-					className={hasDates || dateFormOpen ? 'is-on' : undefined}
-					onClick={() => setDateFormKey(dateFormOpen ? null : location.key)}
-				>
-					Dates
-				</button>
-			</div>
-			{dateFormOpen && (
-				<PowerDateForm
-					window={fixed}
-					now={nowSec}
-					onApply={(from, to) => {
-						const next = dateSearch(search, from, to);
-						if (next.toString() !== search.toString()) setSearch(next);
-						setDateFormKey(null);
-					}}
-				/>
-			)}
-		</div>
+		</RangeControls>
 	);
-	const pinned = subbar ? createPortal(controls, subbar) : null;
 
 	if (!order && diskList.error)
 		return (
 			<>
-				{pinned}
+				{controls}
 				<RequestError retry={diskList.retry} pending={diskList.pending}>
 					Could not load drives.
 				</RequestError>
@@ -374,14 +300,14 @@ export default function Drives() {
 	if (!order)
 		return (
 			<>
-				{pinned}
+				{controls}
 				<div className="loading">Loading…</div>
 			</>
 		);
 	if (disks.length === 0)
 		return (
 			<>
-				{pinned}
+				{controls}
 				<div className="sw-sysempty">
 					{id === undefined ? 'No monitored drives yet.' : 'The drive in this link is unavailable.'}
 				</div>
@@ -390,10 +316,12 @@ export default function Drives() {
 
 	if (invalidDates)
 		return (
-			<div className="sw-dd">
-				{pinned ?? controls}
-				<p role="alert">Choose a valid date range that has started.</p>
-			</div>
+			<>
+				{controls}
+				<div className="sw-dd">
+					<InvalidDates />
+				</div>
+			</>
 		);
 
 	const select = (id: number) => navigate({ pathname: powerPath(id), search: search.toString() });
@@ -408,107 +336,109 @@ export default function Drives() {
 	const driveAlerts = Object.values(alerts).filter(a => a.disk_id === currentId);
 
 	return (
-		<div className="sw-dd">
-			{pinned ?? controls}
-			{liveDrivesStale && !diskList.error && (
-				<RequestError retry={() => void useStore.getState().loadDrives()} stale>
-					Could not refresh live drive states.
-				</RequestError>
-			)}
-			{diskList.error && (
-				<RequestError retry={diskList.retry} pending={diskList.pending} stale>
-					Could not refresh drives.
-				</RequestError>
-			)}
-
-			<section className="sw-dd__group" aria-labelledby="sw-dd-all">
-				<PageHeading
-					id="sw-dd-all"
-					title={`All drives · ${fixed?.label ?? (fleet ? rangeLabel(range, fleet.from) : rangeShort(range))}`}
-				>
-					Power drawn by the hard drives SpinWatch monitors, not the whole NAS
-				</PageHeading>
-				{fleetRequest.error && (
-					<RequestError retry={fleetRequest.retry} pending={fleetRequest.pending} stale={!!fleet}>
-						Could not load fleet power history.
+		<>
+			{controls}
+			<div className="sw-dd">
+				{liveDrivesStale && !diskList.error && (
+					<RequestError retry={() => void useStore.getState().loadDrives()} stale>
+						Could not refresh live drive states.
 					</RequestError>
 				)}
-				<FleetSummary disks={disks} fleet={fleet} rangeName={fixed?.label ?? rangeShort(range)} />
-				{fleet && <SystemPower disks={disks} fleet={fleet} />}
-			</section>
-
-			<section className="sw-dd__group" aria-labelledby="sw-dd-each">
-				<PageHeading id="sw-dd-each" title="Per drive">
-					Select a drive for its timeline, power and settings
-				</PageHeading>
-				<FleetStrip disks={disks} power={fleetById} selected={currentId} onSelect={select} />
-				{current ? (
-					<section className="sw-dd__detail" aria-label="Selected drive">
-						<DriveHead disk={current} now={shown?.now ?? null} nowSec={nowSec} />
-						{powerRequest.error && (
-							<RequestError retry={powerRequest.retry} pending={powerRequest.pending} stale={!!shown}>
-								Could not load drive power history.
-							</RequestError>
-						)}
-						{wakesRequest.error && (
-							<RequestError retry={wakesRequest.retry} pending={wakesRequest.pending} stale={!!wakesRequest.data}>
-								Could not load drive wake events.
-							</RequestError>
-						)}
-						{activityRequest.error && (
-							<RequestError
-								retry={activityRequest.retry}
-								pending={activityRequest.pending}
-								stale={!!activityRequest.data}
-							>
-								Could not load pool activity.
-							</RequestError>
-						)}
-						{shown ? (
-							<DriveTimeline
-								key={`chart:${currentId}:${rangeKey}`}
-								power={shown}
-								range={range}
-								windowLabel={fixed?.label}
-								dayLink={range === 'month' || range === 'year' ? dayLink : undefined}
-								wakes={wakesRequest.data ?? null}
-								activity={activityRequest.data ?? (activityRequest.error ? [] : null)}
-								unsupported={current.current_tier === 'unsupported'}
-							/>
-						) : (
-							!powerRequest.error && <div className="sw-dd__loading">Loading…</div>
-						)}
-						{shown && <PowerSection power={shown} range={range} windowLabel={fixed?.label} />}
-						<IoAttribution
-							key={`io:${current.id}:${rangeKey}`}
-							diskId={current.id}
-							range={range}
-							nowSec={fetchSec}
-							window={fixed}
-						/>
-						{inspectionRequest.error && (
-							<RequestError retry={inspectionRequest.retry} pending={inspectionRequest.pending} stale={!!inspection}>
-								Could not load sleep inspection.
-							</RequestError>
-						)}
-						{diskDetail.error && (
-							<RequestError retry={diskDetail.retry} pending={diskDetail.pending}>
-								Could not load drive details.
-							</RequestError>
-						)}
-						<div className="sw-dd__panels">
-							<InspectionPanel inspection={inspected} disk={current} />
-							<div className="sw-dd__panels-side">
-								<PowerConfigPanel inspection={inspected} />
-								<IdentityPanel disk={current} createdAt={createdAt} />
-								<AlertsPanel alerts={driveAlerts} inspection={inspected} />
-							</div>
-						</div>
-					</section>
-				) : (
-					<p role="status">The drive in this link is unavailable. Select a monitored drive to view its history.</p>
+				{diskList.error && (
+					<RequestError retry={diskList.retry} pending={diskList.pending} stale>
+						Could not refresh drives.
+					</RequestError>
 				)}
-			</section>
-		</div>
+
+				<section className="sw-dd__group" aria-labelledby="sw-dd-all">
+					<PageHeading
+						id="sw-dd-all"
+						title={`All drives · ${fixed?.label ?? (fleet ? rangeLabel(range, fleet.from) : rangeShort(range))}`}
+					>
+						Power drawn by the hard drives SpinWatch monitors, not the whole NAS
+					</PageHeading>
+					{fleetRequest.error && (
+						<RequestError retry={fleetRequest.retry} pending={fleetRequest.pending} stale={!!fleet}>
+							Could not load fleet power history.
+						</RequestError>
+					)}
+					<FleetSummary disks={disks} fleet={fleet} rangeName={fixed?.label ?? rangeShort(range)} />
+					{fleet && <SystemPower disks={disks} fleet={fleet} />}
+				</section>
+
+				<section className="sw-dd__group" aria-labelledby="sw-dd-each">
+					<PageHeading id="sw-dd-each" title="Per drive">
+						Select a drive for its timeline, power and settings
+					</PageHeading>
+					<FleetStrip disks={disks} power={fleetById} selected={currentId} onSelect={select} />
+					{current ? (
+						<section className="sw-dd__detail" aria-label="Selected drive">
+							<DriveHead disk={current} now={shown?.now ?? null} nowSec={nowSec} />
+							{powerRequest.error && (
+								<RequestError retry={powerRequest.retry} pending={powerRequest.pending} stale={!!shown}>
+									Could not load drive power history.
+								</RequestError>
+							)}
+							{wakesRequest.error && (
+								<RequestError retry={wakesRequest.retry} pending={wakesRequest.pending} stale={!!wakesRequest.data}>
+									Could not load drive wake events.
+								</RequestError>
+							)}
+							{activityRequest.error && (
+								<RequestError
+									retry={activityRequest.retry}
+									pending={activityRequest.pending}
+									stale={!!activityRequest.data}
+								>
+									Could not load pool activity.
+								</RequestError>
+							)}
+							{shown ? (
+								<DriveTimeline
+									key={`chart:${currentId}:${rangeKey}`}
+									power={shown}
+									range={range}
+									windowLabel={fixed?.label}
+									dayLink={range === 'month' || range === 'year' ? dayLink : undefined}
+									wakes={wakesRequest.data ?? null}
+									activity={activityRequest.data ?? (activityRequest.error ? [] : null)}
+									unsupported={current.current_tier === 'unsupported'}
+								/>
+							) : (
+								!powerRequest.error && <div className="sw-dd__loading">Loading…</div>
+							)}
+							{shown && <PowerSection power={shown} range={range} windowLabel={fixed?.label} />}
+							<IoAttribution
+								key={`io:${current.id}:${rangeKey}`}
+								diskId={current.id}
+								range={range}
+								nowSec={fetchSec}
+								window={fixed}
+							/>
+							{inspectionRequest.error && (
+								<RequestError retry={inspectionRequest.retry} pending={inspectionRequest.pending} stale={!!inspection}>
+									Could not load sleep inspection.
+								</RequestError>
+							)}
+							{diskDetail.error && (
+								<RequestError retry={diskDetail.retry} pending={diskDetail.pending}>
+									Could not load drive details.
+								</RequestError>
+							)}
+							<div className="sw-dd__panels">
+								<InspectionPanel inspection={inspected} disk={current} />
+								<div className="sw-dd__panels-side">
+									<PowerConfigPanel inspection={inspected} />
+									<IdentityPanel disk={current} createdAt={createdAt} />
+									<AlertsPanel alerts={driveAlerts} inspection={inspected} />
+								</div>
+							</div>
+						</section>
+					) : (
+						<p role="status">The drive in this link is unavailable. Select a monitored drive to view its history.</p>
+					)}
+				</section>
+			</div>
+		</>
 	);
 }

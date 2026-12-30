@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { addSession } from '../ioRollup/rollup';
 import {
 	endSession,
 	flushIoSessions,
@@ -233,6 +234,27 @@ describe('pruneRetention', () => {
 		expect(countOf(db, 'disk_states')).toBe(2);
 		expect(countOf(db, 'wake_events')).toBe(2);
 		expect(countOf(db, 'vdev_state_history')).toBe(2);
+	});
+
+	test.each([
+		['shorter than history', 7, 1],
+		['longer than history', 120, 2],
+		['unlimited', 0, 2],
+	])('hourly IO is kept as long as the longer of history and sessions: sessions %s', (_, sessionDays, kept) => {
+		const db = openMemoryDb();
+		for (const age of [100, 10])
+			addSession(db, {
+				pool: 'tank',
+				process_name: 'smbd',
+				identity_id: null,
+				started_at: NOW - age * DAY,
+				ended_at: NOW - age * DAY + 60,
+				read_count: 1,
+				write_count: 0,
+				active_seconds: 60,
+			});
+		pruneRetention(db, 90, NOW, sessionDays);
+		expect(countOf(db, 'io_rollup_hourly')).toBe(kept);
 	});
 
 	test('never touches disks or pool_memberships', () => {

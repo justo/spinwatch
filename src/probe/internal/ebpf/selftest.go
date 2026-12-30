@@ -124,8 +124,8 @@ func zplCalls(calls map[Hook]uint64) uint64 {
 	return n
 }
 
-// A credited txg was the pool's open txg at commit, at most 3 ahead of the one syncing. It is
-// credited at the call's return, which can be many syncs later: hence the slack behind.
+// A credited txg was the pool's open txg at commit, at most 3 ahead of the one syncing then. It
+// is credited at the call's return, which can be many syncs later: hence the slack behind.
 const (
 	txgAhead          = 3
 	txgBehind         = 64
@@ -143,7 +143,9 @@ type TxgCheck struct {
 }
 
 type poolTxgs struct {
-	synced  uint64      // latest spa_sync txg seen; 0 until one is
+	synced  uint64 // the last spa_sync's txg; 0 until one is seen
+	low     uint64 // the lowest and highest txg the pool was syncing at any time since the last drain
+	high    uint64
 	waiting []TxgWriter // rows held until the first sync, judged and emitted when it comes
 	judged  int
 	bad     int
@@ -165,9 +167,16 @@ func (c *TxgCheck) Observe(s *Snapshot) (lost int, failed string) {
 		}
 		return c.pools[name]
 	}
+	for _, p := range c.pools {
+		p.low, p.high = p.synced, p.synced
+	}
 	for _, sync := range s.TxgSyncs {
 		p := pool(sync.Pool)
-		p.synced = max(p.synced, sync.Txg)
+		if p.synced == 0 {
+			p.low = sync.Txg
+		}
+		p.synced = sync.Txg // may go back: a pool recreated under its old name starts over
+		p.low, p.high = min(p.low, sync.Txg), max(p.high, sync.Txg)
 	}
 	var judged []TxgWriter
 	for _, name := range slices.Sorted(maps.Keys(c.pools)) {
@@ -218,16 +227,17 @@ func (c *TxgCheck) fail(pool, why string) string {
 	return c.failed
 }
 
-// judge verifies one row against the pool's latest sync. It returns why as soon as a block has
+// judge verifies one row against the syncs its drain covers. It returns why as soon as a block has
 // more rows out of range than a full block may hold, so a broken unit stops at its 3rd bad row.
 func (p *poolTxgs) judge(w *TxgWriter) string {
-	w.Verified = w.Txg != 0 && w.Txg <= p.synced+txgAhead && w.Txg+txgBehind >= p.synced
+	w.Verified = w.Txg != 0 && w.Txg <= p.high+txgAhead && w.Txg+txgBehind >= p.low
 	p.judged++
 	if !w.Verified {
 		p.bad++
 	}
 	if p.bad*100 > txgCheckBlock*txgCheckMaxBadPct {
-		return fmt.Sprintf("%d of %d writer txgs outside [synced-%d, synced+%d] of its spa_sync txgs", p.bad, p.judged, txgBehind, txgAhead)
+		return fmt.Sprintf("%d of %d writer txgs outside its spa_sync txgs: the last was %d, and it synced %d to %d (allowed: %d behind, %d ahead)",
+			p.bad, p.judged, w.Txg, p.low, p.high, txgBehind, txgAhead)
 	}
 	if p.judged == txgCheckBlock {
 		p.judged, p.bad = 0, 0

@@ -44,6 +44,7 @@ function validateStatesMap(states: Raw, ctx: string): void {
 		assert(VALID_STATES.has(key), `${ctx}: unknown state key '${key}'`);
 		const se = val as Raw;
 		assert(VALID_TIERS.has(se.tier as string), `${ctx}.${key}: invalid tier '${se.tier}'`);
+		assert(key !== 'ACTIVE' || se.tier === 'spinning', `${ctx}.ACTIVE: must be spinning`);
 		if (se.note !== undefined) assert(typeof se.note === 'string', `${ctx}.${key}: note must be string`);
 		if (se.label !== undefined) assert(isShort(se.label), `${ctx}.${key}: label must be 1-${SHOWN_MAX} characters`);
 	}

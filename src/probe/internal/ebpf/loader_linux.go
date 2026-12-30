@@ -96,6 +96,7 @@ func Open(cfg Config) (*Capture, error) {
 	c.report = verdict(nil, hooks, nil, nil)
 	c.attached = symbols(hooks)
 	c.report.WriterState = WriterOff
+	c.removeLeftEvents()
 	if cfg.Bytes {
 		c.startUnits([]Unit{UnitBytes}, c.attached)
 	}

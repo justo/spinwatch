@@ -24,6 +24,8 @@
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
+		"@fontsource/exo-2": "^6.0.1",
+		"@fontsource/jetbrains-mono": "^6.0.1",
 		"@playwright/test": "~1.64.1",
 		"@testing-library/jest-dom": "^7.0.1",
 		"@testing-library/react": "^16.3.3",
