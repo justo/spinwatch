@@ -182,7 +182,7 @@ export function DriveSettingsTable() {
 										return (
 											<td key={field} data-label={label}>
 												{locked ? (
-													text(current)
+													text(d[field])
 												) : (
 													<select
 														className={`sw-input${edited(d, field) ? ' is-unsaved' : ''}`}

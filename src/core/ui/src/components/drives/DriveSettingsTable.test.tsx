@@ -159,6 +159,16 @@ test('a save that may have gone through is not called unsaved', async () => {
 	expect((await screen.findByRole('alert')).textContent).toBe(message);
 });
 
+test('a table that locks with an edit pending shows what TrueNAS has', async () => {
+	const get = await show([drive('sda')]);
+	vi.spyOn(api, 'saveDriveSettings').mockResolvedValue({ ok: false, code: 'unavailable', message: 'x', disks: [] });
+	get.mockResolvedValue({ drives: [drive('sda')], locked: { reason: 'Switched off.', path: '/settings' } });
+	pick('APM, sda', '64');
+	fireEvent.click(button('Save'));
+	expect(await screen.findByText(/Switched off/)).toBeInTheDocument();
+	expect(screen.getByText('127')).toBeInTheDocument();
+});
+
 test('without a way to write, the values are text and the reason is given', async () => {
 	await show([drive('sda', { hdd_standby: 'ALWAYS ON' })], { reason: 'Needs a key.', path: '/changes' });
 	expect(screen.getByText('Always On')).toBeInTheDocument();
