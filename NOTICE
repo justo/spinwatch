@@ -34,3 +34,17 @@ The probe links the TrueNAS middleware API client to talk to `middlewared`
 Linked along with it: `gorilla/websocket` (BSD-2-Clause), `google/uuid`
 (BSD-3-Clause), `xdg-go/stringprep` (Apache-2.0) and `golang.org/x/text`
 (BSD-3-Clause).
+
+Exo 2 and JetBrains Mono
+------------------------
+The web UI ships both fonts as WOFF2 files, from the `@fontsource/exo-2` and
+`@fontsource/jetbrains-mono` packages. The core image carries each licence in
+`public/licenses/`, also served at `/licenses/`.
+
+    Exo 2 — https://github.com/googlefonts/Exo-2.0
+    Copyright 2013 The Exo 2 Project Authors
+    Licensed under the SIL Open Font License, Version 1.1 (OFL-1.1).
+
+    JetBrains Mono — https://github.com/JetBrains/JetBrainsMono
+    Copyright 2020 The JetBrains Mono Project Authors
+    Licensed under the SIL Open Font License, Version 1.1 (OFL-1.1).

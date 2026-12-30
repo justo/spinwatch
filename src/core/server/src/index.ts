@@ -130,7 +130,16 @@ app.route(
 );
 // Static SPA assets stay public so the login page itself can load; the app
 // gates its own data behind /api/auth/status.
-app.use('*', serveStatic({ root: './public' }));
+app.use(
+	'*',
+	serveStatic({
+		root: './public',
+		// Vite hashes these names. A missing one falls through to index.html, which must not be cached.
+		onFound: (_path, c) => {
+			if (c.req.path.startsWith('/assets/')) c.header('Cache-Control', 'public, max-age=31536000, immutable');
+		},
+	}),
+);
 // SPA fallback: serve index.html for any unmatched GET (browser navigation)
 app.get('*', () => new Response(Bun.file('./public/index.html')));
 

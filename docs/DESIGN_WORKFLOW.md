@@ -123,9 +123,9 @@ The loop needs Chromium and renders the design previews from `file://`.
 - Run Claude Code and these scripts **inside WSL**, not native Windows — they
   assume a Unix shell with `tar`. Dev server + screenshot browser both live in WSL
   and talk over `localhost`.
-- **Fonts:** locally the preview pages load Google Fonts + Lucide from CDN fine. In
-  cloud, if the design side shows fallback fonts the network policy is blocking
-  those CDNs — note it; the loop still works. See `docs/HEADLESS_PREVIEW.md` for
+- **Fonts:** the app serves its own. The design bundle's pages load Google Fonts +
+  Lucide from CDN: in cloud, if the design side shows fallback fonts the network
+  policy is blocking those CDNs — note it; the loop still works. See `docs/HEADLESS_PREVIEW.md` for
   the older WSL/Windows-Chrome fallback.
 
 ## Files

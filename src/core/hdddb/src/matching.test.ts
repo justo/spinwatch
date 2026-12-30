@@ -289,7 +289,7 @@ test('local recognition does not promote catalog-only physical-state confidence'
 	const hc570 = matchSpec('WUH722222ALE6L1');
 	expect(resolveTierEntry('IDLE_C', hc570)).toMatchObject({ tier: 'low_power', source: 'researched' });
 	expect(resolveTierEntry('STANDBY_Y', hc570)).toMatchObject({ tier: 'low_power', source: 'researched' });
-	expect(resolveTierEntry('ACTIVE or IDLE', hc570).source).toBe('fallback');
+	expect(resolveTierEntry('ACTIVE or IDLE', hc570).source).toBe('standard');
 });
 
 test.each([

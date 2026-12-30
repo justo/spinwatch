@@ -288,7 +288,7 @@ Applied to every request by `src/routes/middleware/hardening.ts` (#491).
   256 MB cap. Login refuses a password longer than setup accepts before hashing it.
 - **Response headers.** A `Content-Security-Policy` allowing scripts from the app
   only (inline styles are allowed because the tooltip library injects its
-  stylesheet; fonts come from Google Fonts), `frame-ancestors 'none'` and
+  stylesheet) and no other origin for anything, `frame-ancestors 'none'` and
   `X-Frame-Options: DENY` against clickjacking, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on `/api`.
 - **Errors say nothing about their cause.** An unexpected 500 answers

@@ -78,14 +78,13 @@ export function apiBodyLimit(): MiddlewareHandler {
 	return async (c, next) => (UPLOAD_PATHS.has(c.req.path) ? next() : limit(c, next));
 }
 
-// Google Fonts is the only third-party origin the UI loads (index.html).
 // react-tooltip injects its stylesheet as a <style> element, hence inline styles;
 // scripts stay 'self' only, which is what stops an injection running.
 export const CONTENT_SECURITY_POLICY = [
 	"default-src 'self'",
 	"script-src 'self'",
-	"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-	"font-src 'self' https://fonts.gstatic.com",
+	"style-src 'self' 'unsafe-inline'",
+	"font-src 'self'",
 	"img-src 'self' data:",
 	"connect-src 'self'",
 	"object-src 'none'",
