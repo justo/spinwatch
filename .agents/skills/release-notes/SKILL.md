@@ -94,9 +94,10 @@ diff.
 - Say what changed for them, not how it was done. "Timeline loads only the
   range on screen", not "tile cache keyed by range store".
 - State the new functionality or the fix in one short line, without background,
-  cause or old behavior, unless necessary to understand the statement. "Drives keep their own history when device names
-  change after a reboot", not "After a reboot, readings could be recorded under
-  the wrong drive if device names had moved".
+  cause or old behavior, unless necessary to understand the statement. "Drives
+  keep their own history when device names change after a reboot", not "After a
+  reboot, readings could be recorded under the wrong drive if device names had
+  moved".
 - Be honest without being negative: lead with what works now, and prefer "stays
   on during heavy writes" to "no longer turns itself off". Never claim more than
   the PR delivers.
