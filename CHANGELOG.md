@@ -2,7 +2,7 @@
 
 ## 0.2.0 — 2026-12-29
 
-This release adds a **Drive models** page, time ranges for **Processes** and **Events**, and a reorganized **Settings** page. It also stops SpinWatch's dataset checks from waking sleeping drives.
+This release adds a **Drive models** page, time ranges for **Processes** and **Events**, and a reorganized **Settings** page. SpinWatch's dataset checks also wait until your drives are awake.
 
 ### Features
 
@@ -14,23 +14,23 @@ This release adds a **Drive models** page, time ranges for **Processes** and **E
 
 ### Fixes
 
-- Checking dataset access-time settings, and which shares, apps and tasks use each dataset, no longer wakes sleeping drives. (#765)
+- Sleeping drives are left alone: SpinWatch waits until they are awake to check dataset access-time settings and which shares, apps and tasks use each dataset. (#765)
 - Drives keep their own readings, wakes and HDD Standby changes when device names change after a reboot. (#755)
 - All-time event, read and write totals on **Processes** now cover all kept history. (#767)
 - **Enhanced tracing** stays on during heavy writes and after a pool is recreated with the same name. (#771)
-- Recent activity is no longer discarded when the CPU is very busy. (#771)
-- The probe now removes leftover **Enhanced tracing** kernel probes when it starts. (#771)
+- Recent activity is kept when the CPU is very busy. (#771)
+- The probe cleans up leftover **Enhanced tracing** kernel probes when it starts. (#771)
 - Alert checks are faster on systems with many drives and a long history. (#756)
 - **Timeline** now labels `IDLE_C` and Standby Y as `LOW POWER`. (#764)
 
 ### Drive database
 
-- Standby Y now counts as low power, not asleep, on every drive model. (#764)
+- Standby Y now counts as low power on every drive model, for more accurate sleep time. (#764)
 
 ### Upgrade notes
 
-- To go back to 0.1.1, restore the `pre-migrate` backup SpinWatch takes during the upgrade. Anything recorded after the upgrade is lost. (#756, #767)
-- Past Standby Y readings are reclassified on some drives, so their sleep time can drop. Drives that go no deeper than Standby Y now count as never sleeping and can raise an alert. (#764)
+- SpinWatch backs up your database during the upgrade. To go back to 0.1.1, restore that `pre-migrate` backup. Anything recorded after the upgrade isn't carried over. (#756, #767)
+- Past sleep time is recalculated for some drives that use Standby Y and may be lower. Drives that go no deeper than Standby Y now count as awake, which can raise an alert. (#764)
 
 ## 0.1.1 — 2026-12-27
 
