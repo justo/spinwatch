@@ -98,7 +98,7 @@ jobs:
           ref: ${{ needs.plan.outputs.sha }}
           path: source
           persist-credentials: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         if: matrix.name == 'probe'
         with:
           go-version-file: source/src/probe/go.mod
