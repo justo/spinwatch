@@ -36,7 +36,7 @@ function InfoIcon() {
 
 const cell = { padding: '2px 4px' } as const;
 
-// Only what this drive has been seen doing; everything else about its model is on Drive models.
+// Only what this drive has been seen doing; everything else about its model is on the Drives page.
 export function DriveProfileButton({ disk }: { disk: Disk }) {
 	const { profile, model } = disk;
 	const reading =
