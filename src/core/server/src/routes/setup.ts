@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono';
-import { getConnInfo } from 'hono/bun';
+import { getConnInfo } from '@hono/bun';
 import type { Database } from 'bun:sqlite';
 import { type AuthConfig, setupRequired, signSession, setSessionCookie, createLoginRateLimiter } from '../auth';
 import { AdminAccountError, createAdminAccount } from '../db/queries/adminAccount';

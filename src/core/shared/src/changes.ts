@@ -20,9 +20,7 @@ export type ChangeMarkerSource = keyof typeof CHANGE_MARKER_SOURCES;
 
 // A drive marker carries the pool the drive was in when it was recorded.
 export type ChangeMarkerScope =
-	| { type: 'system' }
-	| { type: 'pool'; pool: string }
-	| { type: 'drive'; disk_id: number; pool: string | null };
+	{ type: 'system' } | { type: 'pool'; pool: string } | { type: 'drive'; disk_id: number; pool: string | null };
 
 export type ChangeMarker = {
 	id: number;

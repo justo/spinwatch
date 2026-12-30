@@ -17,7 +17,7 @@ export function configRoutes(db: Database) {
 	app.get('/config', c => c.json(servedConfig(getConfig(db))));
 
 	app.patch('/config', async c => {
-		const body = await c.req.json().catch(() => null);
+		const body = await c.req.json<object | null>().catch(() => null);
 		if (body === null) return c.json({ error: 'invalid JSON body' }, 400);
 		const owned = Object.keys(body).filter(k => PROBE_OWNED_CONFIG_KEYS.has(k));
 		if (owned.length > 0) return c.json({ error: `read-only: ${owned.join(', ')}` }, 400);

@@ -154,12 +154,7 @@ export function earlyBar(timerSeconds: number): number {
 }
 
 export type Pattern =
-	| 'repeated_early'
-	| 'regular_onsets_only'
-	| 'some_early'
-	| 'undecided'
-	| 'none_early'
-	| 'nothing_compared';
+	'repeated_early' | 'regular_onsets_only' | 'some_early' | 'undecided' | 'none_early' | 'nothing_compared';
 
 export type StandbyTiming = {
 	pattern: Pattern;

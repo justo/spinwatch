@@ -22,7 +22,7 @@ const wholeNumber = (raw: string | undefined): number | null =>
 	raw !== undefined && /^\d{1,15}$/.test(raw) ? Number(raw) : null;
 
 function parseStatesQuery(
-	q: Record<string, string>,
+	q: Record<string, string | undefined>,
 ): Parsed<{ diskIds: number[]; from: number; to: number; tile: number }> {
 	const ids = (q.disks ?? '').split(',').map(wholeNumber);
 	if (ids.length === 0 || ids.some(id => id === null || id === 0)) return { error: 'disks: comma-separated disk ids' };
