@@ -3,7 +3,6 @@ package drives
 import (
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 )
 
@@ -76,20 +75,6 @@ func TestIsRotationalSys_PartitionReadsItsDisk(t *testing.T) {
 	root := makeFakeSysBlock(t, map[string]string{"sdb": "0"})
 	if isRotationalSys("/dev/sdb1", root) {
 		t.Error("sdb1 on an SSD: expected false, as Rotational reads it")
-	}
-}
-
-func TestMonitorablePools(t *testing.T) {
-	pools := map[string]string{
-		"/dev/sda": "tank", "/dev/sdb": "tank",
-		"/dev/sdc": "mixed", "/dev/nvme0n1": "mixed",
-		"/dev/nvme1n1": "apps",
-	}
-	ssd := map[string]bool{"/dev/sdb": true, "/dev/nvme0n1": true, "/dev/nvme1n1": true}
-	got := MonitorablePools(pools, func(device string) bool { return !ssd[device] })
-	want := map[string]bool{"tank": true, "mixed": true}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("MonitorablePools() = %v, want %v", got, want)
 	}
 }
 

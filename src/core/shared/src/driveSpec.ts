@@ -33,18 +33,6 @@ export type DriveSpec = {
 	variants?: DriveVariant[];
 };
 
-// Shape produced by runtime drive discovery (future probe feature).
-// This is the community submission payload — not stored in the running HDDDB.
-export type DiscoveredProfile = {
-	model: string;
-	serial_prefix: string; // first 4 chars only (privacy)
-	firmware: string;
-	power_mgmt_detected: PowerMgmt;
-	observed_states: RawPowerState[];
-	smartctl_version: string;
-	submitted_at?: string; // ISO 8601; stamped when packaged for submission
-};
-
 // 'researched' includes specifications and observations; evidence lives in PRs.
 // Where a profile row's tier came from. 'fallback' is a state a researched entry
 // omits, which takes the ATA base tier; 'standard' is ACTIVE, which means spinning

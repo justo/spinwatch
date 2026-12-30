@@ -170,13 +170,6 @@ export function needsRematch(db: Database): boolean {
 	return getKbState(db, KB_SIGNATURE_FINGERPRINT) !== signatureFingerprint;
 }
 
-// contentChanged reports whether the prose (labels, categories, advice) moved
-// without any matching behaviour changing. Drives the "updated guidance" half of
-// the post-upgrade digest, and never triggers a re-match.
-export function contentChanged(db: Database): boolean {
-	return getKbState(db, KB_CONTENT_FINGERPRINT) !== contentFingerprint;
-}
-
 // syncProgramContent records each guidance entry's prose hash, guidance-only
 // ones included (#182), stamping updated_at only when the text actually moved.
 // An entry seen for the first time is created, not "updated" — a brand-new entry

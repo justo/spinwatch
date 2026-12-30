@@ -813,12 +813,3 @@ export function getConfig(db: Database): Record<string, string> {
 	const rows = db.prepare('SELECT key, value FROM config').all() as { key: string; value: string }[];
 	return Object.fromEntries(rows.map(r => [r.key, r.value]));
 }
-
-// getWatchedDevices returns device paths of all disks with an active pool membership.
-export function getWatchedDevices(db: Database): string[] {
-	return (
-		db.prepare('SELECT device FROM pool_memberships WHERE left_at IS NULL').all() as {
-			device: string;
-		}[]
-	).map(r => r.device);
-}

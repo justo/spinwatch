@@ -12,7 +12,6 @@ import { remedyRoutes } from '../routes/api/remedies';
 import { planFingerprint } from './fingerprint';
 
 const KEY = '7-writekeysecretvalue';
-type Db = ReturnType<typeof openMemoryDb>;
 
 const result = (o: Partial<RemedyActionResult> = {}): RemedyActionResult => ({
 	ok: true,

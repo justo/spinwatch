@@ -201,12 +201,6 @@ async function readSession(cfg: AuthConfig, token: string): Promise<{ sub: strin
 	if (dot < 0) return null;
 	const body = token.slice(0, dot);
 	const sig = token.slice(dot + 1);
-	let expected: Uint8Array;
-	try {
-		expected = await sign(cfg, enc.encode(body));
-	} catch {
-		return null;
-	}
 	let given: Uint8Array<ArrayBuffer>;
 	try {
 		given = b64urlDecode(sig);

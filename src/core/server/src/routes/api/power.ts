@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { Hono } from 'hono';
 import { getConfig } from '../../db/index';
 import { listActiveDisks } from '../../db/queries/disks';
-import { dayEdges, dayOrWeekEdges, isTimeZone, MAX_BINS, stepEdges, weekEdges } from '../../power/edges';
+import { dayOrWeekEdges, isTimeZone, MAX_BINS, stepEdges, weekEdges } from '../../power/edges';
 import { driveIo } from '../../ioRollup/load';
 import { drivePower, firstReading, fleetPower } from '../../power/load';
 import { diskAbsenceCutoff } from '../../presence';

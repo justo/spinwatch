@@ -1,10 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { Database } from 'bun:sqlite';
 import { openMemoryDb } from '../db';
-import { migrations, runMigrations } from '../db/migrations';
 import { upsertConfig } from '../db/queries/config';
 import { deletePlatformCredential, savePlatformCredential } from '../db/queries/platformCredential';
-import { getRemedyManaged, recordRemedyManaged } from '../db/queries/remedyManaged';
+import { getRemedyManaged } from '../db/queries/remedyManaged';
 import { getRemedyWriteKey, getRemedyWriteKeyInfo } from '../db/queries/remedyWriteKey';
 import { REMEDIES } from '../remedies/registry';
 import type { ProbePlatformVerdict, ProbeRemedyRequest } from '../poller/probe-client';

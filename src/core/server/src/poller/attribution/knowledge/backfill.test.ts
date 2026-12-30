@@ -3,7 +3,7 @@ import type { Database } from 'bun:sqlite';
 import { openMemoryDb } from '../../../db';
 import { upsertIdentity, getIdentity, type IdentityFields } from '../../../db/identities';
 import { setKbState, getKbState, KB_SIGNATURE_FINGERPRINT, KB_CONTENT_FINGERPRINT } from '../../../db/queries/kbState';
-import { rematchIdentities, needsRematch, contentChanged, runKbBackfillOnBoot } from './backfill';
+import { rematchIdentities, needsRematch, runKbBackfillOnBoot } from './backfill';
 import { signatureFingerprint, contentFingerprint } from './registry';
 
 const NOOP_LOG = { info: () => {} };
@@ -203,15 +203,13 @@ describe('fingerprint gating', () => {
 		expect(needsRematch(db)).toBe(false);
 	});
 
-	test('prose changes are tracked independently of matching', () => {
+	test('a prose change alone does not', () => {
 		const db = openMemoryDb();
 		setKbState(db, {
 			[KB_SIGNATURE_FINGERPRINT]: signatureFingerprint,
 			[KB_CONTENT_FINGERPRINT]: 'stale-prose',
 		});
-		// Signatures unchanged, so no re-match — but the guidance did move.
 		expect(needsRematch(db)).toBe(false);
-		expect(contentChanged(db)).toBe(true);
 	});
 
 	test('boot skips the work when nothing moved, and still settles prose', () => {
@@ -223,7 +221,7 @@ describe('fingerprint gating', () => {
 		seedUnjudged(db, fields());
 
 		expect(runKbBackfillOnBoot(db, NOOP_LOG)).toBeNull();
-		expect(contentChanged(db)).toBe(false);
+		expect(getKbState(db, KB_CONTENT_FINGERPRINT)).toBe(contentFingerprint);
 		// No run row: nothing was evaluated.
 		const runs = db.prepare('SELECT COUNT(*) AS n FROM kb_backfill_runs').get() as { n: number };
 		expect(runs.n).toBe(0);
@@ -291,7 +289,7 @@ describe('fingerprint gating', () => {
 		const result = runKbBackfillOnBoot(db, NOOP_LOG)!;
 		expect(result.changed).toBe(1);
 		expect(needsRematch(db)).toBe(false);
-		expect(contentChanged(db)).toBe(false);
+		expect(getKbState(db, KB_CONTENT_FINGERPRINT)).toBe(contentFingerprint);
 		expect(contentFingerprint).toMatch(/^[a-f0-9]{16}$/);
 	});
 });
@@ -314,6 +312,6 @@ describe('kb_state isolation', () => {
 		const db = openMemoryDb();
 		runKbBackfillOnBoot(db, NOOP_LOG, 500);
 		expect(needsRematch(db)).toBe(false);
-		expect(contentChanged(db)).toBe(false);
+		expect(getKbState(db, KB_CONTENT_FINGERPRINT)).toBe(contentFingerprint);
 	});
 });

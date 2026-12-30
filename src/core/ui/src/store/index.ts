@@ -32,19 +32,6 @@ export const selectDrives = (s: RootState): Disk[] => Object.values(s.drives);
 // deriving one, so subscribers do not re-render on every store commit.
 export const selectPoolStatus = (s: RootState) => s.poolStatus;
 
-export const selectDriveById =
-	(id: number) =>
-	(s: RootState): Disk | undefined =>
-		s.drives[id];
-
-export const selectLastUpdated = (s: RootState): Date | null => s.lastUpdated;
-
-export const selectConnectionStatus = (s: RootState) => s.connectionStatus;
-
-export const selectConnectionStale = (s: RootState) => s.connectionStale;
-
-export const selectTracks = (s: RootState) => s.tracks;
-
 export const selectView =
 	(group: string) =>
 	(s: RootState): ViewState | undefined =>
@@ -54,8 +41,6 @@ export const selectCauseHighlight = (group: string | undefined) => (s: RootState
 	group ? (s.causeHighlight[group] ?? null) : null;
 
 export const selectSeries = (serial: string) => (s: RootState) => s.stateSeries[serial];
-
-export const selectActivity = (pool: string) => (s: RootState) => s.activityByPool[pool] ?? [];
 
 // Active alerts, ordered for display: unacked first, then by severity
 // (critical → warn → info), newest first — mirrors the server's list ordering.
@@ -80,12 +65,6 @@ export const selectDiskAlerts =
 		Object.values(s.alerts).filter(a => a.surface === 'inline' && a.disk_id === diskId);
 
 export const selectSelectedDetail = (s: RootState) => s.selectedDetail;
-
-// The selected *identity*, or null when the panel is showing something else.
-// Kept as its own selector so identity-only consumers (bar highlighting) do not
-// have to know that other detail kinds exist.
-export const selectSelectedIdentity = (s: RootState) =>
-	s.selectedDetail?.kind === 'identity' ? s.selectedDetail : null;
 
 // Just the id — the process track subscribes to this to paint the selected bar,
 // and must not re-render every time the sibling count changes.

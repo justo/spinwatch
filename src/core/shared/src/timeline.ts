@@ -154,7 +154,6 @@ export function isProcessBar(bar: TimelineBar): bar is TimelineProcessEvent {
 // A verified writer's write_count is TXG commit-hook hits, not file writes.
 const isTxgCommitBar = (bar: TimelineProcessEvent) => !!bar.fromWake && bar.wakeSource === 'txg_writer';
 export const fileWrites = (bar: TimelineProcessEvent): number => (isTxgCommitBar(bar) ? 0 : bar.writeCount);
-export const txgCommits = (bar: TimelineProcessEvent): number => (isTxgCommitBar(bar) ? bar.writeCount : 0);
 
 // What a process bar's read and write counts are: ZFS file-system calls, a likely writer's write calls
 // (reads uncounted), reads that missed ARC, or a verified writer's TXG commits.

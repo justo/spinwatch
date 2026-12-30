@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestParseDevRoundTripsThroughTheKernelEncoding(t *testing.T) {
@@ -77,16 +76,6 @@ func TestEveryLossLandsOnAStream(t *testing.T) {
 		if _, ok := lostBy[d]; !ok && d != DropPoolNameTooLong {
 			t.Errorf("drop %s is counted against no stream", d)
 		}
-	}
-}
-
-func TestSecondsAreTheObservedEndpoints(t *testing.T) {
-	base := time.Unix(1_000, 0)
-	if got := Seconds(base.Add(100*time.Millisecond), base.Add(900*time.Millisecond)); !slices.Equal(got, []int64{1000}) {
-		t.Errorf("one second: %v", got)
-	}
-	if got := Seconds(base.Add(900*time.Millisecond), base.Add(1100*time.Millisecond)); !slices.Equal(got, []int64{1000, 1001}) {
-		t.Errorf("straddling: %v", got)
 	}
 }
 

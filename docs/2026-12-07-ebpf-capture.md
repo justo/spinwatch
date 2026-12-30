@@ -106,9 +106,8 @@ the durable display identity hash so repeated invocations can share a label.
 C filters, counts and timestamps. Go rotates the double-buffered maps about
 once per second, drains the retired maps and reads loss counters. Retain
 per-hook call counts for diagnostics. Convert event times to integer wall-clock
-milliseconds at drain. Each activity row claims only the seconds of its first and last event
-(`ebpf.Seconds`), never the seconds between. A drain is about a second long, so
-there rarely are any.
+milliseconds at drain. Each activity row claims only the seconds of its first and last event,
+never the seconds between. A drain is about a second long, so there rarely are any.
 
 Serve authenticated `GET /io/query` (`from`, `to`) and `GET /io/drain`
 (`since_seq`) over one bounded buffer of drained rows. Follow the existing

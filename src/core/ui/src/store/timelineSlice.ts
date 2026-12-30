@@ -288,7 +288,7 @@ export type TimelineSlice = {
 	 * note there for why it deliberately isn't the caller's tick.
 	 */
 	loadTimelineWindow: (drives: TimelineDriveRef[], window: TimeWindow, view?: TimeWindow) => Promise<void>;
-	/** Fold a live SSE state change into a drive's history (see appendLiveSegment). */
+	/** Fold a live SSE state change into a drive's history. */
 	applyLiveState: (key: string, at: number, rawState: string, tier: Tier) => void;
 	/** The Wake Causes row under the cursor, per group: its bars light, the rest dim. */
 	causeHighlight: Record<string, CauseKey | null>;

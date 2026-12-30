@@ -6,7 +6,6 @@ import * as ref from '../../../test/segmentReference';
 import {
 	EMPTY_SERIES,
 	UNKNOWN,
-	appendChange,
 	codeOf,
 	fleetAsleepPct,
 	foldPool,
@@ -135,22 +134,6 @@ describe('equivalence with the segment implementations', () => {
 			expect(quantizeBands(series, window, width, now), `seed ${seed}`).toEqual(
 				ref.quantizeBands(seriesToSegments(series), window, width, now),
 			);
-		}
-	});
-
-	test('appendChange', () => {
-		for (let seed = 1; seed <= 200; seed++) {
-			const rand = rng(seed);
-			const { segments, now } = history(rand);
-			const at = segments[0]!.startedAt + Math.floor(rand() * (now - segments[0]!.startedAt + 2000));
-			const state = COMMON[Math.floor(rand() * 5)]!;
-			const theirs = ref.appendLiveSegment(segments, at, state);
-			const mine = appendChange(seriesFromSegments(segments), at, state);
-			const end = Math.max(now, at) + 1000;
-			for (let k = 0; k < 40; k++) {
-				const x = segments[0]!.startedAt + Math.floor(rand() * (end - segments[0]!.startedAt));
-				expect(known(stateAt(mine, x, end)), `seed ${seed}`).toBe(known(ref.stateAt(theirs, x, end)));
-			}
 		}
 	});
 
@@ -347,16 +330,6 @@ describe('StateSeries', () => {
 	test('windowStats: time before the history starts is not counted as awake', () => {
 		const s = seriesFromSegments([{ startedAt: 50, endedAt: null, state: 'standby' }]);
 		expect(windowStats(s, { start: 0, end: 100 }, 100).asleepPct).toBe(100);
-	});
-
-	test('appendChange copies rather than writing into a series a render may hold', () => {
-		const s = seriesFromSegments([{ startedAt: 0, endedAt: null, state: 'active' }]);
-		const next = appendChange(s, 10, 'standby');
-		expect(next).not.toBe(s);
-		expect(s.n).toBe(1);
-		expect(stateAt(s, 20, 30)).toBe('active');
-		expect(stateAt(next, 20, 30)).toBe('standby');
-		expect(appendChange(next, 20, 'standby')).toBe(next);
 	});
 
 	test('a leading unknown is not stored', () => {

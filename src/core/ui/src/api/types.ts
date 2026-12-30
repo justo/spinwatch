@@ -321,13 +321,6 @@ export type PlatformSaveResult = {
 	probe_error?: string;
 };
 
-// What a refused save carries back, so the form can name the missing role.
-export type PlatformSaveRefusal = {
-	error: string;
-	code?: 'invalid' | 'unreachable' | 'auth_failed' | 'missing_role' | 'not_this_nas';
-	privilege?: PlatformPrivilege;
-};
-
 // What DELETE /api/platform/credential answers. Here `delivered` false *is*
 // load-bearing: core has forgotten the key, nothing replays the clear, and the
 // probe goes on authenticating with it until it restarts.

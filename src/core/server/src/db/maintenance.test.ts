@@ -228,7 +228,7 @@ describe('importDatabase', () => {
 		// uploads cannot rotate every real recovery point out of the five-deep
 		// ring while the database itself never changes. This pins the check that
 		// ordering relies on.
-		const db = openAt();
+		openAt();
 		const path = join(dir, 'garbage.db');
 		writeFileSync(path, 'not a database');
 

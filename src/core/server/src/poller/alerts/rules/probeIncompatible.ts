@@ -1,4 +1,4 @@
-import type { AlertContext, AlertRule, RuleDraft } from '../types';
+import type { AlertRule, RuleDraft } from '../types';
 import { probeContactIsFresh } from './probeUnreachable';
 
 // One check from the probe's startup preflight report, as persisted by the poll

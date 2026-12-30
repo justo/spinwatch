@@ -62,7 +62,3 @@ function intOrNull(v: string | undefined): number | null {
 	const n = parseInt(v, 10);
 	return Number.isFinite(n) && n > 0 ? n : null;
 }
-
-function intOr(v: string | undefined, fallback: number): number {
-	return intOrNull(v) ?? fallback;
-}
