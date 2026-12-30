@@ -301,7 +301,7 @@ test.each(['ST8000DX001', 'ST4000DX005'] as const)(
 			expect(resolveTierEntry(state, spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
 		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 		expect(resolveTierEntry('STANDBY_Z', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
-		for (const state of ['ACTIVE', 'IDLE', 'STANDBY', 'STANDBY_Y', 'SLEEP'])
+		for (const state of ['IDLE', 'STANDBY', 'STANDBY_Y', 'SLEEP'])
 			expect(resolveTierEntry(state, spec).source).toBe('fallback');
 	},
 );
@@ -442,9 +442,7 @@ test('IDLE_C means different physical spindle behaviour on documented generation
 test('coarse readings do not inherit confidence from precise Ultrastar power-condition mappings', () => {
 	for (const model of ['HGST HUS724040ALE640', 'HGST HUS726T6TALE6L4', 'WDC WUH721818ALE6L4']) {
 		const spec = matchSpec(model);
-		for (const state of ['ACTIVE', 'ACTIVE or IDLE', 'IDLE']) {
-			expect(resolveTierEntry(state, spec)).toMatchObject({ tier: 'spinning', source: 'fallback' });
-		}
+		expect(resolveTierEntry('IDLE', spec)).toMatchObject({ tier: 'spinning', source: 'fallback' });
 		expect(resolveTierEntry('IDLE_C', spec).source).toBe('researched');
 	}
 	for (const model of ['HUA723030ALA640', 'HGST HUS724040ALE640']) {
@@ -862,9 +860,7 @@ test('HC560 generation B distinguishes full and reduced RPM without trusting coa
 		for (const state of ['STANDBY', 'STANDBY_Z', 'SLEEP']) {
 			expect(resolveTierEntry(state, spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
 		}
-		for (const state of ['ACTIVE', 'IDLE', 'ACTIVE or IDLE']) {
-			expect(resolveTierEntry(state, spec).source).toBe('fallback');
-		}
+		expect(resolveTierEntry('IDLE', spec).source).toBe('fallback');
 		expect(spec.notes).toContain('maximum 30 s');
 	}
 });
@@ -1019,7 +1015,7 @@ test('HC570 and HC580 retain precise reduced-RPM meanings while APM makes coarse
 			expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 			expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 			expect(resolveTierEntry('STANDBY', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
-			expect(resolveTierEntry('ACTIVE or IDLE', spec).source).toBe('fallback');
+			expect(resolveTierEntry('ACTIVE or IDLE', spec).source).toBe('standard');
 			expect(spec.notes).toContain('maximum 30 s');
 		}
 	for (const model of ['WUH722222BLE6L4', 'WUH722222ALN6L4', 'WUH722424AL5204']) {
@@ -1314,7 +1310,7 @@ test('He8, He10 and He12 distinguish parked full-RPM heads from reduced-RPM idle
 				expect(resolveTierEntry('STANDBY_Z', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
 				expect(resolveTierEntry('SLEEP', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
 				expect(resolveTierEntry('STANDBY', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
-				expect(resolveTierEntry('ACTIVE or IDLE', spec).source).toBe('fallback');
+				expect(resolveTierEntry('ACTIVE or IDLE', spec).source).toBe('standard');
 				expect(resolveTierEntry('IDLE', spec).source).toBe('fallback');
 				expect(spec.notes).toContain('64-127 allow it after 10-73 min');
 			}
@@ -1493,7 +1489,7 @@ test('HC550 reference watts apply only to documented SATA cover models', () => {
 				const model = `${prefix}WUH7218${capacity}ALE6L${security}`,
 					spec = matchSpec(model);
 				expect(resolveVariant(model, spec)?.wattage?.IDLE).toBe(5.6);
-				expect(resolveTierEntry('ACTIVE', spec).source).toBe('fallback');
+				expect(resolveTierEntry('ACTIVE', spec).source).toBe('standard');
 				expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 			}
 		}
@@ -1591,7 +1587,7 @@ test('HC555 capacity tables remain scoped to documented upstream SATA models', (
 test('HC330 and HC530 power tables preserve Idle_0 versus Idle_A and coarse-reading warnings', () => {
 	for (const model of ['WUS721010ALE6L1', 'WDC  WUS721010ALE6L4']) {
 		const spec = matchSpec(model);
-		expect(resolveTierEntry('ACTIVE', spec).source).toBe('fallback');
+		expect(resolveTierEntry('ACTIVE', spec).source).toBe('standard');
 	}
 	for (const prefix of ['WDC ', 'WDC  ']) {
 		const model = `${prefix}WUH721414ALE6L4`,

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -33,10 +34,7 @@ type returnLink struct {
 func (c *Capture) attachReturn(hook Hook, symbol string, prog *ebpf.Program) (io.Closer, error) {
 	status := ReturnProbeStatus{Hook: hook, Symbol: symbol, MaxActive: returnMaxActive}
 	// link.Kretprobe can set maxactive too, but it forgets the event's name when removal fails.
-	if c.tracefs == nil && c.tracefsErr == nil {
-		c.tracefs, c.tracefsErr = openDetachedTraceFS()
-	}
-	tuneErr := c.tracefsErr
+	tuneErr := c.openTraceFS()
 	if tuneErr == nil {
 		var tuned io.Closer
 		tuned, tuneErr = c.attachTraceReturn(symbol, prog)
@@ -57,6 +55,13 @@ func (c *Capture) attachReturn(hook Hook, symbol string, prog *ebpf.Program) (io
 	}
 	c.log.Debug("ebpf return probe uses kernel default", "hook", hook, "maxactive", status.MaxActive, "err", tuneErr)
 	return returnLink{l, status}, nil
+}
+
+func (c *Capture) openTraceFS() error {
+	if c.tracefs == nil && c.tracefsErr == nil {
+		c.tracefs, c.tracefsErr = openDetachedTraceFS()
+	}
+	return c.tracefsErr
 }
 
 // A detached mount gives the probe a writable tracefs view even when its /sys is read-only.
@@ -153,6 +158,35 @@ func (c *Capture) finishRemovals() error {
 	return fmt.Errorf("kernel return probes left registered until reboot (%s): %w", strings.Join(c.staleEvents, ", "), c.staleErr)
 }
 
+// returnEvent matches one of attachTraceReturn's events in a kprobe_events listing.
+var returnEvent = regexp.MustCompile(`(?m)^r\d*:(spinwatch_[A-Z2-7]{26}/ret) `)
+
+// removeLeftEvents removes the return events of a probe that was killed before it could. The kernel
+// keeps those until reboot. It refuses, with EBUSY, any that another running probe has attached.
+func (c *Capture) removeLeftEvents() {
+	if err := c.openTraceFS(); err != nil {
+		c.log.Debug("ebpf return probes not checked for leftovers", "err", err)
+		return
+	}
+	listing, err := readTraceFile(c.tracefs, "kprobe_events")
+	if err != nil {
+		c.log.Debug("ebpf return probes not checked for leftovers", "err", err)
+		return
+	}
+	if removed := c.removeListedEvents(listing); removed > 0 {
+		c.log.Info("removed kernel return probes left by an earlier probe", "count", removed)
+	}
+}
+
+func (c *Capture) removeListedEvents(listing []byte) (removed int) {
+	for _, match := range returnEvent.FindAllSubmatch(listing, -1) {
+		if err := c.removeEvent(string(match[1])); err == nil {
+			removed++
+		}
+	}
+	return removed
+}
+
 func (c *Capture) cleanupReason() string {
 	if len(c.staleEvents) == 0 {
 		return ""
@@ -170,14 +204,18 @@ func writeTraceProbe(tracefs *os.File, command string) error {
 	return errors.Join(err, f.Close())
 }
 
-func traceEventID(tracefs *os.File, event string) (uint64, error) {
-	fd, err := unix.Openat(int(tracefs.Fd()), "events/"+event+"/id", unix.O_RDONLY|unix.O_CLOEXEC, 0)
+func readTraceFile(tracefs *os.File, name string) ([]byte, error) {
+	fd, err := unix.Openat(int(tracefs.Fd()), name, unix.O_RDONLY|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	f := os.NewFile(uintptr(fd), "trace event id")
+	f := os.NewFile(uintptr(fd), name)
 	defer f.Close()
-	value, err := io.ReadAll(f)
+	return io.ReadAll(f)
+}
+
+func traceEventID(tracefs *os.File, event string) (uint64, error) {
+	value, err := readTraceFile(tracefs, "events/"+event+"/id")
 	if err != nil {
 		return 0, err
 	}
