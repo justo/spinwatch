@@ -198,9 +198,9 @@ issued from `z_rd_int` threads, and the rows name that thread.
 
 ZFS ships no BTF, so three fields are read at fixed offsets. Each was derived
 from the OpenZFS source for 2.3.0, 2.3.9 and 2.4.4, the versions in TrueNAS
-25.04, 25.10 and 27. None is confirmed by this package on a kernel yet: the
-rig run's cold-read case covers `spa_name` and `blk_prop`, and its TXG
-ground-truth case covers `tx_txg`.
+25.04, 25.10 and 27. The live tests cover all three (see
+[What the live tests prove](#what-the-live-tests-prove)), and passed on the
+25.04, 25.10 and 27 rigs on 2026-12-29.
 
 | Field | Offset | Why it holds |
 |---|---|---|
@@ -283,9 +283,11 @@ which:
 
 Kernel times are `CLOCK_MONOTONIC` (`bpf_ktime_get_ns`). Each drain takes one
 anchor: two monotonic readings around one wall-clock reading, keeping the
-midpoint. Every time in the snapshot is converted through that anchor, so the
-probe serves wall time and no monotonic value leaves the package. Rows come
-out sorted by first time.
+midpoint. If they are more than 100 µs apart, the probe lost the CPU between
+them and the pair could pass for a wall-clock step, so it reads again, up to
+five times, and keeps the closest. Every time in the snapshot is converted
+through that anchor, so the probe serves wall time and no monotonic value
+leaves the package. Rows come out sorted by first time.
 
 A snapshot also carries `HookCalls` (per hook, since the last drain),
 `Dropped` with its window (see [Loss](#loss)), `Drops` (the same losses by
@@ -351,6 +353,12 @@ then finds no entry and credits nothing.
 `zpl_page_mkwrite` has no return probe and never touches the stash. It can
 fault inside another ZPL call, such as a `read()` into an mmap'd buffer.
 
+Known limit: each such fault commits a transaction for the mapped file's mtime,
+on every release, and the stash credits it to the outer call. A `read()` from
+one dataset into a writable mapping of a file on another therefore makes the
+reader a writer of the dataset it read. If the file is on another pool,
+`TxgCheck` can stop the unit. No ordinary program is known to do this.
+
 ### Return probe capacity
 
 The kernel sets aside `maxactive` slots for calls in flight at each return
@@ -365,8 +373,13 @@ even after the probe closes its own. The hook is already detached by then, so
 the writer state is `off`. The loader keeps the exact name of each event it
 could not remove and tries again on every drain, for at most 250 ms per drain.
 `WriterReason` says so until the last one is gone. `Close` retries for one
-second and returns an error naming any event left. Nothing else removes
-events, because names that look alike may belong to another probe.
+second and returns an error naming any event left.
+
+A probe that is killed removes nothing. The kernel frees its programs, maps and
+entry hooks, but keeps the return events, and each costs every ZPL call a
+little. `Open` therefore removes every event with a name this package could
+have made. Another running probe keeps its own, because the kernel answers
+`EBUSY` for an event that is attached.
 
 If tracefs cannot be used, the loader uses the ordinary kretprobe with
 the kernel default of `max(10, 2 × possible CPUs)`. `Report.ReturnProbes`
@@ -422,8 +435,10 @@ Two checks need real traffic, so they run after `Open`:
 - **`TxgCheck`** runs inside `Drain` while `txg_writers` is on, for every
   pool and for as long as the unit runs. Each row is judged on its own: it is
   `Verified` when its txg is not 0 and falls between 64 behind and 3 ahead of
-  its own pool's latest `spa_sync` txg. The window behind is wide because a
-  txg is credited when its call returns. A pool's rows that arrive before its
+  the txgs its own pool was syncing since the previous drain. A drain can cover
+  many syncs, and those txgs can also go back, when a pool is recreated under
+  its old name. The window behind is wide because a txg is credited when its
+  call returns. A pool's rows that arrive before its
   first sync are held back, up to 256, and served once judged; past that they
   are dropped and reported as writer loss. Each pool's rows are also counted
   in blocks of 20. The 3rd unverified row in a block, more than 10%, stops
@@ -449,6 +464,12 @@ The `drops` reasons map to streams as follows:
 | `meta_call_unpaired` | `txg_writers`: the same for a metadata call |
 | `call_txgs_full` | `txg_writers`: a successful call had commits beyond the 64-ID window or a slot's counter capacity |
 | `pool_name_too_long` | none: such a pool can never be watched |
+
+Known limit: a CPU runs no kprobe program while a `bpf()` map call on it is
+unfinished. TrueNAS 27's kernel lets a real-time thread preempt the probe inside
+that call, and the ZFS calls that then run on the CPU are missed with no drop.
+It took artificial real-time threads to see it on a rig. The kernel's count is
+`recursion_misses` in the probe's `/proc/<pid>/fdinfo`.
 
 `Snapshot.Dropped` has an entry only for streams that are running. It counts
 losses bounded by the start of the previous counter read and the end of this
@@ -536,51 +557,59 @@ has every declared field. `fill_process` reads the task through
 `bpf_get_current_task_btf()` instead: the verifier knows that pointer's type,
 so plain loads through it are allowed and cost no helper call.
 
-`loader_linux_test.go` loads and attaches for real. Without `CAP_BPF` +
-`CAP_PERFMON` (or `CAP_SYS_ADMIN`) it skips, unless
-`SPINWATCH_EBPF_REQUIRE=1` is set, which makes it fail. With the
-capabilities, any failure to load or attach fails the test.
+### On a real system
+
+The live tests load, attach and drive real ZFS. Give them a pool on a test
+machine. They create their own datasets there, named `spinwatch-test-…`, and
+destroy only those. The pool must be otherwise idle, or its other reads fail
+the disk read test. Never use one that holds data you care about.
+
+```bash
+CGO_ENABLED=0 go test -c -o ebpf.test ./internal/ebpf/
+# copy ebpf.test onto a pool: TrueNAS mounts /tmp noexec
+sudo SPINWATCH_EBPF_POOL=tank ./ebpf.test -test.v -test.run 'TestOpen|ZFS|WhileChildrenStart'
+```
+
+With `SPINWATCH_EBPF_POOL` set, missing privileges fail the run. Without it, the
+ZFS tests skip. The rest skip without `CAP_BPF` + `CAP_PERFMON` or
+`CAP_SYS_ADMIN`; with them, they need the ZFS module loaded.
+
+Run them on every new TrueNAS release before supporting it. Most of what they
+check would break silently at runtime: capture would stay `active` and rows would
+go missing.
+
+### What the live tests prove
+
+| The programs rely on | Checked by |
+|---|---|
+| every hooked symbol exists (only `zpl_page_mkwrite` may be missing) | `TestZFS` |
+| each ZPL hook's argument position, and that its commits run on the calling thread | `TestZFS`: each call alone in a drain, on a POSIX and an NFSv4 ACL dataset. An attached hook that nothing exercised fails |
+| read and write syscalls reach `zpl_iter_read` or `zpl_iter_write` | `TestEveryReadAndWriteCallIsSeenOnZFS`: exact bytes for plain, vectored, `O_DIRECT`, `RWF_DSYNC`, `sendfile` and `splice` calls. `io_uring` has no case |
+| each dataset has its own device, the one in mountinfo | `TestZFS` |
+| `zio_read` arguments, `spa_name`, and that only ARC misses call it | `TestDiskReadsAreARCMissesOnZFS`: exactly one disk read per uncached record, none when cached |
+| `blk_prop` and its embedded bit | the same test: none for blocks embedded in their pointer |
+| `spa_sync` arguments, `spa_name`, and one call per txg | `TestEverySyncedTxgIsSeenOnceOnZFS`, against the pool's `txgs` kstat |
+| `tx_txg` | `TestZFS`: every successful change gets a verified writer row |
+
+`TestZFS` also checks failed calls (`rmdir` of a non-empty directory, an
+`XATTR_CREATE` of an existing name, a malformed NFSv4 ACL), which must produce no
+writer row, and commits on an unwatched dataset, which must not be credited.
+
+They cannot find a write path nobody thought of: a new syscall or ops callback
+needs a new case.
+
+The rest check the loader:
 
 - `TestOpenAttachesAndCountsExecs` runs 200 short-lived execs and expects
   all 200, with comm, a nonzero start time and argv.
-- `TestZFS` runs on a dataset given in the environment:
-  - `SPINWATCH_EBPF_DIR`: a scratch directory on the dataset.
-  - `SPINWATCH_EBPF_DATASET`: the dataset's name.
-  - `SPINWATCH_EBPF_COLD_FILE` (optional): a file on the dataset that is not
-    in ARC. The pool's misses for it should be about size ÷ recordsize, with
-    the first one the test's own, and a warm repeat should give none.
-  - `SPINWATCH_EBPF_RECORDSIZE` (optional): defaults to 128 KiB.
-  - `SPINWATCH_EBPF_UNWATCHED_DIR` (optional): a directory on another,
-    unwatched ZFS dataset. One thread makes a watched call there, then
-    punches holes in a file there, and none of those commits may be
-    credited.
-
-  Each metadata hook runs alone in a drain and must produce a write row for
-  the test process on the dataset. The test also checks the dev check, that
-  every txg the test's writes went into is seen syncing, that a child's
-  failed `rmdir` of a non-empty directory is never credited as a writer, and
-  exact completed bytes. Setting and removing a `user.*` xattr, a `trusted.*`
-  xattr and a POSIX ACL, setting an NFSv4 ACL, `fallocate` on an existing empty
-  file, and `FICLONE` and `copy_file_range` onto one each run alone in a drain
-  too. Each must produce one write event and a writer row for the test process.
-  A failed `XATTR_CREATE` and a malformed NFSv4 ACL must produce activity and no
-  writer row. A hook that did not attach is logged and skipped, and so are a
-  clone on a pool that cannot clone and an ACL type the dataset does not use.
-  Run it on an `acltype=posix` and an `acltype=nfsv4` dataset to cover both.
-- `TestRuntimeWriterHooksOnZFS` turns writers on and off on the same dataset
-  and checks that activity continues.
+- `TestRuntimeWriterHooksOnZFS` turns writers on and off and checks that activity
+  continues. `TestReturnProbesAreRemovedWhileChildrenStart` does it 50 times while
+  other processes start.
+- `TestOpenRemovesEventsAKilledProbeLeftAndKeepsARunningOnes` needs no pool.
 - `TestCopyFallbackKeepsItsWriterOnZFS` makes `copy_file_range` fall back to
   copying with writers on. It expects verified writer rows and no unpaired call.
 - `TestWatch` keeps the capture running for `SPINWATCH_EBPF_WATCH_SECONDS` on
-  the same dataset and logs every row, one line each, while another workload
-  runs. `SPINWATCH_EBPF_UNITS` picks the optional units: `bytes,txg_writers`
-  (default), `bytes`, `txg_writers` or `none`. Use it for TXG ground-truth
-  and overhead runs.
-
-Run them as root on a test machine, never against a pool that holds data you
-care about:
-
-```bash
-go test -c -o ebpf.test ./internal/ebpf/
-sudo SPINWATCH_EBPF_REQUIRE=1 SPINWATCH_EBPF_DIR=/mnt/tank/scratch SPINWATCH_EBPF_DATASET=tank/scratch ./ebpf.test -test.v -test.run 'TestOpen|OnZFS|TestZFS'
-```
+  the dataset `SPINWATCH_EBPF_DATASET` mounted at `SPINWATCH_EBPF_DIR`, and logs
+  every row, one line each, while another workload runs. `SPINWATCH_EBPF_UNITS`
+  picks the optional units: `bytes,txg_writers` (default), `bytes`,
+  `txg_writers` or `none`. Use it for TXG ground-truth and overhead runs.

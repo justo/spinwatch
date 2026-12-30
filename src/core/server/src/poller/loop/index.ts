@@ -343,7 +343,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const prune = async () => {
 		try {
 			const { retentionDays } = readConfig(db);
-			const { states, wakes, vdevStates } = pruneRetention(db, retentionDays);
+			const { states, wakes, vdevStates } = pruneRetention(
+				db,
+				retentionDays,
+				unixSeconds(new Date()),
+				readSessionRetentionDays(db),
+			);
 			if (states > 0 || wakes > 0 || vdevStates > 0) {
 				log.info('pruned expired records', {
 					retention_days: retentionDays,

@@ -207,6 +207,50 @@ func TestTxgCheckRetainForgetsAnUnwatchedPoolsSyncs(t *testing.T) {
 	}
 }
 
+func TestTxgCheckFollowsAPoolRecreatedUnderItsOldName(t *testing.T) {
+	var c TxgCheck
+	observe(&c, Snapshot{TxgSyncs: []TxgSync{{Pool: "tank", Txg: 5000}}, TxgWriters: writers("tank/a", 5001)})
+	for txg := uint64(12); txg < 40; txg++ {
+		why, snap := observe(&c, Snapshot{TxgSyncs: []TxgSync{{Pool: "tank", Txg: txg}}, TxgWriters: writers("tank/a", txg+1)})
+		if why != "" || len(snap.TxgWriters) != 1 || !snap.TxgWriters[0].Verified {
+			t.Fatalf("txg %d of the new pool: failed %q, rows %+v", txg, why, snap.TxgWriters)
+		}
+	}
+}
+
+func TestTxgCheckJudgesRowsByEverySyncTheirDrainCovers(t *testing.T) {
+	syncs := func(from, to uint64) (out []TxgSync) {
+		for txg := from; txg <= to; txg++ {
+			out = append(out, TxgSync{Pool: "tank", Txg: txg})
+		}
+		return out
+	}
+	for name, tt := range map[string]struct {
+		syncs    []TxgSync
+		good     []uint64
+		tooEarly uint64
+		tooLate  uint64
+	}{
+		"a slow drain":                {syncs(1001, 1200), []uint64{936, 1001, 1100, 1203}, 935, 1204},
+		"a pool recreated in between": {append(syncs(1001, 1002), syncs(4, 6)...), []uint64{1, 5, 9, 1003, 1005}, 0, 1006},
+		"no sync":                     {nil, []uint64{936, 1003}, 935, 1004},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var c TxgCheck
+			observe(&c, Snapshot{TxgSyncs: syncs(1000, 1000)})
+			why, snap := observe(&c, Snapshot{TxgSyncs: tt.syncs, TxgWriters: writers("tank", append(slices.Clone(tt.good), tt.tooEarly, tt.tooLate)...)})
+			if why != "" || len(snap.TxgWriters) != len(tt.good)+2 {
+				t.Fatalf("failed %q with rows %+v", why, snap.TxgWriters)
+			}
+			for i, w := range snap.TxgWriters {
+				if want := i < len(tt.good); w.Verified != want {
+					t.Errorf("txg %d verified %v, want %v", w.Txg, w.Verified, want)
+				}
+			}
+		})
+	}
+}
+
 func TestTxgCheckRejectsTxgZeroAndAnotherPoolsTxgs(t *testing.T) {
 	var zero TxgCheck
 	if why, _ := observe(&zero, Snapshot{TxgSyncs: syncOf("tank", 30), TxgWriters: writers("tank", repeat(0, 20)...)}); why == "" {
