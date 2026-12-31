@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { serveStatic } from '@hono/bun';
+import { serveStatic } from 'hono/bun';
 import { openDb } from './db';
 import { NewerSchemaError, PreMigrateBackupError } from './db/premigrate';
 import { apiRoutes } from './routes/api';

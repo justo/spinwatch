@@ -23,7 +23,9 @@ export function isSmbdAttribution(
 }
 
 type State =
-	{ status: 'loading' } | { status: 'failed' } | { status: 'loaded'; data: WakeSmbClients; awaiting: boolean };
+	| { status: 'loading' }
+	| { status: 'failed' }
+	| { status: 'loaded'; data: WakeSmbClients; awaiting: boolean };
 
 function awaitingSample(data: WakeSmbClients, wokenAt: number): boolean {
 	return data.sampled_at === null && data.error === null && Date.now() / 1000 - wokenAt < SAMPLE_GRACE_SECONDS;

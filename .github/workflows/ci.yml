@@ -36,7 +36,7 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@v6
         with:
           go-version-file: src/probe/go.mod
           cache-dependency-path: src/probe/go.sum
@@ -44,7 +44,7 @@ jobs:
       - name: Install Task
         run: |
           mkdir -p "$HOME/.local/bin"
-          curl -fsSL https://github.com/go-task/task/releases/download/v3.55.0/task_linux_amd64.tar.gz \
+          curl -fsSL https://github.com/go-task/task/releases/download/v3.54.0/task_linux_amd64.tar.gz \
             | tar -xz -C "$HOME/.local/bin" task
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
@@ -93,7 +93,7 @@ jobs:
       - name: Install Task
         run: |
           mkdir -p "$HOME/.local/bin"
-          curl -fsSL https://github.com/go-task/task/releases/download/v3.55.0/task_linux_amd64.tar.gz \
+          curl -fsSL https://github.com/go-task/task/releases/download/v3.54.0/task_linux_amd64.tar.gz \
             | tar -xz -C "$HOME/.local/bin" task
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 

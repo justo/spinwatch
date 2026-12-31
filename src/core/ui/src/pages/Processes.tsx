@@ -21,7 +21,16 @@ function summarise(values: string[], noun: string): string | null {
 }
 
 type SortKey =
-	'process' | 'program' | 'app' | 'wakes' | 'sessions' | 'reads' | 'writes' | 'pools' | 'first_seen' | 'last_seen';
+	| 'process'
+	| 'program'
+	| 'app'
+	| 'wakes'
+	| 'sessions'
+	| 'reads'
+	| 'writes'
+	| 'pools'
+	| 'first_seen'
+	| 'last_seen';
 
 interface Column {
 	key: SortKey;

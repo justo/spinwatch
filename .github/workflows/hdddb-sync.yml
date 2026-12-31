@@ -22,14 +22,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@v6
         with:
           go-version-file: src/probe/go.mod
           cache: false
 
       - name: Install Task
         run: |
-          go install github.com/go-task/task/v3/cmd/task@v3.55.0
+          go install github.com/go-task/task/v3/cmd/task@v3.54.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - uses: oven-sh/setup-bun@v2

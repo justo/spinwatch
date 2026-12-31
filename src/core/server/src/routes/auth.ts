@@ -7,7 +7,7 @@ import {
 	validatePassword,
 } from '../db/queries/adminAccount';
 import { hashToken } from '../db/queries/apiKeys';
-import { getConnInfo } from '@hono/bun';
+import { getConnInfo } from 'hono/bun';
 import { getCookie } from 'hono/cookie';
 import {
 	type AuthConfig,

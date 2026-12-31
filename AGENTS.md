@@ -34,7 +34,7 @@ task fmt          # format-write the whole src/core workspace (Biome)
 task fmt:check    # check only — the CI gate
 ```
 
-- Biome is **pinned** in `src/core/package.json` (currently 2.6.12). `bunx biome` will
+- Biome is **pinned** in `src/core/package.json` (currently 2.6.3). `bunx biome` will
   silently fetch a *newer* Biome that formats differently — it passes locally then
   fails CI. Install the pinned version first (`cd src/core && bun install --frozen-lockfile`)
   so `task fmt` uses it, or call the local binary directly:

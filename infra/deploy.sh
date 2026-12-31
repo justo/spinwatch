@@ -23,6 +23,7 @@ for arg in "$@"; do
   case "$arg" in
     --prod)          PROD=true ;;
     --skip-redeploy) SKIP_REDEPLOY=true ;;
+    -*)              printf 'Unknown option %s\n' "$arg" >&2; exit 2 ;;
     *)               POSITIONAL+=("$arg") ;;
   esac
 done

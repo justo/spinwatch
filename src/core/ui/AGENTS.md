@@ -12,9 +12,6 @@ bun run test:e2e   # Playwright preview-gallery checks (real Chromium)
 nothing and exits 0** no matter what is broken. Only `tsc -b` — what `typecheck`
 and `build` run — checks the four real projects (`app`·`node`·`test`·`e2e`).
 
-`tsc` is TypeScript 7, installed as `@typescript/native`. The `typescript` package
-is TypeScript 6 (`tsc6`), kept only because typescript-eslint cannot run on 7 yet.
-
 ## Testing
 
 Two layers — keep them in their lanes:

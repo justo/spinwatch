@@ -9,7 +9,7 @@
 FROM --platform=linux/amd64 alpine:3.25 AS smctl-builder
 RUN apk add --no-cache 'smartmontools~7.5' && smartctl --version | head -1 | grep -q '^smartctl 7\.5 '
 
-FROM --platform=linux/amd64 golang:1.27-alpine3.25 AS builder
+FROM --platform=linux/amd64 golang:1.27-alpine3.24 AS builder
 WORKDIR /build
 COPY src/probe/go.mod src/probe/go.sum ./
 RUN go mod download
