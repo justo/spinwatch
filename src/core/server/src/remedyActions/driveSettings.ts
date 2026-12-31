@@ -28,13 +28,18 @@ export type DriveSettingsProbe = Pick<
 export const failed = (code: string, message: string): DriveSettingsResult => ({ ok: false, code, message, disks: [] });
 
 function locked(db: Database): DriveSettingsLock | null {
-	if (!systemChangesEnabled(getConfig(db))) {
-		return { reason: 'To edit these, switch System Patches on in Settings.', path: '/settings' };
-	}
 	if (!getPlatformCredentialInfo(db)) {
 		return { reason: 'To edit these, connect SpinWatch to TrueNAS in Settings.', path: '/settings' };
 	}
 	if (platformKeyIsAdmin(db) || getRemedyWriteKeyInfo(db).configured) return null;
+	// The key form is on System Patches, which is hidden while that switch is off.
+	if (!systemChangesEnabled(getConfig(db))) {
+		return {
+			reason:
+				'To edit these, turn on Show System Patches in Settings, then add a Full Admin TrueNAS key on System Patches.',
+			path: '/settings',
+		};
+	}
 	return { reason: 'To edit these, add a Full Admin TrueNAS key on System Patches.', path: '/changes' };
 }
 

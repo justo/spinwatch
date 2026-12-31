@@ -91,7 +91,7 @@ describe('reading', () => {
 	test('says why it cannot be edited', async () => {
 		expect((await setup().get()).locked).toBeNull();
 		expect((await setup({ key: false }).get()).locked?.path).toBe('/changes');
-		const t = setup();
+		const t = setup({ key: false });
 		upsertConfig(t.db, { system_changes_enabled: 'false' });
 		expect((await t.get()).locked?.path).toBe('/settings');
 	});
@@ -124,6 +124,14 @@ describe('saving', () => {
 		expect(t.sent[0]!.credential.api_key).toBe('1-readkey');
 	});
 
+	test('a stored key is enough, with System Patches hidden', async () => {
+		const t = setup();
+		upsertConfig(t.db, { system_changes_enabled: 'false' });
+		expect((await t.get()).locked).toBeNull();
+		expect((await t.post([change()])).body.ok).toBe(true);
+		expect(t.sent).toHaveLength(1);
+	});
+
 	test('nothing is sent when it is refused', async () => {
 		const t = setup();
 		expect((await t.post([change()], 'other')).status).toBe(400);
@@ -133,8 +141,6 @@ describe('saving', () => {
 		expect((await t.post([change('SERIAL3')])).body.code).toBe('invalid');
 		t.probe.hostId = 'bbb';
 		expect((await t.post([change()])).body.message).toContain('different NAS');
-		upsertConfig(t.db, { system_changes_enabled: 'false' });
-		expect((await t.post([change()])).body.code).toBe('unavailable');
 		expect((await setup({ key: false }).post([change()])).body.code).toBe('unavailable');
 		expect(t.sent).toEqual([]);
 	});
