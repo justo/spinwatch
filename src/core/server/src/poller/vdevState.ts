@@ -31,7 +31,11 @@ export function isUnresolvedPath(device: string): boolean {
 
 // A failed pool read leaves the last colour intact. When the layout is known,
 // only a leaf matching this pool and whole disk can give a member a colour.
-export function applyVdevState(db: Database, pools: PoolHealth[]): void {
+export function applyVdevState(
+	db: Database,
+	pools: PoolHealth[],
+	pendingIdentity?: ReadonlyMap<string, unknown>,
+): void {
 	const states = new Map<string, Map<string, string>>();
 	for (const pool of pools) {
 		if (pool.unreadable || !pool.vdevs) continue;
@@ -51,6 +55,7 @@ export function applyVdevState(db: Database, pools: PoolHealth[]): void {
 	`);
 	db.transaction(() => {
 		for (const { pool, device } of openPoolMembers(db)) {
+			if (pendingIdentity?.has(device)) continue;
 			const leaves = states.get(pool);
 			if (leaves) update.run(leaves.get(device) ?? '', pool, device);
 		}

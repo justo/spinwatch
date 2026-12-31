@@ -1,4 +1,4 @@
-import { monitoredPools } from '../monitoredPools';
+import { sleepMembers } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
 import { unsupportedDiskIds } from '../unsupported';
 
@@ -11,22 +11,11 @@ type Member = { diskId: number; name: string; pool: string; standby: string | nu
 export const standbyDisabledRule: AlertRule = {
 	id: 'standby_disabled',
 	evaluate(ctx: AlertContext): RuleDraft[] {
-		const monitored = monitoredPools(ctx.db);
-		const rows = ctx.db
-			.prepare(`
-        SELECT d.id AS disk_id, COALESCE(d.label, pm.device, 'disk ' || d.id) AS name, pm.pool AS pool,
-               d.hdd_standby AS hdd_standby
-        FROM disks d
-        JOIN pool_memberships pm ON pm.disk_id = d.id AND pm.left_at IS NULL
-      `)
-			.all() as { disk_id: number; name: string; pool: string; hdd_standby: string | null }[];
-
 		// SpinWatch reads no power state from an unsupported drive (#356), so it is never
 		// affected; it stays a member, so its pool is never "every drive" Always On.
 		const unsupported = unsupportedDiskIds(ctx.db);
 		const byPool = new Map<string, Member[]>();
-		for (const r of rows) {
-			if (r.pool !== '' && !monitored.has(r.pool)) continue;
+		for (const r of sleepMembers(ctx)) {
 			const m = {
 				diskId: r.disk_id,
 				name: r.name,

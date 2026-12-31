@@ -124,7 +124,8 @@ export function registerDisk(
 		// /dev/sdX inherited that disk's row, identity and history (#60).
 		if (diskId === null && !d.serial) {
 			const row = db
-				.prepare('SELECT disk_id FROM pool_memberships WHERE device = ? AND left_at IS NULL')
+				.prepare(`SELECT pm.disk_id FROM pool_memberships pm JOIN disks d ON d.id = pm.disk_id
+          WHERE pm.device = ? AND pm.left_at IS NULL AND d.serial IS NULL`)
 				.get(d.device) as { disk_id: number } | null;
 			if (row) diskId = row.disk_id;
 		}
@@ -134,7 +135,7 @@ export function registerDisk(
 				.prepare(
 					'INSERT INTO disks (model, serial, spec_id, label, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)',
 				)
-				.run(d.model ?? null, d.serial ?? null, d.spec_id ?? 'generic', d.label ?? null, at, at);
+				.run(d.model ?? null, d.serial || null, d.spec_id ?? 'generic', d.label ?? null, at, at);
 			diskId = Number(result.lastInsertRowid);
 		} else {
 			db.prepare(`

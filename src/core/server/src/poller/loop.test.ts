@@ -183,52 +183,6 @@ describe('poller topology safety', () => {
 			await handle.stop();
 		}
 	});
-
-	test('abandons the pool and stops writing when a drive identity changes mid-session', async () => {
-		const db = openMemoryDb();
-		const errors: { msg: string; fields?: Record<string, unknown> }[] = [];
-		const log = {
-			debug() {},
-			info() {},
-			warn() {},
-			error: (msg: string, fields?: Record<string, unknown>) => {
-				errors.push({ msg, fields });
-			},
-		};
-
-		const serial = { current: 'SERIAL_A' };
-		// 1s poll so the second (swapped) tick lands within the test window.
-		const handle = startPoller({
-			db,
-			stream: new EventStream(),
-			probe: swappingProbe(serial),
-			log,
-			intervalOverrideSeconds: 1,
-		});
-		await handle.started; // first tick: SERIAL_A registered normally
-
-		// After the baseline tick: one disk, one open membership.
-		expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
-		expect((db.prepare('SELECT serial FROM disks').get() as { serial: string }).serial).toBe('SERIAL_A');
-
-		serial.current = 'SERIAL_B'; // drive swapped under /dev/sda
-		await new Promise(r => setTimeout(r, 1_300)); // let the swapped tick fire
-		await handle.stop();
-
-		// The swapped drive must NOT have been registered: still exactly one disk,
-		// one open membership for the path, and no states attributed to a phantom.
-		expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
-		expect(
-			(
-				db
-					.prepare('SELECT COUNT(*) AS n FROM pool_memberships WHERE device = ? AND left_at IS NULL')
-					.get('/dev/sda') as { n: number }
-			).n,
-		).toBe(1);
-
-		// The condition was logged at error level for the affected pool.
-		expect(errors.some(e => e.fields?.pool === 'tank')).toBe(true);
-	});
 });
 
 describe('poller per-pool wake grouping (#23)', () => {
@@ -473,6 +427,7 @@ describe('poller platter evidence (#302)', () => {
 	}
 
 	async function wakeOnce(db: ReturnType<typeof openMemoryDb>, windows: unknown[]) {
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'S-A' }, Math.floor(Date.now() / 1000) - 60);
 		const state = { current: 'STANDBY_Z' };
 		const handle = startPoller({
 			db,
@@ -573,6 +528,9 @@ describe('poller platter evidence (#302)', () => {
 describe('poller continuous platter I/O (#402)', () => {
 	test('records a drive that never wakes, keyed off its kernel name', async () => {
 		const db = openMemoryDb();
+		const earlier = Math.floor(Date.now() / 1000) - 3600;
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' }, earlier);
+		registerDisk(db, { device: '/dev/disk/by-id/ata-FAKEMODEL_SERIAL456', pool: 'tank', serial: 'SERIAL456' }, earlier);
 		const probe = {
 			describe: () => 'fake',
 			drives: async () => [

@@ -90,6 +90,14 @@ describe('timerResetRule', () => {
 		expect(drafts[0]!.surface).toBeUndefined();
 	});
 
+	test('a pulled drive with old timer-reset evidence stays silent', () => {
+		const db = openMemoryDb();
+		recording(db);
+		const id = flagged(db);
+		db.prepare('UPDATE disks SET last_seen_at = ? WHERE id = ?').run(NOW - 3600, id);
+		expect(timerResetRule.evaluate(ctx(db))).toEqual([]);
+	});
+
 	test('names the longest stretch when several qualify, and only raises once per drive', () => {
 		const db = openMemoryDb();
 		recording(db);

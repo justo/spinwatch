@@ -19,12 +19,10 @@ const SETTLE_SECONDS = 15;
 // The probe keeps 500 samples per device at 5s, ~41 minutes; older is gone.
 export const PLATTER_BACKFILL_BUCKETS = 40;
 
+export type PlatterDevices = Map<string, { diskId: number; joinedAt: number; resumeAt?: number }>;
+
 // `sameDb` turns false once a restore has replaced the rows `devices` points at.
-export type PlatterRecorder = (
-	devices: Map<string, number>,
-	nowUnix: number,
-	sameDb?: () => boolean,
-) => Promise<number>;
+export type PlatterRecorder = (devices: PlatterDevices, nowUnix: number, sameDb?: () => boolean) => Promise<number>;
 
 // `devices` maps kernel names to disk ids for this tick's monitored drives. One
 // probe query per completed bucket, in order; a failed query leaves the cursor
@@ -50,7 +48,12 @@ export function createPlatterRecorder(ctx: {
 			const last = latestPlatterBucket(ctx.db);
 			cursor = last === null ? horizon : last + BUCKET;
 		}
-		cursor = Math.max(cursor, horizon);
+		let first = Infinity;
+		for (const owner of devices.values()) {
+			first = Math.min(first, owner.joinedAt);
+			if (owner.resumeAt !== undefined) cursor = Math.min(cursor, owner.resumeAt);
+		}
+		cursor = Math.max(cursor, horizon, Math.ceil(first / BUCKET) * BUCKET);
 
 		let written = 0;
 		while (cursor + BUCKET <= end && !ctx.signal.aborted) {
@@ -72,14 +75,16 @@ export function createPlatterRecorder(ctx: {
 
 // A device the probe omitted had no pair of samples around the bucket, and gets
 // no row: that absence is what "not sampled" means here.
-export function toBuckets(bucketStart: number, windows: DiskStatsWindow[], devices: Map<string, number>) {
+export function toBuckets(bucketStart: number, windows: DiskStatsWindow[], devices: PlatterDevices) {
 	const out: PlatterIoBucket[] = [];
 	for (const w of windows) {
-		const diskId = devices.get(w.device);
-		const io = diskId === undefined ? null : readDiskStatsWindow(w);
-		if (diskId === undefined || !io) continue;
+		const owner = devices.get(w.device);
+		if (!owner || bucketStart < owner.joinedAt) continue;
+		const io = readDiskStatsWindow(w);
+		// The probe can bracket the minute with a sample from the previous occupant.
+		if (!io || io.from < owner.joinedAt) continue;
 		const { from, to, sampleWindow: _, ...counts } = io;
-		out.push({ bucket_start: bucketStart, disk_id: diskId, ...counts, sampled_from: from, sampled_to: to });
+		out.push({ bucket_start: bucketStart, disk_id: owner.diskId, ...counts, sampled_from: from, sampled_to: to });
 	}
 	return out;
 }

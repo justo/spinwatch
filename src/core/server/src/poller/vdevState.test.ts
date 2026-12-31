@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openMemoryDb, registerDisk } from '../db';
 import { parentDevice, applyVdevState } from './vdevState';
+
 // One case list with the probe's Go twin: a disagreement means a vdev never
 // finds its drive, and the whole feature silently does nothing.
 const parentDeviceCases: { device: string; parent: string }[] = JSON.parse(
@@ -30,6 +31,8 @@ test('only matching leaves set drive colours, without adding health history', ()
 		{ name: 'tank', health: 'UNKNOWN', unreadable: true, vdevs: [] },
 		{ name: 'pool2', health: 'ONLINE', vdevs: [{ device: '/dev/sda1', state: 'ONLINE' }] },
 	]);
+	expect(state()).toEqual({ vdev_state: 'FAULTED' });
+	applyVdevState(db, [{ ...pool, vdevs: [{ device: '/dev/sda1', state: 'ONLINE' }] }], new Map([['/dev/sda', {}]]));
 	expect(state()).toEqual({ vdev_state: 'FAULTED' });
 	applyVdevState(db, [{ ...pool, vdevs: [{ device: '/dev/disk/by-id/fixture', state: 'REMOVED' }] }]);
 	expect(state()).toEqual({ vdev_state: '' });
