@@ -16,13 +16,13 @@ import { type PoolLeaf, memberLeaves } from './pools';
 export function listActiveDisks(db: Database, presenceCutoff: number | null): unknown[] {
 	const rows = db
 		.prepare(`
-    SELECT d.hdd_standby, d.adv_power_mgmt,
-      d.id, pm.device, d.label, NULLIF(pm.pool, '') AS pool, d.model, d.serial, d.spec_id, d.last_seen_at,
+    SELECT d.id, pm.device, d.label, NULLIF(pm.pool, '') AS pool, d.model, d.serial, d.spec_id, d.last_seen_at,
       NULLIF(d.vdev_state, '') AS vdev_state, NULLIF(d.vdev_note, '') AS vdev_note,
       d.vdev_read, d.vdev_write, d.vdev_cksum,
       (SELECT raw_state   FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1) AS current_raw_state,
       (SELECT tier        FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1) AS current_tier,
       (SELECT recorded_at FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1) AS last_state_change,
+      d.hdd_standby, d.adv_power_mgmt,
       (SELECT COUNT(*) FROM wake_event_disks wed JOIN wake_events we ON we.id=wed.wake_event_id
         WHERE wed.disk_id=d.id AND we.woken_at>=unixepoch('now','-1 day'))       AS wake_count_24h,
       (SELECT COUNT(*) FROM wake_event_disks wed JOIN wake_events we ON we.id=wed.wake_event_id
