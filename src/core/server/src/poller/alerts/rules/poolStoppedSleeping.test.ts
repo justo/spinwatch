@@ -53,6 +53,19 @@ describe('poolStoppedSleepingRule', () => {
 		expect((drafts[0]!.context as { baseline_share: number }).baseline_share).toBeGreaterThan(0.15);
 	});
 
+	test('a drive pulled while spinning no longer determines the pool sleep share', () => {
+		const db = openMemoryDb();
+		fullCoverage(db);
+		seedCollapsed(db, '/dev/sda');
+		seedHealthy(db, '/dev/sdb');
+		expect(poolStoppedSleepingRule.evaluate(ctx(db))).toHaveLength(1);
+		db.prepare("UPDATE disks SET last_seen_at = ? WHERE serial = '/dev/sda'").run(NOW - D);
+		expect(poolStoppedSleepingRule.evaluate(ctx(db))).toEqual([]);
+		expect(observePoolSleep(ctx(db), true).pools[0]!.current).toBeGreaterThan(0);
+		db.prepare('UPDATE disks SET last_seen_at = ?').run(NOW - D);
+		expect(observePoolSleep(ctx(db), true).pools).toEqual([]);
+	});
+
 	test('silent while the pool keeps sleeping (stable pattern)', () => {
 		const db = openMemoryDb();
 		fullCoverage(db);

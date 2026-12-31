@@ -120,7 +120,7 @@ func TestStatusReader_ConcurrentCallersShareReadAfterOneTimesOut(t *testing.T) {
 	})
 }
 
-func TestStatusReader_RefreshWaitsForAReadStartedAfterTheStateChange(t *testing.T) {
+func TestStatusReader_SamplerRefreshWaitsForAReadStartedAfterTheTick(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		reader := NewStatusReader()
 		older := make(chan struct{})

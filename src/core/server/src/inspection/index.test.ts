@@ -38,6 +38,19 @@ const buildSleepInspection = (db: Db, now: number) => build(db, new Map(), now);
 const find = <T extends { id: string }>(checks: T[], id: string): T => checks.find(c => c.id === id)!;
 
 describe('buildSleepInspection', () => {
+	test('only currently reported drives appear, including at the grace boundary', () => {
+		const db = setup();
+		const a = member(db, '/dev/sda', 'tank');
+		member(db, '/dev/sdb', 'tank', 'ALWAYS ON');
+		member(db, '/dev/sdc', 'pool2');
+		member(db, '/dev/sdd', '');
+		db.prepare('UPDATE disks SET last_seen_at = ?').run(NOW - 151);
+		db.prepare('UPDATE disks SET last_seen_at = ? WHERE id = ?').run(NOW - 150, a);
+		expect(buildSleepInspection(db, NOW).pools).toMatchObject([{ pool: 'tank', disks: [{ disk_id: a }] }]);
+		db.prepare("UPDATE config SET value = '0' WHERE key = 'probe_last_contact'").run();
+		expect(buildSleepInspection(db, NOW).pools.flatMap(p => p.disks)).toHaveLength(4);
+	});
+
 	test('links each drive to the recent changes that touched it, newest first (#428)', () => {
 		const db = setup();
 		const a = member(db, '/dev/sda', 'tank');

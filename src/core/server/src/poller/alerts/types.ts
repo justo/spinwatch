@@ -25,13 +25,7 @@ export type RuleDraft = {
 	surface?: AlertSurface; // defaults to 'global'
 };
 
-// Imperative alerts — raiseAlert calls whose rule id is NOT in the registry —
-// are never reconciled by the engine, so every imperative source MUST name its
-// clear path when it is introduced: who clears it, on what condition (e.g. the
-// poller clears `topology_change` at startup via clearAlertsForRule, because a
-// restart is that alert's documented resolution). The same applies to removing
-// a rule from the registry: its active alerts orphan unless the removal ships
-// a clearAlertsForRule sweep (#125).
+// Rules removed from the registry need an explicit clear path for existing alerts.
 
 // A rule inspects the world and declares the alerts that should be active. It is
 // synchronous and side-effect free. Returning [] means "nothing from me right

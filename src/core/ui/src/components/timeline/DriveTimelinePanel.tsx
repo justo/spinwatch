@@ -34,12 +34,6 @@ export interface DriveTimelinePanelProps {
 	size?: string | null;
 	/** ZFS vdev state for this drive, e.g. FAULTED (#209). Absent = no reading. */
 	vdevState?: string | null;
-	/** zpool's free-text reason, e.g. "too many errors". */
-	vdevNote?: string | null;
-	/** zpool's error counters, shown in the state pill's tooltip. */
-	vdevRead?: number | null;
-	vdevWrite?: number | null;
-	vdevCksum?: number | null;
 	/** Shared view-state key; panels in the same group mirror zoom/scroll/hover. */
 	group: string;
 	now: number; // epoch ms
@@ -146,10 +140,6 @@ export function DriveTimelinePanel({
 	model = null,
 	size = null,
 	vdevState = null,
-	vdevNote = null,
-	vdevRead = null,
-	vdevWrite = null,
-	vdevCksum = null,
 	group,
 	now,
 	activePreset = '24h',
@@ -317,10 +307,6 @@ export function DriveTimelinePanel({
 				asleepPct={stats.asleepPct}
 				wakes={wakes}
 				vdevState={vdevState}
-				vdevNote={vdevNote}
-				vdevRead={vdevRead}
-				vdevWrite={vdevWrite}
-				vdevCksum={vdevCksum}
 			/>
 			<TimelineToolbar
 				showProcess={tracks.showProcessEvents}

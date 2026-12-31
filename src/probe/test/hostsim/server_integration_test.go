@@ -397,9 +397,6 @@ func TestPools_VdevsSurviveTheRealChain(t *testing.T) {
 			t.Errorf("vdev device = %q, want an absolute path (-LP resolves these)", v.Device)
 		}
 	}
-	if known.ErrorsText != "No known data errors" {
-		t.Errorf("ErrorsText = %q, want %q", known.ErrorsText, "No known data errors")
-	}
 }
 
 // The EPC read end to end: real sysfs lookup, real nsenter, real argv, real

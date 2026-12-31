@@ -8,9 +8,9 @@ import { useStore } from '../store';
 import { page, list, panel, saveChange } from '../test/settings';
 
 const pools: PoolMonitoring[] = [
-	{ pool: 'boot-pool', state: 'flash_only', drives: 0, health: 'ONLINE' },
-	{ pool: 'pool2', state: 'monitored', drives: 1, health: 'ONLINE' },
-	{ pool: 'tank', state: 'monitored', drives: 2, health: 'ONLINE' },
+	{ pool: 'boot-pool', state: 'flash_only', drives: 0 },
+	{ pool: 'pool2', state: 'monitored', drives: 1 },
+	{ pool: 'tank', state: 'monitored', drives: 2 },
 ];
 
 beforeEach(() => {
@@ -86,7 +86,7 @@ describe('PoolsCard', () => {
 });
 
 describe('switching on a disabled pool that has been exported', () => {
-	const exported: PoolMonitoring = { pool: 'tank', state: 'disabled', drives: 0, health: null };
+	const exported: PoolMonitoring = { pool: 'tank', state: 'disabled', drives: 0 };
 	const others = pools.filter(p => p.pool !== 'tank');
 	const unknownPool = () => new HttpError('unknown pool: tank', 404);
 
@@ -203,7 +203,7 @@ test('a failed load can be retried', async () => {
 });
 
 describe('poolHelp', () => {
-	test('a monitored pool shows its drive count and health', () => {
-		expect(poolHelp(pools[1]!)).toBe('1 drive · ONLINE');
+	test('a monitored pool shows its drive count', () => {
+		expect(poolHelp(pools[1]!)).toBe('1 drive');
 	});
 });

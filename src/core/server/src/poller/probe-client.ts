@@ -55,10 +55,6 @@ export type EpcTimers = {
 export type Vdev = {
 	device: string;
 	state: string;
-	read: number;
-	write: number;
-	cksum: number;
-	note?: string;
 	// Absent from a probe predating #310: data to the peer check and SSD count,
 	// unknown to the role chip.
 	class?: VdevClass;
@@ -72,18 +68,10 @@ export type Vdev = {
 // broken; an idle or in-use one is not.
 export type VdevClass = 'data' | 'log' | 'cache' | 'spare' | 'special' | 'dedup';
 
-// One pool's zpool state, from GET /pools (#126). `health` is the state string
-// as zpool reports it: ONLINE, DEGRADED, FAULTED, OFFLINE, UNAVAIL, REMOVED.
-//
-// `vdevs` (#209) is what lets a consumer name the drive in trouble: `health`
-// alone cannot, and a pool rebuilding after a fault reads ONLINE, so health on
-// its own reports nothing wrong at exactly the moment something is. Absent on
-// responses from a probe predating #209 — treat as an empty list, not an error.
+// Pool health is only used to select suitable storage for remedy scripts.
 export type PoolHealth = {
 	name: string;
 	health: string;
-	status_text?: string;
-	errors_text?: string;
 	vdevs?: Vdev[];
 	// The health and vdev fields are placeholders when this status read failed (#615).
 	unreadable?: boolean;

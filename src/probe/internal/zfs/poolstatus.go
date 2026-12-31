@@ -2,28 +2,16 @@ package zfs
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 )
 
-// Vdev is one leaf device in a pool's config block: the physical member whose
-// state and error counters say which drive is in trouble.
+// Vdev is a leaf in the pool topology.
 type Vdev struct {
 	// A real node rather than the partuuid TrueNAS names vdevs by, courtesy of
 	// -LP. Usually a partition; the web side maps it to its whole disk.
 	Device string `json:"device"`
-	// Uppercased and otherwise passed through rather than mapped, so an
-	// unfamiliar state still reaches the user.
-	State string `json:"state"`
-	Read  uint64 `json:"read"`
-	Write uint64 `json:"write"`
-	Cksum uint64 `json:"cksum"`
-	// The annotation zpool appends after the counters ("too many errors",
-	// "(resilvering)") — why this vdev is in the state it is in.
-	Note string `json:"note,omitempty"`
-	// `-t`'s trim column, split out of the same trailing text: read as a Note
-	// it explained failures it had no bearing on (#288).
-	Trim string `json:"trim,omitempty"`
+	State  string `json:"state"`
+	Trim   string `json:"trim,omitempty"`
 	// Which section of the config block the leaf sits in (#310).
 	Class Class `json:"class,omitempty"`
 	// The top-level vdev holding the leaf ("raidz2-0", "mirror-1"); empty for a
@@ -57,18 +45,11 @@ var sectionHeaders = map[string]Class{
 	"dedup":   ClassDedup,
 }
 
-// PoolStatus is everything GET /pools reports for one pool. Health alone was
-// the whole of it until #209: a faulted member could not be named, and a pool
-// rebuilding after a fault reads ONLINE, so it looked perfectly healthy.
+// PoolStatus contains the state and topology from zpool status.
 type PoolStatus struct {
 	Name   string `json:"name"`
 	Health string `json:"health"`
-	// StatusText is the `status:` paragraph — zpool's human explanation when
-	// something is wrong. Empty on a healthy pool.
-	StatusText string `json:"status_text,omitempty"`
-	// ErrorsText is the trailing `errors:` line ("No known data errors").
-	ErrorsText string `json:"errors_text,omitempty"`
-	Vdevs      []Vdev `json:"vdevs"`
+	Vdevs  []Vdev `json:"vdevs"`
 	// Spares reading AVAIL, which Vdevs leaves out: /drives reports them in no
 	// pool, since an idle spare is no member of it (#380).
 	IdleSpares []string `json:"-"`
@@ -85,8 +66,6 @@ func parsePoolStatus(name, status string) (PoolStatus, bool) {
 	return PoolStatus{
 		Name:       name,
 		Health:     health,
-		StatusText: parseSection(status, "status"),
-		ErrorsText: parseSection(status, "errors"),
 		Vdevs:      vdevs,
 		IdleSpares: idleSpares,
 	}, true
@@ -103,55 +82,11 @@ func parsePoolHealth(status string) (health string, found bool) {
 	return "", false
 }
 
-// A fixed set rather than "anything before a colon": continuation lines carry
-// colons (scan timestamps, see URLs), and treating those as fields would
-// truncate the paragraph they belong to.
 var topLevelKeys = map[string]bool{
 	"pool": true, "state": true, "status": true, "action": true,
 	"see": true, "scan": true, "scrub": true, "config": true,
 	"errors": true, "checkpoint": true, "remove": true, "trim": true,
-	// An expansion reports beside `scan:`, not inside it, so an omission here
-	// folds it into the paragraph before.
 	"expand": true,
-}
-
-// Fields ignore indentation: tabs versus spaces varies with how the text was
-// captured, which would make field names depend on the transport.
-func fieldName(line string) (key, value string, isField bool) {
-	key, value, found := strings.Cut(strings.TrimSpace(line), ":")
-	if !found || !topLevelKeys[key] {
-		return "", "", false
-	}
-	return key, value, true
-}
-
-// parseSection returns a top-level `key:` field with its continuation lines
-// joined into one string.
-func parseSection(status, wanted string) string {
-	var (
-		parts     []string
-		capturing bool
-	)
-	for _, line := range strings.Split(status, "\n") {
-		key, value, isField := fieldName(line)
-		if !isField {
-			if capturing {
-				if trimmed := strings.TrimSpace(line); trimmed != "" {
-					parts = append(parts, trimmed)
-				}
-			}
-			continue
-		}
-		if key == wanted {
-			capturing = true
-			if trimmed := strings.TrimSpace(value); trimmed != "" {
-				parts = append(parts, trimmed)
-			}
-			continue
-		}
-		capturing = false
-	}
-	return strings.Join(parts, " ")
 }
 
 func parseVdevs(status string) (vdevs []Vdev, idleSpares []string) {
@@ -163,7 +98,9 @@ func parseVdevs(status string) (vdevs []Vdev, idleSpares []string) {
 		topIndent     = -1
 	)
 	for _, line := range strings.Split(status, "\n") {
-		key, _, isField := fieldName(line)
+		trimmed := strings.TrimSpace(line)
+		key, _, colon := strings.Cut(trimmed, ":")
+		isField := colon && topLevelKeys[key]
 		if !inConfigBlock {
 			if isField && key == "config" {
 				inConfigBlock = true
@@ -173,7 +110,6 @@ func parseVdevs(status string) (vdevs []Vdev, idleSpares []string) {
 		if isField { // the config block ends at the next top-level field
 			break
 		}
-		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "NAME") {
 			continue
 		}
@@ -220,19 +156,10 @@ func parseVdevs(status string) (vdevs []Vdev, idleSpares []string) {
 			}
 			continue
 		}
-		vdev := Vdev{Device: fields[0], State: state, Class: class, Group: group}
-		if class == ClassSpare {
-			// No counters on a spare row: the note follows the state directly.
-			vdev.Note, vdev.Trim = splitTrimAnnotation(strings.Join(fields[2:], " "))
-		} else if len(fields) >= 5 {
-			vdev.Read = parseCount(fields[2])
-			vdev.Write = parseCount(fields[3])
-			vdev.Cksum = parseCount(fields[4])
-			if len(fields) > 5 {
-				vdev.Note, vdev.Trim = splitTrimAnnotation(strings.Join(fields[5:], " "))
-			}
-		}
-		vdevs = append(vdevs, vdev)
+		vdevs = append(vdevs, Vdev{
+			Device: fields[0], State: state, Class: class, Group: group,
+			Trim: parseTrim(strings.Join(fields[2:], " ")),
+		})
 	}
 	return vdevs, idleSpares
 }
@@ -242,10 +169,6 @@ var (
 	vdevGUID      = regexp.MustCompile(`^[0-9]+$`)
 )
 
-// Any parenthesised group mentioning trim: "(untrimmed)", "(trim
-// unsupported)", "(trimming)", "(73% trimmed, started at ...)". Matching the
-// word rather than the fixed set keeps an unfamiliar wording out of Note,
-// which is the direction worth being wrong in.
 var trimAnnotation = regexp.MustCompile(`(?i)\(([^)]*trim[^)]*)\)`)
 var activeTrimAnnotation = regexp.MustCompile(`\([0-9]+% trimmed, started at [^)]+\)`)
 
@@ -257,37 +180,12 @@ var rebuildScan = regexp.MustCompile(`resilver \([^)]+\) in progress`)
 // progress" never matched a real one (#276).
 var expandScan = regexp.MustCompile(`expansion of \S+ in progress`)
 
-// splitTrimAnnotation separates the trim column from the state note. Both land
-// in the same trailing text, and a vdev prints both at once: a faulted member
-// on a `-t` host reads "too many errors  (untrimmed)".
-func splitTrimAnnotation(text string) (note, trim string) {
-	matches := trimAnnotation.FindAllStringSubmatch(text, -1)
-	if matches == nil {
-		return text, ""
-	}
+func parseTrim(text string) string {
 	var trims []string
-	for _, m := range matches {
-		trims = append(trims, strings.TrimSpace(m[1]))
+	for _, match := range trimAnnotation.FindAllStringSubmatch(text, -1) {
+		trims = append(trims, strings.TrimSpace(match[1]))
 	}
-	rest := strings.Join(strings.Fields(trimAnnotation.ReplaceAllString(text, " ")), " ")
-	return rest, strings.Join(trims, ", ")
-}
-
-// Expands zpool's abbreviations (1.2K). Any non-zero reading means the same
-// thing to a reader, so an unparseable value yields 0 rather than failing.
-func parseCount(raw string) uint64 {
-	if exact, err := strconv.ParseUint(raw, 10, 64); err == nil {
-		return exact
-	}
-	multipliers := map[byte]uint64{'K': 1_000, 'M': 1_000_000, 'G': 1_000_000_000}
-	if len(raw) > 1 {
-		if multiplier, abbreviated := multipliers[raw[len(raw)-1]]; abbreviated {
-			if scaled, err := strconv.ParseFloat(raw[:len(raw)-1], 64); err == nil {
-				return uint64(scaled * float64(multiplier))
-			}
-		}
-	}
-	return 0
+	return strings.Join(trims, ", ")
 }
 
 // parseScanState returns the maintenance kinds currently in progress. Only

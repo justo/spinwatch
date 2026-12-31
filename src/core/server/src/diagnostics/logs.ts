@@ -32,7 +32,6 @@ const messages = {
 		'probe has not read pool membership yet; drive polling waits for it',
 		'probe is in diagnostic mode; drive polling is suspended',
 		'maintenance sampling failed for pool',
-		'drive identity changed under a live device path; pool monitoring stopped until restart',
 		'registerDisk failed',
 		'insertState failed',
 		'state change',

@@ -81,10 +81,6 @@ const DISKS = [
 		observed_states: ['IDLE_C', 'STANDBY_Z'],
 		wake_count_24h: 3,
 		vdev_state: null,
-		vdev_note: null,
-		vdev_read: null,
-		vdev_write: null,
-		vdev_cksum: null,
 		profile: {
 			name: 'Generic / Unknown Drive',
 			match: '.*',

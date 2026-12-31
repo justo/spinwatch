@@ -108,13 +108,11 @@ paths:
   /pools:
     get:
       operationId: getPools
-      summary: List all discovered pools with current health
+      summary: List discovered pools and their leaf devices
       description: |
-        Returns every currently discovered ZFS pool with its health from
-        `zpool status`. A failed status read returns that pool with
-        `unreadable: true`, health `UNKNOWN`, and an empty vdev array. Core
-        keeps the last known state for marked pools and drops absent pools
-        from its health snapshot.
+        Returns pool state and topology from `zpool status`. A failed read
+        returns that pool with `unreadable: true`, health `UNKNOWN`, and an
+        empty vdev array. Pools absent from discovery are omitted.
       responses:
         "200":
           description: Array of pools (may be empty)
@@ -127,8 +125,13 @@ paths:
               example:
                 - name: tank
                   health: ONLINE
-                - name: pool2
-                  health: DEGRADED
+                  has_zvols: false
+                  vdevs:
+                    - device: /dev/sda1
+                      state: ONLINE
+                      class: data
+                      group: ""
+                      rotational: true
                 - name: pool3
                   health: UNKNOWN
                   unreadable: true
@@ -1964,9 +1967,29 @@ components:
           description: Present and true when this request's pool status read failed.
         vdevs:
           type: [array, "null"]
+          description: Leaf devices reported by `zpool status`. Empty for a failed read.
           items:
             type: object
-          description: Leaf devices reported by `zpool status`. Empty for a failed read.
+            required: [device, state, group]
+            properties:
+              device:
+                type: string
+                description: Member path or unresolved vdev GUID.
+              state:
+                type: string
+                description: Uppercase leaf state from `zpool status`.
+              class:
+                type: string
+                enum: [data, log, cache, spare, special, dedup]
+              group:
+                type: string
+                description: Top-level vdev name, empty for a single disk.
+              rotational:
+                type: boolean
+                description: Whether the disk spins. Omitted when unknown.
+              trim:
+                type: string
+                description: Trim annotation when present.
         has_zvols:
           type: boolean
           description: |

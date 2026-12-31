@@ -7,9 +7,7 @@ import type { SettingsConfig } from './settings/useSettingsConfig';
 export function poolHelp(p: PoolMonitoring): string {
 	if (p.state === 'flash_only') return 'No spinning drives. SSD pools are never monitored';
 	if (p.state === 'disabled') return 'Not monitored: no power states, wakes or alerts are recorded';
-	const parts = [`${p.drives} drive${p.drives === 1 ? '' : 's'}`];
-	if (p.health) parts.push(p.health);
-	return parts.join(' · ');
+	return `${p.drives} drive${p.drives === 1 ? '' : 's'}`;
 }
 
 export function PoolsCard({ config }: { config: SettingsConfig }) {

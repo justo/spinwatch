@@ -15,10 +15,8 @@ import type { AlertRule } from '../types';
 import { captureUnavailableRule } from './captureUnavailable';
 import { attributionFailingRule } from './attributionFailing';
 import { driveNeverSleepsRule } from './driveNeverSleeps';
-import { driveVanishedRule } from './driveVanished';
 import { newWakerRule } from './newWaker';
 import { poolAppDataRule } from './poolAppData';
-import { poolHealthRule } from './poolHealth';
 import { poolMemberNotSleepingRule } from './poolMemberNotSleeping';
 import { poolStoppedSleepingRule } from './poolStoppedSleeping';
 import { poolSystemDatasetRule } from './poolSystemDataset';
@@ -35,8 +33,6 @@ export const rules: AlertRule[] = [
 	captureUnavailableRule,
 	probeSensorStoppedRule,
 	attributionFailingRule,
-	driveVanishedRule,
-	poolHealthRule,
 	poolSystemDatasetRule,
 	poolStoppedSleepingRule,
 	driveNeverSleepsRule,

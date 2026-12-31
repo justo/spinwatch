@@ -7,13 +7,6 @@ import type { DiagnosticAlias } from './aliases';
 const LIMIT = 256;
 const SNAPSHOT_LIMIT = 1_000_000;
 export const DRIVE_ENUMS = [
-	'ONLINE',
-	'DEGRADED',
-	'FAULTED',
-	'OFFLINE',
-	'UNAVAIL',
-	'REMOVED',
-	'UNRESOLVED',
 	'spinning',
 	'low_power',
 	'sleep',
@@ -32,7 +25,6 @@ export const DRIVE_ENUMS = [
 	'invalid',
 	'too_large',
 ] as const;
-const STATES = new Set(['ONLINE', 'DEGRADED', 'FAULTED', 'OFFLINE', 'UNAVAIL', 'REMOVED', 'UNRESOLVED']);
 const TIERS = new Set(['spinning', 'low_power', 'sleep', 'unreadable', 'unsupported']);
 const ROLES = new Set(['data', 'log', 'cache', 'spare', 'special', 'dedup']);
 
@@ -42,10 +34,6 @@ type DiskRow = {
 	pool: string | null;
 	device: string | null;
 	last_seen_at: number | null;
-	vdev_state: string;
-	vdev_read: number;
-	vdev_write: number;
-	vdev_cksum: number;
 	tier: string | null;
 	state_at: number | null;
 };
@@ -55,15 +43,8 @@ type Leaf = {
 	class?: unknown;
 	group?: unknown;
 	rotational?: unknown;
-	state?: unknown;
-	read?: unknown;
-	write?: unknown;
-	cksum?: unknown;
 };
 
-function safeState(value: unknown): string | null {
-	return typeof value === 'string' && STATES.has(value) ? value : null;
-}
 function count(value: unknown): number | null {
 	return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
@@ -85,7 +66,6 @@ function groupKind(value: unknown): 'mirror' | 'raidz' | null {
 export function collectDiagnosticDrives(db: Database, alias: DiagnosticAlias, now: number) {
 	const rows = db
 		.prepare(`SELECT d.id, d.model, m.pool, m.device, d.last_seen_at,
-   d.vdev_state, d.vdev_read, d.vdev_write, d.vdev_cksum,
    (SELECT tier FROM disk_states s WHERE s.disk_id = d.id AND typeof(recorded_at) IN ('integer', 'real') ORDER BY recorded_at DESC, id DESC LIMIT 1) AS tier,
    (SELECT recorded_at FROM disk_states s WHERE s.disk_id = d.id AND typeof(recorded_at) IN ('integer', 'real') ORDER BY recorded_at DESC, id DESC LIMIT 1) AS state_at
    FROM disks d LEFT JOIN pool_memberships m ON m.disk_id = d.id AND m.left_at IS NULL
@@ -123,7 +103,7 @@ export function collectDiagnosticDrives(db: Database, alias: DiagnosticAlias, no
 			const cls = typeof leaf.class === 'string' && leaf.class ? leaf.class : null;
 			return [{ raw: leaf, device: parentDevice(leaf.device), unresolved: isUnresolvedPath(leaf.device), class: cls }];
 		});
-		return { pool, health: rec.health, leaves };
+		return { pool, leaves };
 	});
 	const members = db
 		.prepare("SELECT pool, device, disk_id FROM pool_memberships WHERE left_at IS NULL AND pool != ''")
@@ -142,9 +122,8 @@ export function collectDiagnosticDrives(db: Database, alias: DiagnosticAlias, no
 		if (leaves.length < pool.leaves.length) snapshotTruncated = true;
 		return { ...pool, leaves };
 	});
-	const pools = shown.map(({ pool, health, leaves }) => ({
+	const pools = shown.map(({ pool, leaves }) => ({
 		id: alias('pool', pool),
-		health: safeState(health),
 		leaves: leaves.map(leaf => {
 			const { raw } = leaf;
 			const disk = diskByLeaf.get(leaf);
@@ -155,10 +134,6 @@ export function collectDiagnosticDrives(db: Database, alias: DiagnosticAlias, no
 				group_kind: groupKind(raw.group),
 				role: leaf.class && ROLES.has(leaf.class) ? leaf.class : null,
 				rotational: typeof raw.rotational === 'boolean' ? raw.rotational : null,
-				state: safeState(raw.state),
-				read_errors: count(raw.read),
-				write_errors: count(raw.write),
-				checksum_errors: count(raw.cksum),
 			};
 		}),
 	}));
@@ -174,10 +149,6 @@ export function collectDiagnosticDrives(db: Database, alias: DiagnosticAlias, no
 				last_seen_age_minutes: ageMinutes(d.last_seen_at, now),
 				tier: d.tier && TIERS.has(d.tier) ? d.tier : null,
 				state_age_minutes: ageMinutes(d.state_at, now),
-				vdev_state: safeState(d.vdev_state),
-				read_errors: count(d.vdev_read),
-				write_errors: count(d.vdev_write),
-				checksum_errors: count(d.vdev_cksum),
 			};
 		}),
 		topology_status: topologyStatus,

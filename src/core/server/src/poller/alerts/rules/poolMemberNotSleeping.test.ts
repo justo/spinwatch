@@ -52,6 +52,21 @@ describe('poolMemberNotSleepingRule', () => {
 		expect(drafts[0]).toMatchObject({ diskId: sda, pool: 'tank', surface: 'inline' });
 	});
 
+	test('a pulled disk cannot raise an alert or supply the naps that trigger one', () => {
+		const db = openMemoryDb();
+		observedSince(db, NOW - 10 * D);
+		const awake = member(db, '/dev/sda', 'tank');
+		const sleeper = member(db, '/dev/sdb', 'tank');
+		naps(db, '/dev/sdb', [30, 20, 10]);
+		const stamp = db.prepare('UPDATE disks SET last_seen_at = ? WHERE id = ?');
+		stamp.run(NOW - H, awake);
+		expect(poolMemberNotSleepingRule.evaluate(ctx(db))).toEqual([]);
+		stamp.run(NOW, awake);
+		expect(poolMemberNotSleepingRule.evaluate(ctx(db)).map(d => d.diskId)).toEqual([awake]);
+		stamp.run(NOW - H, sleeper);
+		expect(poolMemberNotSleepingRule.evaluate(ctx(db))).toEqual([]);
+	});
+
 	test('a freshly swapped-in drive fires within hours, timed from when it joined', () => {
 		const db = openMemoryDb();
 		observedSince(db, NOW - 10 * D);
@@ -72,6 +87,7 @@ describe('poolMemberNotSleepingRule', () => {
 		member(db, '/dev/sdb', 'tank');
 		naps(db, '/dev/sdb', [30, 20, 10, 5, 3, 1]);
 		registerDisk(db, { device: '/dev/sdc', pool: 'tank', serial: '/dev/sda' }, NOW - H);
+		registerDisk(db, { device: '/dev/sdc', pool: 'tank', serial: '/dev/sda' }, NOW);
 
 		const drafts = poolMemberNotSleepingRule.evaluate(ctx(db));
 		expect(drafts.map(d => d.key)).toEqual([`disk:${sda}`]);
@@ -86,6 +102,7 @@ describe('poolMemberNotSleepingRule', () => {
 		naps(db, '/dev/sdb', [30, 20, 4]);
 		registerDisk(db, { device: '/dev/sdb', pool: 'tank', serial: '/dev/sdb' }, NOW - 10 * H);
 		registerDisk(db, { device: '/dev/sdc', pool: 'tank', serial: '/dev/sdb' }, NOW - 2 * H);
+		registerDisk(db, { device: '/dev/sdc', pool: 'tank', serial: '/dev/sdb' }, NOW);
 
 		expect(observePeers(ctx(db), true).find(d => d.diskId === first)).toMatchObject({
 			outcome: 'peers_did_not_sleep',
@@ -101,6 +118,7 @@ describe('poolMemberNotSleepingRule', () => {
 		naps(db, '/dev/sdb', [30, 20, 4]);
 		registerDisk(db, { device: '/dev/sda', pool: 'pool2', serial: '/dev/sda' }, NOW - H);
 		registerDisk(db, { device: '/dev/sdc', pool: 'tank', serial: '/dev/sda' }, NOW - H);
+		registerDisk(db, { device: '/dev/sdc', pool: 'tank', serial: '/dev/sda' }, NOW);
 
 		expect(observePeers(ctx(db), true).find(d => d.diskId === moved)).toMatchObject({
 			joinedAt: NOW - H,

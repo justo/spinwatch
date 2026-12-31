@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { parentDevice } from '../../vdevState';
-import { monitoredPools } from '../monitoredPools';
+import { sleepMembers } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
 import { unsupportedDiskIds } from '../unsupported';
 import { sleepCount, standbyLost } from './driveNeverSleeps';
@@ -46,23 +46,12 @@ export type PeerObservation = {
 export function observePeers(ctx: AlertContext, all = false): PeerObservation[] {
 	const recording = probeIsRecording(ctx);
 	if (!all && !recording) return [];
-	const monitored = monitoredPools(ctx.db);
-	const rows = ctx.db
-		.prepare(`
-      SELECT d.id AS disk_id, COALESCE(d.label, pm.device, 'disk ' || d.id) AS name, pm.pool AS pool,
-             pm.device AS device, pm.id AS membership_id
-      FROM disks d
-      JOIN pool_memberships pm ON pm.disk_id = d.id AND pm.left_at IS NULL
-      WHERE pm.pool != ''
-    `)
-		.all() as { disk_id: number; name: string; pool: string; device: string; membership_id: number }[];
-
 	const stay = stayStart(ctx.db);
 	const unsupported = unsupportedDiskIds(ctx.db);
 	const nonData = nonDataMembers(ctx.config.pool_status);
 	const byPool = new Map<string, Member[]>();
-	for (const r of rows) {
-		if (!monitored.has(r.pool) || nonData.has(`${r.pool}\0${r.device}`)) continue;
+	for (const r of sleepMembers(ctx)) {
+		if (!r.pool || nonData.has(`${r.pool}\0${r.device}`)) continue;
 		const joinedAt = stay(r.membership_id);
 		const m = { diskId: r.disk_id, name: r.name, joinedAt, unsupported: unsupported.has(r.disk_id) };
 		const list = byPool.get(r.pool);

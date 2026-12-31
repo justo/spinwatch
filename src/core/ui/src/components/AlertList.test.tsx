@@ -35,7 +35,7 @@ beforeEach(() => {
 test('renders active alerts loaded from the API', async () => {
 	getAlerts.mockResolvedValue({
 		alerts: [
-			mk({ id: 1, severity: 'critical', title: 'Pool monitoring stopped: backup' }),
+			mk({ id: 1, severity: 'critical', title: 'Probe unreachable' }),
 			mk({ id: 2, severity: 'warn', title: 'tank-1 stopped sleeping after restart', detail: 'Has not slept since' }),
 		],
 		counts: { total: 2, unacked: 2 },
@@ -43,7 +43,7 @@ test('renders active alerts loaded from the API', async () => {
 
 	render(<AlertList />);
 
-	await waitFor(() => expect(screen.getByText('Pool monitoring stopped: backup')).toBeInTheDocument());
+	await waitFor(() => expect(screen.getByText('Probe unreachable')).toBeInTheDocument());
 	expect(screen.getByText('tank-1 stopped sleeping after restart')).toBeInTheDocument();
 	expect(screen.getByText('Has not slept since')).toBeInTheDocument();
 });
@@ -137,14 +137,14 @@ describe('timer_reset alert links', () => {
 
 test('a failed clear keeps the alert and its action', async () => {
 	getAlerts.mockResolvedValue({
-		alerts: [mk({ id: 1, title: 'Pool monitoring stopped' })],
+		alerts: [mk({ id: 1, title: 'Probe unreachable' })],
 		counts: { total: 1, unacked: 1 },
 	});
 	vi.mocked(api.ackAlert).mockRejectedValueOnce(new Error('offline'));
 	render(<AlertList />);
 	fireEvent.click(await screen.findByRole('button', { name: 'Clear alert' }));
 	expect(await screen.findByRole('alert')).toHaveTextContent('Could not clear alert');
-	expect(screen.getByText('Pool monitoring stopped')).toBeInTheDocument();
+	expect(screen.getByText('Probe unreachable')).toBeInTheDocument();
 	expect(screen.getByRole('button', { name: 'Clear alert' })).toBeEnabled();
 });
 

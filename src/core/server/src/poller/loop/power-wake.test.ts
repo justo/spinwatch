@@ -22,6 +22,7 @@ async function replay(
 	verify: (db: ReturnType<typeof openMemoryDb>, wakeEvents: unknown[], updates: unknown[]) => void,
 	rows: IoCaptureRow[] = [],
 	knownDrives: Drive[] = [],
+	diskStats: ProbeClient['diskStats'] = async () => [],
 ) {
 	const db = openMemoryDb();
 	for (const { device, pool, serial, model, hdd_standby } of knownDrives)
@@ -58,7 +59,7 @@ async function replay(
 		},
 		diagnostics: async () => ({ checks: [] }),
 		pools: async () => [],
-		diskStats: async () => [],
+		diskStats,
 		zfsActivity: async () => [],
 		zfsSnapshots: async () => [],
 		journalEntries: async () => [],
@@ -248,6 +249,13 @@ const awake = drive('a', 'ACTIVE', base + 90_200);
 const cold = (d: Drive) => ({ ...d, serial: '' });
 const coldRecovery = [[cold(asleep)], [cold(unreadable)], [cold(nextAwake)]];
 
+test('two awake checks awaiting the same serial keep the first wake time', async () => {
+	await replay([[asleep], [cold(drive('a', 'ACTIVE', base + 30_200))], [cold(nextAwake)], [awake]], (db, events) => {
+		expect(listWakeEvents(db, {})).toMatchObject([{ woken_at: base / 1000 + 30, disks: [{ disk_id: 1 }] }]);
+		expect(events).toHaveLength(1);
+	});
+});
+
 test('a cold identity cache delays confirmation without moving the wake or duplicating transitions', async () => {
 	await replay(
 		[...coldRecovery, [awake]],
@@ -376,17 +384,82 @@ for (const [label, frames, tiers] of [
 	});
 }
 
-test('a drive named by neither source borrows no model from the device name', async () => {
+test('an unidentified occupant does not change the known drive or publish an unconfirmed state', async () => {
 	await replay(
-		[[cold({ ...ultrastar('STANDBY_Y', 0), model: '' })]],
+		[[cold({ ...ultrastar('STANDBY_Y', 0), model: '', hdd_standby: '10' })]],
 		db => {
-			const states = db
-				.query('SELECT tier, spec_id FROM disk_states JOIN disks ON disks.id = disk_states.disk_id')
-				.all();
-			expect(states).toEqual([{ tier: 'low_power', spec_id: matchSpec('').match }]);
+			expect(history(db)).toEqual([{ serial: 'FICTITIOUS-a', states: null }]);
+			expect(db.query('SELECT spec_id, last_seen_at, hdd_standby FROM disks').all()).toEqual([
+				{ spec_id: matchSpec(ultrastar('ACTIVE', 0).model).match, last_seen_at: base / 1000 - 1, hdd_standby: '60' },
+			]);
+			expect(db.query('SELECT * FROM change_markers').all()).toEqual([]);
 		},
 		[],
-		[ultrastar('ACTIVE', 0)],
+		[{ ...ultrastar('ACTIVE', 0), hdd_standby: '60' }],
+	);
+});
+
+test('a drive without any known serial still records by path', async () => {
+	await replay([[cold(asleep)], [cold(awake)]], db => {
+		expect(history(db)).toEqual([{ serial: null, states: 'STANDBY ACTIVE' }]);
+		expect(listWakeEvents(db, {})).toMatchObject([{ disks: [{ disk_id: 1 }] }]);
+	});
+});
+
+test('a temporarily unread serial keeps the original reading and wake time when it returns', async () => {
+	await replay([[asleep], [cold(nextAwake)], [awake]], db => {
+		expect(history(db)).toEqual([{ serial: asleep.serial, states: 'STANDBY ACTIVE' }]);
+		expect(db.query("SELECT checked_at FROM disk_states WHERE raw_state='ACTIVE'").all()).toEqual([
+			{ checked_at: nextAwake.checked_at },
+		]);
+		expect(listWakeEvents(db, {})).toMatchObject([{ woken_at: base / 1000 + 60, disks: [{ disk_id: 1 }] }]);
+	});
+});
+
+test('a disk reported elsewhere cannot confirm an unidentified reading on its old path', async () => {
+	await replay(
+		[[asleep], [cold(drive('a', 'IDLE_A', base + 30_000)), at(drive('a', 'STANDBY', base + 30_000), 'b')], [nextAwake]],
+		db => {
+			expect(db.query("SELECT 1 FROM disk_states WHERE raw_state = 'IDLE_A'").all()).toEqual([]);
+			expect(listWakeEvents(db, {})).toEqual([]);
+			expect(openMembers(db)).toEqual([{ serial: asleep.serial, pool: 'tank', device: asleep.device }]);
+		},
+	);
+});
+
+test('a known disk recovers the minutes a peer recorded while its serial was unavailable', async () => {
+	const peer = drive('b', 'ACTIVE', base);
+	const stats: ProbeClient['diskStats'] = async (at, window) =>
+		['sda', 'sdb'].map(device => ({
+			device,
+			from: new Date((at - window) * 1000).toISOString(),
+			to: new Date((at + window) * 1000).toISOString(),
+			delta: {
+				reads_completed: 1,
+				sectors_read: 8,
+				writes_completed: 0,
+				sectors_written: 0,
+				io_ticks: 1,
+				reset: false,
+			},
+		}));
+	await replay(
+		[
+			[cold(asleep), peer],
+			[nextAwake, peer],
+		],
+		db => {
+			const first = Math.ceil((base / 1000 - 1) / 60) * 60;
+			expect(
+				db.query('SELECT disk_id, MIN(bucket_start) AS first FROM platter_io GROUP BY disk_id ORDER BY disk_id').all(),
+			).toEqual([
+				{ disk_id: 1, first },
+				{ disk_id: 2, first },
+			]);
+		},
+		[],
+		[asleep, peer],
+		stats,
 	);
 });
 
@@ -510,24 +583,8 @@ const noWake: { name: string; frames: Frame[] }[] = [
 			{ monitored: true, drives: [{ ...nextAwake, checked_at: base + 90_200 }] },
 		],
 	},
-	{
-		name: 'a failed request then a replacement in the same pool',
-		frames: [
-			[asleep, drive('b', 'ACTIVE', base)],
-			'drive failure',
-			[nextAwake, { ...drive('b', 'ACTIVE', base + 60_200), serial: 'FICTITIOUS-NEW' }],
-		],
-	},
 	{ name: 'diagnostic mode', frames: [[asleep], [unreadable], 'diagnostic mode', [awake]] },
 	{ name: 'recovery into standby', frames: [[asleep], [unreadable], [{ ...asleep, checked_at: base + 60_200 }]] },
-	{
-		name: 'a replacement in the same pool',
-		frames: [
-			[asleep, drive('b', 'ACTIVE', base)],
-			[unreadable, drive('b', 'ACTIVE', base + 30_200)],
-			[awake, { ...drive('b', 'ACTIVE', base + 90_200), serial: 'FICTITIOUS-NEW' }],
-		],
-	},
 ];
 
 test.each(noWake)('records no wake across $name', async ({ frames }) => {
@@ -536,3 +593,107 @@ test.each(noWake)('records no wake across $name', async ({ frames }) => {
 		expect(events).toEqual([]);
 	});
 });
+
+for (const gap of ['drive failure', 'unreadable'] as const) {
+	test('a replacement does not interrupt another member waking after ' + gap, async () => {
+		await replay(
+			[
+				[asleep, drive('b', 'ACTIVE', base)],
+				gap === 'drive failure' ? gap : [unreadable, drive('b', 'ACTIVE', base + 30_200)],
+				[nextAwake, { ...drive('b', 'ACTIVE', base + 60_200), serial: 'FICTITIOUS-NEW' }],
+			],
+			(db, events) => {
+				expect(listWakeEvents(db, {})).toMatchObject([{ disks: [{ disk_id: 1 }] }]);
+				expect(events).toHaveLength(1);
+				expect(history(db)).toContainEqual({ serial: 'FICTITIOUS-NEW', states: 'ACTIVE' });
+			},
+		);
+	});
+}
+
+for (const scenario of ['replacement', 'late serial', 'trade', 'move'] as const) {
+	test(`live ${scenario} keeps states, wakes and pending platter minutes on the right disk`, async () => {
+		const join = (Math.floor(Date.now() / 60_000) - 4) * 60;
+		const reading = (id: string, path: string, state: string, dt: number) =>
+			at(drive(id, state, (join + dt) * 1000), path);
+		const peer = (state: string, dt: number) => reading('c', 'c', state, dt);
+		const trading = scenario === 'trade';
+		const replacing = scenario === 'replacement' || scenario === 'late serial';
+		const moved = (state: string, dt: number) => {
+			if (replacing) return [reading('x', 'a', state, dt)];
+			const a = reading('a', 'b', state, dt);
+			return trading ? [reading('b', 'a', state, dt), a] : [a];
+		};
+		const before = [reading('a', 'a', 'STANDBY', -120), peer('STANDBY', -120)];
+		if (trading) before.push(reading('b', 'b', 'ACTIVE', -120));
+		const frames = [before];
+		if (scenario === 'late serial') {
+			frames.push([cold(reading('x', 'a', 'IDLE_A', -30)), peer('STANDBY', -30)]);
+		}
+		const delay = frames.length;
+		frames.push(
+			[...moved('ACTIVE', 0), peer('ACTIVE', 0)],
+			[...moved('STANDBY', 30), peer('STANDBY', 30)],
+			[...moved('ACTIVE', 90), peer('STANDBY', 90)],
+		);
+
+		let failures = 0;
+		const stats: ProbeClient['diskStats'] = async (at, window, _signal, purpose) => {
+			if (purpose && failures++ < delay) throw new Error('backlog');
+			const from = !purpose && scenario === 'late serial' ? join - 1 : at - window;
+			return ['sda', 'sdb', 'sdc'].map((device, i) => ({
+				device,
+				from: new Date(from * 1000).toISOString(),
+				to: new Date((at + window) * 1000).toISOString(),
+				delta: {
+					reads_completed: i + 1,
+					sectors_read: 8,
+					writes_completed: 0,
+					sectors_written: 0,
+					io_ticks: 1,
+					reset: false,
+				},
+			}));
+		};
+		await replay(
+			frames,
+			db => {
+				const owner = replacing ? 'FICTITIOUS-x' : 'FICTITIOUS-a';
+				const reads = replacing ? 1 : 2;
+				// Disappearance closes the dated observation on the old path with an undated copy.
+				const initial = scenario === 'move' ? 'STANDBY STANDBY' : 'STANDBY';
+				expect(history(db)).toEqual([
+					{ serial: 'FICTITIOUS-a', states: replacing ? initial : `${initial} ACTIVE STANDBY ACTIVE` },
+					...(trading ? [{ serial: 'FICTITIOUS-b', states: 'ACTIVE ACTIVE STANDBY ACTIVE' }] : []),
+					{ serial: 'FICTITIOUS-c', states: 'STANDBY ACTIVE STANDBY' },
+					...(replacing ? [{ serial: owner, states: 'ACTIVE STANDBY ACTIVE' }] : []),
+				]);
+				expect(
+					db
+						.query(`SELECT d.serial, e.woken_at, w.io_reads FROM wake_event_disks w
+				JOIN disks d ON d.id = w.disk_id JOIN wake_events e ON e.id = w.wake_event_id
+				ORDER BY e.woken_at, d.serial`)
+						.all(),
+				).toEqual([
+					{ serial: 'FICTITIOUS-c', woken_at: join, io_reads: 3 },
+					{ serial: owner, woken_at: join + 90, io_reads: scenario === 'late serial' ? null : reads },
+					...(trading ? [{ serial: 'FICTITIOUS-b', woken_at: join + 90, io_reads: 1 }] : []),
+				]);
+				expect(
+					db
+						.query(`SELECT d.serial, MIN(bucket_start) AS first, MIN(reads) AS reads
+				FROM platter_io p JOIN disks d ON d.id = p.disk_id GROUP BY d.serial ORDER BY first, d.serial`)
+						.all(),
+				).toEqual([
+					{ serial: 'FICTITIOUS-c', first: join - 120, reads: 3 },
+					{ serial: owner, first: join, reads },
+					...(trading ? [{ serial: 'FICTITIOUS-b', first: join, reads: 1 }] : []),
+				]);
+				expect(db.query("SELECT 1 FROM alerts WHERE rule = 'topology_change'").all()).toEqual([]);
+			},
+			[],
+			[],
+			stats,
+		);
+	});
+}

@@ -28,6 +28,14 @@ test('a missed check or pending identity keeps the last standby boundary', () =>
 	}
 });
 
+test('an unidentified path holds the last standby or the first unconfirmed check', () => {
+	const pending = new Map([['sda', { readings: [{ drive, now: new Date(100_800) }] }]]);
+	const next = [{ ...drive, checked_at: 105_000 }];
+	expect(wakeProgress(next, 105_000, [], new Map(), pending)(session)).toBe('power');
+	const standby = new Map([['sda', { at: 98_000 }]]);
+	expect(wakeProgress(next, 105_000, [], standby, pending)({ ...session, started_at: 99 })).toBe('power');
+});
+
 test('a correction in flight keeps only nearby sessions in the affected pool pending', () => {
 	const retries = [{ pool: 'tank', bracket: { from: 98_000, to: 101_000 } }];
 	const drives = [{ ...drive, checked_at: 110_000 }];
