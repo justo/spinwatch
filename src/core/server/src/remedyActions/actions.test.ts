@@ -98,6 +98,7 @@ describe('write key', () => {
 
 	test('needs the confirm header and a TrueNAS connection', async () => {
 		expect((await setup().call('PUT', '/remedies/write-key', { username: 'u', api_key: 'k' })).status).toBe(400);
+		expect((await setup().call('PUT', '/remedies/write-key', null, 'remedy-write-key')).status).toBe(400);
 		const t = setup({ platform: false });
 		expect((await t.saveKey()).status).toBe(400);
 		expect(t.validated).toEqual([]);
@@ -127,6 +128,7 @@ describe('apply', () => {
 
 	test('refused before the probe without the header, the typed confirm, a key, a targeted release, or a current preview', async () => {
 		const t = setup();
+		expect((await t.call('POST', '/remedies/truenas-spindown/apply', null, 'remedy-apply')).status).toBe(400);
 		expect(
 			(await t.call('POST', '/remedies/truenas-spindown/apply', { fingerprint: t.fp, confirm: 'apply' })).status,
 		).toBe(400);
@@ -231,6 +233,7 @@ describe('undo', () => {
 		await t.apply();
 		t.probe.next = result({ message: 'removed', init_ids: [], cron_ids: [] });
 		expect((await t.undo('nope')).status).toBe(400);
+		expect((await t.call('POST', '/remedies/truenas-spindown/undo', null, 'remedy-undo')).status).toBe(400);
 		expect((await t.undo('undo')).status).toBe(200);
 	});
 

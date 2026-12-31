@@ -11,8 +11,8 @@ export function poolsRoutes(db: Database) {
 
 	app.put('/pools/monitoring/:pool', async c => {
 		const pool = c.req.param('pool');
-		const body = await c.req.json<{ monitored?: unknown }>().catch(() => ({}) as { monitored?: unknown });
-		if (typeof body.monitored !== 'boolean') return c.json({ error: 'monitored must be a boolean' }, 400);
+		const body = await c.req.json<{ monitored?: unknown } | null>().catch(() => null);
+		if (typeof body?.monitored !== 'boolean') return c.json({ error: 'monitored must be a boolean' }, 400);
 		const row = listPoolMonitoring(db).find(p => p.pool === pool);
 		if (!row) return c.json({ error: `unknown pool: ${pool}` }, 404);
 		if (row.state === 'flash_only') return c.json({ error: `${pool} has no spinning drives to monitor` }, 409);
