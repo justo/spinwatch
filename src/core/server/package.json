@@ -11,6 +11,6 @@
 		"@hono/bun": "^1.0.3",
 		"@spinwatch/hdddb": "workspace:*",
 		"@spinwatch/shared": "workspace:*",
-		"hono": "^5.0.6"
+		"hono": "^5.0.7"
 	}
 }
