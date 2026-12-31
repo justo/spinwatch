@@ -249,6 +249,25 @@ const awake = drive('a', 'ACTIVE', base + 90_200);
 const cold = (d: Drive) => ({ ...d, serial: '' });
 const coldRecovery = [[cold(asleep)], [cold(unreadable)], [cold(nextAwake)]];
 
+test('a late serial cannot move an earlier wake onto a later pool event', async () => {
+	const first = drive('a', 'ACTIVE', base + 30_200);
+	await replay(
+		[
+			[asleep, drive('b', 'STANDBY', base)],
+			[cold(first), drive('b', 'STANDBY', base + 32_000)],
+			[cold(nextAwake), drive('b', 'ACTIVE', base + 60_300)],
+			[awake, drive('b', 'ACTIVE', base + 90_300)],
+		],
+		(db, events) => {
+			expect(listWakeEvents(db, {})).toMatchObject([
+				{ woken_at: base / 1000 + 60, disks: [{ device: '/dev/sdb' }] },
+				{ woken_at: base / 1000 + 30, disks: [{ device: '/dev/sda' }] },
+			]);
+			expect(events).toHaveLength(2);
+		},
+	);
+});
+
 test('two awake checks awaiting the same serial keep the first wake time', async () => {
 	await replay([[asleep], [cold(drive('a', 'ACTIVE', base + 30_200))], [cold(nextAwake)], [awake]], (db, events) => {
 		expect(listWakeEvents(db, {})).toMatchObject([{ woken_at: base / 1000 + 30, disks: [{ disk_id: 1 }] }]);

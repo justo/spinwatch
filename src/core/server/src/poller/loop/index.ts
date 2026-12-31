@@ -1117,7 +1117,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		const pool = group[0]!.pool;
 		if (!pool) return null;
 		const leader = recentPoolWake(db, pool, at - cfg.attributionWindowSeconds - pollIntervalSec());
-		if (!leader || group.some(m => leader.diskIds.includes(m.diskId))) return null;
+		// A delayed serial can confirm a wake that predates the latest event in this pool.
+		if (!leader || leader.woken_at > at || group.some(m => leader.diskIds.includes(m.diskId))) return null;
 		// The stored wake time has second precision. A later standby rules out that wake for a recovered member.
 		const leaderSecondEnds = (leader.woken_at + 1) * 1_000;
 		if (group.some(m => m.missedPowerPoll && m.check?.standby !== undefined && m.check.standby >= leaderSecondEnds)) {
