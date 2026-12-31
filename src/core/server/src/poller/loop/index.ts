@@ -609,6 +609,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		const prior = pendingIdentity.get(drive.device);
 		const readings = prior?.membershipId === owner.membershipId ? prior.readings : [];
 		// A cold probe can report standby, one unreadable check and the first awake check before identity.
+		// UNVALIDATED(#649): a slower identity refresh can still omit a member from the wake.
 		if (readings.length === 3) {
 			readings.shift();
 			standbyChecks.delete(drive.device);
