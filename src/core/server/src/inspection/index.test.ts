@@ -48,7 +48,8 @@ describe('buildSleepInspection', () => {
 		db.prepare('UPDATE disks SET last_seen_at = ? WHERE id = ?').run(NOW - 150, a);
 		expect(buildSleepInspection(db, NOW).pools).toMatchObject([{ pool: 'tank', disks: [{ disk_id: a }] }]);
 		db.prepare("UPDATE config SET value = '0' WHERE key = 'probe_last_contact'").run();
-		expect(buildSleepInspection(db, NOW).pools.flatMap(p => p.disks)).toHaveLength(4);
+		// The outage cannot bring a removed member back with an Always On recommendation.
+		expect(buildSleepInspection(db, NOW + H).pools).toMatchObject([{ pool: 'tank', disks: [{ disk_id: a }] }]);
 	});
 
 	test('links each drive to the recent changes that touched it, newest first (#428)', () => {

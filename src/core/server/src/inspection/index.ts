@@ -12,7 +12,7 @@ import { getConfig } from '../db';
 import { readRemedyStatuses } from '../db/queries/remedyStatus';
 import { ATTACHMENTS_STALE_SECONDS, readAttachmentSync } from '../db/queries/datasetAttachments';
 import { loadScheduledTasks, type StoredTask } from '../db/queries/scheduledTasks';
-import { monitoredPools } from '../poller/alerts/monitoredPools';
+import { monitoredPools, sleepMemberCutoff } from '../poller/alerts/monitoredPools';
 import type { AlertContext } from '../poller/alerts/types';
 import { unsupportedDiskIds } from '../poller/alerts/unsupported';
 import { observeStandbyLoss, sleepCount, type StandbyLossReason } from '../poller/alerts/rules/driveNeverSleeps';
@@ -58,7 +58,7 @@ import { type AtimeObservations, atimeCheck, observeAtime } from './atime';
 import { NOT_READ, PAUSED } from './copy';
 import { POWER_POLL_SINCE_KEY } from '../db/queries/powerPolls';
 import { readConfig } from '../poller/loop/config';
-import { diskAbsenceCutoff, isPresent, parseIntOr } from '../presence';
+import { isPresent, parseIntOr } from '../presence';
 import { apmSuspect, type EarlyStandbyObservation, earlyStandbyCheck, observeEarlyStandby } from './earlyStandby';
 import { observeTimerReset, type TimerResetObservation, timerResetCheck } from './timerReset';
 import { listMarkers } from '../db/queries/changeMarkers';
@@ -223,7 +223,7 @@ export async function loadSleepInspection(
 ): Promise<SleepInspection> {
 	const unsupported = unsupportedDiskIds(db);
 	const config = getConfig(db);
-	const members = [...monitoredMembers(db, diskAbsenceCutoff(config, now)).values()].flat();
+	const members = [...monitoredMembers(db, sleepMemberCutoff(db, config, now)).values()].flat();
 	const epoch = dataEpoch();
 	const observed = await observeEarlyStandby(
 		db,
@@ -251,7 +251,7 @@ export function buildSleepInspection(
 	const busy = observeBusy(actx, true);
 	const recording = probeIsRecording(actx);
 	const unsupported = unsupportedDiskIds(db);
-	const byPool = monitoredMembers(db, diskAbsenceCutoff(config, now));
+	const byPool = monitoredMembers(db, sleepMemberCutoff(db, config, now));
 	const timerReset = observeMembersTimerReset(db, [...byPool.values()].flat(), now, { ...opts, recording, config });
 
 	const ctx: Ctx = {

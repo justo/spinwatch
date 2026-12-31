@@ -286,19 +286,20 @@ function insertMembers(db: Database, wakeEventId: number, members: (WakeMember &
 	}
 }
 
-// The pool's newest wake at or after `since`, with its member disks, for a
+// The pool's newest wake from `since` through `at`, with its member disks, for a
 // drive that spins up a tick behind its peers to join rather than be attributed
 // afresh.
 export function recentPoolWake(
 	db: Database,
 	pool: string,
 	since: number,
+	at: number,
 ): { id: number; woken_at: number; diskIds: number[] } | null {
 	const row = db
 		.prepare(
-			'SELECT id, woken_at FROM wake_events WHERE pool = ? AND woken_at >= ? ORDER BY woken_at DESC, id DESC LIMIT 1',
+			'SELECT id, woken_at FROM wake_events WHERE pool = ? AND woken_at BETWEEN ? AND ? ORDER BY woken_at DESC, id DESC LIMIT 1',
 		)
-		.get(pool, since) as { id: number; woken_at: number } | null;
+		.get(pool, since, at) as { id: number; woken_at: number } | null;
 	if (!row) return null;
 	const diskIds = (
 		db.prepare('SELECT disk_id FROM wake_event_disks WHERE wake_event_id = ?').all(row.id) as { disk_id: number }[]

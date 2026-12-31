@@ -23,11 +23,12 @@ async function replay(
 	rows: IoCaptureRow[] = [],
 	knownDrives: Drive[] = [],
 	diskStats: ProbeClient['diskStats'] = async () => [],
+	attributionWindowSeconds = '90',
 ) {
 	const db = openMemoryDb();
 	for (const { device, pool, serial, model, hdd_standby } of knownDrives)
 		registerDisk(db, { device, pool, serial, model, spec_id: matchSpec(model).match, hdd_standby }, base / 1000 - 1);
-	upsertConfig(db, { attribution_window_seconds: '90', poll_interval_seconds: '30' });
+	upsertConfig(db, { attribution_window_seconds: attributionWindowSeconds, poll_interval_seconds: '30' });
 	const stream = new EventStream();
 	const wakeEvents: unknown[] = [];
 	const updates: unknown[] = [];
@@ -248,6 +249,25 @@ const awake = drive('a', 'ACTIVE', base + 90_200);
 
 const cold = (d: Drive) => ({ ...d, serial: '' });
 const coldRecovery = [[cold(asleep)], [cold(unreadable)], [cold(nextAwake)]];
+
+test('a late serial cannot move an earlier wake onto a later pool event', async () => {
+	const first = drive('a', 'ACTIVE', base + 30_200);
+	await replay(
+		[
+			[asleep, drive('b', 'STANDBY', base)],
+			[cold(first), drive('b', 'STANDBY', base + 32_000)],
+			[cold(nextAwake), drive('b', 'ACTIVE', base + 60_300)],
+			[awake, drive('b', 'ACTIVE', base + 90_300)],
+		],
+		(db, events) => {
+			expect(listWakeEvents(db, {})).toMatchObject([
+				{ woken_at: base / 1000 + 60, disks: [{ device: '/dev/sdb' }] },
+				{ woken_at: base / 1000 + 30, disks: [{ device: '/dev/sda' }] },
+			]);
+			expect(events).toHaveLength(2);
+		},
+	);
+});
 
 test('two awake checks awaiting the same serial keep the first wake time', async () => {
 	await replay([[asleep], [cold(drive('a', 'ACTIVE', base + 30_200))], [cold(nextAwake)], [awake]], (db, events) => {
@@ -697,3 +717,108 @@ for (const scenario of ['replacement', 'late serial', 'trade', 'move'] as const)
 		);
 	});
 }
+
+test('separate a replayed wake from a live wake in the same poll', async () => {
+	await replay(
+		[
+			[asleep, drive('b', 'STANDBY', base)],
+			[cold(drive('a', 'ACTIVE', base + 30_200)), drive('b', 'STANDBY', base + 32_000)],
+			[nextAwake, drive('b', 'ACTIVE', base + 60_300)],
+		],
+		db => {
+			expect(listWakeEvents(db, {})).toMatchObject([
+				{ woken_at: base / 1000 + 60, disks: [{ device: '/dev/sdb' }] },
+				{ woken_at: base / 1000 + 30, disks: [{ device: '/dev/sda' }] },
+			]);
+		},
+	);
+});
+
+test('overlapping live and replayed checks still describe one wake regardless of drive order', async () => {
+	await replay(
+		[
+			[drive('b', 'STANDBY', base), asleep],
+			[drive('b', 'STANDBY', base + 29_000), cold(drive('a', 'ACTIVE', base + 30_200))],
+			[drive('b', 'ACTIVE', base + 60_300), nextAwake],
+		],
+		(db, events) => {
+			expect(listWakeEvents(db, {})).toMatchObject([{ woken_at: base / 1000 + 30 }]);
+			expect(db.query('SELECT count(*) FROM wake_event_disks').values()).toEqual([[2]]);
+			expect(events).toHaveLength(1);
+		},
+	);
+});
+
+test('delayed wake excludes unrelated reads from the confirmation tick', async () => {
+	const confirmedAt = Math.floor(Date.now() / 1000) - 1;
+	const time = (s: number) => (confirmedAt + s) * 1000;
+	const laterReadAt = confirmedAt - 10;
+	await replay(
+		[
+			[drive('a', 'STANDBY', time(-90))],
+			[cold(drive('a', 'ACTIVE', time(-60)))],
+			[cold(drive('a', 'ACTIVE', time(-30)))],
+			[drive('a', 'ACTIVE', time(0))],
+		],
+		db => {
+			const sample = db
+				.query(
+					'SELECT e.woken_at, w.io_sampled, w.io_reads FROM wake_event_disks w JOIN wake_events e ON e.id = w.wake_event_id',
+				)
+				.get();
+			expect(sample).toEqual({ woken_at: confirmedAt - 60, io_sampled: 1, io_reads: 0 });
+		},
+		[],
+		[],
+		async (at, window, _signal, purpose) => {
+			if (purpose) return [];
+			const reads = at - window <= laterReadAt && laterReadAt <= at + window ? 7 : 0;
+			return [
+				{
+					device: 'sda',
+					from: new Date((at - window) * 1000).toISOString(),
+					to: new Date((at + window) * 1000).toISOString(),
+					delta: {
+						reads_completed: reads,
+						sectors_read: reads * 8,
+						writes_completed: 0,
+						sectors_written: 0,
+						io_ticks: 0,
+						reset: false,
+					},
+				},
+			];
+		},
+		'30',
+	);
+});
+
+test('retain a completed wake when the serial is first confirmed in standby', async () => {
+	const firstAwake = base + 30_200;
+	await replay([[asleep], [cold(drive('a', 'ACTIVE', firstAwake))], [drive('a', 'STANDBY', base + 60_200)]], db => {
+		expect(history(db)).toEqual([{ serial: asleep.serial, states: 'STANDBY ACTIVE STANDBY' }]);
+		expect(listWakeEvents(db, {})).toMatchObject([{ woken_at: Math.floor(firstAwake / 1000) }]);
+	});
+});
+
+test('a later event does not hide the earlier eligible co-wake', async () => {
+	await replay(
+		[
+			[asleep, drive('b', 'STANDBY', base), drive('c', 'STANDBY', base)],
+			[drive('a', 'STANDBY', base + 29_000), drive('b', 'ACTIVE', base + 30_000), drive('c', 'STANDBY', base + 32_000)],
+			[cold(nextAwake), drive('b', 'ACTIVE', base + 60_000), drive('c', 'UNREADABLE')],
+			[cold(awake), drive('b', 'ACTIVE', base + 90_000), drive('c', 'ACTIVE', base + 90_000)],
+			[
+				drive('a', 'ACTIVE', base + 120_000),
+				drive('b', 'ACTIVE', base + 120_000),
+				drive('c', 'ACTIVE', base + 120_000),
+			],
+		],
+		db => {
+			expect(listWakeEvents(db, {})).toMatchObject([
+				{ woken_at: base / 1000 + 90, disks: [{ device: '/dev/sdc' }] },
+				{ woken_at: base / 1000 + 30, disks: [{ device: '/dev/sda' }, { device: '/dev/sdb' }] },
+			]);
+		},
+	);
+});

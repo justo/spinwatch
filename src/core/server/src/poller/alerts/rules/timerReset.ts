@@ -1,6 +1,6 @@
 import { remedyInPlace, systemChangesEnabled } from '@spinwatch/shared';
 import { readRemedyStatuses } from '../../../db/queries/remedyStatus';
-import { diskAbsenceCutoff } from '../../../presence';
+import { sleepMemberCutoff } from '../monitoredPools';
 import { monitoredMembers, observeMembersTimerReset } from '../../../inspection';
 import { elapsed } from '../../../inspection/timerReset';
 import { timerResetEvidence, TRUENAS_VERSION_KEY } from '../../../remedies/context';
@@ -21,7 +21,7 @@ export const timerResetRule: AlertRule = {
 	supersededBy: ['standby_disabled', 'pool_member_not_sleeping'],
 	evaluate(ctx): RuleDraft[] {
 		const { db, config, now, pollIntervalSeconds } = ctx;
-		const members = [...monitoredMembers(db, diskAbsenceCutoff(config, now))].flatMap(([pool, disks]) =>
+		const members = [...monitoredMembers(db, sleepMemberCutoff(db, config, now))].flatMap(([pool, disks]) =>
 			disks.map(disk => ({ ...disk, pool })),
 		);
 		const observations = observeMembersTimerReset(db, members, now, {
