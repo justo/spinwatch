@@ -20,7 +20,7 @@ const Ctx = createContext<TimelineInteractions>(NOOP);
 
 // Pages wrap their timeline in this to receive element clicks (filter/highlight
 // elsewhere). Panel gestures stay on the container, so these element events
-// coexist via bubbling (design §2.3).
+// coexist via bubbling.
 export function TimelineInteractionProvider({
 	onEmit,
 	children,

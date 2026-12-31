@@ -1,6 +1,6 @@
 import { useEffect, useState, type RefObject } from 'react';
 
-// Panel-list virtualization (design §1.4 — the largest perf lever). 30 stacked
+// Panel-list virtualization. 30 stacked
 // panels don't fit on screen; ~5 are visible. An IntersectionObserver mounts a
 // panel's tracks only while it is on (or near) screen; off-screen panels collapse
 // to a fixed-height placeholder, so cost scales with visible panels, not total.

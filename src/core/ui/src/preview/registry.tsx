@@ -251,9 +251,8 @@ function DriveTimelineGroupPreview() {
 	);
 }
 
-// 30 panels in one group — the §1 worst case. Used to eyeball the Phase 4
-// checkpoint: scroll and watch off-screen panels collapse to placeholders
-// (virtualization, §1.4), and confirm hover/drag stay cheap with the whole stack
+// 30 panels in one group — the worst case. Scroll and watch off-screen
+// panels collapse to placeholders (virtualization), and confirm hover/drag stay cheap with the whole stack
 // synced. Alternates the two fixtures so each panel paints real bands.
 const DTP_STRESS_GROUP = 'preview-stress';
 const STRESS_N = 30;

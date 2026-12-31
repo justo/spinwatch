@@ -52,7 +52,7 @@ const trackHeight = (def: TrackDefinition, data: unknown): number =>
 // The gesture surface wraps the content column (not the labels), so it can sit at
 // the track's left edge for correct cursor math while still being an ancestor of
 // every track element — track-element hover/click bubble up to it and coexist with
-// pan/zoom (design §2.3). Labels live in a parallel gutter column that mirrors each
+// pan/zoom. Labels live in a parallel gutter column that mirrors each
 // track's height so the two columns stay row-aligned.
 function TrackLabel({ def, ctx }: { def: TrackDefinition; ctx: TrackSelectCtx }) {
 	const data = useTrackData(def, ctx);
@@ -160,7 +160,7 @@ export function DriveTimelinePanel({
 
 	const [stackRef, stackWidth] = useResizeWidth<HTMLDivElement>();
 	// Virtualization boundary: an off-screen panel collapses to a fixed-height
-	// placeholder so cost scales with visible panels, not total (design §1.4).
+	// placeholder so cost scales with visible panels, not total.
 	const wrapRef = useRef<HTMLDivElement>(null);
 	const visible = usePanelVisible(wrapRef);
 	// State-backed (not a ref) so the placeholder height is read at render time
@@ -180,7 +180,7 @@ export function DriveTimelinePanel({
 	const [surface, setSurface] = useState<HTMLDivElement | null>(null);
 
 	// Per-group drag controller (or a private fallback when no provider): a drag on
-	// any grouped panel slides every registered layer in lockstep (design §1.6/§1.8).
+	// any grouped panel slides every registered layer in lockstep.
 	const fallbackController = useMemo(() => createGroupController(), []);
 	const controller = useGroupController(fallbackController);
 	useEffect(() => {

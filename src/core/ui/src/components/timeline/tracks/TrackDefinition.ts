@@ -17,8 +17,8 @@ export interface TrackSelectCtx {
 }
 
 // Props the panel hands a track's base (geometry) component. Deliberately omits
-// hoverTime — it changes every frame and would defeat the static/dynamic split
-// (design §1.1/§2.1); hover-reactive bits live in a separate leaf sublayer.
+// hoverTime — it changes every frame and would defeat the static/dynamic split;
+// hover-reactive bits live in a separate leaf sublayer.
 export interface TrackRenderProps<TData = unknown> {
 	data: TData;
 	scale: TimeScale;

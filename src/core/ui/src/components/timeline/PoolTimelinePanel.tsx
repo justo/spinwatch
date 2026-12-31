@@ -183,7 +183,7 @@ export function PoolTimelinePanel({
 	const diskIds = useMemo(() => drives.filter(d => d.present !== false).map(d => d.id), [drives]);
 
 	// Virtualization: an off-screen panel collapses to a placeholder so cost scales
-	// with visible pools, not total (design §1.4).
+	// with visible pools, not total.
 	const wrapRef = useRef<HTMLDivElement>(null);
 	const visible = usePanelVisible(wrapRef);
 	// State-backed (not a ref) so the placeholder height is read at render time

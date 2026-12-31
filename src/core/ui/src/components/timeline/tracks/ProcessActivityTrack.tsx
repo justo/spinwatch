@@ -125,7 +125,7 @@ function tipLeft(clientX: number): number {
 // bounded by width rather than by event count. Each bar owns its hover (a
 // bar-anchored tooltip + publishes to the panel's process-hover channel so the
 // power track can spotlight it) and click (→ app-level emit). Panel gestures live
-// on the container, so a press on empty track space still pans (design §2.3). The
+// on the container, so a press on empty track space still pans. The
 // tooltip is portalled to <body> so the track row's pan-clip can't eat it.
 export function ProcessActivityTrack({
 	data,

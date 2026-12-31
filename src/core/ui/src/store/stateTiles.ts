@@ -8,8 +8,8 @@ import {
 } from '../components/timeline/lib/stateSeries';
 import type { TimeWindow } from '../components/timeline/lib/timeWindow';
 
-// The tile cache for drive power history (#464; design in
-// docs/2026-11-10-timeline-range-store.md). Pure: no React, no store, its fetch,
+// The tile cache for drive power history (#460, #464).
+// Pure: no React, no store, its fetch,
 // clock and change callback injected, so every rule is tested on its own.
 
 export interface TileQuery {
