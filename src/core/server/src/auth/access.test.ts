@@ -27,8 +27,6 @@ const CASES: [string, string, [boolean, boolean, boolean]][] = [
 	['POST', '/api/remedies/truenas-spindown/apply', [true, false, false]],
 	['POST', '/api/remedies/truenas-spindown/undo', [true, false, false]],
 	['GET', '/api/remedies/truenas-spindown/preview', [true, true, true]],
-	['GET', '/api/drive-settings', [true, true, true]],
-	['POST', '/api/drive-settings', [true, false, false]],
 	['GET', '/api/enhanced-tracing', [true, true, true]],
 	['PUT', '/api/enhanced-tracing', [true, false, false]],
 	['DELETE', '/api/enhanced-tracing', [true, false, false]],

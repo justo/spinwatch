@@ -4,9 +4,6 @@ import type {
 	DiagnosticReportRequest,
 	EnhancedTracingSetting,
 	DriveIo,
-	DriveSettingsChange,
-	DriveSettingsList,
-	DriveSettingsResult,
 	DrivePower,
 	FleetPower,
 	ChangeMarker,
@@ -125,19 +122,15 @@ async function requestWithReason<T>(path: string, init?: RequestInit): Promise<T
 
 // An action's refusals are results too (they carry a code and message), so the
 // body is read whatever the status; only a body that is not one throws.
-async function confirmedAction<T extends { code: string } = RemedyActionResult>(
-	path: string,
-	op: string,
-	body: unknown,
-): Promise<T> {
+async function remedyAction(path: string, op: string, body: unknown): Promise<RemedyActionResult> {
 	const res = await fetch(path, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json', 'X-SpinWatch-Confirm': op },
 		body: JSON.stringify(body),
 	});
 	checkSession(res);
-	const json = (await res.json().catch(() => null)) as T | { error?: string } | null;
-	if (json && 'code' in json) return json as T;
+	const json = (await res.json().catch(() => null)) as RemedyActionResult | { error?: string } | null;
+	if (json && 'code' in json) return json;
 	throw new Error((json && 'error' in json && json.error) || `${path}: ${res.status}`);
 }
 
@@ -290,11 +283,8 @@ export const api = {
 	// The managed path (#430). Writes carry the confirm header the server requires.
 	getRemedyPreview: (id: RemedyId) => request<ManagedPreview>(`/api/remedies/${id}/preview`),
 	applyRemedy: (id: RemedyId, fingerprint: string) =>
-		confirmedAction(`/api/remedies/${id}/apply`, 'remedy-apply', { fingerprint, confirm: 'apply' }),
-	undoRemedy: (id: RemedyId) => confirmedAction(`/api/remedies/${id}/undo`, 'remedy-undo', { confirm: 'remove' }),
-	getDriveSettings: () => requestWithReason<DriveSettingsList>('/api/drive-settings'),
-	saveDriveSettings: (changes: DriveSettingsChange[]) =>
-		confirmedAction<DriveSettingsResult>('/api/drive-settings', 'drive-settings', { changes }),
+		remedyAction(`/api/remedies/${id}/apply`, 'remedy-apply', { fingerprint, confirm: 'apply' }),
+	undoRemedy: (id: RemedyId) => remedyAction(`/api/remedies/${id}/undo`, 'remedy-undo', { confirm: 'remove' }),
 	getRemedyWriteKey: () => request<RemedyWriteKeyInfo>('/api/remedies/write-key'),
 	saveRemedyWriteKey: (username: string, apiKey: string) =>
 		requestWithReason<RemedyWriteKeyInfo>('/api/remedies/write-key', {

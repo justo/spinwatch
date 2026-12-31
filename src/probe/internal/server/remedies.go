@@ -53,21 +53,6 @@ func (s *Server) handleRemedyValidate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.remedies.Validate(r.Context(), cred))
 }
 
-func (s *Server) handleUpdateDisks(w http.ResponseWriter, r *http.Request) {
-	if s.remedies == nil {
-		writeError(w, http.StatusNotFound, "this probe cannot change drive settings")
-		return
-	}
-	var req remedies.DisksRequest
-	if !decodeStrict(w, r, &req) {
-		return
-	}
-	// Detached for the same reason as a remedy: a hang-up must not stop half way.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), remedyActionTimeout)
-	defer cancel()
-	writeJSON(w, s.remedies.UpdateDisks(ctx, req))
-}
-
 func decodeStrict(w http.ResponseWriter, r *http.Request, out any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRemedyBodyBytes))
 	dec.DisallowUnknownFields()

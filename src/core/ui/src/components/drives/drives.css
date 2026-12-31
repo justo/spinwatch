@@ -1002,40 +1002,24 @@
 	margin-bottom: 0;
 }
 
-/* Drives page: settings table, then a card per model. */
-.sw-drvset .sw-input {
-	width: auto;
-	max-width: 100%;
-	color-scheme: dark;
-	text-align: left;
-}
-.sw-drvset .sw-input.sw-drvset__desc {
-	width: 170px;
-}
-.sw-drvset td.sw-drvset__problem {
-	color: var(--alert);
+/* Drives page */
+.sw-drvset th,
+.sw-drvset td {
+	padding-inline: clamp(4px, 5vw - 12px, 14px);
 	white-space: normal;
+	overflow-wrap: anywhere;
 }
-.sw-drvset__foot {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	padding: 12px 14px;
-	font-size: 11px;
+.sw-drvset td {
+	box-sizing: content-box;
+	min-width: 9ch;
+}
+.sw-drvset tbody th {
+	font-size: inherit;
 	color: var(--fg-2);
+	text-transform: none;
+	letter-spacing: normal;
+	border-bottom: 1px dashed var(--ink-3);
 }
-.sw-drvset__foot p {
-	margin: 0;
-}
-.sw-drvset__foot .sw-set-actions {
-	flex-wrap: wrap;
-}
-.sw-drvset__foot .sw-drvset__warn {
-	flex: 1 1 260px;
-	color: var(--warn);
-}
-
-/* Drive model cards */
 .sw-models {
 	display: flex;
 	flex-direction: column;

@@ -27,7 +27,6 @@ type fakeMiddleware struct {
 	lostReply    map[string]int // method → act on the nth call, then answer an error
 	ignoreDelete bool
 	closed       bool
-	disks        map[string]platform.Disk
 }
 
 type call struct {
@@ -99,21 +98,6 @@ func (f *fakeMiddleware) answer(method string, params ...any) (json.RawMessage, 
 	switch method {
 	case "auth.me":
 		return mustJSON(map[string]any{"pw_name": "swremedy", "privilege": map[string]any{"roles": map[string]any{"$set": f.roles}}}), nil
-	case "disk.query":
-		_, _, id := filterArgs(params)
-		out := []platform.Disk{}
-		if d, ok := f.disks[id.(string)]; ok {
-			out = append(out, d)
-		}
-		return mustJSON(out), nil
-	case "disk.update":
-		d := f.disks[params[0].(string)]
-		raw := mustJSON(params[1])
-		if err := json.Unmarshal(raw, &d); err != nil {
-			return nil, err
-		}
-		f.disks[params[0].(string)] = d
-		return mustJSON(d), nil
 	case "initshutdownscript.query":
 		field, op, val := filterArgs(params)
 		out := []existingInit{}

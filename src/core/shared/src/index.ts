@@ -21,4 +21,3 @@ export * from './captureCoverage';
 export * from './captureHealth';
 export * from './stream';
 export * from './truenasVersion';
-export * from './driveSettings';

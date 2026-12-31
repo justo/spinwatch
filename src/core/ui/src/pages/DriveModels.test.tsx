@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { api } from '../api';
@@ -17,7 +17,6 @@ const show = (at = '/models') =>
 
 beforeEach(() => {
 	useStore.setState({ drives: {}, lastUpdated: null, drivesError: null, drivesPending: false });
-	vi.spyOn(api, 'getDriveSettings').mockResolvedValue({ drives: [], locked: null });
 	vi.spyOn(api, 'getWattEstimates').mockResolvedValue({ 'EXAMPLE-1': { IDLE_C: { watts: 3.94, basis: 'x' } } });
 });
 afterEach(() => vi.restoreAllMocks());
@@ -37,7 +36,8 @@ test('groups drives into one entry per model, unknown models last', () => {
 		'UNLISTED-9',
 		'Model not reported',
 	]);
-	expect(screen.getAllByRole('link').map(a => a.textContent)).toEqual(['tank-2', 'tank-10', 'sda', 'mystery']);
+	const links = screen.getAllByRole('region').flatMap(card => within(card).getAllByRole('link'));
+	expect(links.map(a => a.textContent)).toEqual(['tank-2', 'tank-10', 'sda', 'mystery']);
 });
 
 test('a link to a model scrolls to its entry once the drives load', () => {

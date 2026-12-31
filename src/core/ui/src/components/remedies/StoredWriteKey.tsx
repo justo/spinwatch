@@ -28,7 +28,7 @@ export function StoredWriteKey() {
 	return (
 		<div className="sw-set-row" data-section="stored-write-key">
 			<div>
-				<div className="sw-set-label">Write key for patches and drive settings</div>
+				<div className="sw-set-label">Write key for managed fixes</div>
 				<div className="sw-set-help">
 					A key for <code>{key.username}</code> is stored. {ROOT_WARNING}
 				</div>

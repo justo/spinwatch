@@ -227,43 +227,6 @@ func (s *Server) handleTagged(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, entries)
 }
 
-// DiskSettings is one row of GET /platform/disks: what TrueNAS has saved, which
-// is not evidence the drive took it (#226).
-type DiskSettings struct {
-	Name         string `json:"name"`
-	Identifier   string `json:"identifier"`
-	Serial       string `json:"serial"`
-	Model        string `json:"model"`
-	Size         *int64 `json:"size"`
-	Description  string `json:"description"`
-	TransferMode string `json:"transfer_mode"`
-	RotationRate *int   `json:"rotation_rate"`
-	HDDStandby   string `json:"hdd_standby"`
-	AdvPowerMgmt string `json:"adv_power_mgmt"`
-}
-
-func (s *Server) handleDisks(w http.ResponseWriter, r *http.Request) {
-	if s.disksFn == nil {
-		http.Error(w, "disk settings unavailable", http.StatusNotFound)
-		return
-	}
-	disks, err := s.disksFn(r.Context())
-	if err != nil {
-		s.log.Debug("disk settings not read", "err", err)
-		http.Error(w, "disk settings not readable", http.StatusServiceUnavailable)
-		return
-	}
-	out := make([]DiskSettings, 0, len(disks))
-	for _, d := range disks {
-		out = append(out, DiskSettings{
-			Name: d.DevName, Identifier: d.Identifier, Serial: d.Serial, Model: d.Model, Size: d.Size,
-			Description: d.Description, TransferMode: d.TransferMode, RotationRate: d.RotationRate,
-			HDDStandby: d.HDDStandby, AdvPowerMgmt: string(d.AdvPowerMgmt),
-		})
-	}
-	writeJSON(w, out)
-}
-
 // ?since=<unix seconds>, defaulting to the last hour.
 func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 	if s.jobsFn == nil {

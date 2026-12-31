@@ -8,15 +8,7 @@ import type { CaptureDrainSummary, CaptureHookState, CaptureState, EnhancedTraci
 // All endpoints are best-effort: callers should tolerate transient failures
 // and not crash the loop on a single error.
 
-import type {
-	DriveSettings,
-	DriveSettingsChange,
-	DriveSettingsResult,
-	ManagedPlan,
-	ProbeSensorFailure,
-	RemedyActionResult,
-	Transport,
-} from '@spinwatch/shared';
+import type { ManagedPlan, ProbeSensorFailure, RemedyActionResult, Transport } from '@spinwatch/shared';
 
 export type Drive = {
 	device: string;
@@ -168,9 +160,6 @@ export type ProbeRemedyRequest = {
 	credential: ProbeRemedyCredential;
 	recorded: { init_ids: number[]; cron_ids: number[] };
 };
-
-// One disk as TrueNAS has it saved, from GET /platform/disks.
-export type ProbeDiskSettings = Omit<DriveSettings, 'disk_id' | 'pool'>;
 
 // Login, the creates, and up to a minute waiting on the first cron run.
 const REMEDY_ACTION_TIMEOUT_MS = 150_000;
@@ -692,26 +681,6 @@ export class ProbeClient {
 			if (e instanceof ProbeHttpError && e.status === 409) return JSON.parse(e.body) as RemedyActionResult;
 			throw e;
 		}
-	}
-
-	async diskSettings(signal?: AbortSignal): Promise<ProbeDiskSettings[]> {
-		return this.getList<ProbeDiskSettings>('/platform/disks', undefined, signal);
-	}
-
-	// The write key rides this one request, like a remedy's.
-	async updateDiskSettings(
-		credential: ProbeRemedyCredential,
-		changes: DriveSettingsChange[],
-		signal?: AbortSignal,
-	): Promise<DriveSettingsResult> {
-		const resp = await this.request('/platform/disks', {
-			method: 'POST',
-			signal,
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ credential, changes }),
-			timeoutMs: REMEDY_ACTION_TIMEOUT_MS,
-		});
-		return (await resp.json()) as DriveSettingsResult;
 	}
 
 	async validateRemedyCredential(cred: ProbeRemedyCredential, signal?: AbortSignal): Promise<RemedyActionResult> {
