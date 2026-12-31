@@ -120,7 +120,37 @@ const MISSED_POLL_SLACK_MS = 60_000;
 // A wake transition collected during a tick, before grouping. `pool` is carried
 // so the group can attribute once (attribution is pool-scoped) and record the
 // drive as a member of that pool's wake.
-type WakeMember = { device: string; pool: string | null; diskId: number; check?: PowerCheck; missedPowerPoll?: true };
+type WakeMember = {
+	device: string;
+	pool: string | null;
+	diskId: number;
+	check: PowerCheck;
+	replayed: boolean;
+	missedPowerPoll?: true;
+};
+
+// One poll can confirm an older wake while another disk is waking now. A disk
+// still asleep after the first awake check belongs to a separate event.
+function wakeGroups(members: WakeMember[]) {
+	const groups: { group: WakeMember[]; separate: boolean }[] = [];
+	for (const pool of Map.groupBy(members, m => poolKeyOf(m.pool, m.device)).values()) {
+		if (!pool.some(m => m.replayed)) {
+			groups.push({ group: pool, separate: false });
+			continue;
+		}
+		pool.sort((a, b) => (a.check.awake ?? Infinity) - (b.check.awake ?? Infinity));
+		let group: WakeMember[] = [];
+		for (const member of pool) {
+			const first = group[0]?.check.awake;
+			const separate = first !== undefined && member.check.standby !== undefined && member.check.standby >= first;
+			if (separate) group = [];
+			if (!group.length) groups.push({ group, separate });
+			group.push(member);
+		}
+	}
+	return groups;
+}
+
 type StandbyCheck = {
 	at?: number;
 	diskId: number;
@@ -714,7 +744,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		// A single failed read leaves no wake timestamp (#204). Only dated checks
 		// on both sides of that gap can confirm the wake, at the first awake check.
-		if (!standby || (tier !== 'spinning' && tier !== 'low_power')) return null;
+		if (!standby) return null;
+		// The confirmed disk may already be asleep again. Keep the new standby
+		// check above for its next wake, and finish the one already observed.
+		const completed = tier === 'sleep' && !deferred && standby.awaitingSerialAt !== undefined;
+		if (!completed && tier !== 'spinning' && tier !== 'low_power') return null;
 		if (standby.missedOnce && checkedAt === undefined) return null;
 		if (standby.at !== undefined && checkedAt !== undefined && checkedAt <= standby.at) return null;
 		if (
@@ -741,6 +775,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			pool: drive.pool ?? null,
 			diskId: registeredDiskId,
 			check: { standby: standby.at, awake: standby.awaitingSerialAt ?? checkedAt },
+			replayed: standby.awaitingSerialAt !== undefined,
 			missedPowerPoll: standby.missedOnce,
 		};
 	};
@@ -963,12 +998,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 	};
 
-	// Groups the tick's wake transitions into one event per pool. The grouping
-	// key is (pool, tick): drives that woke in this same tick and share a pool
-	// become one pool wake event, carrying whichever drives actually woke as its
-	// members (#23). Pool-less drives key by their own device so each stays an
-	// independent single-drive wake.
-	//
 	// A drive that wakes a tick or so behind a pool peer that is still awake joins
 	// that peer's event (see followedWake): one spin-up, one cause.
 	const handleWakes = async (
@@ -987,42 +1016,38 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		// Started first and never awaited here: the sample may only enrich a wake.
 		const smb = sampleSmbSessions({ probe, signal: ac.signal, log });
 
-		// Once for the tick: diskstats has no notion of a pool, so every group
-		// reads the same answer.
-		const diskIo = await fetchWakeDiskIo({
-			probe,
-			wakeAt: now,
-			windowSeconds: cfg.attributionWindowSeconds,
-			signal: ac.signal,
-			log,
-		});
-		const ioFor = (device: string): WakeDiskIo | null => {
-			const name = kernelName(device);
+		// Live wakes share one query. For a replay, sample the original wake
+		// window so later I/O cannot be mistaken for the cause of the wake.
+		const ioByTime = new Map<number, Map<string, WakeDiskIo>>();
+		const sampleTime = (m: WakeMember) =>
+			m.replayed && m.check.awake !== undefined ? Math.floor(m.check.awake / 1000) : unixSeconds(now);
+		for (const at of new Set(members.map(sampleTime))) {
+			const io = await fetchWakeDiskIo({
+				probe,
+				wakeAt: new Date(at * 1000),
+				windowSeconds: cfg.attributionWindowSeconds,
+				signal: ac.signal,
+				log,
+			});
+			if (!current()) return;
+			ioByTime.set(at, io);
+		}
+		const ioFor = (member: WakeMember): WakeDiskIo | null => {
+			const name = kernelName(member.device);
 			const owner = devices.get(name);
-			const io = diskIo.get(name);
+			const io = ioByTime.get(sampleTime(member))?.get(name);
 			return owner && io && io.from >= owner.joinedAt ? io : null;
 		};
 
-		const groups = new Map<string, WakeMember[]>();
-		for (const member of members) {
-			const key = poolKeyOf(member.pool, member.device);
-			const existing = groups.get(key);
-			if (existing) existing.push(member);
-			else groups.set(key, [member]);
-		}
-
-		for (const group of groups.values()) {
-			// A restore since detection: the restored database is the truth, so the wake is dropped.
+		for (const { group, separate } of wakeGroups(members)) {
 			if (!current()) return;
-			const pool = group[0]!.pool; // shared across the group by construction
-			const checked = group.flatMap(m => (m.check?.awake === undefined ? [] : [m.check.awake]));
+			const pool = group[0]!.pool;
+			const checked = group.flatMap(m => (m.check.awake === undefined ? [] : [m.check.awake]));
 			const wakeAt = checked.length > 0 ? new Date(Math.min(...checked)) : now;
 			const at = unixSeconds(wakeAt);
-			const diskIoMembers = group.map(m => ({
-				device: m.device,
-				io: ioFor(m.device),
-			}));
-			const leader = followedWake(group, drives, at, cfg);
+			const diskIoMembers = group.map(m => ({ device: m.device, io: ioFor(m) }));
+			// Do not join a disjoint group back onto the event just recorded.
+			const leader = separate ? null : followedWake(group, drives, at, cfg);
 			if (leader !== null) {
 				try {
 					const joined_disk_ids = joinWake(db, leader, diskIoMembers);
@@ -1034,7 +1059,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				}
 				continue;
 			}
-			const bracket = capturing && pool ? poolPowerBracket(group.map(m => m.check ?? {})) : null;
+			const bracket = capturing && pool ? poolPowerBracket(group.map(m => m.check)) : null;
 			let peerAwakeAt = Infinity;
 			let unknownPeer = false;
 			if (bracket) {
@@ -1102,7 +1127,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			log.info('drive woke', {
 				devices: group.map(m => m.device),
 				attributions: attrs.length,
-				platter: classifyPlatter(group.map(m => ioFor(m.device))),
+				platter: classifyPlatter(diskIoMembers.map(m => m.io)),
 			});
 			stream.emit('wake', wakeStreamPayload(wakeEventId, pool, wokenAt, labelledMembers(group), attrs, capture.status));
 		}
@@ -1116,12 +1141,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const followedWake = (group: WakeMember[], drives: Drive[], at: number, cfg: Config): number | null => {
 		const pool = group[0]!.pool;
 		if (!pool) return null;
-		const leader = recentPoolWake(db, pool, at - cfg.attributionWindowSeconds - pollIntervalSec());
 		// A delayed serial can confirm a wake that predates the latest event in this pool.
-		if (!leader || leader.woken_at > at || group.some(m => leader.diskIds.includes(m.diskId))) return null;
+		const leader = recentPoolWake(db, pool, at - cfg.attributionWindowSeconds - pollIntervalSec(), at);
+		if (!leader || group.some(m => leader.diskIds.includes(m.diskId))) return null;
 		// The stored wake time has second precision. A later standby rules out that wake for a recovered member.
 		const leaderSecondEnds = (leader.woken_at + 1) * 1_000;
-		if (group.some(m => m.missedPowerPoll && m.check?.standby !== undefined && m.check.standby >= leaderSecondEnds)) {
+		if (group.some(m => m.missedPowerPoll && m.check.standby !== undefined && m.check.standby >= leaderSecondEnds)) {
 			return null;
 		}
 		const waking = new Set(group.map(m => m.device));

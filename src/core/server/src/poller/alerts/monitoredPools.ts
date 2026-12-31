@@ -50,9 +50,13 @@ type SleepMember = {
 	last_seen_at: number | null;
 };
 
-// Open memberships outlive pulled disks. Keep the same grace as the Drives page.
+// Sleep inspection and alerts must agree on which drives can still need a remedy.
+export function sleepMemberCutoff(db: Database, config: AlertContext['config'], now: number): number | null {
+	return diskAbsenceCutoff(config, now) ?? lastReportCutoff(db, config);
+}
+
 export function sleepMembers({ db, config, now }: AlertContext): SleepMember[] {
-	const cutoff = diskAbsenceCutoff(config, now) ?? lastReportCutoff(db, config);
+	const cutoff = sleepMemberCutoff(db, config, now);
 	const rows = db
 		.query<SleepMember, []>(`
 		SELECT d.id AS disk_id, pm.id AS membership_id, COALESCE(d.label, pm.device) AS name,
