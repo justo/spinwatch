@@ -21,6 +21,9 @@ export type Disk = {
 	serial: string | null;
 	spec_id: string | null;
 	current_raw_state: string | null; // e.g. "IDLE_B", "STANDBY_Z"
+	// TrueNAS settings from the last poll. Only the disk list carries them.
+	hdd_standby?: string | null;
+	adv_power_mgmt?: string | null;
 	// Power levels seen in the last 30 days. Only the disk list carries them.
 	observed_states?: string[];
 	// What ZFS thinks of this drive (#209): the vdev state string from
