@@ -17,9 +17,7 @@ export function probeContactIsFresh(ctx: AlertContext): boolean {
 // host checks keeps answering /info, so contact stays fresh, but it serves 503
 // on /drives and the poll loop records nothing. Every timestamp then ages
 // exactly as it does during an outage — so a rule guarded only on freshness
-// would conclude the hardware is gone (drive_vanished), or that pools stopped
-// sleeping, when the real story is "the probe cannot run". That story belongs to
-// probe_incompatible alone, the same way an outage belongs to probe_unreachable.
+// could report that a pool stopped sleeping while the probe could not run.
 //
 // Rules that diagnose the probe itself (probe_unreachable, probe_incompatible)
 // must keep using probeContactIsFresh — they exist to fire in exactly these

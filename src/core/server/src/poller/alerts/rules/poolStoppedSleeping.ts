@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { monitoredPools } from '../monitoredPools';
+import { sleepMembers } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
 import { unsupportedDiskIds } from '../unsupported';
 import { probeIsRecording } from './probeUnreachable';
@@ -57,18 +57,12 @@ export function observePoolSleep(ctx: AlertContext, all = false): PoolSleepObser
 
 	if (!all && !(recording && covered)) return { recording, currentCovered, baselineCovered, covered, pools: [] };
 
-	const monitored = monitoredPools(ctx.db);
-	const rows = ctx.db
-		.prepare(
-			"SELECT pool, GROUP_CONCAT(disk_id) AS disk_ids FROM pool_memberships WHERE left_at IS NULL AND pool != '' GROUP BY pool",
-		)
-		.all() as { pool: string; disk_ids: string }[];
-
+	const byPool = Map.groupBy(sleepMembers(ctx), member => member.pool);
 	const unsupportedIds = unsupportedDiskIds(ctx.db);
 	const pools: PoolSleepObservation[] = [];
-	for (const p of rows) {
-		if (!monitored.has(p.pool)) continue;
-		const diskIds = p.disk_ids.split(',').map(Number);
+	for (const [pool, members] of byPool) {
+		if (!pool) continue;
+		const diskIds = members.map(m => m.disk_id);
 		// The pool sleeps only while every member does, so a member never read leaves
 		// that unknowable; the ATA members alone would report a pool asleep that is not.
 		const unsupported = diskIds.filter(id => unsupportedIds.has(id)).length;
@@ -82,7 +76,7 @@ export function observePoolSleep(ctx: AlertContext, all = false): PoolSleepObser
 			baseline !== null &&
 			baseline >= MIN_BASELINE_SHARE &&
 			current <= MAX_CURRENT_SHARE;
-		pools.push({ pool: p.pool, current, baseline, unsupported, raises });
+		pools.push({ pool, current, baseline, unsupported, raises });
 	}
 	return { recording, currentCovered, baselineCovered, covered, pools };
 }

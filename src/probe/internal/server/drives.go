@@ -41,15 +41,10 @@ type Drive struct {
 	EPC *drives.EPCReading `json:"epc,omitempty"`
 }
 
-// Pool is the response element for GET /pools. The vdev list is what lets a
-// consumer name the drive in trouble, and what makes a pool that reads ONLINE
-// while a member rebuilds distinguishable from one that is genuinely fine
-// (#209).
+// Pool is one discovered pool in GET /pools.
 type Pool struct {
 	Name       string     `json:"name"`
 	Health     string     `json:"health"`
-	StatusText string     `json:"status_text,omitempty"`
-	ErrorsText string     `json:"errors_text,omitempty"`
 	Vdevs      []zfs.Vdev `json:"vdevs"`
 	Unreadable bool       `json:"unreadable,omitempty"`
 	// HasZvols is absent when it could not be read, never false (#677).
@@ -310,12 +305,10 @@ func (s *Server) readPool(ctx context.Context, name string) Pool {
 		return Pool{Name: name, Health: "UNKNOWN", Vdevs: []zfs.Vdev{}, Unreadable: true}
 	}
 	return Pool{
-		Name:       status.Name,
-		Health:     status.Health,
-		StatusText: status.StatusText,
-		ErrorsText: status.ErrorsText,
-		Vdevs:      status.Vdevs,
-		HasZvols:   s.hasZvols(name),
+		Name:     status.Name,
+		Health:   status.Health,
+		Vdevs:    status.Vdevs,
+		HasZvols: s.hasZvols(name),
 	}
 }
 

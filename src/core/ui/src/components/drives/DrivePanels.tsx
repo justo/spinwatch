@@ -77,11 +77,9 @@ export function IdentityPanel({ disk, createdAt }: { disk: Disk; createdAt: numb
 		['Device', disk.device],
 		['First seen', createdAt ? fmtDateTime(createdAt * 1000, hour12) : '—'],
 		['Last reported', disk.last_seen_at ? fmtDateTime(disk.last_seen_at * 1000, hour12) : '—'],
-		['vdev state', disk.vdev_state ?? 'no reading'],
-		['zpool R / W / CKSUM', `${disk.vdev_read ?? 0} / ${disk.vdev_write ?? 0} / ${disk.vdev_cksum ?? 0}`],
 	];
 	return (
-		<Panel title="Identity & health">
+		<Panel title="Identity">
 			<dl className="sw-insp__facts">
 				{rows.map(([l, v]) => (
 					<div key={l} className="sw-insp__fact">
@@ -90,7 +88,6 @@ export function IdentityPanel({ disk, createdAt }: { disk: Disk; createdAt: numb
 					</div>
 				))}
 			</dl>
-			{disk.vdev_note && <p className="sw-dd__para">{disk.vdev_note}</p>}
 		</Panel>
 	);
 }

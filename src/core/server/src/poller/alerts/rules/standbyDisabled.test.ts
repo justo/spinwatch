@@ -29,6 +29,15 @@ describe('standbyDisabledRule', () => {
 		);
 	});
 
+	test('an absent Always On member does not change the alert for a present one', () => {
+		const db = openMemoryDb();
+		const first = disk(db, '/dev/sda', 'tank', 'ALWAYS ON');
+		const second = disk(db, '/dev/sdb', 'tank', 'ALWAYS ON');
+		db.prepare('UPDATE disks SET last_seen_at = ? WHERE id = ?').run(NOW - 3600, first);
+		const active = { ...ctx(db), config: { probe_last_contact: String(NOW) } };
+		expect(standbyDisabledRule.evaluate(active).map(d => d.diskId)).toEqual([second]);
+	});
+
 	test('a whole pool set to Always On is one alert', () => {
 		const db = openMemoryDb();
 		disk(db, '/dev/sda', 'tank', 'ALWAYS ON');

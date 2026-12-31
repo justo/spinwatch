@@ -50,7 +50,7 @@ export default function Timeline() {
 			)}
 			{poolError && !driveList.error && (
 				<RequestError retry={driveList.retry} pending={driveList.pending} stale={Object.keys(poolStatus).length > 0}>
-					Could not load pool status.
+					Could not load SSD counts.
 				</RequestError>
 			)}
 			{stats.error && (
@@ -102,8 +102,6 @@ export default function Timeline() {
 								label={s.label}
 								drives={s.drives}
 								isPool={s.isPool}
-								health={poolStatus[s.key]?.health ?? null}
-								statusText={poolStatus[s.key]?.status_text ?? null}
 								group={TIMELINE_GROUP}
 								now={now}
 								activePreset="24h"

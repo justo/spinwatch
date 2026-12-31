@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.2.0 — 2026-12-30
+
+This release adds a **Drives** page, time ranges for **Processes** and **Events**, and a reorganized **Settings** page. SpinWatch's dataset checks also wait until your drives are awake.
+
+### Features
+
+- The new **Drives** page shows power levels, watts and sleep savings for each drive model in your NAS. The drive popover is shorter and links to it. (#758, #774)
+- **Processes** and **Events** have a time range picker: last 24 hours, month, year, all time or custom dates. (#767)
+- **Settings** is grouped by task, with a panel that lists your unsaved changes and saves them together. **Pool activity** is now called **I/O history**. (#741, #770)
+- **Sleep inspection** warns when a drive's Advanced Power Management level may be causing early standby and suggests a level to try. (#763)
+- SpinWatch has a new wordmark and fonts, and small text is easier to read. Fonts load from the app instead of Google. (#766, #768)
+
+### Fixes
+
+- Sleeping drives are left alone: SpinWatch waits until they are awake to check dataset access-time settings and which shares, apps and tasks use each dataset. (#765)
+- Drives keep their own readings, wakes and HDD Standby changes when device names change after a reboot. (#755)
+- All-time event, read and write totals on **Processes** now cover all kept history. (#767)
+- **Enhanced tracing** stays on during heavy writes and after a pool is recreated with the same name. (#771)
+- Recent activity is kept when the CPU is very busy. (#771)
+- The probe cleans up leftover **Enhanced tracing** kernel probes when it starts. (#771)
+- Alert checks are faster on systems with many drives and a long history. (#756)
+- **Timeline** now labels `IDLE_C` and Standby Y as `LOW POWER`. (#764)
+
+### Drive database
+
+- Standby Y now counts as low power on every drive model, for more accurate sleep time. (#764)
+
+### Upgrade notes
+
+- SpinWatch backs up your database during the upgrade. To go back to 0.1.1, restore that `pre-migrate` backup. Anything recorded after the upgrade isn't carried over. (#756, #767)
+- Past sleep time is recalculated for some drives that use Standby Y and may be lower. Drives that go no deeper than Standby Y now count as awake, which can raise an alert. (#764)
+
 ## 0.1.1 — 2026-12-27
 
 This patch corrects power estimates, prevents false wakes on seven Ultrastar models and speeds up long **Timeline** views.

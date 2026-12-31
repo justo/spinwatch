@@ -1,16 +1,5 @@
-// Diagonal/striped fills as inline-SVG `background-image` data URIs.
-//
-// Why not `repeating-linear-gradient`: a gradient at a diagonal angle is resolved
-// by each engine's gradient rasterizer, and they disagree badly at hairline widths.
-// Chrome smooths it acceptably; Firefox and Safari produce blurred, banded, or
-// unevenly-spaced stripes, and all three shift as the element resizes or the page
-// zooms. An SVG tile is rasterized as ordinary geometry at device resolution and
-// repeated by the normal background tiling path, so it is identical everywhere and
-// stays sharp on HiDPI. Every pattern in the app goes through here.
-//
-// NOTE: a data URI cannot read CSS custom properties. Pass concrete colours. For
-// theme-following fills, use a neutral SHADE/TINT hatch over a `background-color`
-// that carries the token — the pattern then darkens/lightens whatever is beneath.
+// SVG tiles keep hairline spacing stable as bands resize. Diagonal CSS
+// gradients can shift or blur as the browser rounds the stripe positions.
 
 export type HatchDirection = 'forward' | 'back'; // "/" or "\"
 
@@ -26,8 +15,8 @@ export interface HatchOpts {
 	direction?: HatchDirection;
 }
 
-// The tile draws its main diagonal plus the two corner continuations, so the
-// stripes run unbroken across tile seams instead of restarting at every corner.
+// Leave diagonals antialiased. Firefox snaps crispEdges strokes to different
+// weights across rows at fractional display scales.
 export function hatchSvg({
 	line,
 	opacity = 1,
@@ -42,14 +31,13 @@ export function hatchSvg({
 			? `M0 ${t} L${t} 0 M${-1} ${1} L${1} ${-1} M${t - 1} ${t + 1} L${t + 1} ${t - 1}`
 			: `M0 0 L${t} ${t} M${-1} ${t - 1} L${1} ${t + 1} M${t - 1} ${-1} L${t + 1} ${1}`;
 	return (
-		`<svg xmlns='http://www.w3.org/2000/svg' width='${t}' height='${t}' shape-rendering='crispEdges'>` +
+		`<svg xmlns='http://www.w3.org/2000/svg' width='${t}' height='${t}'>` +
 		(bg ? `<rect width='${t}' height='${t}' fill='${bg}'/>` : '') +
 		`<path d='${path}' stroke='${line}' stroke-width='${strokeWidth}' stroke-opacity='${opacity}' fill='none'/>` +
 		`</svg>`
 	);
 }
 
-/** Vertical stripes — same reliability argument, no diagonal involved. */
 export function stripeSvg({ line, opacity = 1, bg, tile = 3, strokeWidth = 1 }: Omit<HatchOpts, 'direction'>): string {
 	const t = tile;
 	return (

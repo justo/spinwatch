@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { openMemoryDb, registerDisk, getDiskIdByDevice } from './index';
 
-// A replacement on a chassis without hot-swap bays means a reboot, which is the
-// case that walks straight past the poll loop's swappedSerial guard: the tracker
-// lives only as long as one poll loop, so after a restart there is no baseline
-// to trip. registerDisk is the only thing standing between that and a new drive
-// silently inheriting the dead one's history (#60).
 describe('registerDisk across a drive replacement', () => {
 	it('gives a new serial on a reused device path its own disk row', () => {
 		const db = openMemoryDb();
@@ -44,6 +39,17 @@ describe('registerDisk across a drive replacement', () => {
 		const replacement = registerDisk(db, { device: '/dev/sdb', pool: 'pool2', serial: 'SERIAL_Y' });
 		expect(getDiskIdByDevice(db, '/dev/sdb')).not.toBe(failing);
 		expect(getDiskIdByDevice(db, '/dev/sdb')).toBe(replacement);
+	});
+
+	it('never lets an unidentified drive inherit the named occupant’s row', () => {
+		const db = openMemoryDb();
+		const known = registerDisk(db, { device: '/dev/sdb', serial: 'SERIAL_X', model: 'OldModel' }, 100);
+		const anonymous = registerDisk(db, { device: '/dev/sdb', model: 'NewModel' }, 200);
+		expect(anonymous).not.toBe(known);
+		expect(db.query('SELECT model, last_seen_at FROM disks WHERE id = ?').get(known)).toEqual({
+			model: 'OldModel',
+			last_seen_at: 100,
+		});
 	});
 
 	it('still matches a serial-less drive by its device path', () => {

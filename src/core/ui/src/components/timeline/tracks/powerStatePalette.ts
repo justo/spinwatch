@@ -105,7 +105,7 @@ export function paletteFor(state: TimelinePowerState, severity: VdevSeverity = '
 	return (RAMPS[severity] ?? STATE_STYLES)[state] ?? FALLBACK_STYLE;
 }
 
-// Cyan hairline hatch over deep navy — the "no monitoring data" fill.
-export const NODATA_HATCH = hatchUrl({ line: '#7CE7FF', opacity: 0.5, bg: '#0C1426' });
+// An 8px repeat lands on whole device pixels at 125%, 150% and 175% scaling.
+export const NODATA_HATCH = hatchUrl({ line: '#7CE7FF', opacity: 0.4, bg: '#0C1426', tile: 8 });
 
 export { isAsleep, isAwake, isUnevidenced } from '../lib/stateSeries';

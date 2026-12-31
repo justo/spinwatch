@@ -16,6 +16,8 @@ export const UNSERVED_CONFIG_KEYS = new Set([
 	'remedy_host_revision',
 	'probe_sensor_failures',
 	'capture_status',
+	'pool_health',
+	'pool_status',
 ]);
 
 export function servedConfig(config: Record<string, string>): Record<string, string> {

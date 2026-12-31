@@ -36,6 +36,9 @@ test('exports linked cached topology without captured identifiers', () => {
 	);
 	const report = collectDiagnosticDrives(db, createDiagnosticAliases(), 180);
 	expect(report.disks[0]!.tier).toBe('sleep');
+	expect(report.disks[0]).not.toHaveProperty('vdev_state');
+	expect(report.pools[0]).not.toHaveProperty('health');
+	expect(report.pools[0]!.leaves[0]).not.toHaveProperty('read_errors');
 	expect(report.disks[0]!.state_age_minutes).toBe(1);
 	expect(report.disks[0]!.last_seen_age_minutes).toBe(1);
 	expect(report.topology_status).toBe('available');
@@ -97,7 +100,7 @@ test('links an unresolved data leaf to the one member left without one, as the a
 	const leaves = report.pools[0]!.leaves;
 	expect(leaves[0]!.disk).toBe(alias('disk', kept));
 	expect(leaves[1]!.disk).toBe(alias('disk', failed));
-	expect(leaves[1]!.state).toBe('FAULTED');
+	expect(leaves[1]).not.toHaveProperty('state');
 	db.close();
 });
 

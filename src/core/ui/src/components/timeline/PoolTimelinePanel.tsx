@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { UNKNOWN_STATE, vdevSeverity, vdevTooltip } from '@spinwatch/shared';
+import { UNKNOWN_STATE, vdevSeverity } from '@spinwatch/shared';
 import type { TimelineProcessEvent } from '@spinwatch/shared';
 import type { Disk } from '../../api';
 import { DiskAlertIcon } from './DiskAlertIcon';
@@ -56,15 +56,6 @@ export interface PoolTimelinePanelProps {
 	drives: Disk[];
 	/** Optional vdev type label (e.g. "raidz2") shown as a chip; omitted if absent. */
 	type?: string | null;
-	/**
-	 * The pool's own `state:` line from `zpool status` (#209) — not a rollup of
-	 * the member drives. A pool rebuilding after a fault reads ONLINE at every
-	 * leaf while the pool itself is DEGRADED, so a rollup would call it healthy
-	 * at the one moment it provably is not.
-	 */
-	health?: string | null;
-	/** zpool's `status:` paragraph explaining a non-ONLINE state. */
-	statusText?: string | null;
 	/** Shared view-state key; panels in the same group mirror zoom/scroll/hover. */
 	group: string;
 	now: number; // epoch ms
@@ -109,8 +100,6 @@ export function PoolTimelinePanel({
 	label,
 	drives,
 	type = null,
-	health = null,
-	statusText = null,
 	group,
 	now,
 	activePreset = '24h',
@@ -119,11 +108,6 @@ export function PoolTimelinePanel({
 	showVersionMarkers = false,
 	isPool = true,
 }: PoolTimelinePanelProps) {
-	// The pool's own severity, from its own state line. Threaded to the aggregate
-	// band, the status dot and the header pill so the card speaks with one voice —
-	// per-disk rows below keep grading themselves from their own leaf state (#209).
-	// The Unknown bucket is not a pool, so it has no pool-level anything to grade.
-	const poolSeverity = isPool ? vdevSeverity(health) : 'normal';
 	const { hour12 } = useTimeFormat();
 	// Collapsible like any other card, but it starts open: with no aggregate band,
 	// a collapsed Unknown card would have nothing in its body but the time axis.
@@ -191,17 +175,12 @@ export function PoolTimelinePanel({
 	const markerLaneHeight = markers.some(inView) ? FLAG_LANE_PX : 0;
 	const versionLaneHeight = versionMarkers.some(inView) ? FLAG_LANE_PX : 0;
 
-	// The header counts what is in the machine, not what the database still holds
-	// an open membership for — those outlive a pulled drive (#60, #286).
-	const missingCount = drives.filter(d => d.present === false).length;
-	const attachedCount = drives.length - missingCount;
-
 	const stats = useMemo(() => windowStats(aggSeries, window, now), [aggSeries, window, now]);
 	const held = useStore(s => s.wakes);
 	const poolWakes = useMemo(() => countWakes(held, window, w => w.pool === pool), [held, window, pool]);
 	const curState = useMemo(() => stateAt(aggSeries, now, now) ?? UNKNOWN_STATE, [aggSeries, now]);
 	const isLive = follow || isAtLive(window, now);
-	const diskIds = useMemo(() => drives.map(d => d.id), [drives]);
+	const diskIds = useMemo(() => drives.filter(d => d.present !== false).map(d => d.id), [drives]);
 
 	// Virtualization: an off-screen panel collapses to a placeholder so cost scales
 	// with visible pools, not total (design §1.4).
@@ -302,7 +281,7 @@ export function PoolTimelinePanel({
 			style={{
 				background: 'var(--ink-1)',
 				border: 'var(--border-1)',
-				borderLeft: `3px solid ${poolSeverity === 'normal' ? (isLive ? 'var(--accent)' : 'var(--accent-dim)') : poolSeverity === 'critical' ? 'var(--alert)' : 'var(--warn)'}`,
+				borderLeft: `3px solid ${isLive ? 'var(--accent)' : 'var(--accent-dim)'}`,
 				borderRadius: 'var(--r-md)',
 				overflow: 'hidden',
 				fontFamily: 'var(--font-mono)',
@@ -329,7 +308,7 @@ export function PoolTimelinePanel({
 								height: 8,
 								borderRadius: '50%',
 								flexShrink: 0,
-								background: paletteFor(curState, poolSeverity).text,
+								background: paletteFor(curState).text,
 								boxShadow: isAwake(curState) ? '0 0 6px var(--accent)' : 'none',
 								animation: isAwake(curState) ? 'dtp-pulse 1.6s ease-in-out infinite' : 'none',
 							}}
@@ -339,21 +318,8 @@ export function PoolTimelinePanel({
 						{label ?? pool}
 					</span>
 					{type && <span className="dtp-poolchip">{type}</span>}
-					{/* The pool's raw zpool state, verbatim — the string the user meets
-					    again in `zpool status` and in TrueNAS. The `status:` paragraph
-					    zpool writes to explain it rides in the tooltip (#209). */}
-					{poolSeverity !== 'normal' && health && (
-						<span
-							data-testid="pool-vdev-pill"
-							title={statusText ? `zpool: ${health} — ${statusText}` : `zpool: ${health}`}
-							className={'sw-vdev-chip sw-vdev-chip--' + (poolSeverity === 'critical' ? 'alert' : 'warn')}
-						>
-							{health}
-						</span>
-					)}
 					<span className="sw-pool-meta">
-						{attachedCount} disk{attachedCount !== 1 ? 's' : ''}
-						{missingCount > 0 && ` · ${missingCount} missing`}
+						{diskIds.length} disk{diskIds.length !== 1 ? 's' : ''}
 					</span>
 					{/* Pool-level readings only: "asleep 40%" across unrelated disks is a
                 statistic about nothing, and the bulk sleep button calls itself
@@ -373,7 +339,7 @@ export function PoolTimelinePanel({
 								</b>
 							</span>
 							<StatusStat state={curState} />
-							<SleepDriveButton diskIds={diskIds} />
+							{diskIds.length > 0 && <SleepDriveButton diskIds={diskIds} />}
 						</div>
 					)}
 				</div>
@@ -461,7 +427,6 @@ export function PoolTimelinePanel({
 											panelId={pool}
 											trackId="power"
 											group={group}
-											severity={poolSeverity}
 										/>
 									</TrackRow>
 								)}
@@ -481,7 +446,9 @@ export function PoolTimelinePanel({
 										{members.map((m, i) => {
 											const dStat = windowStats(m.series, window, now);
 											const dWakes = countWakes(held, window, w => w.disk_ids.includes(m.drive.id));
-											const dState = stateAt(m.series, now, now) ?? UNKNOWN_STATE;
+											const present = m.drive.present !== false;
+											const dState = (present && stateAt(m.series, now, now)) || UNKNOWN_STATE;
+											const severity = vdevSeverity(m.drive.vdev_state);
 											return (
 												<div
 													key={m.key}
@@ -500,7 +467,7 @@ export function PoolTimelinePanel({
 																height: 6,
 																borderRadius: '50%',
 																flexShrink: 0,
-																background: paletteFor(dState, vdevSeverity(m.drive.vdev_state)).text,
+																background: paletteFor(dState, severity).text,
 																boxShadow: isAwake(dState) ? '0 0 5px var(--accent)' : 'none',
 																animation: isAwake(dState) ? 'dtp-pulse 1.6s ease-in-out infinite' : 'none',
 															}}
@@ -509,26 +476,6 @@ export function PoolTimelinePanel({
 															{m.drive.label ?? m.drive.device}
 														</span>
 														<DiskAlertIcon diskId={m.drive.id} />
-														{/* The raw zpool state, verbatim — it is the string the user
-														    will meet again in `zpool status` and in TrueNAS (#209). */}
-														{vdevSeverity(m.drive.vdev_state) !== 'normal' && m.drive.vdev_state && (
-															<span
-																data-testid="pool-drive-vdev"
-																title={vdevTooltip({
-																	state: m.drive.vdev_state,
-																	note: m.drive.vdev_note,
-																	read: m.drive.vdev_read,
-																	write: m.drive.vdev_write,
-																	cksum: m.drive.vdev_cksum,
-																})}
-																className={
-																	'sw-vdev-chip sw-vdev-chip--' +
-																	(vdevSeverity(m.drive.vdev_state) === 'critical' ? 'alert' : 'warn')
-																}
-															>
-																{m.drive.vdev_state}
-															</span>
-														)}
 														{driveName(m.drive) && (
 															<span
 																data-testid="pool-drive-model"
@@ -566,13 +513,19 @@ export function PoolTimelinePanel({
 																	{dWakes ?? '—'}
 																</b>
 															</span>
-															<StatusStat state={dState} />
-															<SleepDriveButton diskIds={[m.drive.id]} size="sm" />
+															{present ? (
+																<>
+																	<StatusStat state={dState} />
+																	<SleepDriveButton diskIds={[m.drive.id]} size="sm" />
+																</>
+															) : (
+																<span className="sw-status-stat">not reported</span>
+															)}
 														</div>
 													</div>
 													<TrackRow id={`disk:${m.key}`} height={14} offsetPx={offsetPx}>
 														<PowerStateTrack
-															severity={vdevSeverity(m.drive.vdev_state)}
+															severity={severity}
 															data={m.series}
 															scale={scale}
 															window={paintWindow}

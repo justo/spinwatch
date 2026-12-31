@@ -317,8 +317,7 @@
 .sw-dd__state--standby {
 	color: var(--tier-asleep-ink);
 }
-.sw-dd__state--unobserved,
-.sw-dd__state--missing {
+.sw-dd__state--unobserved {
 	color: var(--fg-3);
 }
 
@@ -1003,6 +1002,23 @@
 }
 
 /* Drives page */
+.sw-drvset th,
+.sw-drvset td {
+	padding-inline: clamp(4px, 5vw - 12px, 14px);
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.sw-drvset td {
+	box-sizing: content-box;
+	min-width: 9ch;
+}
+.sw-drvset tbody th {
+	font-size: inherit;
+	color: var(--fg-2);
+	text-transform: none;
+	letter-spacing: normal;
+	border-bottom: 1px dashed var(--ink-3);
+}
 .sw-models {
 	display: flex;
 	flex-direction: column;

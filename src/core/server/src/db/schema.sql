@@ -11,8 +11,7 @@
 -- One row per physical drive, kept for the life of the hardware. NULL serials
 -- are distinct under UNIQUE, so serial-less drives get separate rows and
 -- registerDisk falls back to matching on device path.
--- vdev_* is the probe's current reading, overwritten each tick — '' means no
--- reading yet, which the UI treats as ONLINE. History is vdev_state_history.
+-- vdev_state sets the drive colour. The other vdev columns are retained for compatibility.
 CREATE TABLE IF NOT EXISTS disks (
   id           INTEGER PRIMARY KEY,
   serial       TEXT UNIQUE,                     -- smartctl serial_number
@@ -65,9 +64,7 @@ CREATE INDEX IF NOT EXISTS idx_disk_states_lookup
   ON disk_states(disk_id, recorded_at DESC);
 
 
--- disks.vdev_* is cleared when a drive leaves its pool, erasing the record of
--- it degrading at the moment that becomes evidence. A counter moving counts as
--- a change here, not just the state string (#209).
+-- Retained for older backups. New observations update only disks.vdev_state.
 CREATE TABLE IF NOT EXISTS vdev_state_history (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   disk_id     INTEGER NOT NULL REFERENCES disks(id) ON DELETE CASCADE,

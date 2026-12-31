@@ -51,7 +51,11 @@ function drive(db: Db, s: Scenario = {}): number {
 	const device = `/dev/fake${next++}`;
 	const standby = s.standby === undefined ? '30' : s.standby;
 	const id = registerDisk(db, { device, pool: 'tank', serial: `SERIAL${next}`, hdd_standby: standby }, START);
-	db.prepare('UPDATE disks SET hdd_standby_changed_at = ? WHERE id = ?').run(s.changedAt ?? null, id);
+	db.prepare('UPDATE disks SET hdd_standby_changed_at = ?, last_seen_at = ? WHERE id = ?').run(
+		s.changedAt ?? null,
+		NOW,
+		id,
+	);
 	insertState(db, device, 'ACTIVE', 'spinning', START - H);
 	const io = new Set<number>();
 	for (let i = 0; i < (s.cycles ?? CYCLES); i++) {

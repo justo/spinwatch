@@ -101,22 +101,17 @@ describe('drivesSlice', () => {
 		expect(drives[42]).toEqual(testDisk);
 	});
 
-	// Pool state (#209) arrives on the same load, keyed by name so a panel can
-	// find its own without scanning.
-	test('loadDrives() keys pool status by pool name', async () => {
+	test('loadDrives() keys SSD counts by pool name', async () => {
+		const ssds = [{ class: 'cache', count: 2 }];
 		vi.mocked(api.getDisks).mockResolvedValueOnce([]);
-		vi.mocked(api.getPools).mockResolvedValueOnce([
-			{ name: 'tank', health: 'DEGRADED', status_text: 'faulted', errors_text: '' },
-		]);
+		vi.mocked(api.getPools).mockResolvedValueOnce([{ name: 'tank', unmonitored_ssds: ssds }]);
 
 		await store.getState().loadDrives();
 
-		expect(store.getState().poolStatus.tank?.health).toBe('DEGRADED');
+		expect(store.getState().poolStatus.tank?.unmonitored_ssds).toEqual(ssds);
 	});
 
-	// A probe predating #209 has no /pools to answer with. Losing pool state must
-	// never cost the page its drives — the whole app is the drive list.
-	test('loadDrives() still populates drives when pool status fails', async () => {
+	test('loadDrives() still populates drives when SSD counts fail', async () => {
 		const testDisk = minimalDisk({ id: 7, device: '/dev/sde' });
 		vi.mocked(api.getDisks).mockResolvedValueOnce([testDisk]);
 		vi.mocked(api.getPools).mockRejectedValueOnce(new Error('404'));
@@ -130,7 +125,7 @@ describe('drivesSlice', () => {
 	test('a failed refresh keeps the last drives, and a later success clears the error', async () => {
 		const disk = minimalDisk({ id: 1 });
 		vi.mocked(api.getDisks).mockResolvedValueOnce([disk]);
-		vi.mocked(api.getPools).mockResolvedValue([{ name: 'tank', health: 'ONLINE', status_text: '', errors_text: '' }]);
+		vi.mocked(api.getPools).mockResolvedValue([{ name: 'tank', unmonitored_ssds: [] }]);
 		await store.getState().loadDrives();
 		const loadedAt = store.getState().lastUpdated;
 
@@ -141,7 +136,7 @@ describe('drivesSlice', () => {
 		expect(store.getState().lastUpdated).toBe(loadedAt);
 		expect(store.getState().drivesError).toBeTruthy();
 		expect(store.getState().poolStatusError).toBe(true);
-		expect(store.getState().poolStatus.tank?.health).toBe('ONLINE');
+		expect(store.getState().poolStatus.tank?.unmonitored_ssds).toEqual([]);
 		expect(store.getState().drivesPending).toBe(false);
 
 		vi.mocked(api.getDisks).mockResolvedValueOnce([disk]);

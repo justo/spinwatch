@@ -27,9 +27,9 @@ function seeded() {
 describe('listPoolMonitoring', () => {
 	test('lists every pool any source names, with its state', () => {
 		expect(listPoolMonitoring(seeded())).toEqual([
-			{ pool: 'boot-pool', state: 'flash_only', drives: 0, health: 'ONLINE' },
-			{ pool: 'pool2', state: 'monitored', drives: 1, health: 'DEGRADED' },
-			{ pool: 'tank', state: 'monitored', drives: 2, health: 'ONLINE' },
+			{ pool: 'boot-pool', state: 'flash_only', drives: 0 },
+			{ pool: 'pool2', state: 'monitored', drives: 1 },
+			{ pool: 'tank', state: 'monitored', drives: 2 },
 		]);
 	});
 
@@ -39,9 +39,9 @@ describe('listPoolMonitoring', () => {
 		upsertConfig(db, { pool_status: JSON.stringify({ fast: { health: 'ONLINE' } }) });
 		setPoolMonitored(db, 'pool2', false, 1000);
 		expect(listPoolMonitoring(db)).toEqual([
-			{ pool: 'fast', state: 'flash_only', drives: 0, health: 'ONLINE' },
-			{ pool: 'pool2', state: 'disabled', drives: 0, health: null },
-			{ pool: 'tank', state: 'monitored', drives: 1, health: null },
+			{ pool: 'fast', state: 'flash_only', drives: 0 },
+			{ pool: 'pool2', state: 'disabled', drives: 0 },
+			{ pool: 'tank', state: 'monitored', drives: 1 },
 		]);
 	});
 

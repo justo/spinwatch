@@ -78,16 +78,13 @@ function Pill({
 }
 
 function FleetSummary({ disks, fleet, rangeName }: { disks: Disk[]; fleet: FleetPower | null; rangeName: string }) {
-	// A missing drive draws nothing now and its totals are history; leave it out.
-	const absent = new Set(disks.filter(d => d.present === false).map(d => d.id));
-	const drives = (fleet?.drives ?? []).filter(d => !absent.has(d.disk_id));
+	const present = disks.filter(d => d.present !== false);
+	const ids = new Set(present.map(d => d.id));
+	const drives = (fleet?.drives ?? []).filter(d => ids.has(d.disk_id));
 	const watts = sum(drives.map(d => d.now.watts));
 	const used = sum(drives.map(d => d.totals.used_wh));
 	const saved = sum(drives.map(d => d.totals.saved_wh));
-	const missing = absent.size;
-	const spinning = disks.filter(
-		d => d.present !== false && (d.current_tier === 'spinning' || d.current_tier === 'low_power'),
-	).length;
+	const spinning = present.filter(d => d.current_tier === 'spinning' || d.current_tier === 'low_power').length;
 	const none = (x: { missing: number }) => !fleet || x.missing === drives.length;
 	const partial = (n: number) =>
 		n > 0 ? `${n} drive${n === 1 ? '' : 's'} without power figures are left out` : undefined;
@@ -98,16 +95,7 @@ function FleetSummary({ disks, fleet, rangeName }: { disks: Disk[]; fleet: Fleet
 	const [savedValue, savedUnit] = none(saved) ? ['—'] : splitUnit(fmtEnergy(saved.value));
 	return (
 		<div className="sw-stat-row sw-dd__stats" role="group" aria-label="All drives summary">
-			<Pill
-				label="Spinning now"
-				value={`${spinning} / ${disks.length - missing}`}
-				unit={
-					<>
-						drives
-						{missing > 0 && <span className="sw-dd__warm"> · {missing} missing</span>}
-					</>
-				}
-			/>
+			<Pill label="Spinning now" value={`${spinning} / ${present.length}`} unit="drives" />
 			<Pill
 				label="Draw now"
 				value={none(watts) ? '—' : watts.value.toFixed(1)}
@@ -232,7 +220,12 @@ export default function Drives() {
 		[currentId, query, estimate, invalidDates],
 	);
 	const powerRequest = useRequest(readPower, { key: [currentId, rangeKey, estimate].join(':'), revision: fetchSec });
-	const shown = powerRequest.data?.disk_id === currentId ? powerRequest.data : null;
+	const power = powerRequest.data?.disk_id === currentId ? powerRequest.data : null;
+	// A cached power response can outlive the drive's last sighting.
+	const shown =
+		power && current?.present === false
+			? { ...power, now: { reading: null, watts: null, since: null, lower_bound: false } }
+			: power;
 	const liveDrivesStale = useStore(s => s.drivesError !== null);
 
 	const corrections = useWakeCorrections(

@@ -1,7 +1,8 @@
 import type { Database } from 'bun:sqlite';
+import type { AlertContext } from './types';
 import { getConfig } from '../../db';
 import { lastPowerPoll } from '../../db/queries/powerPolls';
-import { absenceCutoff, isPresent, parseIntOr } from '../../presence';
+import { absenceCutoff, diskAbsenceCutoff, isPresent, parseIntOr } from '../../presence';
 
 // The ZFS pools SpinWatch monitors: those with at least one active rotational
 // member, less any the operator switched off in Settings (#143). The probe
@@ -34,4 +35,27 @@ export function reportedPools(db: Database): Set<string> {
 		.all();
 	const monitored = monitoredPools(db);
 	return new Set(lastSeen.filter(r => monitored.has(r.pool) && isPresent(r.at, cutoff)).map(r => r.pool));
+}
+
+type SleepMember = {
+	disk_id: number;
+	membership_id: number;
+	name: string;
+	device: string;
+	pool: string;
+	hdd_standby: string | null;
+	last_seen_at: number | null;
+};
+
+// Open memberships outlive pulled disks. Keep the same grace as the Drives page.
+export function sleepMembers({ db, config, now }: AlertContext): SleepMember[] {
+	const cutoff = diskAbsenceCutoff(config, now);
+	const rows = db
+		.query<SleepMember, []>(`
+		SELECT d.id AS disk_id, pm.id AS membership_id, COALESCE(d.label, pm.device) AS name,
+		       pm.device, pm.pool, d.hdd_standby, d.last_seen_at
+		  FROM disks d JOIN pool_memberships pm ON pm.disk_id = d.id AND pm.left_at IS NULL
+		 WHERE pm.pool NOT IN (SELECT pool FROM disabled_pools)`)
+		.all();
+	return rows.filter(d => isPresent(d.last_seen_at, cutoff));
 }

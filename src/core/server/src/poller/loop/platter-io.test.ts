@@ -48,7 +48,14 @@ function setup(answer: Answer) {
 	const p = probe(answer);
 	const record = createPlatterRecorder({ db, probe: p.client, signal: new AbortController().signal, log: silent });
 	const rows = () => db.prepare('SELECT * FROM platter_io ORDER BY bucket_start').all() as Record<string, number>[];
-	return { db, diskId, record, calls: p.calls, rows, devices: new Map([['sda', diskId]]) };
+	return {
+		db,
+		diskId,
+		record,
+		calls: p.calls,
+		rows,
+		devices: new Map([['sda', { diskId, joinedAt: T0 - PLATTER_BACKFILL_BUCKETS * B }]]),
+	};
 }
 
 describe('platter I/O recorder', () => {
@@ -68,6 +75,13 @@ describe('platter I/O recorder', () => {
 		const last = s.rows().at(-1)!;
 		expect(last).toMatchObject({ bucket_start: T0, writes: 4, sectors_written: 64, reset: 0 });
 		expect(last.sampled_from).toBe(T0 - 3);
+	});
+
+	test('requires both the minute and its bracketing samples to belong to this membership', async () => {
+		const s = setup((from, to) => [win('sda', from - 2, to - 2)]);
+		s.devices.set('sda', { diskId: s.diskId, joinedAt: T0 });
+		await s.record(s.devices, T0 + 2 * B + 20);
+		expect(s.rows().map(r => r.bucket_start)).toEqual([T0 + B]);
 	});
 
 	test('a minute that completed nothing is stored as a measured zero', async () => {

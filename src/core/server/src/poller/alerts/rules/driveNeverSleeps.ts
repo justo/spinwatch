@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { monitoredPools } from '../monitoredPools';
+import { sleepMembers } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
 import { coveredSeconds } from './poolStoppedSleeping';
 import { probeIsRecording } from './probeUnreachable';
@@ -38,22 +38,12 @@ export function observeStandbyLoss(ctx: AlertContext, all = false): StandbyLossO
 	const windowFrom = ctx.now - COVERAGE_WINDOW_SECONDS;
 	const covered = coveredSeconds(ctx.db, windowFrom, ctx.now) >= MIN_COVERAGE_SHARE * COVERAGE_WINDOW_SECONDS;
 	if (!all && !(recording && covered)) return { recording, covered, members: [] };
-	const monitored = monitoredPools(ctx.db);
-	const rows = ctx.db
-		.prepare(`
-      SELECT d.id AS disk_id, COALESCE(d.label, pm.device, 'disk ' || d.id) AS name, pm.pool AS pool
-      FROM disks d
-      JOIN pool_memberships pm ON pm.disk_id = d.id AND pm.left_at IS NULL
-    `)
-		.all() as { disk_id: number; name: string; pool: string }[];
-	const members = rows
-		.filter(d => d.pool === '' || monitored.has(d.pool))
-		.map(d => ({
-			diskId: d.disk_id,
-			name: d.name,
-			pool: d.pool,
-			reason: standbyLossReason(ctx.db, d.disk_id, ctx.now),
-		}));
+	const members = sleepMembers(ctx).map(d => ({
+		diskId: d.disk_id,
+		name: d.name,
+		pool: d.pool,
+		reason: standbyLossReason(ctx.db, d.disk_id, ctx.now),
+	}));
 	return { recording, covered, members };
 }
 

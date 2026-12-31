@@ -92,6 +92,7 @@ const active = (db: Db, rule: string) =>
 
 function pass(db: Db, rules: AlertRule[], now = NOW, extra: object = {}) {
 	upsertConfig(db, { probe_last_contact: String(now) });
+	db.prepare('UPDATE disks SET last_seen_at = ?').run(now);
 	return runAlertRules(db, { rules, now, pollIntervalSeconds: 30, clearDwellSeconds: DWELL, ...extra });
 }
 
