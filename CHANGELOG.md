@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.1 — 2026-12-31
+
+This patch keeps drive history accurate when you replace or move drives, adds a table for comparing standby settings, and leaves pool and drive health reporting to TrueNAS.
+
+### Features
+
+- The **Drives** page has a **Drive settings** table that compares the **HDD Standby** and Advanced Power Management settings TrueNAS last reported for each drive. Select a drive to see its power history. (#773)
+
+### Fixes
+
+- When you replace or move a drive, each drive keeps its own history and the rest of the pool keeps recording. (#780)
+- Wakes keep their original time and disk activity when a drive's serial number is briefly unavailable. (#780, #781)
+- Sleep alerts and **Sleep inspection** count only drives that are still connected. (#780, #781)
+- **Timeline** hatching is smooth and even in Firefox at display scales such as 125%. (#775)
+
+### Upgrade notes
+
+- SpinWatch no longer raises alerts for pool health, missing drives or stopped pool monitoring. Any that are active clear when you upgrade. Use TrueNAS alerts for pool and drive health. (#780)
+- ZFS pool states, drive states and error counts are no longer shown. Drives in **Timeline** are still colored by their ZFS state. (#780)
+
 ## 0.2.0 — 2026-12-30
 
 This release adds a **Drives** page, time ranges for **Processes** and **Events**, and a reorganized **Settings** page. SpinWatch's dataset checks also wait until your drives are awake.
