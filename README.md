@@ -46,7 +46,7 @@ nothing on the NAS unless you ask it to.
   sleep time and wakes per day on each side of it.
 - **Alerts** for a drive or pool that never sleeps or has stopped sleeping, a drive set to
   *Always On*, a process waking drives for the first time, and a degraded pool or
-  missing drive. Settings can send new alerts to an [ntfy](https://ntfy.sh) topic.
+  missing drive.
 - **A fix for TrueNAS 25.10 and 27**, where temperature polling and SMART alert checks keep
   drives from spinning down. SpinWatch gives you the steps, or applies and removes the
   workaround for you if you give it a second, write-capable API key. The cost is no SATA
@@ -95,12 +95,24 @@ YAML. This pulls newer images and keeps the data volume.
 
 `latest` tracks the newest stable release. **To pin a version**, set `SPINWATCH_TAG`
 to a version or `sha-<short>` tag ([`docs/RELEASING.md`](docs/RELEASING.md)).
+If an update migrates the database, [rolling back](docs/RELEASING.md#rolling-back)
+requires the automatic pre-upgrade backup. You lose data recorded since the upgrade.
 
 Optional settings are listed in [`.env.example`](.env.example): the port, HTTPS, a
 dedicated IP, and `AUTH_RESET` for a forgotten password ([`docs/AUTH.md`](docs/AUTH.md)).
 For a TrueNAS Custom App, enter the settings directly in the YAML.
 
 SpinWatch is meant for a trusted home network. Don't expose it to the internet.
+
+## Optional alert notifications
+
+In **Settings → Monitoring → Notifications**, enter a private [ntfy](https://ntfy.sh)
+topic URL and choose a minimum severity. Select **Save notifications**, then
+**Send test**. SpinWatch sends the title and details of newly raised alerts to
+that server. These can include pool, drive and process names and dataset paths.
+
+[Keep the topic URL secret](docs/AUTH.md#the-notification-topic-url).
+Choose **Turn off** to forget it.
 
 ## Before you remove SpinWatch
 
@@ -149,10 +161,9 @@ network port.
   and SpinWatch uses it for that too; keep the read-only key and you enter a Full Admin
   key on the fix's card instead, which you can delete at any time. Either can change
   anything on the NAS.
-- **SpinWatch talks only to the NAS it runs on.** The probe refuses any TrueNAS address
-  that isn't one of this NAS's own, so a key is never sent to another machine.
-- **Nothing leaves the NAS.** History is kept in SQLite on a local volume. There is no
-  telemetry.
+- **TrueNAS keys stay on this NAS.** The probe only connects to the local TrueNAS API.
+- **History stays in SQLite on a local volume.** There is no telemetry. If you enable
+  [notifications](#optional-alert-notifications), alert text can leave the NAS.
 
 More in [`SECURITY.md`](SECURITY.md) and
 [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md).
@@ -161,8 +172,6 @@ More in [`SECURITY.md`](SECURITY.md) and
 
 - **TrueNAS catalog app**, so it installs like any other app
   ([#44](https://github.com/justo/spinwatch/issues/44)).
-- **Notifications** on unexpected wakes
-  ([#38](https://github.com/justo/spinwatch/issues/38)).
 - **Drive temperatures that don't wake drives**, replacing what the spin-down fix turns off
   ([#431](https://github.com/justo/spinwatch/issues/431)).
 - **SAS drives**, once there is hardware to test on

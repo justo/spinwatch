@@ -250,7 +250,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 	const watchPoolState = createPoolStateWatch(() => {
 		try {
-			runAlertRules(db, { stream, onRaised: notifier.raised, log, pollIntervalSeconds: pollIntervalSec() });
+			runAlertRules(db, { stream, log, pollIntervalSeconds: pollIntervalSec() });
 		} catch (e) {
 			log.warn('alert rule pass failed', { err: errString(e) });
 		}
@@ -607,10 +607,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			});
 			if ((res.created || res.changed) && res.id) {
 				const alert = getAlert(db, res.id);
-				if (alert) {
-					stream.emit('alert', alert);
-					if (res.created) notifier.raised(alert);
-				}
+				if (alert) stream.emit('alert', alert);
 			}
 		} catch (e) {
 			log.warn('failed to raise topology-change alert', { err: errString(e) });

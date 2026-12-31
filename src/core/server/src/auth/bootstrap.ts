@@ -6,6 +6,7 @@ import {
 	deleteAdminAccount,
 	insertAdminAccount,
 } from '../db/queries/adminAccount';
+import { deleteNotificationTarget } from '../db/queries/notifications';
 import { deletePlatformCredential } from '../db/queries/platformCredential';
 import { deleteRemedyWriteKey } from '../db/queries/remedyWriteKey';
 import { log as coreLog } from '../log';
@@ -27,8 +28,7 @@ export async function bootstrapAdminAccount(
 	return { reset, seeded };
 }
 
-// Both credentials go together: whoever can set an env var on the container can
-// already read the database off the volume, so keeping the key protects nothing.
+// The new administrator must opt into sending data to any external topic again.
 function applyAuthReset(db: Database, env: NodeJS.ProcessEnv, log: BootstrapLogger): boolean {
 	const raw = (env.AUTH_RESET ?? '').trim().toLowerCase();
 	if (raw !== '1' && raw !== 'true') return false;
@@ -36,9 +36,10 @@ function applyAuthReset(db: Database, env: NodeJS.ProcessEnv, log: BootstrapLogg
 	const hadAccount = deleteAdminAccount(db);
 	const hadKey = deletePlatformCredential(db);
 	const hadWriteKey = deleteRemedyWriteKey(db);
+	deleteNotificationTarget(db);
 	log.warn(
 		`AUTH_RESET is set, so deleted ${hadAccount ? 'the admin account' : 'no admin account'} and ` +
-			`${hadKey ? 'the TrueNAS API key' : 'no TrueNAS API key'}${hadWriteKey ? ' and the remedy write key' : ''}. This instance is back at first-run setup. ` +
+			`${hadKey ? 'the TrueNAS API key' : 'no TrueNAS API key'}${hadWriteKey ? ' and the remedy write key' : ''}. Notifications are off. This instance is back at first-run setup. ` +
 			'Unset AUTH_RESET, or it fires again on every restart.',
 	);
 	return true;

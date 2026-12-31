@@ -144,17 +144,18 @@ default — shows nothing.
 
 ## The notification topic URL
 
-Anyone who has the ntfy topic URL can read and post to the topic, so SpinWatch
-treats it as a credential. It is stored in the database, left out of downloaded
-backups, and never returned by the API or written to logs. Internal safety
-backups do contain it. An import keeps this installation's URL and a reset
-forgets it.
+Anyone who knows an unprotected ntfy topic can read and post messages.
+Use a private topic and HTTPS. SpinWatch stores the URL in the database and
+internal safety backups. It keeps the URL out of API responses, logs and
+downloaded backups. An import preserves this installation's topic and
+severity. A database reset or `AUTH_RESET` turns notifications off.
 
-SpinWatch sends each alert's title and detail to that address, which can be on
-the LAN, and does not follow redirects. Protected topics accept a login in
-the URL, as in `https://user:password@ntfy.example/topic`. Percent-encode
-special characters in the login, such as `%25` for `%` and `%2F` for `/`.
-Use `%40` for an `@` in a path or query so the destination is unambiguous.
+SpinWatch sends the title and detail of new alerts at or above the selected
+severity. It makes one attempt per notification and refuses redirects.
+For a protected topic, include the login in the URL, as in
+`https://user:password@ntfy.example/topic`. Percent-encode special characters
+in the login, such as `%25` for `%` and `%2F` for `/`. Use `%40` for an `@`
+in a path or query so the destination is unambiguous.
 
 ## Writing to the NAS
 
@@ -197,15 +198,10 @@ when it should stop working. SpinWatch does not promise forensic erasure.
 There is no email reset and no second factor, so there is one escape hatch.
 
 Set **`AUTH_RESET=1`** on the `core` container and restart it. On boot SpinWatch
-deletes **both the admin account and the stored TrueNAS API key**, then returns
-to first-run setup. Everything else — wake history, drive records, attributions,
-API keys created in Settings — is untouched.
-
-Both credentials go together deliberately: whoever can set an env var on the
-container can already read the database off the volume, so leaving the platform
-key in place after an admin reset would protect nothing while letting a
-half-reset install come back up holding a credential its new owner never
-consented to.
+deletes **the admin account, stored TrueNAS keys and notification topic**, then
+returns to first-run setup. Wake history, drive records, attributions and
+API keys created in Settings are untouched. Set up notifications again if
+you want to resume delivery.
 
 ```yaml
 # docker-compose.yml — set, redeploy, complete setup, then remove it.
@@ -309,11 +305,10 @@ not, because an export holds everything else the server knows.
 An export **leaves out** every table an import refuses to read: both TrueNAS keys
 (`platform_credential`, and #430's root-equivalent `remedy_write_credential`), the
 session-signing secret (`auth_state`), the admin's password hash (`admin_account`),
-the API-key hashes (`api_keys`), the browser sessions (`sessions`) and the
-managed-remedy record. An import keeps the live copies of all of these
-anyway, so a backup loses nothing by not carrying them, and a leaked backup cannot
-hand out a key or a signing secret. The copy is vacuumed after the rows are deleted,
-so they do not survive in free pages.
+the API-key hashes (`api_keys`), the browser sessions (`sessions`), the notification
+topic (`notification_target`) and the managed-remedy record. An import keeps the
+live copies. The exported copy is vacuumed after the rows are deleted, so the
+secrets do not survive in free pages.
 
 - **POST only, including export.** The session cookie is `SameSite=Lax`, which
   still rides top-level GET navigations, so a GET export could be triggered by a
@@ -342,8 +337,8 @@ so they do not survive in free pages.
 
 An **import** never takes the credential tables from the payload: `auth_state`
 (the HMAC secret that signs session cookies), `admin_account`, `api_keys`, `sessions`,
-`platform_credential`, `remedy_write_credential` and `remedy_managed`. Two
-reasons, one of them a security property:
+`platform_credential`, `remedy_write_credential`, `remedy_managed` and
+`notification_target`. There are two reasons.
 
 1. A crafted "backup" could otherwise plant a signing secret its author already
    knows, an admin password they chose, an API token whose hash they inserted, or
@@ -365,8 +360,8 @@ setup. Use `AUTH_RESET` if you only want to recover a lost password; reset is fo
 starting over.
 
 An **exported snapshot omits** the signing secret, admin password hash, TrueNAS
-read and write keys, and managed remedy records. Internal safety backups remain
-complete and stay on the data volume.
+read and write keys, notification topic and managed remedy records. Internal safety
+backups remain complete and stay on the data volume.
 
 Imports are validated before the live database is touched: SQLite magic bytes,
 `PRAGMA integrity_check`, and a schema check. A backup from an **older**
@@ -392,7 +387,7 @@ TrueNAS app installs expose env config:
 | `AUTH_USERNAME` | **First-boot seed only.** Creates the admin account when none exists |
 | `AUTH_PASSWORD` | First-boot seed. Plaintext password, hashed at creation |
 | `AUTH_PASSWORD_HASH` | First-boot seed. Pre-hashed argon2 password (alternative to the above) |
-| `AUTH_RESET` | `1` deletes the admin account **and** the TrueNAS key on boot, returning to setup. Unset it afterwards |
+| `AUTH_RESET` | `1` deletes the admin account, TrueNAS keys and notification topic on boot. Unset it afterwards |
 | `AUTH_SECRET` | Cookie-signing secret. Optional — when unset, one is generated on first boot and persisted in the DB, so sessions already survive restarts and redeploys. Set it to pin the value (e.g. to share it across instances or to force a global logout by changing it) |
 | `AUTH_SESSION_TTL_DAYS` | How long a login lasts, in days (default `30`, max `365`) |
 | `API_TOKEN` | Static bearer token for scripts/automation. Read-only unless `API_TOKEN_ACCESS=write` |

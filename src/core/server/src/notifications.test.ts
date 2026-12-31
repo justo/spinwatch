@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { Alert } from '@spinwatch/shared';
-import { ackAlert, openMemoryDb, raiseAlert } from './db';
+import { getAlert } from './db/queries/alerts';
+import { ackAlert, clearAlert, openMemoryDb, raiseAlert } from './db';
 import { deleteNotificationTarget, saveNotificationTarget } from './db/queries/notifications';
 import {
 	AlertNotifier,
@@ -87,6 +87,11 @@ describe('which alerts are sent (#38)', () => {
 		expect(await pass(drafts)).toBe(count);
 	});
 
+	test.each(['pool_health', 'drive_vanished', 'topology_change'])('skips retired %s alerts', async id => {
+		const { pass } = engine('info');
+		expect(await pass([draft({ severity: 'critical' })], t0, { id })).toBe(0);
+	});
+
 	test('nothing is sent without a topic URL', async () => {
 		const { db, pass } = engine();
 		deleteNotificationTarget(db);
@@ -95,22 +100,10 @@ describe('which alerts are sent (#38)', () => {
 });
 
 describe('delivery', () => {
-	const alert = (rule: string): Alert => ({
-		id: 1,
-		key: rule,
-		rule,
-		severity: 'critical',
-		title: rule,
-		detail: null,
-		context: null,
-		disk_id: null,
-		pool: null,
-		surface: 'global',
-		raised_at: 1,
-		updated_at: 1,
-		acked_at: null,
-		cleared_at: null,
-	});
+	function alert(db: ReturnType<typeof openMemoryDb>, rule: string, severity: 'warn' | 'critical' = 'critical') {
+		const { id } = raiseAlert(db, { key: rule, rule, severity, title: rule });
+		return getAlert(db, id)!;
+	}
 
 	test('a stalled server holds one request and a bounded queue, and stop aborts it', async () => {
 		const { db } = setup();
@@ -121,12 +114,12 @@ describe('delivery', () => {
 			signals.push(signal!);
 			return new Promise((_, reject) => signal!.addEventListener('abort', () => reject(new Error('aborted'))));
 		});
-		for (let i = 0; i < MAX_WAITING + 3; i++) notifier.raised(alert(`r${i}`));
+		for (let i = 0; i < MAX_WAITING + 3; i++) notifier.raised(alert(db, `r${i}`));
 		expect(signals).toHaveLength(1);
 		expect(dropped).toEqual(Array(2).fill('alert notification dropped; too many are waiting'));
 		notifier.stop();
 		await settle();
-		notifier.raised(alert('late'));
+		notifier.raised(alert(db, 'late'));
 		expect(signals).toHaveLength(1);
 		expect(signals[0]!.aborted).toBe(true);
 	});
@@ -140,8 +133,8 @@ describe('delivery', () => {
 			tried.push(title);
 			if (title === 'a') throw new NotificationError('The server answered with an error (500).');
 		});
-		notifier.raised(alert('a'));
-		notifier.raised(alert('b'));
+		notifier.raised(alert(db, 'a'));
+		notifier.raised(alert(db, 'b'));
 		await settle();
 		expect(tried).toEqual(['a', 'b']);
 		expect(lines).toHaveLength(1);
@@ -154,8 +147,8 @@ describe('delivery', () => {
 		const release = Promise.withResolvers<void>();
 		let calls = 0;
 		const notifier = new AlertNotifier(db, silent, () => (calls++, release.promise));
-		notifier.raised(alert('a'));
-		notifier.raised(alert('b'));
+		notifier.raised(alert(db, 'a'));
+		notifier.raised(alert(db, 'b'));
 		deleteNotificationTarget(db);
 		release.resolve();
 		await settle();
@@ -170,17 +163,17 @@ describe('delivery', () => {
 			sent.push(`${url} ${title}`);
 			await release.promise;
 		});
-		notifier.raised(alert('first'));
-		notifier.raised({ ...alert('waiting'), severity: 'warn' });
+		notifier.raised(alert(db, 'first'));
+		notifier.raised(alert(db, 'waiting', 'warn'));
 		const url = change === 'topic' ? 'https://ntfy.example/replacement' : URL_;
 		saveNotificationTarget(db, change === 'topic' ? { url } : { min_severity: 'critical' });
-		notifier.raised(alert('next'));
+		notifier.raised(alert(db, 'next'));
 		release.resolve();
 		await settle();
 		expect(sent).toEqual([`${URL_} first`, `${url} next`]);
 	});
 
-	test('an alert acknowledged while it waits is not sent, and the ones behind it still are', async () => {
+	test.each(['acknowledged', 'cleared', 'removed'])('skips a queued alert that was %s', async change => {
 		const { db } = setup();
 		const release = Promise.withResolvers<void>();
 		const sent: string[] = [];
@@ -191,18 +184,20 @@ describe('delivery', () => {
 		const drafts = ['first', 'second', 'third'].map(key => draft({ key, title: key }));
 		runAlertRules(db, { rules: [{ id: 'r', evaluate: () => drafts }], onRaised: notifier.raised });
 		expect(sent).toEqual(['first']);
-		expect(ackAlert(db, 2)).toBe(true);
+		if (change === 'acknowledged') expect(ackAlert(db, 2)).toBe(true);
+		if (change === 'cleared') expect(clearAlert(db, 'r:second')).toBe(true);
+		if (change === 'removed') db.run('DELETE FROM alerts WHERE id = 2');
 		release.resolve();
 		await settle();
 		expect(sent).toEqual(['first', 'third']);
 	});
 
-	test('a waiting alert that escalates after being acknowledged is still sent', async () => {
+	test('a waiting alert that escalates after being acknowledged uses its current severity', async () => {
 		const { db } = setup();
 		const release = Promise.withResolvers<void>();
 		const sent: string[] = [];
-		const notifier = new AlertNotifier(db, silent, async (_url, { title }) => {
-			sent.push(title);
+		const notifier = new AlertNotifier(db, silent, async (_url, { title, severity }) => {
+			sent.push(`${title} ${severity}`);
 			await release.promise;
 		});
 		const pass = (severity: 'warn' | 'critical') => {
@@ -214,13 +209,14 @@ describe('delivery', () => {
 		pass('critical');
 		release.resolve();
 		await settle();
-		expect(sent).toEqual(['first', 'second']);
+		expect(sent).toEqual(['first warn', 'second critical']);
 	});
 
 	test('a database error never reaches the caller', () => {
 		const { db, notifier } = setup();
+		const pending = alert(db, 'a');
 		db.close();
-		expect(() => notifier.raised(alert('a'))).not.toThrow();
+		expect(() => notifier.raised(pending)).not.toThrow();
 	});
 });
 

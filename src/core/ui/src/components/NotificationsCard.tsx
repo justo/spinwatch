@@ -95,8 +95,8 @@ export function NotificationsCard({ onUnsavedChange }: { onUnsavedChange?: (unsa
 			{!saved && !loadError && <div className="sw-set-help">Loading notification settings…</div>}
 			{saved && (
 				<div className="sw-set-help">
-					Send new alerts to an ntfy topic. Messages name pools and drives and can include serial numbers, and anyone
-					with the topic URL can read them.
+					Send new alerts to an ntfy topic. Messages can include pool, drive and process names and dataset paths. Use a
+					private topic and keep the URL secret.
 				</div>
 			)}
 			{saved && (

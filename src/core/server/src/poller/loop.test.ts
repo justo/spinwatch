@@ -1,8 +1,8 @@
+import { saveNotificationTarget } from '../db/queries/notifications';
+import { AlertNotifier } from '../notifications';
 import { matchSpec } from '@spinwatch/hdddb';
 import { getDaemonStatus } from '../db/queries/daemon';
 import { upsertConfig } from '../db/queries/config';
-import { saveNotificationTarget } from '../db/queries/notifications';
-import { AlertNotifier } from '../notifications';
 import { describe, test, expect, setSystemTime } from 'bun:test';
 import { getConfig, openMemoryDb, registerDisk, insertState } from '../db';
 import { listAlerts } from '../db/queries/alerts';
@@ -214,8 +214,6 @@ describe('poller topology safety', () => {
 			},
 		};
 
-		const notified: string[] = [];
-		saveNotificationTarget(db, { url: 'https://ntfy.example/demo' });
 		const serial = { current: 'SERIAL_A' };
 		// 1s poll so the second (swapped) tick lands within the test window.
 		const handle = startPoller({
@@ -223,7 +221,6 @@ describe('poller topology safety', () => {
 			stream: new EventStream(),
 			probe: swappingProbe(serial),
 			log,
-			notifier: new AlertNotifier(db, log, async (_url, { title }) => void notified.push(title)),
 			intervalOverrideSeconds: 1,
 		});
 		await handle.started; // first tick: SERIAL_A registered normally
@@ -249,7 +246,6 @@ describe('poller topology safety', () => {
 
 		// The condition was logged at error level for the affected pool.
 		expect(errors.some(e => e.fields?.pool === 'tank')).toBe(true);
-		expect(notified).toEqual(['Pool monitoring stopped: tank']);
 	});
 });
 
@@ -660,10 +656,13 @@ describe('alert engine decoupled from probe readiness (#124)', () => {
 			String(Math.floor(Date.now() / 1000) - 3600),
 		);
 
+		const notified: string[] = [];
+		saveNotificationTarget(db, { url: 'https://ntfy.example/demo' });
 		const handle = startPoller({
 			db,
 			stream: new EventStream(),
 			probe: deadProbe(),
+			notifier: new AlertNotifier(db, silent, async (_url, { title }) => void notified.push(title)),
 			log: silent,
 			intervalOverrideSeconds: 1,
 		});
@@ -674,6 +673,7 @@ describe('alert engine decoupled from probe readiness (#124)', () => {
 			r => r.key,
 		);
 		expect(keys).toContain('probe_unreachable:probe');
+		expect(notified).toEqual(['Probe unreachable']);
 
 		await handle.stop();
 	});

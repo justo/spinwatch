@@ -4,6 +4,7 @@ import { initAuth, authMiddleware } from '../auth';
 import { bootstrapAdminAccount } from '../auth/bootstrap';
 import { openMemoryDb } from '../db';
 import { changeAdminPassword, getAdminAccount } from '../db/queries/adminAccount';
+import { getNotificationTarget, saveNotificationTarget } from '../db/queries/notifications';
 import { sessionStore } from '../db/queries/sessions';
 import { authRoutes } from './auth';
 import { setupRoutes } from './setup';
@@ -128,9 +129,11 @@ describe('the environment seeds the account, it does not configure it', () => {
 	test('AUTH_RESET clears the account and returns the instance to setup', async () => {
 		const db = openMemoryDb();
 		await bootstrapAdminAccount(db, CREDS as NodeJS.ProcessEnv, quiet);
+		saveNotificationTarget(db, { url: 'https://ntfy.example/demo' });
 		// The seed is still set, so a reset that only deleted would be undone by it.
 		await bootstrapAdminAccount(db, { ...CREDS, AUTH_RESET: '1', AUTH_USERNAME: '' } as NodeJS.ProcessEnv, quiet);
 		expect(getAdminAccount(db)).toBeNull();
+		expect(getNotificationTarget(db)).toBeNull();
 	});
 
 	test('a seed too short to be a password leaves setup reachable rather than crashing the boot', async () => {
