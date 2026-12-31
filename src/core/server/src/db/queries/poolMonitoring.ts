@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type { PoolMonitoring } from '@spinwatch/shared';
-import { listPoolStatus } from './pools';
+import { poolHealthByName } from './pools';
 
 // Stamped on each member when its pool is switched off. The timeline knows no such
 // state, so the span draws as NO DATA rather than the last real state stretched over it.
@@ -31,17 +31,16 @@ function memberCounts(db: Database): Map<string, number> {
 
 // Every pool any source names: only the /pools snapshot sees SSD pools, and a
 // disabled pool stays listed so it can be switched back on.
-export function listPoolMonitoring(db: Database): PoolMonitoring[] {
+export function listPoolMonitoring(db: Database, reported = poolHealthByName(db)): PoolMonitoring[] {
 	const members = memberCounts(db);
 	const disabled = disabledPools(db);
-	const health = new Map(listPoolStatus(db).map(p => [p.name, p.health || null]));
-	const names = new Set([...members.keys(), ...disabled, ...health.keys()]);
+	const names = new Set([...members.keys(), ...disabled, ...reported.keys()]);
 	return [...names]
 		.sort((a, b) => a.localeCompare(b))
 		.map(pool => {
 			const drives = members.get(pool) ?? 0;
 			const state = disabled.has(pool) ? 'disabled' : drives > 0 ? 'monitored' : 'flash_only';
-			return { pool, state, drives, health: health.get(pool) ?? null };
+			return { pool, state, drives };
 		});
 }
 

@@ -5568,29 +5568,6 @@ a:focus-visible {
 	overflow-wrap: anywhere;
 }
 
-/* A vdev state is a verdict, so it gets an edge: a bordered chip in the severity colour. */
-.sw-vdev-chip {
-	font-size: 9px;
-	font-weight: 600;
-	letter-spacing: 0.08em;
-	line-height: 1;
-	/* Caps sit high in the line box (the room below is for descenders), so the
-	   top padding is bigger than the bottom to centre the ink, not the box. */
-	padding: 4px 6px 2px;
-	border: 1px solid;
-	border-radius: var(--r-sm);
-	white-space: nowrap;
-}
-.sw-vdev-chip--warn {
-	color: var(--warn);
-	border-color: color-mix(in oklab, var(--warn) 50%, transparent);
-	background: color-mix(in oklab, var(--warn) 10%, transparent);
-}
-.sw-vdev-chip--alert {
-	color: var(--alert);
-	border-color: color-mix(in oklab, var(--alert) 50%, transparent);
-	background: color-mix(in oklab, var(--alert) 10%, transparent);
-}
 .sw-pool-meta {
 	font-size: 10px;
 	color: var(--fg-3);

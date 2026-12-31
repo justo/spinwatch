@@ -538,25 +538,11 @@ function PoolTimelinePanelPreview({ open }: { open: boolean }) {
 	);
 }
 
-// ── ZFS vdev state (#209) ──
-// A drive ZFS is unhappy about. The tint has to keep *both* readings legible:
-// lightness still says when the drive was spinning, hue says not to trust it
-// while it did. Shot as three panels so the ramps sit side by side — a critical
-// drive, a degraded one, and a healthy one for the baseline they must not
-// swallow.
 const VDEV_GROUP = 'preview-vdev';
 const VDEV_CASES = [
-	{
-		serial: DTP_SERIAL,
-		dev: '/dev/sda',
-		state: 'FAULTED',
-		note: 'too many errors',
-		read: 86,
-		write: 0,
-		cksum: 23,
-	},
-	{ serial: DTP_SERIAL_B, dev: '/dev/sdb', state: 'DEGRADED', note: null, read: 0, write: 0, cksum: 4 },
-	{ serial: DTP_SERIAL, dev: '/dev/sdc', state: 'ONLINE', note: null, read: 0, write: 0, cksum: 0 },
+	{ serial: DTP_SERIAL, dev: '/dev/sda', state: 'FAULTED' },
+	{ serial: DTP_SERIAL_B, dev: '/dev/sdb', state: 'DEGRADED' },
+	{ serial: DTP_SERIAL, dev: '/dev/sdc', state: 'ONLINE' },
 ];
 
 function VdevStatePreview() {
@@ -588,10 +574,6 @@ function VdevStatePreview() {
 						model="WDC WD4003FFBX"
 						size="3.6T"
 						vdevState={c.state}
-						vdevNote={c.note}
-						vdevRead={c.read}
-						vdevWrite={c.write}
-						vdevCksum={c.cksum}
 						group={VDEV_GROUP}
 						now={DTP_NOW}
 						activePreset="24h"
@@ -602,16 +584,11 @@ function VdevStatePreview() {
 	);
 }
 
-// The pool card for a DEGRADED pool: the pool row tints from the pool's own
-// `state:` line, while each member grades itself from its own leaf state — so
-// the one drive that actually failed still stands out against its healthy
-// siblings instead of a wall of uniform red.
 const VDEV_POOL_GROUP = 'preview-vdev-pool';
-const VDEV_POOL_DRIVES: Disk[] = POOL_DRIVES.map((d, i) =>
-	i === 0
-		? { ...d, vdev_state: 'FAULTED', vdev_note: 'too many errors', vdev_read: 86, vdev_write: 0, vdev_cksum: 23 }
-		: { ...d, vdev_state: 'ONLINE', vdev_note: null, vdev_read: 0, vdev_write: 0, vdev_cksum: 0 },
-);
+const VDEV_POOL_DRIVES: Disk[] = POOL_DRIVES.map((d, i) => ({
+	...d,
+	vdev_state: i === 0 ? 'FAULTED' : 'ONLINE',
+}));
 
 function VdevPoolPreview() {
 	useLayoutEffect(() => {
@@ -635,8 +612,6 @@ function VdevPoolPreview() {
 				pool="tank"
 				type="raidz2"
 				drives={VDEV_POOL_DRIVES}
-				health="DEGRADED"
-				statusText="One or more devices are faulted in response to persistent errors."
 				group={VDEV_POOL_GROUP}
 				now={DTP_NOW}
 				activePreset="24h"
@@ -734,7 +709,7 @@ function MaintenancePanelPreview() {
 const SAMPLE_ALERTS: Alert[] = [
 	{
 		id: 1,
-		key: 'drive_never_sleeps:1',
+		key: 'drive_never_sleeps:disk:1',
 		rule: 'drive_never_sleeps',
 		severity: 'warn',
 		title: 'tank-1 stopped sleeping after restart',
@@ -747,11 +722,11 @@ const SAMPLE_ALERTS: Alert[] = [
 	},
 	{
 		id: 2,
-		key: 'topology_change:tank',
-		rule: 'topology_change',
+		key: 'probe_unreachable:probe',
+		rule: 'probe_unreachable',
 		severity: 'critical',
-		title: 'Pool monitoring stopped: tank',
-		detail: 'A drive changed identity under a live device path.',
+		title: 'Probe unreachable',
+		detail: 'Drive states and wakes are not being recorded.',
 		context: null,
 		raised_at: Math.floor(Date.now() / 1000) - 60 * 60,
 		updated_at: Math.floor(Date.now() / 1000) - 60 * 60,
@@ -818,7 +793,7 @@ export const registry: PreviewEntry[] = [
 		key: 'card',
 		label: 'Card',
 		node: (
-			<Card title="POOL · tank" meta="DEGRADED" accent>
+			<Card title="POOL · tank" meta="raidz2" accent>
 				<div style={{ display: 'flex', gap: 24 }}>
 					<StatPill label="Drives" value="012" />
 					<StatPill label="Wakes 24h" value="312" tone="warn" />
@@ -854,12 +829,12 @@ export const registry: PreviewEntry[] = [
 	},
 	{
 		key: 'vdev-state-drives',
-		label: 'Drive timeline · ZFS vdev state (faulted · degraded · online)',
+		label: 'Drive timeline · drive colours',
 		node: <VdevStatePreview />,
 	},
 	{
 		key: 'vdev-state-pool',
-		label: 'Pool timeline · DEGRADED pool with one faulted member',
+		label: 'Pool timeline · individual drive colours',
 		node: <VdevPoolPreview />,
 	},
 	{

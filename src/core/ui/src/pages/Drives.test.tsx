@@ -237,18 +237,26 @@ describe('the fleet strip', () => {
 	});
 
 	// #286: an absent drive keeps its last tier in the database.
-	test('a drive the probe no longer reports reads as missing, not as its last state', async () => {
+	test('a drive no longer reported retains its history without stale readings or watts', async () => {
 		mockApi([disk({ id: 1, current_tier: 'spinning', present: false })]);
 		renderAt();
-		await waitFor(() => expect(fleetStrip().getByText(/missing/)).toBeInTheDocument());
+		const detail = within(await screen.findByRole('region', { name: 'Selected drive' }));
+		expect(await detail.findByText('36 Wh')).toBeInTheDocument();
+		expect(detail.getByText(/not reported/)).toBeInTheDocument();
+		expect(detail.getByText('Draw now').parentElement).toHaveTextContent('—');
+		expect(document.querySelector('.sw-dd__levels .is-current')).toBeNull();
+		expect(fleetStrip().getByText(/not reported/)).toBeInTheDocument();
 		expect(fleetStrip().queryByText(/spinning/)).not.toBeInTheDocument();
+		expect(fleetStrip().getByTitle('estimated draw now')).toHaveTextContent('—');
 	});
 
-	test('the summary counts what is missing alongside the total', async () => {
-		mockApi([disk({ id: 1 }), disk({ id: 2, label: 'tank-2', present: false })]);
+	test('the summary counts drives and watts only for reported disks', async () => {
+		mockApi([disk({ id: 1 }), disk({ id: 2, label: 'tank-2', current_tier: 'spinning', present: false })]);
 		renderAt();
-		await screen.findByRole('group', { name: 'All drives summary' });
-		expect(screen.getByRole('group', { name: 'All drives summary' })).toHaveTextContent(/\/ 1\s*drives · 1 missing/);
+		const group = await screen.findByRole('group', { name: 'All drives summary' });
+		expect(group).toHaveTextContent(/0 \/ 1\s*drives/);
+		expect(group).not.toHaveTextContent(/missing/);
+		await waitFor(() => expect(summary().getByText('Draw now').closest('.sw-statpill')).toHaveTextContent(/1\.0\s*W/));
 	});
 
 	test('tiles group by pool and show saved energy, or a dash when it cannot be priced', async () => {
@@ -305,11 +313,14 @@ describe('selecting a drive', () => {
 		expect(firstSeen).toHaveTextContent('—');
 	});
 
-	test('the header names the drive’s vdev beside its pool', async () => {
-		mockApi([disk({ vdev_class: 'data', vdev_group: 'raidz2-0' })]);
+	test('the drive shows its vdev role and identity without ZFS health', async () => {
+		mockApi([disk({ vdev_class: 'data', vdev_group: 'raidz2-0', vdev_state: 'FAULTED' })]);
 		renderAt();
 		const head = (await screen.findByRole('heading', { name: 'tank-1' })).closest('.sw-dd__head')!;
 		expect(head).toHaveTextContent('pool tank · raidz2-0');
+		expect(screen.getByText('Identity')).toBeInTheDocument();
+		expect(screen.getByText('Serial')).toBeInTheDocument();
+		expect(screen.queryByText(/FAULTED|vdev state|CKSUM/)).toBeNull();
 	});
 
 	test('the URL names the drive', async () => {
@@ -560,12 +571,12 @@ describe('live updates (#528)', () => {
 		expect(await fleetStrip().findByText(/spinning/)).toBeInTheDocument();
 	});
 
-	test('a drive pulled since the app loaded reads as missing', async () => {
+	test('a drive pulled since the app loaded reads as not reported', async () => {
 		useStore.getState().setDrives([disk({ id: 1, present: true, current_tier: 'spinning' })]);
 		mockApi([disk({ id: 1, present: false, current_tier: 'spinning' })]);
 		renderAt();
 		await screen.findByRole('region', { name: 'All drives' });
-		expect(await fleetStrip().findByText(/missing/)).toBeInTheDocument();
+		expect(await fleetStrip().findByText(/not reported/)).toBeInTheDocument();
 	});
 });
 

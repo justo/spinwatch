@@ -23,18 +23,8 @@ export type Disk = {
 	current_raw_state: string | null; // e.g. "IDLE_B", "STANDBY_Z"
 	// Power levels seen in the last 30 days. Only the disk list carries them.
 	observed_states?: string[];
-	// What ZFS thinks of this drive (#209): the vdev state string from
-	// `zpool status`, e.g. FAULTED, plus zpool's free-text reason. Null when
-	// there is no reading — a pool-less drive, a probe predating #209, or a
-	// pool whose status could not be read. None of those mean "unhealthy".
+	// ZFS leaf state for the drive colour on the timeline.
 	vdev_state?: string | null;
-	vdev_note?: string | null;
-	// zpool's READ/WRITE/CKSUM columns for this drive. They never decide how the
-	// drive is graded — the state string does that — but they say how bad it has
-	// got, so they ride along in the pill's tooltip.
-	vdev_read?: number;
-	vdev_write?: number;
-	vdev_cksum?: number;
 	// Role in its pool and the vdev holding it ("raidz2-0"), from zpool status (#310).
 	// A '' group is a single-disk vdev; null is unknown (an older probe).
 	vdev_class?: string | null;

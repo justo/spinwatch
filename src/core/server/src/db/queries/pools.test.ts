@@ -9,7 +9,7 @@ function withStatus(value: string) {
 }
 
 describe('listPoolStatus', () => {
-	test('reads the poll loop snapshot', () => {
+	test('omits health details from older snapshots', () => {
 		const db = withStatus(
 			JSON.stringify({
 				tank: {
@@ -19,15 +19,7 @@ describe('listPoolStatus', () => {
 				},
 			}),
 		);
-		expect(listPoolStatus(db)).toEqual([
-			{
-				name: 'tank',
-				health: 'DEGRADED',
-				status_text: 'One or more devices are faulted.',
-				errors_text: 'No known data errors',
-				unmonitored_ssds: [],
-			},
-		]);
+		expect(listPoolStatus(db)).toEqual([{ name: 'tank', unmonitored_ssds: [] }]);
 	});
 
 	// A fresh install has no snapshot until the probe answers. That is a normal
@@ -38,13 +30,6 @@ describe('listPoolStatus', () => {
 
 	test('is empty rather than throwing on malformed json', () => {
 		expect(listPoolStatus(withStatus('not json'))).toEqual([]);
-	});
-
-	// A probe predating #209 sends no status/errors prose. The pool still has a
-	// health string worth reporting.
-	test('fills missing prose with empty strings', () => {
-		const got = listPoolStatus(withStatus(JSON.stringify({ tank: { health: 'ONLINE' } })));
-		expect(got).toEqual([{ name: 'tank', health: 'ONLINE', status_text: '', errors_text: '', unmonitored_ssds: [] }]);
 	});
 
 	test('sorts by name so the response is stable', () => {

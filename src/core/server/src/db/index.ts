@@ -200,13 +200,7 @@ export function registerDisk(
 		);
 
 		if (previous && previous.pool !== pool) {
-			// The vdev reading described the pool this disk just left, and
-			// applyVdevState only ever touches disks a pool still reports — so
-			// without this a drive pulled after a fault keeps FAULTED forever and
-			// the UI tints its timeline red for a pool it is no longer in (#209).
-			db.prepare(
-				"UPDATE disks SET vdev_state = '', vdev_note = '', vdev_read = 0, vdev_write = 0, vdev_cksum = 0 WHERE id = ?",
-			).run(diskId);
+			db.prepare("UPDATE disks SET vdev_state = '' WHERE id = ?").run(diskId);
 		}
 
 		return diskId;
@@ -457,9 +451,7 @@ export function pruneRetention(
 	const cutoff = now - retentionDays * 86_400;
 	return db.transaction(() => {
 		const states = db.prepare('DELETE FROM disk_states WHERE recorded_at < ?').run(cutoff).changes;
-		// vdev_state_history is a transition log like disk_states, and grows on
-		// every counter change — so a failing drive writes to it fastest, exactly
-		// when retention matters most.
+		// Older releases recorded health history under the same retention policy.
 		const vdevStates = db.prepare('DELETE FROM vdev_state_history WHERE recorded_at < ?').run(cutoff).changes;
 		db.prepare('DELETE FROM platter_busy_hourly WHERE hour_start + 3600 <= ?').run(cutoff);
 		// Process totals come from the rollup, so it stays as long as the sessions listed beside them.

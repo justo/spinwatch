@@ -7,6 +7,4 @@ export type PoolMonitoring = {
 	state: PoolMonitoringState;
 	/** Spinning members with an open membership. */
 	drives: number;
-	/** zpool's state line, null before the probe has reported the pool. */
-	health: string | null;
 };

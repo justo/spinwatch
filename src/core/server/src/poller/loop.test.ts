@@ -69,7 +69,7 @@ test('a failed pool status read preserves device state and maintenance until a v
 	probe.zfsActivity = async (_at, _window, pool) => (pool === 'tank' ? activity : []);
 
 	const spans = () => db.prepare('SELECT kind, ended_at FROM maintenance_spans ORDER BY kind').all();
-	const vdevState = () => db.prepare('SELECT vdev_state, vdev_read FROM disks').get();
+	const vdevState = () => db.prepare('SELECT vdev_state FROM disks').get();
 	const waitFor = async (condition: () => boolean) => {
 		const deadline = performance.now() + 2_000;
 		while (!condition() && performance.now() < deadline) await Bun.sleep(5);
@@ -91,9 +91,11 @@ test('a failed pool status read preserves device state and maintenance until a v
 		state = 'STANDBY_Z';
 		await waitFor(() => db.query("SELECT 1 FROM disk_states WHERE raw_state = 'STANDBY_Z'").get() !== null);
 		const failed = getConfig(db);
-		expect(failed.pool_health).toBe(before.pool_health);
+		expect(failed.pool_health).toBeUndefined();
+		expect(failed.pool_status).not.toContain('status_text');
+		expect(failed.pool_status).not.toContain('cksum');
 		expect(failed.pool_status).toBe(before.pool_status);
-		expect(vdevState()).toEqual({ vdev_state: 'FAULTED', vdev_read: 3 });
+		expect(vdevState()).toEqual({ vdev_state: 'FAULTED' });
 		expect(spans()).toEqual([{ kind: 'resilver', ended_at: null }]);
 		expect(poolsWithZvols(db)).toEqual(new Set(['tank']));
 
@@ -104,10 +106,10 @@ test('a failed pool status read preserves device state and maintenance until a v
 			{ kind: 'scrub', ended_at: null },
 		]);
 
-		listed = [{ name: 'tank', health: 'ONLINE', vdevs: [{ ...leaf, state: 'ONLINE', read: 0 }], has_zvols: false }];
+		listed = [{ name: 'tank', health: 'ONLINE', vdevs: [{ ...leaf, state: 'ONLINE' }], has_zvols: false }];
 		activity = [];
-		await waitFor(() => getConfig(db).pool_health === '{"tank":"ONLINE"}');
-		expect(vdevState()).toEqual({ vdev_state: 'ONLINE', vdev_read: 0 });
+		await waitFor(() => !poolsWithZvols(db).has('tank'));
+		expect(vdevState()).toEqual({ vdev_state: 'ONLINE' });
 		const lastSeen = Math.floor(Date.parse(at) / 1000);
 		expect(spans()).toEqual([
 			{ kind: 'resilver', ended_at: lastSeen },
@@ -119,7 +121,6 @@ test('a failed pool status read preserves device state and maintenance until a v
 		await waitFor(() => poolsWithZvols(db).has('tank'));
 		listed = [];
 		await waitFor(() => getConfig(db).pool_status === '{}');
-		expect(getConfig(db).pool_health).toBe('{}');
 		expect(poolsWithZvols(db)).toEqual(new Set());
 	} finally {
 		await handle.stop();
@@ -163,8 +164,8 @@ describe('poller topology safety', () => {
 				name: 'tank',
 				health: 'DEGRADED',
 				vdevs: [
-					{ device: '/dev/sda1', state: 'FAULTED', read: 3, write: 0, cksum: 0 },
-					{ device: '/dev/sdb1', state: 'ONLINE', read: 0, write: 0, cksum: 0 },
+					{ device: '/dev/sda1', state: 'FAULTED' },
+					{ device: '/dev/sdb1', state: 'ONLINE' },
 				],
 			},
 		];
@@ -177,9 +178,7 @@ describe('poller topology safety', () => {
 				{ id: former, vdev_state: 'ONLINE' },
 				{ id: occupant, vdev_state: 'FAULTED' },
 			]);
-			expect(db.prepare("SELECT disk_id FROM vdev_state_history WHERE state = 'FAULTED'").all()).toEqual([
-				{ disk_id: occupant },
-			]);
+			expect(db.query('SELECT * FROM vdev_state_history').all()).toEqual([]);
 		} finally {
 			await handle.stop();
 		}

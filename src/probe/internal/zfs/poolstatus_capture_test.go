@@ -49,14 +49,8 @@ func TestParsePoolStatus_CapturedRaidz2WithLogCacheSpare(t *testing.T) {
 		if v.Device != w.device || v.State != w.state || v.Class != w.class {
 			t.Errorf("vdev %d = %s %s %s, want %s %s %s", i, v.Device, v.State, v.Class, w.device, w.state, w.class)
 		}
-		if v.Read != 0 || v.Write != 0 || v.Cksum != 0 {
-			t.Errorf("vdev %q: %+v, want zero counters", w.device, v)
-		}
 		if v.Trim != "untrimmed" {
 			t.Errorf("vdev %q: Trim = %q, want untrimmed", w.device, v.Trim)
-		}
-		if v.Note != "" {
-			t.Errorf("vdev %q: Note = %q, want empty — the trim column is not a note (#288)", w.device, v.Note)
 		}
 	}
 }
@@ -98,8 +92,8 @@ func TestParsePoolStatus_CapturedSpecialAndDedup(t *testing.T) {
 		if v.Device != w.device || v.Class != w.class {
 			t.Errorf("vdev %d = %s %s, want %s %s", i, v.Device, v.Class, w.device, w.class)
 		}
-		if v.State != "ONLINE" || v.Read != 0 || v.Write != 0 || v.Cksum != 0 || v.Trim != "untrimmed" || v.Note != "" {
-			t.Errorf("vdev %q: %+v, want ONLINE, zero counters, untrimmed", w.device, v)
+		if v.State != "ONLINE" || v.Trim != "untrimmed" {
+			t.Errorf("vdev %q: %+v, want ONLINE, untrimmed", w.device, v)
 		}
 	}
 }
@@ -111,9 +105,6 @@ func TestParsePoolStatus_CapturedMirror(t *testing.T) {
 	}
 	if len(got.Vdevs) != 2 {
 		t.Fatalf("got %d vdevs, want 2: %+v", len(got.Vdevs), got.Vdevs)
-	}
-	if got.ErrorsText != "No known data errors" {
-		t.Errorf("ErrorsText = %q", got.ErrorsText)
 	}
 }
 
@@ -140,9 +131,6 @@ func TestParsePoolStatus_CapturedDegraded(t *testing.T) {
 	}
 	if got.Health != "DEGRADED" {
 		t.Errorf("Health = %q, want DEGRADED", got.Health)
-	}
-	if !contains(got.StatusText, "taken offline by the administrator") {
-		t.Errorf("StatusText = %q, want the wrapped paragraph joined", got.StatusText)
 	}
 	var offline []string
 	for _, v := range got.Vdevs {
@@ -183,22 +171,6 @@ func TestParsePoolStatus_CapturedSpareInUse(t *testing.T) {
 	if len(got.IdleSpares) != 0 {
 		t.Errorf("IdleSpares = %v, want none: an INUSE spare is working", got.IdleSpares)
 	}
-}
-
-// A leaf mid-resilver carries two parenthesised groups. The trim column must
-// not swallow the state note, nor the note the trim column (#288).
-func TestParsePoolStatus_CapturedResilveringLeafCarriesBothAnnotations(t *testing.T) {
-	got, _ := parsePoolStatus("pool1", readCapture(t, "status-resilvering.txt"))
-	for _, v := range got.Vdevs {
-		if v.Device != "/dev/sdf1" {
-			continue
-		}
-		if v.Note != "(resilvering)" || v.Trim != "untrimmed" {
-			t.Errorf("resilvering leaf = %+v, want note (resilvering) and trim untrimmed", v)
-		}
-		return
-	}
-	t.Error("/dev/sdf1 missing from the resilvering capture")
 }
 
 func TestParseScanState_Captured(t *testing.T) {
@@ -260,9 +232,7 @@ func TestParsePoolStatus_CapturedFaulted(t *testing.T) {
 		if v.Device != "/dev/sdb1" {
 			continue
 		}
-		// Unparenthesised note text and a trim annotation on one line: the
-		// note must not swallow the trim column, nor the reverse (#288).
-		if v.State != "FAULTED" || v.Note != "external device fault" || v.Trim != "untrimmed" {
+		if v.State != "FAULTED" || v.Trim != "untrimmed" {
 			t.Errorf("faulted leaf = %+v", v)
 		}
 		return
@@ -270,34 +240,17 @@ func TestParsePoolStatus_CapturedFaulted(t *testing.T) {
 	t.Error("/dev/sdb1 missing from the faulted capture")
 }
 
-// Injected corruption, scrubbed three times: the only capture in the tree with
-// a non-zero counter, and the only one where zpool abbreviates it.
-func TestParsePoolStatus_CapturedErrorCounters(t *testing.T) {
+func TestParsePoolStatus_CapturedRepairedMirror(t *testing.T) {
 	got, _ := parsePoolStatus("pool2", readCapture(t, "status-checksum-errors.txt"))
-	var found bool
 	for _, v := range got.Vdevs {
-		if v.Device != "/dev/sdj1" {
-			continue
-		}
-		found = true
-		if v.Cksum != 3660 {
-			t.Errorf("Cksum = %d, want 3660 — zpool printed it as 3.66K", v.Cksum)
-		}
-		if v.State != "ONLINE" {
-			t.Errorf("State = %q, want ONLINE — the errors were repaired", v.State)
+		if v.Device == "/dev/sdj1" {
+			if v.State != "ONLINE" || v.Group != "mirror-0" || v.Trim != "untrimmed" {
+				t.Errorf("repaired leaf = %+v", v)
+			}
+			return
 		}
 	}
-	if !found {
-		t.Fatal("/dev/sdj1 missing")
-	}
-	// The `see:` line is a URL, so its colons must read as continuation text
-	// rather than starting a new field.
-	if !contains(got.StatusText, "unrecoverable error") {
-		t.Errorf("StatusText = %q", got.StatusText)
-	}
-	if contains(got.StatusText, "openzfs.github.io") {
-		t.Errorf("the see: URL leaked into StatusText: %q", got.StatusText)
-	}
+	t.Fatal("/dev/sdj1 missing")
 }
 
 // Raidz expansion reports on its own `expand:` line and names the vdev it is

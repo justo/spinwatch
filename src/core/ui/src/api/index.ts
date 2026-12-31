@@ -202,16 +202,10 @@ export const auth = {
 		}),
 };
 
-// One pool's ZFS state (#209), from GET /api/pools. Distinct from the per-drive
-// reading on Disk: a pool rebuilding after a fault reads ONLINE at every leaf
-// while the pool itself is DEGRADED.
 export type PoolStatus = {
 	name: string;
-	health: string;
-	status_text: string;
-	errors_text: string;
 	// Members the probe reports as SSDs, by role (#310). Named, never monitored.
-	unmonitored_ssds?: { class: string; count: number }[];
+	unmonitored_ssds: { class: string; count: number }[];
 };
 
 export const api = {

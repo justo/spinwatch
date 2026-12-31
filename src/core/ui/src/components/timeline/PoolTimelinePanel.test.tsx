@@ -34,18 +34,27 @@ describe('PoolTimelinePanel', () => {
 
 	// #286: a pulled drive keeps its open membership, so it stayed in this count
 	// and the pool advertised more disks than the machine holds.
-	it('counts attached disks in the header, and says how many are missing', () => {
+	it('counts only reported disks and keeps the other drive’s history without live controls', () => {
 		seed('SER-1', [seg(NOW - 24 * HOUR, null, 'active')]);
 		seed('SER-2', [seg(NOW - 24 * HOUR, null, 'active')]);
 		render(
 			<PoolTimelinePanel
 				{...base}
 				pool="tank"
+				defaultOpen
 				drives={[disk(1, '/dev/sda', 'SER-1', 'tank'), disk(2, '/dev/sdb', 'SER-2', 'tank', false)]}
 			/>,
 		);
 
-		expect(within(screen.getByTestId('panel-header')).getByText(/1 disk · 1 missing/)).toBeInTheDocument();
+		const header = screen.getByTestId('panel-header');
+		expect(within(header).getByText('1 disk')).toBeInTheDocument();
+		expect(header).not.toHaveTextContent(/missing/);
+		expect(within(header).getByLabelText('Sleep disk')).toBeInTheDocument();
+		const row = screen.getByText('/dev/sdb').closest('.dtp-diskrow');
+		expect(row).toHaveTextContent('not reported');
+		expect(row).not.toHaveTextContent('active');
+		expect(row?.querySelector('button[aria-label="Sleep disk"]')).toBeNull();
+		expect(document.querySelector('[data-track-id="disk:SER-2"]')).toBeInTheDocument();
 	});
 
 	it('renders the pool aggregate band and header stats for a real pool', () => {

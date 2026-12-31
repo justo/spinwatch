@@ -474,6 +474,20 @@ describe('GET /api/stats', () => {
 	});
 });
 
+test('keeps health details from existing snapshots out of browser responses', async () => {
+	const { app, db } = makeApp();
+	const put = db.prepare('INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)');
+	put.run('pool_health', JSON.stringify({ tank: 'DEGRADED' }));
+	put.run('pool_status', JSON.stringify({ tank: { health: 'DEGRADED', status_text: 'old status' } }));
+	const config = await (await get(app, '/api/config')).json();
+	expect(config).not.toHaveProperty('pool_health');
+	expect(config).not.toHaveProperty('pool_status');
+	expect(await (await get(app, '/api/pools')).json()).toEqual([{ name: 'tank', unmonitored_ssds: [] }]);
+	expect(await (await get(app, '/api/pools/monitoring')).json()).toEqual([
+		{ pool: 'tank', drives: 0, state: 'flash_only' },
+	]);
+});
+
 describe('GET /api/daemon', () => {
 	test('serves sensor failures while the probe report is current', async () => {
 		const { app, db } = makeApp();

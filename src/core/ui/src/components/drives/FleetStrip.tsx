@@ -6,7 +6,7 @@ import { fmtEnergy, fmtWatts } from './range';
 export const driveName = (d: Pick<Disk, 'label' | 'device'>) => d.label ?? d.device.replace(/^\/dev\//, '');
 
 export function stateWord(tier: Tier | null, present: boolean): { word: string; glyph: string; key: string } {
-	if (!present) return { word: 'missing', glyph: '×', key: 'missing' };
+	if (!present) return { word: 'not reported', glyph: '–', key: 'unobserved' };
 	switch (tier) {
 		case 'spinning':
 			return { word: 'spinning', glyph: '●', key: 'awake' };
@@ -52,7 +52,9 @@ function Tile({
 	selected: boolean;
 	onSelect: (id: number) => void;
 }) {
-	const st = stateWord(disk.current_tier, disk.present !== false);
+	const present = disk.present !== false;
+	const st = stateWord(disk.current_tier, present);
+	const now = present ? power?.now : undefined;
 	const saved = power?.totals.saved_wh ?? null;
 	return (
 		<button
@@ -65,7 +67,9 @@ function Tile({
 				<span className="sw-dd__tile-name">{driveName(disk)}</span>
 				<span
 					className={`sw-dd__state sw-dd__state--${st.key}`}
-					title={disk.current_tier === 'unsupported' ? 'SAS/Other · power state not read yet (#355)' : undefined}
+					title={
+						present && disk.current_tier === 'unsupported' ? 'SAS/Other · power state not read yet (#355)' : undefined
+					}
 				>
 					{st.glyph} {st.word}
 				</span>
@@ -73,11 +77,11 @@ function Tile({
 			<MiniDraw bins={power?.day ?? []} />
 			<span className="sw-dd__tile-foot">
 				<span
-					className={power?.now.typical ? 'sw-dd__est-num' : undefined}
-					title={power?.now.lower_bound ? 'lower bound: no recent busy-time record' : 'estimated draw now'}
+					className={now?.typical ? 'sw-dd__est-num' : undefined}
+					title={now?.lower_bound ? 'lower bound: no recent busy-time record' : 'estimated draw now'}
 				>
-					{power?.now.lower_bound && power.now.watts !== null ? '≥ ' : ''}
-					{fmtWatts(power?.now.watts ?? null)}
+					{now?.lower_bound && now.watts !== null ? '≥ ' : ''}
+					{fmtWatts(now?.watts ?? null)}
 				</span>
 				<span
 					className={`${saved && saved > 0 ? 'sw-dd__saved-text' : 'sw-fg-3'}${power?.totals.typical?.saved ? ' sw-dd__est-num' : ''}`}

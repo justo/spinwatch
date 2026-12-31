@@ -26,7 +26,7 @@ import {
 	type PowerCheck,
 } from '../attribution/ebpf';
 import { startSampler, readSessionRetentionDays, type SamplerHandle } from '../sampler';
-import { applyVdevState, openPoolMembers, vdevReadingsByDisk } from '../vdevState';
+import { applyVdevState } from '../vdevState';
 import { recordMaintenance, closeDanglingMaintenance } from '../maintenance';
 import { runAlertRules } from '../alerts/engine';
 import { createAttributionHealth, type AttributionHealth } from '../attribution-health';
@@ -78,7 +78,6 @@ import { ProbeLogLevelSync } from './logLevel';
 import { EnhancedTracingSync } from '../../enhancedTracing';
 import type { CaptureFeedStats } from '../../captureHealth';
 import { errString, failureLatch, log as defaultLogger, type Logger } from '../../log';
-import { createPoolStateWatch } from './poolStateWatch';
 import { mergePoolSnapshot } from './poolSnapshot';
 import {
 	fetchZfsAttributions,
@@ -245,14 +244,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// for pool changes (#80/#81).
 	const abandonedPools = new Set<string>();
 
-	const watchPoolState = createPoolStateWatch(() => {
-		try {
-			runAlertRules(db, { stream, log, pollIntervalSeconds: pollIntervalSec() });
-		} catch (e) {
-			log.warn('alert rule pass failed', { err: errString(e) });
-		}
-	});
-
 	// Coverage session for this poll-loop lifetime. Opened once the probe is
 	// reachable and we begin observing; the heartbeat keeps last_seen_at fresh so
 	// a hard kill still bounds coverage to within one ping interval (#61).
@@ -395,7 +386,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	};
 
 	// Placement facts (#130) — which monitored pools host the Docker data-root,
-	// the system dataset or app configs. Stamped like pool_health so the rule
+	// the system dataset or app configs. Stamped so the rule
 	// reads a config snapshot rather than reaching for the probe itself. An
 	// older probe omits the field, and the stale row is deleted rather than left
 	// standing: a downgrade must not keep an alert alive on facts nothing can
@@ -523,16 +514,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const stampPoolState = async (cfg: Config) => {
 		try {
 			const listed = await probe.pools(ac.signal);
-			const at = unixSeconds(new Date());
-			const { pool_health, pool_status } = getConfig(db);
-			const { health, status } = mergePoolSnapshot(listed, pool_health, pool_status);
-
-			// `pool_health` stays a flat name → state map: it is the #126 rule's
-			// tested contract and predates everything else here.
-			upsertConfig(db, {
-				pool_health: JSON.stringify(health),
-				pool_status: JSON.stringify(status),
-			});
+			const status = mergePoolSnapshot(listed, getConfig(db).pool_status);
+			upsertConfig(db, { pool_status: JSON.stringify(status) });
 
 			// ZFS maintenance as spans (#210). Sampled here rather than in the
 			// continuous sampler, which is gated behind continuous_attribution_enabled
@@ -542,8 +525,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			await recordMaintenanceForPools(listed, cfg.pollIntervalSeconds);
 			return {
 				readable: listed.filter(p => p.unreadable !== true),
-				effective: Object.entries(health).map(([name, health]) => ({ name, health, vdevs: status[name]?.vdevs })),
-				at,
+				effective: Object.entries(status).map(([name, { vdevs }]) => ({ name, vdevs })),
 			};
 		} catch (e) {
 			if (!ac.signal.aborted) poolsFetch.fail(e);
@@ -891,9 +873,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			try {
 				// Resolve ZFS leaves after the drive snapshot reconciles device paths.
 				const pools = poolState.readable.filter(p => !abandonedPools.has(p.name));
-				applyVdevState(db, vdevReadingsByDisk(pools, openPoolMembers(db)), poolState.at);
-				// Pool health advice also reads the resilver spans recorded above.
-				watchPoolState(poolState.effective);
+				applyVdevState(db, pools);
 				poolsFetch.ok();
 			} catch (e) {
 				if (!ac.signal.aborted) poolsFetch.fail(e);

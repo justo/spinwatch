@@ -80,13 +80,6 @@ func TestParsePoolStatus_Degraded(t *testing.T) {
 	if faulted.State != "FAULTED" {
 		t.Errorf("State = %q, want FAULTED", faulted.State)
 	}
-	if faulted.Read != 86 || faulted.Write != 0 || faulted.Cksum != 23 {
-		t.Errorf("counters = %d/%d/%d, want 86/0/23", faulted.Read, faulted.Write, faulted.Cksum)
-	}
-	// The note is the whole reason a reader knows *why* it faulted.
-	if faulted.Note != "too many errors" {
-		t.Errorf("Note = %q, want \"too many errors\"", faulted.Note)
-	}
 
 	for _, v := range got.Vdevs[1:] {
 		if v.State != "ONLINE" {
@@ -95,36 +88,6 @@ func TestParsePoolStatus_Degraded(t *testing.T) {
 	}
 }
 
-// The status paragraph wraps across lines. Truncating at the first line would
-// drop the half that says the pool is still serving data.
-func TestParsePoolStatus_JoinsWrappedStatusParagraph(t *testing.T) {
-	got, _ := parsePoolStatus("pool2", degradedStatus)
-	want := "One or more devices are faulted in response to persistent errors. " +
-		"Sufficient replicas exist for the pool to continue functioning in a degraded state."
-	if got.StatusText != want {
-		t.Errorf("StatusText = %q, want %q", got.StatusText, want)
-	}
-	if got.ErrorsText != "No known data errors" {
-		t.Errorf("ErrorsText = %q, want %q", got.ErrorsText, "No known data errors")
-	}
-}
-
-// A continuation line ending the previous field would swallow `action:` into
-// `status:`. Fields must stay separate.
-func TestParsePoolStatus_FieldsDoNotBleed(t *testing.T) {
-	got, _ := parsePoolStatus("pool2", degradedStatus)
-	if got.StatusText == "" {
-		t.Fatal("StatusText empty")
-	}
-	for _, leaked := range []string{"Replace the faulted device", "scrub repaired"} {
-		if contains(got.StatusText, leaked) {
-			t.Errorf("StatusText leaked a later field: %q contains %q", got.StatusText, leaked)
-		}
-	}
-}
-
-// The case that was invisible before #209: pool reads ONLINE while a member is
-// resilvering, so health alone reports nothing wrong.
 func TestParsePoolStatus_ResilveringPoolReadsOnline(t *testing.T) {
 	got, ok := parsePoolStatus("pool2", resilveringStatus)
 	if !ok {
@@ -136,23 +99,10 @@ func TestParsePoolStatus_ResilveringPoolReadsOnline(t *testing.T) {
 	if len(got.Vdevs) != 3 {
 		t.Fatalf("got %d vdevs, want 3", len(got.Vdevs))
 	}
-	if got.Vdevs[0].Cksum != 2 {
-		t.Errorf("Cksum = %d, want 2", got.Vdevs[0].Cksum)
-	}
-	if got.Vdevs[0].Note != "(resilvering)" {
-		t.Errorf("Note = %q, want (resilvering)", got.Vdevs[0].Note)
-	}
-}
-
-// Whether the capture arrives tab- or space-indented is a property of how the
-// text was transported, not of the format. Both must parse identically.
-func TestParsePoolStatus_IndentationAgnostic(t *testing.T) {
-	got, ok := parsePoolStatus("pool2", resilveringStatus)
-	if !ok || len(got.Vdevs) != 3 {
-		t.Fatalf("space-indented capture parsed %d vdevs (ok=%v), want 3", len(got.Vdevs), ok)
-	}
-	if got.StatusText == "" {
-		t.Error("StatusText empty on a space-indented capture")
+	for _, v := range got.Vdevs {
+		if v.Group != "raidz1-0" {
+			t.Errorf("space-indented leaf %s: group = %q, want raidz1-0", v.Device, v.Group)
+		}
 	}
 }
 
@@ -164,14 +114,11 @@ func TestParsePoolStatus_Healthy(t *testing.T) {
 	if got.Health != "ONLINE" {
 		t.Errorf("Health = %q, want ONLINE", got.Health)
 	}
-	if got.StatusText != "" {
-		t.Errorf("StatusText = %q, want empty on a healthy pool", got.StatusText)
-	}
 	if len(got.Vdevs) != 2 {
 		t.Fatalf("got %d vdevs, want 2", len(got.Vdevs))
 	}
 	for _, v := range got.Vdevs {
-		if v.State != "ONLINE" || v.Read != 0 || v.Cksum != 0 {
+		if v.State != "ONLINE" {
 			t.Errorf("unexpected vdev %+v", v)
 		}
 	}
@@ -186,29 +133,6 @@ func TestParsePoolStatus_NoStateLine(t *testing.T) {
 	}
 }
 
-func TestParseCount(t *testing.T) {
-	cases := map[string]uint64{"0": 0, "86": 86, "23": 23, "1.2K": 1200, "3M": 3_000_000, "-": 0, "": 0}
-	for in, want := range cases {
-		if got := parseCount(in); got != want {
-			t.Errorf("parseCount(%q) = %d, want %d", in, got, want)
-		}
-	}
-}
-
-func contains(haystack, needle string) bool {
-	return len(haystack) >= len(needle) && (func() bool {
-		for i := 0; i+len(needle) <= len(haystack); i++ {
-			if haystack[i:i+len(needle)] == needle {
-				return true
-			}
-		}
-		return false
-	})()
-}
-
-// A spare sits in the config block looking like a member. Reported as one it
-// grades `warning`, so a healthy idle spare would tint its whole timeline and
-// be counted among "devices that are not ONLINE".
 func TestParsePoolStatus_SkipsSpares(t *testing.T) {
 	const withSpares = `  pool: tank
  state: ONLINE
@@ -258,37 +182,28 @@ config:
 errors: No known data errors
 `
 
-func TestParsePoolStatus_TrimColumnDoesNotBecomeANote(t *testing.T) {
+func TestParsePoolStatus_TrimColumnAfterFault(t *testing.T) {
 	got, ok := parsePoolStatus("pool2", trimColumnStatus)
 	if !ok || len(got.Vdevs) != 3 {
 		t.Fatalf("parsed %d vdevs (ok=%v), want 3", len(got.Vdevs), ok)
 	}
 	faulted := got.Vdevs[0]
-	if faulted.Note != "too many errors" {
-		t.Errorf("Note = %q, want \"too many errors\" — the trim column must not ride along", faulted.Note)
-	}
 	if faulted.Trim != "untrimmed" {
 		t.Errorf("Trim = %q, want untrimmed", faulted.Trim)
-	}
-	for _, v := range got.Vdevs[1:] {
-		if v.Note != "" {
-			t.Errorf("%s Note = %q, want empty — a trim annotation is not a reason a vdev is in its state", v.Device, v.Note)
-		}
 	}
 	if got.Vdevs[2].Trim != "trim unsupported" {
 		t.Errorf("Trim = %q, want \"trim unsupported\"", got.Vdevs[2].Trim)
 	}
 }
 
-// (resilvering) is a state annotation, not a trim one, and must survive
-// alongside the trim column.
-func TestParsePoolStatus_ResilveringSurvivesTrimColumn(t *testing.T) {
-	got, _ := parsePoolStatus("pool2", "state: ONLINE\nconfig:\n\t/dev/sda1  ONLINE  0 0 2  (resilvering)  (untrimmed)\n")
+func TestParseScanState_ResilveringAlongsideTrimColumn(t *testing.T) {
+	const status = "state: ONLINE\nconfig:\n\t/dev/sda1  ONLINE  0 0 2  (resilvering)  (untrimmed)\n"
+	if kinds := parseScanState(status); len(kinds) != 1 || kinds[0] != Resilver {
+		t.Errorf("kinds = %v, want [resilver]", kinds)
+	}
+	got, _ := parsePoolStatus("pool2", status)
 	if len(got.Vdevs) != 1 {
 		t.Fatalf("parsed %d vdevs, want 1", len(got.Vdevs))
-	}
-	if got.Vdevs[0].Note != "(resilvering)" {
-		t.Errorf("Note = %q, want (resilvering)", got.Vdevs[0].Note)
 	}
 	if got.Vdevs[0].Trim != "untrimmed" {
 		t.Errorf("Trim = %q, want untrimmed", got.Vdevs[0].Trim)
@@ -318,8 +233,8 @@ errors: No known data errors
 		t.Fatalf("got %d vdevs, want 3 (two members and the broken spare): %+v", len(got.Vdevs), got.Vdevs)
 	}
 	spare := got.Vdevs[2]
-	if spare.Device != "/dev/sdh1" || spare.State != "UNAVAIL" || spare.Class != ClassSpare || spare.Note != "cannot open" {
-		t.Errorf("broken spare = %+v, want /dev/sdh1 UNAVAIL spare, note \"cannot open\"", spare)
+	if spare.Device != "/dev/sdh1" || spare.State != "UNAVAIL" || spare.Class != ClassSpare {
+		t.Errorf("broken spare = %+v, want /dev/sdh1 UNAVAIL spare", spare)
 	}
 }
 

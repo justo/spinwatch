@@ -317,8 +317,7 @@
 .sw-dd__state--standby {
 	color: var(--tier-asleep-ink);
 }
-.sw-dd__state--unobserved,
-.sw-dd__state--missing {
+.sw-dd__state--unobserved {
 	color: var(--fg-3);
 }
 

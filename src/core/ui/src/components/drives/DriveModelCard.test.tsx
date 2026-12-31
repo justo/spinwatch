@@ -60,7 +60,7 @@ test('links its drives to Power, and says why one is not reporting a level', () 
 		makeDisk({ id: 3, label: 'tank-3', present: false }),
 		makeDisk({ id: 4, label: 'tank-4', current_raw_state: null, current_tier: null }),
 	]);
-	expect(card).toHaveTextContent('tank-1, tank-2, tank-3 (missing), tank-4 (no reading)');
+	expect(card).toHaveTextContent('tank-1, tank-2, tank-3 (not reported), tank-4 (no reading)');
 	expect(within(card).getByRole('link', { name: 'tank-2' })).toHaveAttribute('href', '/power/drives/2');
 });
 

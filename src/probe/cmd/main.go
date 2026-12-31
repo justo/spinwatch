@@ -113,8 +113,6 @@ func runProbe() int {
 	// command preflight just proved unavailable, so they would spin uselessly
 	// and flood the log with the failure already reported once, clearly.
 	if report.OK {
-		kicker := zfs.NewStatusKicker(zpoolStatus, poolNames, log)
-		zevents.OnStateChange(kicker.Kick)
 		ioDone := make(chan struct{})
 		go func() {
 			defer close(ioDone)
@@ -127,7 +125,6 @@ func runProbe() int {
 		sensors.start(ctx,
 			zfs.NewSensor(zfsStore, zpoolStatus, poolNames, log),
 			zevents,
-			kicker,
 			txg.NewSensor(txgStore, txgLedger, poolNames, log),
 		)
 	}

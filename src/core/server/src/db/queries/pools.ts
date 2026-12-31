@@ -4,11 +4,6 @@ import { isUnresolvedPath, openPoolMembers, parentDevice } from '../../poller/vd
 // One pool's ZFS state as the browser sees it.
 export type PoolStatusRow = {
 	name: string;
-	health: string;
-	/** zpool's `status:` paragraph — its explanation when something is wrong. */
-	status_text: string;
-	/** The trailing `errors:` line ("No known data errors"). */
-	errors_text: string;
 	/** Members the probe reports as SSDs, counted by role (#310). They are never monitored. */
 	unmonitored_ssds: { class: string; count: number }[];
 };
@@ -66,7 +61,7 @@ export function poolLeaves(db: Database): Map<string, PoolLeaf[]> {
 }
 
 // Each open member's leaf, keyed `pool\0device`. A member whose leaf zpool names by
-// a path that no longer resolves gets it by vdevReadingsByDisk's one-to-one rule (#287).
+// a path that no longer resolves can still be matched one-to-one for layout (#287).
 export function memberLeaves(db: Database): Map<string, PoolLeaf> {
 	return assignLeaves(poolLeaves(db), openPoolMembers(db));
 }
@@ -108,19 +103,19 @@ function countSsds(leaves: PoolLeaf[]): { class: string; count: number }[] {
 	return [...disks].map(([cls, devices]) => ({ class: cls, count: devices.size }));
 }
 
-// listPoolStatus reads the snapshot the poll loop stamps into `pool_status`,
-// oldest contract first: a missing or malformed key yields an empty list rather
-// than an error, because "the probe has not answered yet" is a normal state on a
-// fresh install and not something to fail a page render over.
+// The host pool for a remedy script must be usable even if it has no spinning members.
+export function poolHealthByName(db: Database): Map<string, string> {
+	return new Map(
+		Object.entries(readSnapshot(db)).map(([name, rec]) => [name, typeof rec?.health === 'string' ? rec.health : '']),
+	);
+}
+
 export function listPoolStatus(db: Database): PoolStatusRow[] {
 	const out: PoolStatusRow[] = [];
 	for (const [name, v] of Object.entries(readSnapshot(db))) {
 		const rec = (v ?? {}) as Record<string, unknown>;
 		out.push({
 			name,
-			health: typeof rec.health === 'string' ? rec.health : '',
-			status_text: typeof rec.status_text === 'string' ? rec.status_text : '',
-			errors_text: typeof rec.errors_text === 'string' ? rec.errors_text : '',
 			unmonitored_ssds: countSsds(leavesOf(rec)),
 		});
 	}

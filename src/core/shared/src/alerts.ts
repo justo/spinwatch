@@ -13,7 +13,7 @@ export type AlertSurface = 'global' | 'inline';
 
 export type Alert = {
 	id: number;
-	key: string; // stable dedup key, e.g. 'topology_change:tank'
+	key: string; // stable dedup key, e.g. 'drive_never_sleeps:disk:1'
 	rule: string; // rule id, or an imperative source id for code-raised alerts
 	severity: AlertSeverity;
 	title: string;

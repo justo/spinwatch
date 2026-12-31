@@ -3,12 +3,7 @@ import { type Disk, type PoolStatus, type WakeEvent, api } from '../api';
 
 export type DrivesSlice = {
 	drives: Record<number, Disk>;
-	/**
-	 * Pool-level ZFS state by pool name (#209). Loaded beside the drives because
-	 * it is the same snapshot from the same tick, and a pool card needs both to
-	 * render one coherent answer. Keyed rather than a list so a panel can look up
-	 * its own pool without scanning.
-	 */
+	/** Unmonitored SSDs by pool name. */
 	poolStatus: Record<string, PoolStatus>;
 	lastUpdated: Date | null;
 	drivesPending: boolean;
@@ -23,7 +18,7 @@ export type DrivesSlice = {
 
 export const createDrivesSlice: StateCreator<DrivesSlice, [], [], DrivesSlice> = (set, get) => {
 	let inFlight: Promise<void> | undefined;
-	// Pool status is best-effort and must never cost the page its drives (#209).
+	// Keep showing the drives if the SSD counts fail to load.
 	const load = async () => {
 		set({ drivesPending: true });
 		const [disks, pools] = await Promise.allSettled([

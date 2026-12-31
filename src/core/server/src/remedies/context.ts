@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { systemChangesEnabled } from '@spinwatch/shared';
 import { getConfig } from '../db';
+import { poolHealthByName } from '../db/queries/pools';
 import { listPoolMonitoring } from '../db/queries/poolMonitoring';
 import { getPlatformCredentialInfo } from '../db/queries/platformCredential';
 import { getRemedyManaged } from '../db/queries/remedyManaged';
@@ -76,9 +77,10 @@ function sleptRecently(db: Database, diskIds: number[], now: number): Set<number
 // EPC or APM timer, none read asleep in a week); a pool where SpinWatch sees no
 // spinning drive is only an absence of evidence, so it ranks after them.
 export function hostPools(db: Database, now: number): HostPool[] {
-	const pools = listPoolMonitoring(db);
+	const health = poolHealthByName(db);
+	const pools = listPoolMonitoring(db, health);
 	const usable = new Set(
-		pools.filter(p => !BOOT_POOLS.has(p.pool) && USABLE_HEALTH.has(p.health ?? '')).map(p => p.pool),
+		pools.filter(p => !BOOT_POOLS.has(p.pool) && USABLE_HEALTH.has(health.get(p.pool) ?? '')).map(p => p.pool),
 	);
 	const members = [...monitoredMembers(db)].filter(([pool, ms]) => usable.has(pool) && ms.length > 0);
 	const slept = sleptRecently(

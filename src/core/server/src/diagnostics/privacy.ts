@@ -33,18 +33,12 @@ const FIELD_KEYS = new Set([
 	'last_seen_age_minutes',
 	'tier',
 	'state_age_minutes',
-	'vdev_state',
-	'read_errors',
-	'write_errors',
-	'checksum_errors',
-	'health',
 	'leaves',
 	'disk',
 	'group',
 	'group_kind',
 	'role',
 	'rotational',
-	'state',
 	'window_days',
 	'collection',
 	'continuous_attribution_enabled',
@@ -138,9 +132,6 @@ const FIELD_KEYS = new Set([
 ]);
 const LABEL_KEYS = new Set(['id', 'pool', 'disk', 'group', 'device', 'devices', 'dataset', 'process', 'message_ref']);
 const VALUE_KEYS: Record<string, ReadonlySet<string>> = {
-	health: new Set(DRIVE_ENUMS),
-	vdev_state: new Set(DRIVE_ENUMS),
-	state: new Set(DRIVE_ENUMS),
 	tier: new Set(DRIVE_ENUMS),
 	role: new Set(DRIVE_ENUMS),
 	group_kind: new Set(DRIVE_ENUMS),
