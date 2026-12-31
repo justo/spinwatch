@@ -66,6 +66,12 @@ export function openDb(path: string): Database {
 		throw e;
 	}
 	backup?.commit();
+	try {
+		clearRetiredAlerts(db);
+	} catch (e) {
+		db.close();
+		throw e;
+	}
 	return db;
 }
 
@@ -131,11 +137,6 @@ export function registerDisk(
 				.run(d.model ?? null, d.serial ?? null, d.spec_id ?? 'generic', d.label ?? null, at, at);
 			diskId = Number(result.lastInsertRowid);
 		} else {
-			// Update mutable metadata only when caller provides a value (COALESCE
-			// keeps existing on null). last_seen_at is stamped unconditionally —
-			// registerDisk runs once per reported drive per poll tick, so this is
-			// the "the probe can still see this disk" heartbeat that the
-			// drive_vanished rule (#126) checks for staleness.
 			db.prepare(`
         UPDATE disks SET
           model        = COALESCE(?, model),
@@ -788,10 +789,10 @@ export function clearAlert(db: Database, key: string): boolean {
 	return Number(changes) > 0;
 }
 
-// clearAlertsForRule clears every active alert owned by a rule/source id and
-// returns how many were cleared. This is the clear path for imperative sources
-// the engine never reconciles — e.g. the poller clears `topology_change` at
-// startup, since a restart is that alert's documented resolution (#125).
+export function clearRetiredAlerts(db: Database): void {
+	for (const rule of ['pool_health', 'drive_vanished', 'topology_change']) clearAlertsForRule(db, rule);
+}
+
 export function clearAlertsForRule(db: Database, rule: string): number {
 	const now = Math.floor(Date.now() / 1000);
 	const changes = db

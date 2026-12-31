@@ -45,8 +45,7 @@ export function listPoolMonitoring(db: Database): PoolMonitoring[] {
 		});
 }
 
-// Switching back on re-dates last_seen_at so the members get drive_vanished's
-// grace before their first poll, rather than reading as gone days ago.
+// Give re-enabled members a grace period until the first poll refreshes their presence.
 export function setPoolMonitored(db: Database, pool: string, monitored: boolean, now: number): void {
 	db.transaction(() => {
 		if (monitored) {

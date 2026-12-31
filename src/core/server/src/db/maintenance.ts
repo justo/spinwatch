@@ -18,7 +18,7 @@ import { dirname, join } from 'node:path';
 import { migrations, runMigrations, unknownMigrationIds } from './migrations';
 import { prepareDatabaseFile } from './files';
 import { forgetIdentityIds } from './identities';
-import { reconcileOpenIoSessions } from './index';
+import { clearRetiredAlerts, reconcileOpenIoSessions } from './index';
 
 // Preserve live credentials and the version baseline across restores.
 const IMPORT_PRESERVED = new Set([
@@ -298,6 +298,7 @@ export function importDatabase(db: Database, srcPath: string): ImportResult {
 			}
 			// A backup taken during activity holds sessions only its own sampler could close.
 			reconcileOpenIoSessions(db);
+			clearRetiredAlerts(db);
 		})();
 
 		return { migrationId: inspection.migrationId, tablesCopied: tables.length, rowsCopied };

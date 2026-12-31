@@ -3,13 +3,10 @@ import { getDaemonStatus } from '../db/queries/daemon';
 import { upsertConfig } from '../db/queries/config';
 import { describe, test, expect, setSystemTime } from 'bun:test';
 import { getConfig, openMemoryDb, registerDisk, insertState } from '../db';
-import { listAlerts } from '../db/queries/alerts';
 import { poolsWithZvols } from '../db/queries/pools';
 import { recordPowerPoll } from '../db/queries/powerPolls';
 import { EventStream } from '../stream';
-import { runAlertRules } from './alerts/engine';
 import { reportedPools } from './alerts/monitoredPools';
-import { poolHealthRule } from './alerts/rules/poolHealth';
 import { startPoller, type PollerHandle } from './loop';
 import { ProbeHttpError } from './probe-client';
 import type { PoolHealth, ProbeClient, ZfsActivity } from './probe-client';
@@ -52,7 +49,7 @@ describe('poller coverage sessions', () => {
 	});
 });
 
-test('a failed pool status read preserves health, alert detail and maintenance until a valid read', async () => {
+test('a failed pool status read preserves device state and maintenance until a valid read', async () => {
 	const db = openMemoryDb();
 	const probe = fakeProbe();
 	const leaf = { device: '/dev/sda1', state: 'FAULTED', read: 3, write: 0, cksum: 0 };
@@ -73,8 +70,6 @@ test('a failed pool status read preserves health, alert detail and maintenance u
 
 	const spans = () => db.prepare('SELECT kind, ended_at FROM maintenance_spans ORDER BY kind').all();
 	const vdevState = () => db.prepare('SELECT vdev_state, vdev_read FROM disks').get();
-	const alerts = () => listAlerts(db).filter(alert => alert.rule === poolHealthRule.id);
-	const evaluate = () => runAlertRules(db, { rules: [poolHealthRule], clearDwellSeconds: 0 });
 	const waitFor = async (condition: () => boolean) => {
 		const deadline = performance.now() + 2_000;
 		while (!condition() && performance.now() < deadline) await Bun.sleep(5);
@@ -86,10 +81,6 @@ test('a failed pool status read preserves health, alert detail and maintenance u
 		await handle.started;
 		activity = [{ pool: 'tank', kind: 'resilver', at }];
 		await waitFor(() => spans().length === 1);
-		evaluate();
-		expect(alerts()).toHaveLength(1);
-		const alert = alerts()[0]!;
-		expect(alert.detail).toContain('A resilver has been running');
 		const before = getConfig(db);
 
 		listed = [
@@ -105,8 +96,6 @@ test('a failed pool status read preserves health, alert detail and maintenance u
 		expect(vdevState()).toEqual({ vdev_state: 'FAULTED', vdev_read: 3 });
 		expect(spans()).toEqual([{ kind: 'resilver', ended_at: null }]);
 		expect(poolsWithZvols(db)).toEqual(new Set(['tank']));
-		expect(evaluate()).toEqual({ raised: 0, cleared: 0 });
-		expect(alerts()[0]).toMatchObject({ id: alert.id, detail: alert.detail });
 
 		activity = [{ pool: 'tank', kind: 'scrub', at }];
 		await waitFor(() => spans().length === 2);
@@ -125,17 +114,13 @@ test('a failed pool status read preserves health, alert detail and maintenance u
 			{ kind: 'scrub', ended_at: lastSeen },
 		]);
 		expect(poolsWithZvols(db)).toEqual(new Set());
-		evaluate();
-		expect(alerts()).toEqual([]);
 
 		listed = [degraded];
-		await waitFor(() => alerts().length === 1);
+		await waitFor(() => poolsWithZvols(db).has('tank'));
 		listed = [];
 		await waitFor(() => getConfig(db).pool_status === '{}');
 		expect(getConfig(db).pool_health).toBe('{}');
 		expect(poolsWithZvols(db)).toEqual(new Set());
-		evaluate();
-		expect(alerts()).toEqual([]);
 	} finally {
 		await handle.stop();
 	}
