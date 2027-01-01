@@ -37,6 +37,8 @@ what wakes them, and what keeps them spinning.
   - Drives still spinning past their standby timer with no disk I/O
   - Apps or the TrueNAS system dataset on the pool
   - ZFS `atime` updates that turn file reads into writes
+- Compares TrueNAS HDD Standby and Advanced Power Management (APM) settings across drives.
+- Warns when APM may be putting drives to sleep early.
 - Compares sleep time and daily wakes before and after configuration changes.
 - Offers an optional [spin-down fix](#truenas-spin-down-fix) for TrueNAS 25.10 and 27.
 
@@ -44,6 +46,7 @@ what wakes them, and what keeps them spinning.
 
 - Estimates **energy use and standby savings** by drive and pool.
 - Matches recorded power states to wattage figures from the drive's datasheet.
+- Compares idle and standby wattage for each drive model.
 - Uses disk I/O to distinguish active power draw from idle draw.
 - Charts estimated wattage alongside wake events and disk activity.
 - Breaks down energy use by power state for a selected date range.
@@ -142,10 +145,12 @@ Also delete the TrueNAS API keys you made for SpinWatch.
 
 ## How it works
 
-SpinWatch discovers drives and pools through TrueNAS and tracks drive replacements.
-It uses [eBPF](https://ebpf.io) to trace disk activity without mounting pools.
+SpinWatch discovers drives and pools through TrueNAS. Each drive keeps its own
+history when you move or replace it.
+
+SpinWatch uses [eBPF](https://ebpf.io) to trace disk activity without mounting pools.
 ZFS can serve reads from memory and flush writes long after a process issues them.
-SpinWatch tracks which processes read from disk and which likely contributed
+It tracks which processes read from disk and which likely contributed
 to a write that woke the pool.
 **Settings → Attribution → Enhanced tracing** can verify which processes contributed
 to a ZFS transaction group. It is off by default. I/O samples record datasets and
