@@ -11,7 +11,7 @@ what wakes them, and what keeps them spinning.
 
 - Charts each drive's **ATA power state changes** without waking it.
 - Shows disk I/O, process activity, and power changes on one timeline per pool.
-- Alerts when a pool stops sleeping or a new process wakes it.
+- Alerts when a pool stops sleeping or a new process or app repeatedly wakes it.
 - Puts a drive or an entire pool into standby on demand.
 
 ### Wake detection
@@ -47,7 +47,7 @@ what wakes them, and what keeps them spinning.
 - Uses disk I/O to distinguish active power draw from idle draw.
 - Charts estimated wattage alongside wake events and disk activity.
 - Breaks down energy use by power state for a selected date range.
-- Shows energy used while idle before the standby timer expires.
+- Estimates the extra energy used while waiting for standby.
 - Includes **1,200+ researched HDD models** with RPM, power states, and wattage where available.
 - Optionally fills missing wattage figures with estimates from similar drives.
 
@@ -177,8 +177,9 @@ network port.
   `privileged`, and neither container mounts the Docker socket.
 - **TrueNAS access is read-only by default.** A Readonly Admin key can't change anything.
 - **Write access is optional.** Only the spin-down fix uses it. SpinWatch can reuse
-  a Full Admin key or accept a separate one in **System Patches**. Either grants
-  full control of the NAS. The separate key can be deleted at any time.
+  a Full Admin key or accept a separate one in **System Patches**.
+  You can delete the separate key at any time. Either key can change
+  anything on the NAS.
 - **SpinWatch talks only to the NAS it runs on.** The probe refuses any TrueNAS address
   that isn't one of this NAS's own, so a key is never sent to another machine.
 - **Nothing leaves the NAS.** History is kept in SQLite on a local volume. There is no
