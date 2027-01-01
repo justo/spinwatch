@@ -914,7 +914,6 @@ export const registry: PreviewEntry[] = [
 			<div style={{ width: 300 }}>
 				<ChangesPanel
 					keyState="idle"
-					notificationsUnsaved={false}
 					unsaved={[describeEdit('poll_interval_seconds', '30', '60')]}
 					saving={false}
 					saveError="offline"

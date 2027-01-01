@@ -53,7 +53,7 @@ function Item({
 type Props = {
 	unsaved: UnsavedEdit[];
 	keyState: KeyState;
-	notificationsUnsaved: boolean;
+	notificationsUnsaved?: boolean;
 	saving: boolean;
 	saveRef?: Ref<HTMLButtonElement>;
 	saveError: string | null;
@@ -69,7 +69,7 @@ type Props = {
 export function ChangesPanel({
 	unsaved,
 	keyState,
-	notificationsUnsaved,
+	notificationsUnsaved = false,
 	saving,
 	saveRef,
 	saveError,
