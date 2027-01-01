@@ -143,6 +143,17 @@ const FIXTURES: Partial<Api> = {
 			privilege: { roles: ['READONLY_ADMIN'], full_admin: false },
 		},
 	}),
+	getCauseGuidance: async () => ({
+		guidance: {
+			id: 'zfs-resilver',
+			label: 'ZFS resilver',
+			category: 'system',
+			expected: false,
+			advice: 'A resilver rebuilds data a device is missing. Its drives stay busy until it finishes.',
+			docs_url: null,
+			sources: [],
+		},
+	}),
 	getRemedyWriteKey: async () => ({ configured: true, username: 'swremedy', updated_at: NOW_SEC }),
 	logsDownloadUrl: () => 'data:text/plain;charset=utf-8,Preview%20logs',
 };
@@ -154,6 +165,11 @@ const refuse = async () => {
 // Install before any card renders. Some hooks capture API methods during render.
 // The gallery runs for the lifetime of this document, including delayed callbacks.
 export function installFixtureApi() {
-	Object.assign(api, Object.fromEntries(Object.keys(api).map(name => [name, refuse])), FIXTURES);
+	// Cards turn a failed request into their own message, so name the missing fixture for the smoke spec.
+	const missing = (name: string) => () => {
+		console.error(`/preview has no fixture for api.${name}`);
+		return refuse();
+	};
+	Object.assign(api, Object.fromEntries(Object.keys(api).map(name => [name, missing(name)])), FIXTURES);
 	auth.changePassword = refuse;
 }
