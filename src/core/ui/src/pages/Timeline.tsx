@@ -1,20 +1,24 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { useShallow } from 'zustand/shallow';
-import { useStore, selectDrives, selectPoolStatus } from '../store';
+import { useStore, selectDrives, selectPoolStatus, selectView } from '../store';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
 import { useTimelineData } from '../components/timeline/hooks/useTimelineData';
 import { poolSections } from '../components/timeline/lib/pools';
 import { fleetAsleepPct } from '../components/timeline/lib/stateSeries';
 import { useSeries } from '../components/timeline/hooks/useSeries';
-import { HOUR } from '../components/timeline/lib/timeWindow';
+import { HOUR, PRESETS } from '../components/timeline/lib/timeWindow';
 import { StatPill } from '../components/ui/StatPill';
 import { RequestError } from '../components/ui/RequestError';
+import { readPref, writePref } from '../hooks/useBrowserPref';
 import { useRequest } from '../hooks/useRequest';
 import { useDriveList } from '../hooks/useDriveList';
 
 const TIMELINE_GROUP = 'timeline';
+const PRESET_PREF = 'timeline:preset';
+
+const parsePreset = (raw: unknown) => PRESETS.find(p => p.key === raw)?.key ?? '24h';
 
 export default function Timeline() {
 	const drives = useStore(useShallow(selectDrives));
@@ -31,8 +35,15 @@ export default function Timeline() {
 	// Per-drive history is the whole point of this page — expand every pool by
 	// default. `now` comes back from the loader: it is the instant the data on
 	// screen describes, so the now-marker never runs ahead of the bars.
-	const history = useTimelineData(drives, TIMELINE_GROUP);
+	const [initialPreset] = useState(() => readPref(PRESET_PREF, parsePreset));
+	const history = useTimelineData(drives, TIMELINE_GROUP, initialPreset);
 	const { now } = history;
+
+	// A hand-zoomed window has no preset and is not remembered.
+	const preset = useStore(s => selectView(TIMELINE_GROUP)(s)?.preset);
+	useEffect(() => {
+		if (preset) writePref(PRESET_PREF, preset);
+	}, [preset]);
 
 	// Its own last 24h from the tile cache, not whatever window the loader holds (#467).
 	const last24h = useSeries(drives, now - 24 * HOUR, now);
@@ -104,7 +115,7 @@ export default function Timeline() {
 								isPool={s.isPool}
 								group={TIMELINE_GROUP}
 								now={now}
-								activePreset="24h"
+								activePreset={initialPreset}
 								defaultOpen
 							/>
 						))}

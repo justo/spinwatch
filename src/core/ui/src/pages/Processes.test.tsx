@@ -92,6 +92,40 @@ describe('Processes page', () => {
 		expect(names()).toEqual(['smbd', 'rsync', 'middlewared']);
 	});
 
+	test('the sort is remembered for the next visit', async () => {
+		vi.spyOn(api, 'listProcessGroups').mockResolvedValue(ROWS);
+		const page = (
+			<MemoryRouter>
+				<Processes />
+			</MemoryRouter>
+		);
+		const first = render(page);
+		await screen.findByRole('link', { name: 'rsync' });
+		await userEvent.click(screen.getByRole('button', { name: /Last seen/ }));
+		await userEvent.click(screen.getByRole('button', { name: /Last seen/ }));
+		first.unmount();
+
+		render(page);
+		await screen.findByRole('link', { name: 'rsync' });
+		expect(screen.getByRole('columnheader', { name: /Last seen/ })).toHaveAttribute('aria-sort', 'ascending');
+		expect(names()).toEqual(['middlewared', 'rsync', 'smbd']);
+	});
+
+	test.each(['{"key":"gone","dir":1}', '5', 'null'])(
+		'an unusable stored sort falls back to wakes: %s',
+		async stored => {
+			localStorage.setItem('spinwatch:processes:sort', stored);
+			vi.spyOn(api, 'listProcessGroups').mockResolvedValue(ROWS);
+			render(
+				<MemoryRouter>
+					<Processes />
+				</MemoryRouter>,
+			);
+			await screen.findByRole('link', { name: 'rsync' });
+			expect(screen.getByRole('columnheader', { name: /Wakes/ })).toHaveAttribute('aria-sort', 'descending');
+		},
+	);
+
 	test('an empty column sorts last whichever way it is sorted', async () => {
 		vi.spyOn(api, 'listProcessGroups').mockResolvedValue(ROWS);
 		render(
@@ -143,6 +177,17 @@ describe('time range', () => {
 		const { from, to } = list.mock.lastCall![0]!;
 		expect(Math.abs(Date.now() / 1000 - 86_400 - from!)).toBeLessThan(5);
 		expect(to).toBeUndefined();
+	});
+
+	test('the range picked here is remembered apart from the other pages', async () => {
+		localStorage.setItem('spinwatch:range:events', '"year"');
+		vi.spyOn(api, 'listProcessGroups').mockResolvedValue(ROWS);
+		const first = at('/processes');
+		expect(await screen.findByRole('radio', { name: 'All time' })).toBeChecked();
+		await userEvent.click(screen.getByRole('radio', { name: 'Month' }));
+		first.unmount();
+		at('/processes');
+		expect(await screen.findByRole('radio', { name: 'Month' })).toBeChecked();
 	});
 
 	test('dates in the URL ask for whole local days', async () => {
