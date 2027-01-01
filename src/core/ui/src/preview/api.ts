@@ -1,5 +1,4 @@
-import { useLayoutEffect } from 'react';
-import { api } from '../api';
+import { api, auth } from '../api';
 import { improvementComparison } from '../components/changes/fixtures';
 import { ALERTS, DRIVES, HOUR_SEC, NOW_SEC } from './fixtures';
 import { DRIVE_IO, FLEET_POWER } from './power';
@@ -145,21 +144,16 @@ const FIXTURES: Partial<Api> = {
 		},
 	}),
 	getRemedyWriteKey: async () => ({ configured: true, username: 'swremedy', updated_at: NOW_SEC }),
-	logsDownloadUrl: api.logsDownloadUrl,
+	logsDownloadUrl: () => 'data:text/plain;charset=utf-8,Preview%20logs',
 };
 
 const refuse = async () => {
 	throw new Error('The preview gallery has no server.');
 };
 
-// While the gallery is open, every API call gets a fixture or a refusal. It needs no backend, and
-// none of its buttons can reset a database or park a drive on one that happens to be running.
-export function useFixtureApi() {
-	useLayoutEffect(() => {
-		const real = { ...api };
-		Object.assign(api, Object.fromEntries(Object.keys(api).map(name => [name, refuse])), FIXTURES);
-		return () => {
-			Object.assign(api, real);
-		};
-	}, []);
+// Install before any card renders. Some hooks capture API methods during render.
+// The gallery runs for the lifetime of this document, including delayed callbacks.
+export function installFixtureApi() {
+	Object.assign(api, Object.fromEntries(Object.keys(api).map(name => [name, refuse])), FIXTURES);
+	auth.changePassword = refuse;
 }

@@ -1,3 +1,4 @@
+import { isPreview } from '../previewMode';
 import type { StateCreator } from 'zustand';
 import {
 	api,
@@ -85,7 +86,7 @@ function saveFollow(views: Record<string, ViewState>): void {
 	const out: Record<string, boolean> = {};
 	for (const [group, v] of Object.entries(views)) if (v.follow) out[group] = true;
 	try {
-		localStorage.setItem(FOLLOW_KEY, JSON.stringify(out));
+		if (!isPreview) localStorage.setItem(FOLLOW_KEY, JSON.stringify(out));
 	} catch {}
 }
 
@@ -399,7 +400,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			set(state => {
 				const merged: TrackConfig = { ...state.tracks, ...config };
 				try {
-					localStorage.setItem('spinwatch:tracks', JSON.stringify(merged));
+					if (!isPreview) localStorage.setItem('spinwatch:tracks', JSON.stringify(merged));
 				} catch {
 					// storage blocked: the toggle still applies for this session
 				}
