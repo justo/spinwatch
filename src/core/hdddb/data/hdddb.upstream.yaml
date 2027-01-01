@@ -913,7 +913,7 @@
 - name: Western Digital Gold
   match: WDC WD([12]005[FV]B|4002FY|4003FR|600[23]FR|800[2-5]FR|([12][02468]1|102)KR)YZ-.*
 - name: Western Digital Blue Mobile
-  match: WDC WD(3200LPCX|5000[BL]P[CV]X|7500BPVX|10JP[CVZ]X|(15|20)NPVZ)-.*
+  match: WDC WD(3200LPCX|5000[BLM]P[CV][XK]|7500BPVX|10JP[CVZ]X|(15|20)NPVZ)-.*
 - name: Western Digital Blue Mobile (SMR)
   match: WDC WD[12]0SPZX-.*
 - name: Western Digital Green Mobile
