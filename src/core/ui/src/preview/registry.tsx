@@ -1,759 +1,69 @@
-// Component preview registry for the design → code loop. Each entry renders one
-// app component in isolation, keyed to match a design card in the bundle's
-// manifest (preview/<key>.html). `scripts/design/screenshots.ts <key>` captures
-// the element tagged `data-shot="<key>"` here next to the design original, so drift
-// is visible side-by-side. Add an entry per component as you bring it onto the
-// design system — this is preview scaffolding, not production wiring.
-import { useEffect, useLayoutEffect, type ReactNode } from 'react';
-import type {
-	DriveProfile,
-	TimelineSegment,
-	TimelineProcessEvent,
-	TimelineBar,
-	TimelineMaintenanceEvent,
-	TimelineWake,
-} from '@spinwatch/shared';
+// The cards on /preview, grouped by where the app shows them. Every card renders a component the
+// app itself uses. When a page stops using one, remove its card too. A `key` that matches a card in
+// the design bundle's manifest is what `scripts/design/screenshots.ts <key>` compares side by side.
+import type { CSSProperties, ReactNode } from 'react';
+import { useState } from 'react';
+import { AccountCard } from '../components/AccountCard';
+import { AlertList } from '../components/AlertList';
+import { ApiKeysCard } from '../components/ApiKeysCard';
+import { CaptureCoverageList } from '../components/CaptureCoverageList';
+import { CopyButton } from '../components/CopyButton';
+import { DatabaseCard } from '../components/DatabaseCard';
+import { DiagnosticsCard } from '../components/DiagnosticsCard';
+import { EnhancedTracingCard } from '../components/EnhancedTracingCard';
+import { KnowledgeDigestCard } from '../components/KnowledgeDigestCard';
+import { LogLevelCard } from '../components/LogLevelCard';
+import { LogViewer, type LevelChip, type SourceChip } from '../components/LogViewer';
+import { PlatformCard } from '../components/PlatformCard';
+import { PlatformExpiryBanner } from '../components/PlatformExpiryBanner';
+import { PoolsCard } from '../components/PoolsCard';
+import { ProbeDiagnostics } from '../components/ProbeDiagnostics';
+import { RemedyCard } from '../components/RemedyCard';
+import { SmbClients } from '../components/SmbClients';
+import { TierNoticeCard } from '../components/TierNoticeCard';
+import { WakeCausesCard } from '../components/WakeCausesCard';
+import { ChangeComparisonPanel } from '../components/changes/ChangeComparisonPanel';
+import { ChangeComparisonView } from '../components/changes/ChangeComparisonView';
+import { ChangeMarkerForm } from '../components/changes/ChangeMarkerForm';
+import { improvementComparison } from '../components/changes/fixtures';
+import { DashboardSettingsButton, DashboardSettingsDrawer } from '../components/dashboard/DashboardSettingsDrawer';
+import { StatCards } from '../components/dashboard/StatCards';
+import { CaptureHealthPanel } from '../components/debug/CaptureHealthPanel';
+import { DriveHead } from '../components/drives/DriveHead';
+import { DriveModelCard } from '../components/drives/DriveModelCard';
+import { AlertsPanel, IdentityPanel, InspectionPanel, PowerConfigPanel } from '../components/drives/DrivePanels';
+import { DriveSettingsTable } from '../components/drives/DriveSettingsTable';
+import { DriveTimeline } from '../components/drives/DriveTimeline';
+import { FleetStrip } from '../components/drives/FleetStrip';
+import { IoAttribution } from '../components/drives/IoAttribution';
+import { PowerDateForm } from '../components/drives/PowerDateForm';
+import { PowerSection } from '../components/drives/PowerSection';
+import { SystemPower } from '../components/drives/SystemPower';
+import '../components/drives/drives.css';
+import { EventStrip } from '../components/identity/EventStrip';
+import { StoredWriteKey } from '../components/remedies/StoredWriteKey';
+import { ChangesPanel } from '../components/settings/ChangesPanel';
+import { ConfigToggle } from '../components/settings/ConfigToggle';
+import { NumberRow } from '../components/settings/NumberRow';
+import { describeEdit } from '../components/settings/changes';
+import { useSettingsConfig, type SettingsConfig } from '../components/settings/useSettingsConfig';
+import { ArrowIcon } from '../components/ui/ArrowIcon';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { ClockIcon } from '../components/ui/ClockIcon';
+import { CloseButton } from '../components/ui/CloseButton';
+import { InfoPopover } from '../components/ui/InfoPopover';
+import { ActionError, RequestError } from '../components/ui/RequestError';
+import { Segmented } from '../components/ui/Segmented';
 import { StatPill } from '../components/ui/StatPill';
-import { AlertList } from '../components/AlertList';
-import { DatabaseCard } from '../components/DatabaseCard';
-import { ChangesPanel } from '../components/settings/ChangesPanel';
-import { describeEdit } from '../components/settings/changes';
-import { RemedyCard } from '../components/RemedyCard';
+import { CheckIcon, WarningIcon } from '../components/ui/StatusIcons';
+import { Toggle } from '../components/ui/Toggle';
+import { normalizeCards } from '../store/dashboardSlice';
 import { remedyFixture } from '../test/remedyFixture';
-import { IdentityPanel } from '../components/IdentityPanel';
-import { AuthProvider } from '../hooks/useAuth';
-import { DriveTimelinePanel } from '../components/timeline/DriveTimelinePanel';
-import { seriesFromSegments } from '../components/timeline/lib/stateSeries';
-import type { HeldWakes } from '../components/timeline/lib/wakes';
-import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
-import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
-import { HOUR } from '../components/timeline/lib/timeWindow';
-import { useStore } from '../store';
-import { ChangeComparisonView } from '../components/changes/ChangeComparisonView';
-import { improvementComparison } from '../components/changes/fixtures';
-import type { Disk, Alert } from '../api';
-
-// Deterministic 24h history exercising every power state, for the panel preview.
-const DTP_NOW = Date.UTC(2026, 4, 31, 14, 32); // fixed wall clock → stable screenshots
-const DTP_WINDOW = { start: DTP_NOW - 24 * HOUR, end: DTP_NOW };
-const DTP_SERIAL = 'PREVIEW-SDA';
-const seg = (fromH: number, toH: number | null, state: string): TimelineSegment => ({
-	startedAt: DTP_NOW - fromH * HOUR,
-	endedAt: toH === null ? null : DTP_NOW - toH * HOUR,
-	state,
-});
-const DTP_SEGMENTS: TimelineSegment[] = [
-	seg(24, 20, 'sleep'),
-	seg(20, 19.5, 'active'),
-	seg(19.5, 19, 'idle'),
-	seg(19, 12, 'sleep'),
-	seg(12, 11, 'unknown'),
-	seg(11, 6, 'sleep'),
-	seg(6, 5.5, 'standby'),
-	seg(5.5, 1, 'sleep'),
-	seg(1, null, 'active'),
-];
-
-// One identity per process name, which is how real data behaves — several runs
-// of one program normalise onto a single attribution_identities row (#78) — and
-// what lets the preview exercise the selection highlight, which lights up every
-// run of the identity clicked rather than the one bar (#171).
-const identityFor = (process: string): number => 100 + ([...process].reduce((a, c) => a + c.charCodeAt(0), 0) % 50);
-
-// Pool-grained IO sessions feeding the activity sparkline + process track. A few
-// overlap so lane packing and concurrency intensity are both exercised.
-const proc = (
-	id: number,
-	fromH: number,
-	toH: number,
-	process: string,
-	container: string | null,
-	wokeDisk = false,
-	rawProcess: string | null = null,
-	// Compose identity (#172) when the container belongs to an app. Left null on
-	// most fixtures on purpose: a container started outside compose is the other
-	// real case, and the track has to render both.
-	compose: { project: string; service: string; image: string } | null = null,
-): TimelineProcessEvent => ({
-	id,
-	pool: 'tank',
-	process,
-	rawProcess,
-	knownCause: null,
-	identityId: identityFor(process),
-	containerName: container,
-	containerImage: compose?.image ?? null,
-	composeProject: compose?.project ?? null,
-	composeService: compose?.service ?? null,
-	dataset: container ? `tank/${container}` : 'tank',
-	startedAt: DTP_NOW - fromH * HOUR,
-	endedAt: DTP_NOW - toH * HOUR,
-	activeSeconds: Math.round((fromH - toH) * 3600 * 0.4),
-	readCount: id * 137,
-	writeCount: id * 19,
-	open: toH === 0,
-	wokeDisk,
-});
-// `wokeDisk` is served by the API (queryIoSessions joins the session to the wake
-// it caused); the fixture states it directly, at the spin-ups above.
-const DTP_ACTIVITY: TimelineProcessEvent[] = [
-	proc(1, 20, 19.4, 'rsync', null, true),
-	proc(2, 19.6, 19, 'smbd', 'pool2-app'),
-	// Renamed by the knowledge base — the preview should show both the display
-	// name and the comm the host actually reports (#78).
-	proc(3, 6, 5.3, 'middlewared', null, false, 'asyncio_loop'),
-	proc(4, 5.6, 4.8, 'zfs-recv', 'backup', true),
-	proc(5, 1, 0, 'syncthing', 'syncthing', true, null, {
-		project: 'ix-syncthing',
-		service: 'syncthing',
-		image: 'syncthing/syncthing:2.1.2',
-	}),
-];
-
-const DTP_GROUP = 'preview';
-
-function DriveTimelinePanelPreview() {
-	// Seed the fixture + group view before first paint so the panel renders bands.
-	useLayoutEffect(() => {
-		useStore.setState(s => ({
-			wakes: PREVIEW_WAKES,
-			stateSeries: { ...s.stateSeries, [DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS) },
-			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
-			views: {
-				...s.views,
-				[DTP_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null, follow: false },
-			},
-		}));
-	}, []);
-	return (
-		<div style={{ width: 880 }}>
-			<DriveTimelinePanel
-				diskId={1}
-				serial={DTP_SERIAL}
-				dev="/dev/sda"
-				pool="tank"
-				model="WDC WD4003FFBX"
-				size="3.6T"
-				group={DTP_GROUP}
-				now={DTP_NOW}
-				activePreset="24h"
-			/>
-		</div>
-	);
-}
-
-// Two panels in one group, to verify cross-panel sync: zoom/pan/hover (via the
-// shared store view) and drag (via the imperative TimelineGroupProvider) mirror
-// across both. The second drive lives on its own pool with its own activity so
-// each panel paints distinct tracks while sharing one time window.
-const DTP_SERIAL_B = 'PREVIEW-SDB';
-const DTP_SEGMENTS_B: TimelineSegment[] = [
-	seg(24, 16, 'sleep'),
-	seg(16, 15.5, 'active'),
-	seg(15.5, 8, 'idle'),
-	seg(8, 7.5, 'active'),
-	seg(7.5, 2, 'sleep'),
-	seg(2, null, 'idle'),
-];
-const procB = (
-	id: number,
-	fromH: number,
-	toH: number,
-	process: string,
-	container: string | null,
-	wokeDisk = false,
-	rawProcess: string | null = null,
-	// Compose identity (#172) when the container belongs to an app. Left null on
-	// most fixtures on purpose: a container started outside compose is the other
-	// real case, and the track has to render both.
-	compose: { project: string; service: string; image: string } | null = null,
-): TimelineProcessEvent => ({
-	id,
-	pool: 'pool2',
-	process,
-	rawProcess,
-	knownCause: null,
-	identityId: identityFor(process),
-	containerName: container,
-	containerImage: compose?.image ?? null,
-	composeProject: compose?.project ?? null,
-	composeService: compose?.service ?? null,
-	dataset: container ? `pool2/${container}` : 'pool2',
-	startedAt: DTP_NOW - fromH * HOUR,
-	endedAt: DTP_NOW - toH * HOUR,
-	activeSeconds: Math.round((fromH - toH) * 3600 * 0.4),
-	readCount: id * 53,
-	writeCount: id * 11,
-	open: toH === 0,
-	wokeDisk,
-});
-const DTP_ACTIVITY_B: TimelineProcessEvent[] = [
-	procB(11, 16, 15.4, 'restic', 'backup', true),
-	procB(12, 8, 7.3, 'postgres', 'db', true),
-	procB(13, 2, 0, 'nextcloud', 'cloud'),
-];
-
-const DTP_COMPARE_GROUP = 'preview-compare';
-const DTP_COMPARE_WINDOW = { start: DTP_NOW - 24 * HOUR, end: DTP_NOW };
-
-function DriveTimelineGroupPreview() {
-	useLayoutEffect(() => {
-		useStore.setState(s => ({
-			wakes: PREVIEW_WAKES,
-			stateSeries: {
-				...s.stateSeries,
-				[DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS),
-				[DTP_SERIAL_B]: seriesFromSegments(DTP_SEGMENTS_B),
-			},
-			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY, pool2: DTP_ACTIVITY_B },
-			views: {
-				...s.views,
-				[DTP_COMPARE_GROUP]: {
-					...DTP_COMPARE_WINDOW,
-					preset: '24h',
-					hoverTime: null,
-					hoverOrigin: null,
-					follow: false,
-				},
-			},
-		}));
-	}, []);
-	return (
-		<div style={{ width: 880, display: 'flex', flexDirection: 'column', gap: 10 }}>
-			<TimelineGroupProvider>
-				<DriveTimelinePanel
-					diskId={1}
-					serial={DTP_SERIAL}
-					dev="/dev/sda"
-					pool="tank"
-					model="WDC WD4003FFBX"
-					size="3.6T"
-					group={DTP_COMPARE_GROUP}
-					now={DTP_NOW}
-					activePreset="24h"
-				/>
-				<DriveTimelinePanel
-					diskId={2}
-					serial={DTP_SERIAL_B}
-					dev="/dev/sdb"
-					pool="pool2"
-					model="ST4000VN008"
-					size="3.6T"
-					group={DTP_COMPARE_GROUP}
-					now={DTP_NOW}
-					activePreset="24h"
-				/>
-			</TimelineGroupProvider>
-		</div>
-	);
-}
-
-// 30 panels in one group — the worst case. Scroll and watch off-screen
-// panels collapse to placeholders (virtualization), and confirm hover/drag stay cheap with the whole stack
-// synced. Alternates the two fixtures so each panel paints real bands.
-const DTP_STRESS_GROUP = 'preview-stress';
-const STRESS_N = 30;
-const stressDrives = Array.from({ length: STRESS_N }, (_, i) => ({
-	serial: `PREVIEW-S${String(i).padStart(2, '0')}`,
-	dev: `/dev/sd${String.fromCharCode(97 + (i % 26))}`,
-	pool: i % 2 ? 'pool2' : 'tank',
-	segments: i % 2 ? DTP_SEGMENTS_B : DTP_SEGMENTS,
-}));
-
-function DriveTimelineStressPreview() {
-	useLayoutEffect(() => {
-		useStore.setState(s => ({
-			wakes: PREVIEW_WAKES,
-			stateSeries: {
-				...s.stateSeries,
-				...Object.fromEntries(stressDrives.map(d => [d.serial, seriesFromSegments(d.segments)])),
-			},
-			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY, pool2: DTP_ACTIVITY_B },
-			views: {
-				...s.views,
-				[DTP_STRESS_GROUP]: { ...DTP_COMPARE_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null, follow: false },
-			},
-		}));
-	}, []);
-	return (
-		<div style={{ width: 880, display: 'flex', flexDirection: 'column', gap: 10 }}>
-			<TimelineGroupProvider>
-				{stressDrives.map(d => (
-					<DriveTimelinePanel
-						key={d.serial}
-						diskId={d.pool === 'tank' ? 1 : 2}
-						serial={d.serial}
-						dev={d.dev}
-						pool={d.pool}
-						size="3.6T"
-						group={DTP_STRESS_GROUP}
-						now={DTP_NOW}
-						activePreset="24h"
-					/>
-				))}
-			</TimelineGroupProvider>
-		</div>
-	);
-}
-
-// ── Dense activity (the crowding case) ──
-// A busy pool: hundreds of short IO sessions, many concurrent, over the same 24h
-// window. This is what a real NAS with chatty containers looks like, and it's the
-// fixture the process track's lane budget + pixel clustering exist for. Rendered
-// one-session-per-bar it degrades into an unreadable smear of overlapping dots.
-const DTP_DENSE_GROUP = 'preview-dense';
-const DENSE_POOL = 'pool3';
-const DENSE_SERIAL = 'PREVIEW-DENSE';
-const DENSE_PROCS = ['smbd', 'nfsd', 'postgres', 'restic', 'syncthing', 'plexmediaserver', 'zfs-recv', 'rsync'];
-const DENSE_CONTAINERS = [null, 'db', 'proxy', 'backup', 'cloud'];
-
-// Deterministic pseudo-random so the fixture (and its visual baseline) is stable.
-function lcg(seed: number): () => number {
-	let s = seed;
-	return () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
-}
-
-const DTP_DENSE_ACTIVITY: TimelineProcessEvent[] = (() => {
-	const rand = lcg(20260729);
-	const out: TimelineProcessEvent[] = [];
-	for (let i = 0; i < 420; i++) {
-		// Cluster starts around a handful of busy periods so the window has both
-		// dead air and pile-ups, rather than a uniform wash.
-		const burst = Math.floor(rand() * 7);
-		const startedAt = DTP_NOW - (23.5 - burst * 3.2 - rand() * 2.6) * HOUR;
-		const durMs = (0.4 + rand() * 6) * 60_000; // 24s … 6.4min
-		const open = i === 0;
-		out.push({
-			id: 1000 + i,
-			pool: DENSE_POOL,
-			process: DENSE_PROCS[Math.floor(rand() * DENSE_PROCS.length)],
-			rawProcess: null,
-			knownCause: null,
-			identityId: null,
-			containerName: DENSE_CONTAINERS[Math.floor(rand() * DENSE_CONTAINERS.length)],
-			containerImage: null,
-			composeProject: null,
-			composeService: null,
-			dataset: DENSE_POOL,
-			startedAt,
-			endedAt: startedAt + durMs,
-			activeSeconds: Math.round(durMs / 1000),
-			readCount: Math.round(rand() * 4000),
-			writeCount: Math.round(rand() * 900),
-			open,
-		});
-	}
-	// One long-running session so clusters and real bars coexist.
-	out.push({
-		id: 999,
-		pool: DENSE_POOL,
-		process: 'scrub',
-		rawProcess: null,
-		knownCause: null,
-		identityId: identityFor('scrub'),
-		containerName: null,
-		containerImage: null,
-		composeProject: null,
-		composeService: null,
-		dataset: DENSE_POOL,
-		startedAt: DTP_NOW - 9 * HOUR,
-		endedAt: DTP_NOW - 6.2 * HOUR,
-		activeSeconds: 10080,
-		readCount: 812_000,
-		writeCount: 40,
-		open: false,
-	});
-	return out;
-})();
-
-// A drive that is woken constantly by the chatter above: ~40 short spin-ups over
-// the window. At 24H each is only a few pixels; at 30D each is sub-pixel, which is
-// exactly what quantizeBands' rescue pass exists to keep visible. This is the
-// fixture for "no spin-up may silently vanish", and for eyeballing that no seams
-// open between adjacent bands while zooming.
-const DTP_DENSE_SEGMENTS: TimelineSegment[] = (() => {
-	const rand = lcg(4711);
-	const out: TimelineSegment[] = [];
-	let cursor = DTP_NOW - 24 * HOUR;
-	for (let i = 0; i < 40; i++) {
-		const wakeAt = cursor + (0.15 + rand() * 0.45) * HOUR;
-		// 5min is TrueNAS's shortest configurable HDD Standby, so a woken drive
-		// cannot re-park sooner than that — the realistic floor on a spin-up.
-		const wakeMs = (5 + rand() * 10) * 60_000;
-		if (wakeAt + wakeMs >= DTP_NOW) break;
-		out.push({ startedAt: cursor, endedAt: wakeAt, state: 'sleep' });
-		out.push({ startedAt: wakeAt, endedAt: wakeAt + wakeMs, state: rand() > 0.7 ? 'idle' : 'active' });
-		cursor = wakeAt + wakeMs;
-	}
-	out.push({ startedAt: cursor, endedAt: null, state: 'sleep' });
-	return out;
-})();
-
-// One recorded wake per spin-up from sleep, as the poller would have stored them.
-const wakesOf = (diskId: number, pool: string, segments: TimelineSegment[]): TimelineWake[] =>
-	segments.flatMap((s, i) =>
-		(s.state === 'active' || s.state === 'idle') && segments[i - 1]?.state === 'sleep'
-			? [{ id: diskId * 1000 + i, woken_at: Math.floor(s.startedAt / 1000), pool, disk_ids: [diskId] }]
-			: [],
-	);
-const PREVIEW_WAKES: HeldWakes = {
-	range: { start: 0, end: Infinity },
-	events: [
-		...wakesOf(1, 'tank', DTP_SEGMENTS),
-		...wakesOf(2, 'tank', DTP_SEGMENTS_B),
-		...wakesOf(3, DENSE_POOL, DTP_DENSE_SEGMENTS),
-	],
-};
-
-function DriveTimelineDensePreview() {
-	useLayoutEffect(() => {
-		useStore.setState(s => ({
-			wakes: PREVIEW_WAKES,
-			stateSeries: { ...s.stateSeries, [DENSE_SERIAL]: seriesFromSegments(DTP_DENSE_SEGMENTS) },
-			activityByPool: { ...s.activityByPool, [DENSE_POOL]: DTP_DENSE_ACTIVITY },
-			views: {
-				...s.views,
-				[DTP_DENSE_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null, follow: false },
-			},
-		}));
-	}, []);
-	return (
-		<div style={{ width: 880 }}>
-			<DriveTimelinePanel
-				diskId={3}
-				serial={DENSE_SERIAL}
-				dev="/dev/sdc"
-				pool={DENSE_POOL}
-				model="ST4000VN008"
-				size="3.6T"
-				group={DTP_DENSE_GROUP}
-				now={DTP_NOW}
-				activePreset="24h"
-			/>
-		</div>
-	);
-}
-
-// ── Pool → disk drill-down (PoolTimelinePanel) ──
-// A pool rendered in the refined multi-track style: aggregated PROCESSES · ACTIVITY
-// · POWER over the whole pool, header click expands into a thin POWER bar per disk.
-const POOL_GROUP = 'preview-pool';
-const PREVIEW_PROFILE: DriveProfile = {
-	name: 'Western Digital Red Pro',
-	match: 'WDC WD[0-9]+FFBX-.*',
-	generic: false,
-	researched: true,
-	power_mgmt: 'epc',
-	tip: null,
-	states: [
-		{ state: 'ACTIVE', tier: 'spinning', source: 'researched' },
-		{ state: 'IDLE_B', tier: 'spinning', source: 'researched' },
-		{ state: 'IDLE_C', tier: 'low_power', source: 'researched' },
-		{ state: 'STANDBY_Z', tier: 'sleep', source: 'researched' },
-	],
-	variant: null,
-};
-const POOL_DRIVES: Disk[] = [
-	{
-		id: 1,
-		device: '/dev/sda',
-		label: null,
-		pool: 'tank',
-		model: 'WDC WD4003FFBX',
-		serial: DTP_SERIAL,
-		spec_id: null,
-		current_raw_state: 'ACTIVE',
-		observed_states: ['ACTIVE', 'STANDBY_Z'],
-		current_tier: 'spinning',
-		last_state_change: null,
-		last_seen_at: null,
-		present: true,
-		wake_count_24h: 0,
-		wake_count_7d: 0,
-		profile: PREVIEW_PROFILE,
-	},
-	{
-		id: 2,
-		device: '/dev/sdb',
-		label: null,
-		pool: 'tank',
-		model: 'ST4000VN008',
-		serial: DTP_SERIAL_B,
-		spec_id: null,
-		current_raw_state: 'STANDBY',
-		current_tier: 'sleep',
-		last_state_change: null,
-		last_seen_at: null,
-		present: true,
-		wake_count_24h: 0,
-		wake_count_7d: 0,
-		profile: PREVIEW_PROFILE,
-	},
-];
-
-function PoolTimelinePanelPreview({ open }: { open: boolean }) {
-	useLayoutEffect(() => {
-		useStore.setState(s => ({
-			wakes: PREVIEW_WAKES,
-			stateSeries: {
-				...s.stateSeries,
-				[DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS),
-				[DTP_SERIAL_B]: seriesFromSegments(DTP_SEGMENTS_B),
-			},
-			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
-			changeMarkers: [
-				{
-					id: 1,
-					at: Math.floor((DTP_NOW - 6 * HOUR) / 1000),
-					kind: 'operator',
-					source: 'operator',
-					scope: { type: 'pool', pool: 'tank' },
-					label: 'Moved an app dataset onto tank',
-					detail: null,
-					created_at: Math.floor(DTP_NOW / 1000),
-				},
-			],
-			views: {
-				...s.views,
-				[POOL_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null, follow: false },
-			},
-		}));
-	}, []);
-	return (
-		<div style={{ width: 880 }}>
-			<PoolTimelinePanel
-				pool="tank"
-				type="raidz2"
-				drives={POOL_DRIVES}
-				group={POOL_GROUP}
-				now={DTP_NOW}
-				activePreset="24h"
-				defaultOpen={open}
-			/>
-		</div>
-	);
-}
-
-const VDEV_GROUP = 'preview-vdev';
-const VDEV_CASES = [
-	{ serial: DTP_SERIAL, dev: '/dev/sda', state: 'FAULTED' },
-	{ serial: DTP_SERIAL_B, dev: '/dev/sdb', state: 'DEGRADED' },
-	{ serial: DTP_SERIAL, dev: '/dev/sdc', state: 'ONLINE' },
-];
-
-function VdevStatePreview() {
-	useLayoutEffect(() => {
-		useStore.setState(s => ({
-			wakes: PREVIEW_WAKES,
-			stateSeries: {
-				...s.stateSeries,
-				[DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS),
-				[DTP_SERIAL_B]: seriesFromSegments(DTP_SEGMENTS_B),
-			},
-			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
-			views: {
-				...s.views,
-				[VDEV_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null, follow: false },
-			},
-		}));
-	}, []);
-	return (
-		<div style={{ width: 880, display: 'flex', flexDirection: 'column', gap: 10 }}>
-			<TimelineGroupProvider>
-				{VDEV_CASES.map(c => (
-					<DriveTimelinePanel
-						key={c.dev}
-						diskId={c.serial === DTP_SERIAL ? 1 : 2}
-						serial={c.serial}
-						dev={c.dev}
-						pool="tank"
-						model="WDC WD4003FFBX"
-						size="3.6T"
-						vdevState={c.state}
-						group={VDEV_GROUP}
-						now={DTP_NOW}
-						activePreset="24h"
-					/>
-				))}
-			</TimelineGroupProvider>
-		</div>
-	);
-}
-
-const VDEV_POOL_GROUP = 'preview-vdev-pool';
-const VDEV_POOL_DRIVES: Disk[] = POOL_DRIVES.map((d, i) => ({
-	...d,
-	vdev_state: i === 0 ? 'FAULTED' : 'ONLINE',
-}));
-
-function VdevPoolPreview() {
-	useLayoutEffect(() => {
-		useStore.setState(s => ({
-			wakes: PREVIEW_WAKES,
-			stateSeries: {
-				...s.stateSeries,
-				[DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS),
-				[DTP_SERIAL_B]: seriesFromSegments(DTP_SEGMENTS_B),
-			},
-			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
-			views: {
-				...s.views,
-				[VDEV_POOL_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null, follow: false },
-			},
-		}));
-	}, []);
-	return (
-		<div style={{ width: 880 }}>
-			<PoolTimelinePanel
-				pool="tank"
-				type="raidz2"
-				drives={VDEV_POOL_DRIVES}
-				group={VDEV_POOL_GROUP}
-				now={DTP_NOW}
-				activePreset="24h"
-				defaultOpen
-			/>
-		</div>
-	);
-}
-
-// ── ZFS maintenance on the process track (#210) ──
-// A scrub or resilver has no PID and touches no files, so nothing in the process
-// pipeline can produce a bar for it — yet it is what kept every drive in the pool
-// spinning for six hours. These share the process lane because "what kept my disk
-// awake" is one question, and sit in pinned lanes above it because a six-hour span
-// would otherwise hold a fifth of the lane budget for the whole window.
-const MAINT_GROUP = 'preview-maintenance';
-
-const maint = (
-	id: number,
-	fromH: number,
-	toH: number | null,
-	operation: string,
-	wokeDisk = false,
-): TimelineMaintenanceEvent => ({
-	kind: 'maintenance',
-	id,
-	pool: 'tank',
-	operation,
-	startedAt: DTP_NOW - fromH * HOUR,
-	endedAt: toH === null ? null : DTP_NOW - toH * HOUR,
-	open: toH === null,
-	wokeDisk,
-});
-
-// A finished resilver that did the waking, and a scrub still running. Both green,
-// because they are not processes; the resilver takes the orange rim, because
-// "woke disk" has to mean the same thing here as on the session bars beneath it.
-const MAINT_BARS: TimelineBar[] = [maint(1, 20, 14, 'resilver', true), maint(2, 3, null, 'scrub'), ...DTP_ACTIVITY];
-
-function MaintenanceTrackPreview() {
-	useLayoutEffect(() => {
-		useStore.setState(s => ({
-			wakes: PREVIEW_WAKES,
-			stateSeries: { ...s.stateSeries, [DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS) },
-			activityByPool: { ...s.activityByPool, tank: MAINT_BARS },
-			views: {
-				...s.views,
-				[MAINT_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null, follow: false },
-			},
-		}));
-	}, []);
-	return (
-		<div style={{ width: 880 }}>
-			<DriveTimelinePanel
-				diskId={1}
-				serial={DTP_SERIAL}
-				dev="/dev/sda"
-				pool="tank"
-				model="WDC WD4003FFBX"
-				size="3.6T"
-				group={MAINT_GROUP}
-				now={DTP_NOW}
-				activePreset="24h"
-			/>
-		</div>
-	);
-}
-
-// The detail panel's maintenance variant. The shell is the same one an identity
-// opens — focus return, Escape, the drawer chrome — and only the body differs,
-// which is the whole reason the selection became a union rather than a second
-// panel. No Recognition section: there is nothing to recognise.
-function MaintenancePanelPreview() {
-	useEffect(() => {
-		useStore.getState().openMaintenance({
-			pool: 'tank',
-			operation: 'resilver',
-			startedAt: DTP_NOW - 20 * HOUR,
-			endedAt: DTP_NOW - 14 * HOUR,
-			wokeDisk: true,
-		});
-		return () => useStore.getState().closeIdentity();
-	}, []);
-	return (
-		// The transform makes this box the drawer's containing block. Without it the
-		// fixed drawer covers the right of every card and swallows e2e pointer input.
-		<div style={{ width: 880, minHeight: 420, position: 'relative', transform: 'translateZ(0)', overflow: 'hidden' }}>
-			<IdentityPanel />
-		</div>
-	);
-}
-
-// AlertList reads from the store; seed representative alerts so the design preview
-// isn't empty. Preview-only scaffolding — not production data.
-const SAMPLE_ALERTS: Alert[] = [
-	{
-		id: 1,
-		key: 'drive_never_sleeps:disk:1',
-		rule: 'drive_never_sleeps',
-		severity: 'warn',
-		title: 'tank-1 stopped sleeping after restart',
-		detail: 'On TrueNAS, HDD standby (hdparm -S) does not persist across reboots — re-check the HDD Standby setting.',
-		context: null,
-		raised_at: Math.floor(Date.now() / 1000) - 14 * 60,
-		updated_at: Math.floor(Date.now() / 1000) - 14 * 60,
-		acked_at: null,
-		cleared_at: null,
-	},
-	{
-		id: 2,
-		key: 'probe_unreachable:probe',
-		rule: 'probe_unreachable',
-		severity: 'critical',
-		title: 'Probe unreachable',
-		detail: 'Drive states and wakes are not being recorded.',
-		context: null,
-		raised_at: Math.floor(Date.now() / 1000) - 60 * 60,
-		updated_at: Math.floor(Date.now() / 1000) - 60 * 60,
-		acked_at: null,
-		cleared_at: null,
-	},
-];
-
-function AlertsPreview() {
-	useEffect(() => {
-		useStore.getState().setAlerts(SAMPLE_ALERTS);
-	}, []);
-	return <AlertList />;
-}
-
-// The database card reads auth status to decide whether its operations are
-// available. There is no backend in component mode, so AuthProvider's fetch
-// fails and it falls back to "auth on, not signed in" — which is the state the
-// card should be shot in: available, not locked.
-function DatabasePreview() {
-	return (
-		<div style={{ width: 620 }}>
-			<AuthProvider>
-				<DatabaseCard />
-			</AuthProvider>
-		</div>
-	);
-}
+import { ALERTS, DRIVES, HOUR_SEC, NOW, NOW_SEC, TANK_DRIVES } from './fixtures';
+import { DRIVE_ACTIVITY, DRIVE_POWER, DRIVE_WAKES, ESTIMATES, FLEET_POWER, INSPECTION } from './power';
+import { timelineCards } from './timeline';
 
 export interface PreviewEntry {
 	key: string;
@@ -761,185 +71,594 @@ export interface PreviewEntry {
 	node: ReactNode;
 }
 
-const row: React.CSSProperties = { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' };
+const noop = () => {};
+const row: CSSProperties = { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' };
 
-export const registry: PreviewEntry[] = [
-	{
-		key: 'badges',
-		label: 'Badges',
-		node: (
-			<div style={row}>
-				<Badge tone="ok">online</Badge>
-				<Badge tone="warn">standby</Badge>
-				<Badge tone="alert">error</Badge>
-				<Badge tone="info">scrub</Badge>
-				<Badge>idle</Badge>
-			</div>
-		),
-	},
-	{
-		key: 'buttons',
-		label: 'Buttons',
-		node: (
-			<div style={row}>
-				<Button variant="primary">Wake pool</Button>
-				<Button variant="secondary">Poll now</Button>
-				<Button variant="ghost">Cancel</Button>
-			</div>
-		),
-	},
-	{
-		key: 'card',
-		label: 'Card',
-		node: (
-			<Card title="POOL · tank" meta="raidz2" accent>
-				<div style={{ display: 'flex', gap: 24 }}>
-					<StatPill label="Drives" value="012" />
-					<StatPill label="Wakes 24h" value="312" tone="warn" />
-					<StatPill label="Alerts" value="001" tone="alert" />
-				</div>
-			</Card>
-		),
-	},
-	{
-		key: 'alerts',
-		label: 'Alerts',
-		node: <AlertsPreview />,
-	},
-	{
-		key: 'drive-timeline-panel',
-		label: 'Drive timeline panel',
-		node: <DriveTimelinePanelPreview />,
-	},
-	{
-		key: 'drive-timeline-group',
-		label: 'Drive timeline group (2 panels · synced)',
-		node: <DriveTimelineGroupPreview />,
-	},
-	{
-		key: 'drive-timeline-dense',
-		label: 'Drive timeline (dense — 400+ events)',
-		node: <DriveTimelineDensePreview />,
-	},
-	{
-		key: 'drive-timeline-stress',
-		label: 'Drive timeline group (30 panels · virtualization stress)',
-		node: <DriveTimelineStressPreview />,
-	},
-	{
-		key: 'vdev-state-drives',
-		label: 'Drive timeline · drive colours',
-		node: <VdevStatePreview />,
-	},
-	{
-		key: 'vdev-state-pool',
-		label: 'Pool timeline · individual drive colours',
-		node: <VdevPoolPreview />,
-	},
-	{
-		key: 'maintenance-track',
-		label: 'Process track · ZFS maintenance (pinned lanes · one woke the disk)',
-		node: <MaintenanceTrackPreview />,
-	},
-	{
-		key: 'maintenance-panel',
-		label: 'Detail panel · ZFS maintenance variant',
-		node: <MaintenancePanelPreview />,
-	},
-	{
-		key: 'pool-collapsed',
-		label: 'Pool timeline · collapsed (aggregate)',
-		node: <PoolTimelinePanelPreview open={false} />,
-	},
-	{
-		key: 'pool-expanded',
-		label: 'Pool timeline · expanded (per-disk drill-down)',
-		node: <PoolTimelinePanelPreview open={true} />,
-	},
-	{
-		key: 'change-comparison',
-		label: 'Change marker · before/after (clear improvement, capped by a neighbouring change)',
-		node: (
-			<div style={{ width: 760 }}>
-				<ChangeComparisonView comparison={improvementComparison()} />
-			</div>
-		),
-	},
-	{
-		key: 'change-comparison-short',
-		label: 'Change marker · before/after (under a day old)',
-		node: (
-			<div style={{ width: 760 }}>
-				<ChangeComparisonView
-					comparison={{ ...improvementComparison(), short: true, window_seconds: 6 * 3600, limited_by: ['now'] }}
-				/>
-			</div>
-		),
-	},
-	{
-		key: 'database',
-		label: 'Settings · database',
-		node: <DatabasePreview />,
-	},
-	{
-		key: 'settings-changes',
-		label: 'Settings · changes panel (unsaved, applied, waiting and failed)',
-		node: (
-			<div style={{ width: 300 }}>
-				<ChangesPanel
-					keyState="idle"
-					unsaved={[describeEdit('poll_interval_seconds', '30', '60')]}
-					saving={false}
-					saveError="offline"
-					lastSaved={null}
-					changes={[
-						{
-							id: 'enhanced-tracing',
-							label: 'Enhanced tracing',
-							value: 'on',
-							anchor: 'enhanced-tracing',
-							state: 'applied',
-						},
-						{
-							id: 'log-level:probe',
-							label: 'Probe log level',
-							value: 'debug',
-							anchor: 'logging',
-							state: 'waiting',
-							note: 'the probe is not answering',
-						},
-						{
-							id: 'pool:tank',
-							label: 'Pool tank',
-							value: 'not monitored',
-							anchor: 'pools',
-							state: 'failed',
-							note: 'offline',
-						},
-					]}
-					onSave={() => {}}
-					onDiscard={() => {}}
-					onClear={() => {}}
-				/>
-			</div>
-		),
-	},
-	{
-		key: 'remedy-offered',
-		label: 'Patches · remedy observed on a drive',
-		node: <RemedyCard remedy={remedyFixture()} />,
-	},
-	{
-		key: 'remedy-not-offered',
-		label: 'Patches · remedy not yet observed on a drive',
-		node: (
-			<RemedyCard
-				remedy={remedyFixture({
-					offered: false,
-					not_offered: 'SpinWatch has not yet observed a drive’s idle timer being reset.',
-					evidence: [],
-				})}
+const Wide = ({ width = 880, children }: { width?: number; children: ReactNode }) => (
+	<div style={{ width }}>{children}</div>
+);
+
+// A fixed drawer is laid out against its nearest transformed ancestor. Without this box it covers
+// the right of every other card and swallows e2e pointer input.
+const DrawerBox = ({ children }: { children: ReactNode }) => (
+	<div style={{ width: 880, minHeight: 420, position: 'relative', transform: 'translateZ(0)', overflow: 'hidden' }}>
+		{children}
+	</div>
+);
+
+const Controls = () => {
+	const [on, setOn] = useState(true);
+	const [format, setFormat] = useState<'12h' | '24h'>('24h');
+	return (
+		<div style={row}>
+			<Toggle label="Example" checked={on} onChange={setOn} />
+			<Toggle label="Disabled example" checked={false} disabled onChange={noop} />
+			<Segmented
+				label="Time format"
+				options={[
+					{ key: '12h', label: '12H' },
+					{ key: '24h', label: '24H' },
+				]}
+				value={format}
+				onChange={setFormat}
 			/>
-		),
+			<CopyButton text="example" />
+			<InfoPopover icon={<ClockIcon />} label="More" dialogLabel="Example details">
+				Opens on click, so it works on touch too.
+			</InfoPopover>
+			<CloseButton aria-label="Dismiss" />
+		</div>
+	);
+};
+
+const WithConfig = ({ children }: { children: (config: SettingsConfig) => ReactNode }) => (
+	<Wide width={620}>{children(useSettingsConfig())}</Wide>
+);
+
+const Logs = () => {
+	const [filter, setFilter] = useState<LevelChip>('ALL');
+	const [source, setSource] = useState<SourceChip>('BOTH');
+	const [search, setSearch] = useState('');
+	const [paused, setPaused] = useState(true);
+	return (
+		<Wide>
+			<LogViewer
+				entries={[
+					{ time: NOW - 9000, level: 'INFO', msg: 'poll complete', source: 'core' },
+					{ time: NOW - 6000, level: 'WARN', msg: 'drive did not answer', source: 'probe' },
+					{ time: NOW - 3000, level: 'ERROR', msg: 'probe unreachable', source: 'core' },
+				]}
+				filter={filter}
+				source={source}
+				search={search}
+				onFilterChange={setFilter}
+				onSourceChange={setSource}
+				onSearchChange={setSearch}
+				paused={paused}
+				onTogglePause={() => setPaused(p => !p)}
+				onClear={noop}
+			/>
+		</Wide>
+	);
+};
+
+const captureHealth = {
+	state: 'active' as const,
+	reason: null,
+	hooks: [
+		{ hook: 'read', state: 'attached' as const },
+		{ hook: 'spa_sync', state: 'attached' as const },
+		{ hook: 'mmap_write', state: 'missing' as const },
+	],
+	summaries: Array.from({ length: 30 }, (_, i) => ({
+		seq: i + 1,
+		at_ms: NOW - (30 - i) * 1000,
+		duration_us: 800 + (i % 7) * 40,
+		hook_calls: { read: 40 + (i % 9) * 5, spa_sync: i % 5 === 0 ? 1 : 0 },
+		streams: { activity: { rows: 20 + i, capacity: 16_384 }, txg_syncs: { rows: 1, capacity: 1024 } },
+		drops: { activity_full: i === 12 ? 4 : 0 },
+		writers: { state: 'on' as const, unverified: 0, settled_ms: NOW - (30 - i) * 1000 - 250 },
+		feed: { next_seq: 5000 + i * 20, dropped: 0, waiting: (i % 10) * 20 },
+	})),
+	core: { drained_at_ms: NOW - 5000, cursor: 5480, rows: 120, lag: 100 },
+};
+
+const covered = { covered: true, gap_seconds: 0 };
+
+export const registry: { title: string; cards: PreviewEntry[] }[] = [
+	{
+		title: 'Building blocks',
+		cards: [
+			{
+				key: 'badges',
+				label: 'Badges',
+				node: (
+					<div style={row}>
+						<Badge tone="ok">online</Badge>
+						<Badge tone="warn">standby</Badge>
+						<Badge tone="alert">error</Badge>
+						<Badge tone="info">scrub</Badge>
+						<Badge>idle</Badge>
+					</div>
+				),
+			},
+			{
+				key: 'buttons',
+				label: 'Buttons',
+				node: (
+					<div style={row}>
+						<Button variant="primary">Wake pool</Button>
+						<Button variant="secondary">Poll now</Button>
+						<Button variant="ghost">Cancel</Button>
+					</div>
+				),
+			},
+			{ key: 'controls', label: 'Controls', node: <Controls /> },
+			{
+				key: 'icons',
+				label: 'Icons',
+				node: (
+					<div style={row}>
+						<CheckIcon />
+						<WarningIcon />
+						<ClockIcon />
+						<ArrowIcon />
+						<ArrowIcon dir="left" />
+					</div>
+				),
+			},
+			{
+				key: 'card',
+				label: 'Card',
+				node: (
+					<Card title="POOL · tank" meta="raidz2" accent>
+						<div style={{ display: 'flex', gap: 24 }}>
+							<StatPill label="Drives" value="012" />
+							<StatPill label="Wakes 24h" value="312" tone="warn" />
+							<StatPill label="Alerts" value="001" tone="alert" />
+						</div>
+					</Card>
+				),
+			},
+			{
+				key: 'errors',
+				label: 'Failed requests',
+				node: (
+					<div style={{ display: 'grid', gap: 12 }}>
+						<RequestError retry={noop}>Could not load drives.</RequestError>
+						<RequestError retry={noop} stale>
+							Could not refresh drives.
+						</RequestError>
+						<ActionError>Save failed: offline</ActionError>
+					</div>
+				),
+			},
+		],
+	},
+	{
+		title: 'Dashboard',
+		cards: [
+			{ key: 'alerts', label: 'Alerts', node: <AlertList /> },
+			{
+				key: 'stat-cards',
+				label: 'Stat cards (all of them on)',
+				node: (
+					<Wide>
+						<StatCards
+							cards={normalizeCards(null).map(c => ({ ...c, on: true }))}
+							drives={DRIVES}
+							stats={{
+								drives_spinning: 1,
+								drives_low_power: 0,
+								drives_sleeping: 2,
+								wakes_24h: 9,
+								wakes_7d: 42,
+								wakes_30d: 160,
+								top_waker_7d: null,
+							}}
+							sleeping={2}
+							total={3}
+							asleep24h={81}
+						/>
+					</Wide>
+				),
+			},
+			{
+				key: 'wake-causes',
+				label: 'Wake causes',
+				node: (
+					<Wide>
+						<WakeCausesCard group="preview-expanded" />
+					</Wide>
+				),
+			},
+			{
+				key: 'knowledge-digest',
+				label: 'Notice · processes recognised after an update',
+				node: <KnowledgeDigestCard />,
+			},
+			{ key: 'tier-notice', label: 'Notice · power states reclassified', node: <TierNoticeCard /> },
+			{
+				key: 'dashboard-settings',
+				label: 'Dashboard settings (press the gear)',
+				node: (
+					<DrawerBox>
+						<DashboardSettingsButton />
+						<DashboardSettingsDrawer pools={[{ key: 'tank', label: 'tank' }]} />
+					</DrawerBox>
+				),
+			},
+		],
+	},
+	{
+		title: 'Timeline',
+		cards: [
+			{ key: 'pool-collapsed', label: 'Pool, collapsed', node: timelineCards.collapsed },
+			{ key: 'pool-expanded', label: 'Pool, expanded', node: timelineCards.expanded },
+			{ key: 'pool-unknown', label: 'Drives with no known pool', node: timelineCards.unknownPool },
+			{ key: 'pool-vdev-state', label: 'Faulted and degraded drives', node: timelineCards.vdev },
+			{ key: 'pool-maintenance', label: 'ZFS maintenance (pinned lanes)', node: timelineCards.maintenance },
+			{ key: 'pool-dense', label: '420 sessions and 40 spin-ups', node: timelineCards.dense },
+			{ key: 'pool-group', label: 'Two pools, synced', node: timelineCards.group },
+			{ key: 'pool-stress', label: '12 pools, synced', node: timelineCards.stress },
+			{
+				key: 'maintenance-panel',
+				label: 'Detail panel · ZFS maintenance',
+				node: <DrawerBox>{timelineCards.maintenanceDetail}</DrawerBox>,
+			},
+			{
+				key: 'event-strip',
+				label: 'Process page · every run on one strip',
+				node: (
+					<Wide>
+						<EventStrip
+							events={DRIVE_ACTIVITY.map((a, i) => ({
+								id: i,
+								startedAt: a.from,
+								endedAt: a.to,
+								wokeDisk: i % 2 === 0,
+							}))}
+							hour12={false}
+						/>
+					</Wide>
+				),
+			},
+			{
+				key: 'smb-clients',
+				label: 'Events · SMB clients at a wake',
+				node: <SmbClients eventId={1} wokenAt={NOW_SEC - HOUR_SEC} />,
+			},
+		],
+	},
+	{
+		title: 'Power',
+		cards: [
+			{
+				key: 'system-power',
+				label: 'All drives · savings',
+				node: (
+					<Wide>
+						<SystemPower disks={DRIVES} fleet={FLEET_POWER} />
+					</Wide>
+				),
+			},
+			{
+				key: 'fleet-strip',
+				label: 'All drives · tiles',
+				node: (
+					<Wide>
+						<FleetStrip
+							disks={DRIVES}
+							power={new Map(FLEET_POWER.drives.map(d => [d.disk_id, d]))}
+							selected={1}
+							onSelect={noop}
+						/>
+					</Wide>
+				),
+			},
+			{
+				key: 'drive-detail',
+				label: 'One drive · 24 hours',
+				node: (
+					<Wide>
+						<section className="sw-dd__detail">
+							<DriveHead disk={TANK_DRIVES[0]!} now={DRIVE_POWER.now} nowSec={NOW_SEC} />
+							<DriveTimeline
+								power={DRIVE_POWER}
+								range="day"
+								wakes={DRIVE_WAKES}
+								activity={DRIVE_ACTIVITY}
+								unsupported={false}
+							/>
+							<PowerSection power={DRIVE_POWER} range="day" />
+							<IoAttribution diskId={1} range="day" nowSec={NOW_SEC} />
+						</section>
+					</Wide>
+				),
+			},
+			{
+				key: 'drive-panels',
+				label: 'One drive · panels',
+				node: (
+					<Wide>
+						<div className="sw-dd__panels">
+							<InspectionPanel inspection={INSPECTION} disk={TANK_DRIVES[0]!} />
+							<PowerConfigPanel inspection={INSPECTION} />
+							<IdentityPanel disk={TANK_DRIVES[0]!} createdAt={NOW_SEC - 90 * 24 * HOUR_SEC} />
+							<AlertsPanel alerts={ALERTS.slice(1)} inspection={INSPECTION} />
+						</div>
+					</Wide>
+				),
+			},
+			{
+				key: 'power-dates',
+				label: 'Date range form',
+				node: <PowerDateForm now={NOW_SEC} onApply={noop} />,
+			},
+			{
+				key: 'drive-settings',
+				label: 'TrueNAS settings by drive',
+				node: (
+					<Wide width={620}>
+						<DriveSettingsTable disks={DRIVES} />
+					</Wide>
+				),
+			},
+			{
+				key: 'drive-model',
+				label: 'Drive models · one model',
+				node: (
+					<Wide width={620}>
+						<DriveModelCard model={TANK_DRIVES[0]!.model} disks={TANK_DRIVES} estimates={ESTIMATES} />
+					</Wide>
+				),
+			},
+		],
+	},
+	{
+		title: 'Change markers and patches',
+		cards: [
+			{
+				key: 'change-comparison',
+				label: 'Before and after, capped by a neighbouring change',
+				node: (
+					<Wide width={760}>
+						<ChangeComparisonPanel markerId={1} />
+					</Wide>
+				),
+			},
+			{
+				key: 'change-comparison-short',
+				label: 'Before and after, under a day old',
+				node: (
+					<Wide width={760}>
+						<ChangeComparisonView
+							comparison={{ ...improvementComparison(), short: true, window_seconds: 6 * 3600, limited_by: ['now'] }}
+						/>
+					</Wide>
+				),
+			},
+			{
+				key: 'change-marker-form',
+				label: 'Add a marker',
+				node: (
+					<Wide width={760}>
+						<ChangeMarkerForm drives={DRIVES} onCreated={noop} />
+					</Wide>
+				),
+			},
+			{
+				key: 'remedy-offered',
+				label: 'Patch, observed on a drive',
+				node: <RemedyCard remedy={remedyFixture()} />,
+			},
+			{
+				key: 'remedy-not-offered',
+				label: 'Patch, not yet observed on a drive',
+				node: (
+					<RemedyCard
+						remedy={remedyFixture({
+							offered: false,
+							not_offered: 'SpinWatch has not yet observed a drive’s idle timer being reset.',
+							evidence: [],
+						})}
+					/>
+				),
+			},
+		],
+	},
+	{
+		title: 'Settings',
+		cards: [
+			{
+				key: 'settings-rows',
+				label: 'Number and toggle rows',
+				node: (
+					<WithConfig>
+						{config => (
+							<Card title="Polling">
+								<NumberRow name="poll_interval_seconds" config={config} justSaved={false} onEnter={noop} />
+								<ConfigToggle
+									label="Continuous attribution"
+									help="Record what processes do between wakes"
+									checked
+									disabled={false}
+									onChange={noop}
+								/>
+							</Card>
+						)}
+					</WithConfig>
+				),
+			},
+			{ key: 'settings-pools', label: 'Pools', node: <WithConfig>{c => <PoolsCard config={c} />}</WithConfig> },
+			{
+				key: 'settings-tracing',
+				label: 'Enhanced tracing',
+				node: <WithConfig>{c => <EnhancedTracingCard config={c} />}</WithConfig>,
+			},
+			{
+				key: 'settings-logging',
+				label: 'Log levels',
+				node: <WithConfig>{c => <LogLevelCard config={c} />}</WithConfig>,
+			},
+			{
+				key: 'settings-changes',
+				label: 'Changes panel (unsaved, applied, waiting and failed)',
+				node: (
+					<Wide width={300}>
+						<ChangesPanel
+							keyState="idle"
+							unsaved={[describeEdit('poll_interval_seconds', '30', '60')]}
+							saving={false}
+							saveError="offline"
+							lastSaved={null}
+							changes={[
+								{
+									id: 'enhanced-tracing',
+									label: 'Enhanced tracing',
+									value: 'on',
+									anchor: 'enhanced-tracing',
+									state: 'applied',
+								},
+								{
+									id: 'log-level:probe',
+									label: 'Probe log level',
+									value: 'debug',
+									anchor: 'logging',
+									state: 'waiting',
+									note: 'the probe is not answering',
+								},
+								{
+									id: 'pool:tank',
+									label: 'Pool tank',
+									value: 'not monitored',
+									anchor: 'pools',
+									state: 'failed',
+									note: 'offline',
+								},
+							]}
+							onSave={noop}
+							onDiscard={noop}
+							onClear={noop}
+						/>
+					</Wide>
+				),
+			},
+			{
+				key: 'settings-truenas',
+				label: 'TrueNAS connection',
+				node: (
+					<Wide width={620}>
+						<PlatformCard />
+						<StoredWriteKey />
+					</Wide>
+				),
+			},
+			{
+				key: 'settings-access',
+				label: 'Account and API keys',
+				node: (
+					<Wide width={620}>
+						<div style={{ display: 'grid', gap: 12 }}>
+							<AccountCard />
+							<ApiKeysCard />
+						</div>
+					</Wide>
+				),
+			},
+			{
+				key: 'database',
+				label: 'Database',
+				node: (
+					<Wide width={620}>
+						<DatabaseCard />
+					</Wide>
+				),
+			},
+			{
+				key: 'diagnostics',
+				label: 'Diagnostic report',
+				node: (
+					<Wide width={620}>
+						<DiagnosticsCard />
+					</Wide>
+				),
+			},
+		],
+	},
+	{
+		title: 'System and logs',
+		cards: [
+			{
+				key: 'key-expiry',
+				label: 'Banner · TrueNAS key about to expire',
+				node: (
+					<Wide>
+						<PlatformExpiryBanner
+							platform={{
+								credential: null,
+								probe: {
+									state: 'connected',
+									key_configured: true,
+									capabilities: [],
+									key: { expires_at: new Date(Date.now() + 3 * 86_400_000).toISOString() },
+								},
+							}}
+						/>
+					</Wide>
+				),
+			},
+			{
+				key: 'capture-coverage',
+				label: 'Capture coverage by pool',
+				node: (
+					<Wide width={620}>
+						<CaptureCoverageList
+							coverage={{
+								status: { state: 'active', verdict: 'ok', missing_hooks: [], writer_tracing: 'on' },
+								recording: true,
+								window_seconds: 86_400,
+								pools: [
+									{ pool: 'tank', streams: { activity: covered, reads: covered, writers: covered } },
+									{
+										pool: 'pool2',
+										has_zvols: true,
+										streams: { activity: covered, reads: { covered: true, gap_seconds: 60 }, writers: covered },
+									},
+								],
+							}}
+						/>
+					</Wide>
+				),
+			},
+			{
+				key: 'probe-diagnostics',
+				label: 'Host checks that failed',
+				node: (
+					<Wide>
+						<ProbeDiagnostics
+							compat={{
+								ok: false,
+								checks: [
+									{ name: 'zpool', required: 'present', found: '', status: 'fail', detail: 'The host has no zpool.' },
+									{ name: 'journalctl', required: 'present', found: '', status: 'warn', detail: 'No journalctl.' },
+									{ name: 'hdparm', required: 'present', found: '9.65', status: 'ok', detail: '' },
+								],
+							}}
+						/>
+					</Wide>
+				),
+			},
+			{
+				key: 'capture-health',
+				label: 'eBPF capture health',
+				node: (
+					<Wide>
+						<CaptureHealthPanel health={captureHealth} connection="open" />
+					</Wide>
+				),
+			},
+			{ key: 'logs', label: 'Log viewer', node: <Logs /> },
+		],
 	},
 ];

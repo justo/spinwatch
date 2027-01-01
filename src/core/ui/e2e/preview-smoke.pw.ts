@@ -26,11 +26,16 @@ import { test, expect, gotoPreview, cardKeys } from './fixtures';
 // rounding flake returns on the first machine with a different Chromium.
 
 test('every preview card mounts with no app errors', async ({ page, consoleErrors }) => {
+	test.slow(); // it visits every card
 	await gotoPreview(page);
-	const keys = await cardKeys(page);
-	expect(keys.length).toBeGreaterThan(0);
-	// Scroll the whole gallery so lazy/virtualized cards mount, then settle.
-	await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+	expect((await cardKeys(page)).length).toBeGreaterThan(0);
+	// Panels below the fold mount only once they are near the viewport.
+	await page.$$eval('[data-shot]', async cards => {
+		for (const card of cards) {
+			card.scrollIntoView();
+			await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+		}
+	});
 	await page.waitForTimeout(800);
 	expect(consoleErrors, consoleErrors.join('\n')).toEqual([]);
 });

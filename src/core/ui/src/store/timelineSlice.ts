@@ -54,7 +54,7 @@ export function loadTracksFromStorage(): TrackConfig {
 }
 
 // Per-group shared view state (#12/#13): zoom/scroll window + crosshair, mirrored
-// across every DriveTimelinePanel sharing the group. hoverOrigin records where the
+// across every timeline panel sharing the group. hoverOrigin records where the
 // cursor physically is, so secondary tracks can tell themselves apart from the one
 // the user is actually pointing at.
 export interface ViewState {

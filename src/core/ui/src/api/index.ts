@@ -307,8 +307,8 @@ export const api = {
 		checkSession(res);
 		if (!res.ok) throw await reasonFromResponse(res, `/api/change-markers/${id}`);
 	},
-	getChangeComparison: (id: number, days?: number, signal?: AbortSignal) =>
-		request<ChangeComparison>(`/api/change-markers/${id}/comparison${days ? `?days=${days}` : ''}`, { signal }),
+	getChangeComparison: (id: number, signal?: AbortSignal) =>
+		request<ChangeComparison>(`/api/change-markers/${id}/comparison`, { signal }),
 	getKbDigest: () => request<KbDigest>('/api/knowledge/digest'),
 	dismissKbDigest: () => request<{ ok: boolean }>('/api/knowledge/digest/dismiss', { method: 'POST' }),
 	getTierNotice: () => request<TierNotice>('/api/drive-database/tier-changes'),

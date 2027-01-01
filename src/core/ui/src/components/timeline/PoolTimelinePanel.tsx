@@ -16,7 +16,7 @@ import { PowerStateTrack, POWER_TRACK_HEIGHT } from './tracks/PowerStateTrack';
 import { ActivitySparklineTrack, SPARKLINE_HEIGHT } from './tracks/ActivitySparklineTrack';
 import { ProcessActivityTrack, processTrackHeight } from './tracks/ProcessActivityTrack';
 import { TimeAxisTrack, TIME_AXIS_HEIGHT } from './tracks/TimeAxisTrack';
-import { MaxZoomBadge } from './TimelineRangeStrip';
+import { MaxZoomBadge } from './MaxZoomBadge';
 import { PlatterIoTrack, PLATTER_TRACK_HEIGHT } from './tracks/PlatterIoTrack';
 import { EMPTY_PLATTER_IO } from './lib/platterIo';
 import { byVdev, ssdSummary, vdevRoleLabel } from './lib/vdevRole';
@@ -54,8 +54,6 @@ export interface PoolTimelinePanelProps {
 	label?: string;
 	/** Member disks of this pool (already filtered by the page). */
 	drives: Disk[];
-	/** Optional vdev type label (e.g. "raidz2") shown as a chip; omitted if absent. */
-	type?: string | null;
 	/** Shared view-state key; panels in the same group mirror zoom/scroll/hover. */
 	group: string;
 	now: number; // epoch ms
@@ -99,7 +97,6 @@ export function PoolTimelinePanel({
 	pool,
 	label,
 	drives,
-	type = null,
 	group,
 	now,
 	activePreset = '24h',
@@ -159,7 +156,7 @@ export function PoolTimelinePanel({
 
 	// Loading is the page's job (via useTimelineData), not the panel's: the panel
 	// stays a pure read of the store so previews/tests can seed fixtures without a
-	// refetch clobbering them, mirroring how DriveTimelinePanel works.
+	// refetch clobbering them.
 	//
 	// `now` is the page's `dataAsOf` — the instant the loaded data describes, not a
 	// free-running clock — so the marker below and the bands beside it always agree.
@@ -317,7 +314,6 @@ export function PoolTimelinePanel({
 					<span style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 600, color: 'var(--fg-0)' }}>
 						{label ?? pool}
 					</span>
-					{type && <span className="dtp-poolchip">{type}</span>}
 					<span className="sw-pool-meta">
 						{diskIds.length} disk{diskIds.length !== 1 ? 's' : ''}
 					</span>

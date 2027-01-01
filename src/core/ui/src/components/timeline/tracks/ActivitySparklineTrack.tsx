@@ -2,7 +2,7 @@ import { memo, useMemo } from 'react';
 import { isProcessBar } from '@spinwatch/shared';
 import type { TimelineBar } from '@spinwatch/shared';
 import { sparkBars } from '../lib/sparkline';
-import type { TrackRenderProps } from './TrackDefinition';
+import type { TrackRenderProps } from './trackProps';
 
 export const SPARKLINE_HEIGHT = 16;
 

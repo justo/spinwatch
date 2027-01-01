@@ -5,9 +5,9 @@ import { useDevicePixelRatio } from '../hooks/useDevicePixelRatio';
 import { paletteFor, NODATA_HATCH } from './powerStatePalette';
 import { useProcessHover } from '../ProcessHoverContext';
 import { useTimelineHover } from '../hooks/useTimelineHover';
-import type { TrackRenderProps } from './TrackDefinition';
+import type { TrackRenderProps } from './trackProps';
 import { FutureGrid } from './FutureGrid';
-import type { TimeScale, TimeWindow } from './TrackDefinition';
+import type { TimeScale, TimeWindow } from './trackProps';
 
 export type PowerTrackData = StateSeries;
 

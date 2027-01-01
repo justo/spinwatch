@@ -90,8 +90,7 @@ function RouteBoundary({ children }: { children: ReactNode }) {
 	);
 }
 
-// Dev-only component gallery for the design → code screenshot loop. Lazy +
-// DEV-guarded so it is excluded from production builds.
+// Dev-only component gallery. Lazy + DEV-guarded so it is excluded from production builds.
 const Preview = import.meta.env.DEV ? lazy(() => import('./pages/Preview')) : null;
 
 // The panel's history wiring needs the router, and the panel itself is rendered

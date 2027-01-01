@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { axisTarget, axisTicks, chooseStep, DAY, rulerMarks } from '../lib/timeWindow';
 import { fmtClock, fmtDay } from '../lib/format';
 import { useTimeFormat } from '../../../hooks/useTimeFormat';
-import type { TrackRenderProps } from './TrackDefinition';
+import type { TrackRenderProps } from './trackProps';
 
 export const TIME_AXIS_HEIGHT = 24;
 

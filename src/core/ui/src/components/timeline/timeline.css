@@ -1,6 +1,4 @@
-/* DriveTimelinePanel chrome — chips, pool chip, and the live-dot pulse. Ported from
-   the timeline_explore design source (timeline_explore/index.html). All values read
-   canonical app tokens. */
+/* Timeline panel chrome. All values read canonical app tokens. */
 
 @keyframes dtp-pulse {
 	0%,
@@ -41,12 +39,6 @@ body.dtp-dragging {
 	user-select: none;
 	-webkit-user-select: none;
 	cursor: grabbing;
-}
-
-/* The label gutter is a sibling of the surface, so it needs its own opt-out. */
-.dtp-tracklabels {
-	user-select: none;
-	-webkit-user-select: none;
 }
 
 /* ── Panel chrome rows ───────────────────────────────────────────────────────
@@ -157,19 +149,6 @@ body.dtp-dragging {
 	animation: dtp-pulse 2s ease-in-out infinite;
 }
 
-.dtp-poolchip {
-	font-family: var(--font-mono);
-	font-size: 9px;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
-	color: var(--fg-2);
-	background: var(--ink-2);
-	border: 1px solid var(--ink-4);
-	border-radius: 2px;
-	padding: 4px 6px 2px;
-	line-height: 1;
-}
-
 /* ── Sleep control ───────────────────────────────────────────────────────────
    Parks a drive (or every member of a pool) via POST /api/control/sleep/:id.
    Idle is a quiet icon that only gains chrome on hover/focus, so a row full of
@@ -265,11 +244,6 @@ body.dtp-dragging {
 	.sw-sleepbtn__no {
 		transition: none;
 	}
-}
-
-.dtp-rangestrip__now {
-	color: var(--fg-0);
-	font-weight: 700;
 }
 
 @media (hover: hover) {

@@ -41,7 +41,7 @@ import { causeFromDatum, identityFromDatum, opensDetail } from '../lib/processSe
 import { useEscape } from '../hooks/useEscape';
 import { barMatchesCause } from '../lib/causeMatch';
 import { ClockIcon } from '../../ui/ClockIcon';
-import type { TrackRenderProps } from './TrackDefinition';
+import type { TrackRenderProps } from './trackProps';
 import { ArrowIcon } from '../../ui/ArrowIcon';
 
 export const PROCESS_LANE_H = 13;

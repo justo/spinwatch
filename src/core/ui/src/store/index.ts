@@ -40,8 +40,6 @@ export const selectView =
 export const selectCauseHighlight = (group: string | undefined) => (s: RootState) =>
 	group ? (s.causeHighlight[group] ?? null) : null;
 
-export const selectSeries = (serial: string) => (s: RootState) => s.stateSeries[serial];
-
 // Active alerts, ordered for display: unacked first, then by severity
 // (critical → warn → info), newest first — mirrors the server's list ordering.
 const SEVERITY_RANK: Record<Alert['severity'], number> = { critical: 0, warn: 1, info: 2 };
