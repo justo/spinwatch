@@ -36,15 +36,3 @@ func rotationalSys(name, sysBlock string) (rotational, known bool) {
 	}
 	return false, false
 }
-
-// MonitorablePools returns the pools with at least one rotational member — the
-// only pools SpinWatch can monitor (#143). pools is device → pool, from discovery.
-func MonitorablePools(pools map[string]string, rotational func(string) bool) map[string]bool {
-	monitorable := make(map[string]bool)
-	for device, pool := range pools {
-		if !monitorable[pool] && rotational(device) {
-			monitorable[pool] = true
-		}
-	}
-	return monitorable
-}

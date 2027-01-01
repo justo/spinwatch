@@ -42,18 +42,17 @@ test('registerDisk preserves device history when a path is reassigned', () => {
 	expect(db.prepare('SELECT vdev_state FROM disks WHERE id = ?').get(first)).toEqual({ vdev_state: 'DEGRADED' });
 });
 
-test('registerDisk clears old pool health when a reused path closed the previous membership', () => {
+test('registerDisk clears the old drive colour when a reused path closed the previous membership', () => {
 	const db = openMemoryDb();
 	const moved = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'FIXTURE-A' }, 100);
 	registerDisk(db, { device: '/dev/sdb', pool: 'tank', serial: 'FIXTURE-B' }, 100);
-	db.prepare("UPDATE disks SET vdev_state = 'FAULTED', vdev_read = 3 WHERE id = ?").run(moved);
+	db.prepare("UPDATE disks SET vdev_state = 'FAULTED' WHERE id = ?").run(moved);
 
 	registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'FIXTURE-B' }, 200);
 	registerDisk(db, { device: '/dev/sdb', pool: 'pool2', serial: 'FIXTURE-A' }, 200);
 
-	expect(db.prepare('SELECT vdev_state, vdev_read FROM disks WHERE id = ?').get(moved)).toEqual({
+	expect(db.prepare('SELECT vdev_state FROM disks WHERE id = ?').get(moved)).toEqual({
 		vdev_state: '',
-		vdev_read: 0,
 	});
 });
 

@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type { TierReading } from './disks';
-import { PLATTER_BUCKET_SECONDS, type PlatterMinute } from './platterIo';
+import type { PlatterMinute } from './platterIo';
 
 // The reads behind the early-standby row. Kept apart from `platterMinutes` and
 // `tierHistory`, which the 30-second alert pass also runs.

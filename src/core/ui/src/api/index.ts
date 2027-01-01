@@ -202,16 +202,10 @@ export const auth = {
 		}),
 };
 
-// One pool's ZFS state (#209), from GET /api/pools. Distinct from the per-drive
-// reading on Disk: a pool rebuilding after a fault reads ONLINE at every leaf
-// while the pool itself is DEGRADED.
 export type PoolStatus = {
 	name: string;
-	health: string;
-	status_text: string;
-	errors_text: string;
 	// Members the probe reports as SSDs, by role (#310). Named, never monitored.
-	unmonitored_ssds?: { class: string; count: number }[];
+	unmonitored_ssds: { class: string; count: number }[];
 };
 
 export const api = {
@@ -313,8 +307,8 @@ export const api = {
 		checkSession(res);
 		if (!res.ok) throw await reasonFromResponse(res, `/api/change-markers/${id}`);
 	},
-	getChangeComparison: (id: number, days?: number, signal?: AbortSignal) =>
-		request<ChangeComparison>(`/api/change-markers/${id}/comparison${days ? `?days=${days}` : ''}`, { signal }),
+	getChangeComparison: (id: number, signal?: AbortSignal) =>
+		request<ChangeComparison>(`/api/change-markers/${id}/comparison`, { signal }),
 	getKbDigest: () => request<KbDigest>('/api/knowledge/digest'),
 	dismissKbDigest: () => request<{ ok: boolean }>('/api/knowledge/digest/dismiss', { method: 'POST' }),
 	getTierNotice: () => request<TierNotice>('/api/drive-database/tier-changes'),

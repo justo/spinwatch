@@ -4,7 +4,7 @@ Captured from a live TrueNAS box (#270), openSeaChest_PowerControl 3.4.0.
 
 **Table shapes, spacing and wording are verbatim.** Model numbers, serials and
 firmware revisions are fictional — sanitisation happens here, when a fixture is
-derived, never to the raw sample (see `tools/samplers/README.md` for why).
+derived, never to the raw sample (see "Unproven assumptions" in the root `AGENTS.md` for why).
 
 | File | What it pins |
 |---|---|

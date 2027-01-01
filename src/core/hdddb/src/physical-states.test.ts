@@ -521,9 +521,6 @@ test('ordinary IronWolf EPC support is scoped to the documented model', () => {
 });
 
 test('per-model IronWolf figures do not leak through shared capacity tables', () => {
-	for (const model of ['ST3000VN007', 'ST4000VN008', 'ST6000VN0033', 'ST8000VN0022'] as const) {
-		const full = `${model}-example`;
-	}
 	const catalogOnly = describeDrive('ST6000VN001-example');
 	expect(catalogOnly.states.find(s => s.state === 'IDLE_C')?.source).toBe('fallback');
 });
@@ -764,8 +761,6 @@ test('current NT models use the corrected manual timer scope without borrowing a
 		expect(spec.notes).toContain('C 10 min');
 		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 	}
-	const full = 'ST24000NT002-example',
-		spec = matchSpec(full);
 	expect(describeDrive('ST24000NT001-example').researched).toBe(false);
 });
 
@@ -883,17 +878,13 @@ test('dedicated 10TB and 12TB Pro designs use their own power blocks and recover
 		['ST10000NE000-example', '23 seconds typical'],
 		['ST12000NE0007-example', '20 seconds typical'],
 	] as const) {
-		const spec = matchSpec(model),
-			v = resolveVariant(model, spec);
+		const spec = matchSpec(model);
 		expect(spec.power_mgmt).toBe('epc');
 		expect(spec.notes).toContain(wake);
 		expect(resolveTierEntry('IDLE_B', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
 		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 		expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
 	}
-	const ten = 'ST10000NE000-example',
-		twelve = 'ST12000NE0007-example';
-	const older = 'ST10000NE0004-example';
 	expect(describeDrive('ST10000NE000').generic).toBe(true);
 });
 
@@ -930,8 +921,7 @@ test('14 TB and 16 TB MN11 bulk N300 drives use their catalog power figures', ()
 test('small NT001 Pro models include EPC at 2TB without borrowing the v6 support exception', () => {
 	for (const capacity of [10000, 8000, 6000, 4000, 2000] as const) {
 		const model = `ST${capacity}NT001-example`,
-			spec = matchSpec(model),
-			v = resolveVariant(model, spec);
+			spec = matchSpec(model);
 		expect(spec.power_mgmt).toBe('epc');
 		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 		expect(spec.notes).toContain('C 4 min');
@@ -950,8 +940,7 @@ test('newer 5400 RPM IronWolf models do not inherit 5900/7200 RPM watts or turn 
 		'ST1000VN008',
 	] as const) {
 		const full = `${model}-example`,
-			spec = matchSpec(full),
-			v = resolveVariant(full, spec);
+			spec = matchSpec(full);
 		expect(spec.power_mgmt).toBe('unknown');
 		expect(resolveTierEntry('IDLE', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
 		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
@@ -991,8 +980,7 @@ test('Exos X12 and X14 use capacity-specific SATA figures and exclude unlisted s
 
 test('the five-disk ordinary IronWolf 10TB uses its own published EPC profile', () => {
 	const full = 'ST10000VN000-example',
-		spec = matchSpec(full),
-		v = resolveVariant(full, spec);
+		spec = matchSpec(full);
 	expect(spec.name).toBe('Seagate IronWolf');
 	expect(spec.power_mgmt).toBe('epc');
 	expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
@@ -1008,8 +996,7 @@ test('HC570 and HC580 retain precise reduced-RPM meanings while APM makes coarse
 	] as const)
 		for (const prefix of ['', 'WDC ', 'WDC  ']) {
 			const full = `${prefix}${model}`,
-				spec = matchSpec(full),
-				v = resolveVariant(full, spec);
+				spec = matchSpec(full);
 			expect(spec.power_mgmt).toBe('both');
 			expect(resolveTierEntry('IDLE_B', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
 			expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
@@ -1072,8 +1059,7 @@ test('Gold power measurements do not inherit Ultrastar capability or claim confi
 		'1005FBYZ',
 	] as const) {
 		const full = `WDC WD${model}-example`,
-			spec = matchSpec(full),
-			v = resolveVariant(full, spec);
+			spec = matchSpec(full);
 		expect(spec.name).toBe('Western Digital Gold');
 		expect(spec.power_mgmt).toBe('unknown');
 		expect(resolveTierEntry('IDLE_A', spec).source).toBe('base');
@@ -1088,8 +1074,7 @@ test('Gold power measurements do not inherit Ultrastar capability or claim confi
 test('older Gold models keep their own measurements and unverified capability', () => {
 	for (const model of ['141KRYZ', '8004FRYZ', '6003FRYZ', '4003FRYZ'] as const) {
 		const full = `WDC WD${model}-example`,
-			spec = matchSpec(full),
-			v = resolveVariant(full, spec);
+			spec = matchSpec(full);
 		expect(spec.power_mgmt).toBe('unknown');
 		expect(resolveTierEntry('IDLE_A', spec).source).toBe('base');
 	}
@@ -1378,8 +1363,7 @@ test('older Red Plus models use their own columns and the documented physical RP
 		'WD10EFRX',
 	] as const) {
 		const full = `WDC ${model}-example`,
-			spec = matchSpec(full),
-			v = resolveVariant(full, spec);
+			spec = matchSpec(full);
 		expect(spec.name).toBe('Western Digital Red Plus');
 		expect(spec.power_mgmt).toBe('unknown');
 		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
@@ -1417,8 +1401,7 @@ test('older Red Pro revisions keep original power columns and distinguish physic
 		'WD101KFBX',
 	] as const) {
 		const full = `WDC ${model}-example`,
-			spec = matchSpec(full),
-			v = resolveVariant(full, spec);
+			spec = matchSpec(full);
 		expect(spec.name).toBe('Western Digital Red Pro');
 		expect(spec.power_mgmt).toBe('unknown');
 		expect(resolveTierEntry('IDLE_B', spec).source).toBe('fallback');
@@ -1429,9 +1412,6 @@ test('older Red Pro revisions keep original power columns and distinguish physic
 	expect(describeDrive(ambiguous).researched).toBe(false);
 	expect(spec.notes).toContain('conflicting power blocks');
 	expect(resolveTierEntry('IDLE', spec).source).toBe('base');
-	for (const model of ['WD8003FFBX', 'WD102KFBX', 'WD6003FFBX'] as const) {
-		const full = `WDC ${model}-example`;
-	}
 });
 
 test.each([
@@ -1561,8 +1541,7 @@ test('HC555 capacity tables remain scoped to documented upstream SATA models', (
 			for (const security of ['0', '4']) {
 				for (const prefix of ['', 'WDC ', 'WDC  ']) {
 					const model = `${prefix}WUH7220${capacity}CLE6${pin}${security}`,
-						spec = matchSpec(model),
-						v = resolveVariant(model, spec);
+						spec = matchSpec(model);
 					expect(spec.name).toBe('Western Digital Ultrastar DC HC555');
 					expect(spec.power_mgmt).toBe('both');
 					expect(resolveTierEntry('IDLE', spec).source).toBe('fallback');
@@ -1733,8 +1712,7 @@ test('Exos SED and FIPS variants retain researched states without borrowing stan
 test('Exos M keeps its inconsistent normal-idle total absent and scopes the shared ISE table', () => {
 	for (const model of ['ST24000NM001K', 'ST28000NM003K', 'ST30000NM004K', 'ST32000NM004K']) {
 		const full = `${model}-3XX133`,
-			spec = matchSpec(full),
-			v = resolveVariant(full, spec);
+			spec = matchSpec(full);
 		expect(spec.name).toBe('Seagate Exos M');
 		expect(spec.power_mgmt).toBe('epc');
 		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
@@ -1792,8 +1770,7 @@ test('7K6000 uses format-specific tables and retains rotating Y with unverified 
 			for (const format of formats) {
 				for (const security of ['0', '1', '4']) {
 					const full = `HGST HUS7260${capacity}AL${format}61${security}`,
-						spec = matchSpec(full),
-						v = resolveVariant(full, spec);
+						spec = matchSpec(full);
 					expect(spec.name).toBe('HGST Ultrastar 7K6000');
 					expect(spec.power_mgmt).toBe('both');
 					expect(resolveTierEntry('IDLE', spec).source).toBe('fallback');
@@ -1848,8 +1825,7 @@ test('Enterprise Capacity v5 uses corrected standard watts without borrowing the
 test('He6 data-sheet idle means Idle_A without inheriting later helium-drive capabilities', () => {
 	for (const security of ['0', '1']) {
 		const full = `HGST HUS726060ALA64${security}`,
-			spec = matchSpec(full),
-			v = resolveVariant(full, spec);
+			spec = matchSpec(full);
 		expect(spec.name).toBe('HGST Ultrastar He6');
 		expect(spec.power_mgmt).toBe('unknown');
 		expect(resolveTierEntry('IDLE_C', spec).source).not.toBe('researched');
@@ -1880,8 +1856,7 @@ test('MG03 maximum power and unnamed low-power idle stay separate from MD04 typi
 		'MD04ACA600',
 	]) {
 		const full = `TOSHIBA ${model}`,
-			spec = matchSpec(full),
-			v = resolveVariant(full, spec);
+			spec = matchSpec(full);
 		expect(spec.power_mgmt).toBe('unknown');
 		expect(resolveTierEntry('IDLE_C', spec).source).not.toBe('researched');
 	}
@@ -2015,8 +1990,7 @@ test('WD Re and Se use exact model tables without promoting unknown power manage
 	] as const) {
 		for (const model of models) {
 			const full = `WDC ${model}-example`,
-				spec = matchSpec(full),
-				v = resolveVariant(full, spec);
+				spec = matchSpec(full);
 			expect(spec.name).toBe(`Western Digital ${family}`);
 			expect(spec.power_mgmt).toBe('unknown');
 			expect(resolveTierEntry('IDLE_C', spec).source).not.toBe('researched');
@@ -2041,8 +2015,7 @@ test('HA210 keeps rotating Y, its recovery-current distinction and its own nativ
 	for (const prefix of ['HGST', 'Hitachi']) {
 		for (const capacity of ['1', '2']) {
 			const model = `${prefix} HUS722T${capacity}TALA604`,
-				spec = matchSpec(model),
-				v = resolveVariant(model, spec);
+				spec = matchSpec(model);
 			expect(spec.name).toBe('Hitachi/HGST Ultrastar 7K2');
 			expect(spec.power_mgmt).toBe('both');
 			expect(resolveTierEntry('IDLE', spec).source).toBe('fallback');
@@ -2065,8 +2038,7 @@ test('HA210 keeps rotating Y, its recovery-current distinction and its own nativ
 test('MegaScale has full-speed Idle_C, reduced-speed Y and unsupported Idle_A across its documented generations', () => {
 	for (const code of ['ALE640', 'BLE640', 'BLE641']) {
 		const model = `HGST HMS5C4040${code}`,
-			spec = matchSpec(model),
-			v = resolveVariant(model, spec);
+			spec = matchSpec(model);
 		expect(spec.name).toBe('HGST MegaScale 4000');
 		expect(spec.power_mgmt).toBe('both');
 		expect(resolveTierEntry('IDLE_A', spec).source).toBe('fallback');
@@ -2095,8 +2067,7 @@ test('Constellation CS and Terascale share family recognition but retain distinc
 		for (const model of models) {
 			for (const suffix of ['', '-example']) {
 				const full = model + suffix,
-					spec = matchSpec(full),
-					v = resolveVariant(full, spec);
+					spec = matchSpec(full);
 				expect(spec.name).toBe('Seagate Constellation CS');
 				expect(spec.power_mgmt).toBe('epc');
 				expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });

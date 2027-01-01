@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { DashboardSettingsButton } from '../dashboard/DashboardSettingsDrawer';
@@ -16,7 +16,7 @@ const SCREENS: Record<string, ScreenMeta> = {
 	'/inspection': { title: 'Sleep inspection', subtitle: 'What could keep a pool awake' },
 	'/changes': { title: 'System Patches', subtitle: 'Fixes for drives that will not sleep' },
 	'/settings': { title: 'Settings', subtitle: 'Polling, platform & data' },
-	'/models': { title: 'Drive models', subtitle: 'Drive database by model' },
+	'/models': { title: 'Drives', subtitle: 'TrueNAS settings and drive database' },
 	'/system': { title: 'System', subtitle: 'Host, poll loop & probe compatibility' },
 	'/logs': { title: 'Logs', subtitle: 'Live probe log', group: 'Probe' },
 	'/events': { title: 'Events', subtitle: 'Wake events' },
@@ -64,12 +64,10 @@ function useLocalClock(hour12: boolean): string {
 const DIAGNOSTICS_SCREEN: ScreenMeta = { title: 'Dashboard', subtitle: 'Probe diagnostics' };
 
 export function TopBar({
-	actions,
 	onMenuToggle,
 	navOpen,
 	diagnostics,
 }: {
-	actions?: ReactNode;
 	onMenuToggle?: () => void;
 	navOpen?: boolean;
 	diagnostics?: boolean;
@@ -114,7 +112,6 @@ export function TopBar({
 				</div>
 			</div>
 			<div className="sw-topbar-actions">
-				{actions}
 				<span className="sw-clock numeric">{clock}</span>
 				{pathname === '/' && !diagnostics && <DashboardSettingsButton />}
 			</div>

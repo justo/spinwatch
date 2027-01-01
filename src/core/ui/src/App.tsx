@@ -1,3 +1,4 @@
+import { isPreview } from './previewMode';
 import { useCallback, useEffect, useState, lazy, Suspense, type ReactNode } from 'react';
 import { api } from './api';
 import { BrowserRouter, Navigate, Routes, Route, useLocation } from 'react-router';
@@ -90,8 +91,7 @@ function RouteBoundary({ children }: { children: ReactNode }) {
 	);
 }
 
-// Dev-only component gallery for the design → code screenshot loop. Lazy +
-// DEV-guarded so it is excluded from production builds.
+// Dev-only component gallery. Lazy + DEV-guarded so it is excluded from production builds.
 const Preview = import.meta.env.DEV ? lazy(() => import('./pages/Preview')) : null;
 
 // The panel's history wiring needs the router, and the panel itself is rendered
@@ -221,34 +221,18 @@ function AuthenticatedApp({ platform, platformError }: { platform: PlatformStatu
 									<Route path="/processes/:id" element={<ProcessDetail />} />
 									<Route path="/processes/name/:name" element={<ProcessGroupDetail />} />
 									<Route path="/debug" element={<Debug />} />
-									{Preview && (
-										<Route
-											path="/preview"
-											element={
-												<Suspense fallback={null}>
-													<Preview />
-												</Suspense>
-											}
-										/>
-									)}
 								</Routes>
 							</RouteBoundary>
 						</div>
 					</div>
 				</div>
 				<DetailHistory />
-				<ShellDetailPanel />
+				<IdentityPanel />
 			</TimelineInteractionProvider>
 			<Tooltip id="sw-timeline-tip" float style={{ fontSize: '12px', padding: '4px 8px', zIndex: 9999 }} />
 			<TouchTitles />
 		</BrowserRouter>
 	);
-}
-
-// The gallery renders its own drawer inside a card; a second, page-level one would
-// cover the right of every other card.
-function ShellDetailPanel() {
-	return useLocation().pathname === '/preview' ? null : <IdentityPanel />;
 }
 
 // Renders nothing until the check resolves, to avoid a flash of the wrong view.
@@ -267,6 +251,13 @@ function AuthGate() {
 	if (status === null) return null;
 	if (status.setup_required) return <CreateAdmin />;
 	if (!status.authenticated) return <Login />;
+	// A gallery document never mounts the live router, SSE stream or disk store loaders.
+	if (isPreview && Preview)
+		return (
+			<Suspense fallback={null}>
+				<Preview />
+			</Suspense>
+		);
 	return <PlatformGate />;
 }
 

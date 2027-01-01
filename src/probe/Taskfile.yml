@@ -23,7 +23,7 @@ tasks:
     desc: Recompile the eBPF programs and their Go bindings (internal/ebpf/README.md, "Regenerating")
     dir: '{{.TASKFILE_DIR}}'
     vars:
-      IMAGE: golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52
+      IMAGE: golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e
       PACKAGES: clang-16=1:16.0.6-15~deb12u1 llvm-16=1:16.0.6-15~deb12u1 libbpf-dev=1:1.1.2-0+deb12u1
     cmds:
       - >-

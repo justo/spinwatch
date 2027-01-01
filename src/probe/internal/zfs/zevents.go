@@ -186,8 +186,6 @@ type ZeventSensor struct {
 	snaps    *SnapshotStore
 	lastEID  uint64
 	lastAt   time.Time
-
-	onStateChange func(pool string)
 }
 
 func NewZeventSensor(store *ActivityStore, poolsFn func() []string, log *slog.Logger) *ZeventSensor {
@@ -242,9 +240,6 @@ func (s *ZeventSensor) record(event Zevent) {
 		s.lastAt = event.At
 	}
 	s.observeSnapshot(event)
-	if event.Class == stateChangeClass && s.onStateChange != nil {
-		s.onStateChange(event.Pool)
-	}
 
 	kind, ok := zeventKind(event)
 	if !ok || event.At.IsZero() || !slices.Contains(s.poolsFn(), event.Pool) {

@@ -12,13 +12,17 @@ export function wakeProgress(
 	polledAt: number,
 	retries: readonly { pool: string; bracket: PowerBracket }[],
 	standby: ReadonlyMap<string, { at?: number; missedOnce?: boolean; awaitingSerialAt?: number }>,
+	pendingIdentity?: ReadonlyMap<string, { readings: { drive: Drive; now: Date }[] }>,
 ): PendingWake {
 	const checked = new Map<string, number>();
 	for (const drive of drives) {
 		if (!drive.pool) continue;
 		const prior = standby.get(drive.device);
-		const held = prior?.missedOnce || prior?.awaitingSerialAt !== undefined;
-		const at = held && prior.at !== undefined ? prior.at : isWallMs(drive.checked_at) ? drive.checked_at : polledAt;
+		const pending = pendingIdentity?.get(drive.device)?.readings[0];
+		const held = prior?.missedOnce || prior?.awaitingSerialAt !== undefined || pending;
+		const check = pending ? pending.drive.checked_at : drive.checked_at;
+		const observed = isWallMs(check) ? check : (pending?.now.getTime() ?? polledAt);
+		const at = held && prior?.at !== undefined ? prior.at : observed;
 		checked.set(drive.pool, Math.min(checked.get(drive.pool) ?? Infinity, Math.floor(at / 1000)));
 	}
 	const waiting = retries.slice();

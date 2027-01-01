@@ -58,6 +58,16 @@ describe('listActiveDisks presence', () => {
 	});
 });
 
+test('lists the TrueNAS settings last reported for each drive, including missing values', () => {
+	const db = openMemoryDb();
+	const drive = { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' };
+	registerDisk(db, { ...drive, hdd_standby: '30', adv_power_mgmt: 'DISABLED' });
+	expect(only(db, null)).toMatchObject({ hdd_standby: '30', adv_power_mgmt: 'DISABLED' });
+
+	registerDisk(db, { ...drive, hdd_standby: null, adv_power_mgmt: '128' });
+	expect(only(db, null)).toMatchObject({ hdd_standby: null, adv_power_mgmt: '128' });
+});
+
 describe('disk profile', () => {
 	test('each listed disk carries what hdddb knows about its model', () => {
 		const db = openMemoryDb();

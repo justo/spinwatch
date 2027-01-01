@@ -26,11 +26,57 @@ import { test, expect, gotoPreview, cardKeys } from './fixtures';
 // rounding flake returns on the first machine with a different Chromium.
 
 test('every preview card mounts with no app errors', async ({ page, consoleErrors }) => {
+	test.slow(); // it visits every card
 	await gotoPreview(page);
-	const keys = await cardKeys(page);
-	expect(keys.length).toBeGreaterThan(0);
-	// Scroll the whole gallery so lazy/virtualized cards mount, then settle.
-	await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+	expect((await cardKeys(page)).length).toBeGreaterThan(0);
+	// Panels below the fold mount only once they are near the viewport.
+	await page.$$eval('[data-shot]', async cards => {
+		for (const card of cards) {
+			card.scrollIntoView();
+			await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+		}
+	});
 	await page.waitForTimeout(800);
 	expect(consoleErrors, consoleErrors.join('\n')).toEqual([]);
+});
+
+test('gallery actions stay off the live server and leave dashboard preferences alone', async ({
+	page,
+	consoleErrors,
+}) => {
+	test.slow();
+	const requests: string[] = [];
+	page.on('request', request => {
+		const { pathname } = new URL(request.url());
+		if (pathname.startsWith('/api/') && pathname !== '/api/auth/status') requests.push(pathname);
+	});
+	await gotoPreview(page);
+	const account = page.locator('[data-shot="settings-access"]');
+	await account.getByLabel('Current password').fill('fixture');
+	await account.getByLabel('New password', { exact: true }).fill('fixture replacement');
+	await account.getByLabel('Repeat new password').fill('fixture replacement');
+	await account.getByRole('button', { name: 'Change password' }).click();
+	await expect(account.getByText('The preview gallery has no server.')).toBeVisible();
+	await expect(page.locator('[data-shot="logs"] a[download]')).toHaveAttribute('href', /^data:/);
+
+	const drawer = page.locator('[data-shot="dashboard-settings"]');
+	await drawer.getByRole('button', { name: 'Dashboard settings' }).click();
+	await drawer.getByRole('switch').first().click();
+	expect(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('spinwatch:dashboard')))).toEqual(
+		[],
+	);
+	expect(requests).toEqual([]);
+
+	// Leaving the gallery must load a fresh document and fetch its own disk list.
+	await page.route(/\/api\/power\?/, r => r.fulfill({ json: { drives: [] } }));
+	await page.route(/\/api\/stats\/causes\?/, r =>
+		r.fulfill({ json: { rows: [], total_wakes: 0, attributed_wakes: 0 } }),
+	);
+	await page.route(/\/api\/knowledge\/digest$/, r => r.fulfill({ json: { empty: true } }));
+	await page.route(/\/api\/drive-database\/tier-changes$/, r => r.fulfill({ json: { empty: true } }));
+	const disks = page.waitForResponse(r => new URL(r.url()).pathname === '/api/disks');
+	await page.getByRole('link', { name: 'Back to dashboard' }).click();
+	await disks;
+	await expect(page.getByText('Waiting for drives…')).toBeVisible();
+	expect(consoleErrors).toEqual([]);
 });

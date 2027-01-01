@@ -3,7 +3,6 @@ import { Database } from 'bun:sqlite';
 import { insertWake, openMemoryDb, registerDisk } from '../db';
 import { migrations, runMigrations } from '../db/migrations';
 import { listMarkers, recordMarker } from '../db/queries/changeMarkers';
-import { upsertConfig } from '../db/queries/config';
 import { DAY } from './comparison';
 import { compareAroundMarker, observedCoverage } from './load';
 

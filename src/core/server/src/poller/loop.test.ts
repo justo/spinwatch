@@ -3,13 +3,10 @@ import { getDaemonStatus } from '../db/queries/daemon';
 import { upsertConfig } from '../db/queries/config';
 import { describe, test, expect, setSystemTime } from 'bun:test';
 import { getConfig, openMemoryDb, registerDisk, insertState } from '../db';
-import { listAlerts } from '../db/queries/alerts';
 import { poolsWithZvols } from '../db/queries/pools';
 import { recordPowerPoll } from '../db/queries/powerPolls';
 import { EventStream } from '../stream';
-import { runAlertRules } from './alerts/engine';
 import { reportedPools } from './alerts/monitoredPools';
-import { poolHealthRule } from './alerts/rules/poolHealth';
 import { startPoller, type PollerHandle } from './loop';
 import { ProbeHttpError } from './probe-client';
 import type { PoolHealth, ProbeClient, ZfsActivity } from './probe-client';
@@ -52,7 +49,7 @@ describe('poller coverage sessions', () => {
 	});
 });
 
-test('a failed pool status read preserves health, alert detail and maintenance until a valid read', async () => {
+test('a failed pool status read preserves device state and maintenance until a valid read', async () => {
 	const db = openMemoryDb();
 	const probe = fakeProbe();
 	const leaf = { device: '/dev/sda1', state: 'FAULTED', read: 3, write: 0, cksum: 0 };
@@ -72,9 +69,7 @@ test('a failed pool status read preserves health, alert detail and maintenance u
 	probe.zfsActivity = async (_at, _window, pool) => (pool === 'tank' ? activity : []);
 
 	const spans = () => db.prepare('SELECT kind, ended_at FROM maintenance_spans ORDER BY kind').all();
-	const vdevState = () => db.prepare('SELECT vdev_state, vdev_read FROM disks').get();
-	const alerts = () => listAlerts(db).filter(alert => alert.rule === poolHealthRule.id);
-	const evaluate = () => runAlertRules(db, { rules: [poolHealthRule], clearDwellSeconds: 0 });
+	const vdevState = () => db.prepare('SELECT vdev_state FROM disks').get();
 	const waitFor = async (condition: () => boolean) => {
 		const deadline = performance.now() + 2_000;
 		while (!condition() && performance.now() < deadline) await Bun.sleep(5);
@@ -86,10 +81,6 @@ test('a failed pool status read preserves health, alert detail and maintenance u
 		await handle.started;
 		activity = [{ pool: 'tank', kind: 'resilver', at }];
 		await waitFor(() => spans().length === 1);
-		evaluate();
-		expect(alerts()).toHaveLength(1);
-		const alert = alerts()[0]!;
-		expect(alert.detail).toContain('A resilver has been running');
 		const before = getConfig(db);
 
 		listed = [
@@ -100,13 +91,13 @@ test('a failed pool status read preserves health, alert detail and maintenance u
 		state = 'STANDBY_Z';
 		await waitFor(() => db.query("SELECT 1 FROM disk_states WHERE raw_state = 'STANDBY_Z'").get() !== null);
 		const failed = getConfig(db);
-		expect(failed.pool_health).toBe(before.pool_health);
+		expect(failed.pool_health).toBeUndefined();
+		expect(failed.pool_status).not.toContain('status_text');
+		expect(failed.pool_status).not.toContain('cksum');
 		expect(failed.pool_status).toBe(before.pool_status);
-		expect(vdevState()).toEqual({ vdev_state: 'FAULTED', vdev_read: 3 });
+		expect(vdevState()).toEqual({ vdev_state: 'FAULTED' });
 		expect(spans()).toEqual([{ kind: 'resilver', ended_at: null }]);
 		expect(poolsWithZvols(db)).toEqual(new Set(['tank']));
-		expect(evaluate()).toEqual({ raised: 0, cleared: 0 });
-		expect(alerts()[0]).toMatchObject({ id: alert.id, detail: alert.detail });
 
 		activity = [{ pool: 'tank', kind: 'scrub', at }];
 		await waitFor(() => spans().length === 2);
@@ -115,27 +106,22 @@ test('a failed pool status read preserves health, alert detail and maintenance u
 			{ kind: 'scrub', ended_at: null },
 		]);
 
-		listed = [{ name: 'tank', health: 'ONLINE', vdevs: [{ ...leaf, state: 'ONLINE', read: 0 }], has_zvols: false }];
+		listed = [{ name: 'tank', health: 'ONLINE', vdevs: [{ ...leaf, state: 'ONLINE' }], has_zvols: false }];
 		activity = [];
-		await waitFor(() => getConfig(db).pool_health === '{"tank":"ONLINE"}');
-		expect(vdevState()).toEqual({ vdev_state: 'ONLINE', vdev_read: 0 });
+		await waitFor(() => !poolsWithZvols(db).has('tank'));
+		expect(vdevState()).toEqual({ vdev_state: 'ONLINE' });
 		const lastSeen = Math.floor(Date.parse(at) / 1000);
 		expect(spans()).toEqual([
 			{ kind: 'resilver', ended_at: lastSeen },
 			{ kind: 'scrub', ended_at: lastSeen },
 		]);
 		expect(poolsWithZvols(db)).toEqual(new Set());
-		evaluate();
-		expect(alerts()).toEqual([]);
 
 		listed = [degraded];
-		await waitFor(() => alerts().length === 1);
+		await waitFor(() => poolsWithZvols(db).has('tank'));
 		listed = [];
 		await waitFor(() => getConfig(db).pool_status === '{}');
-		expect(getConfig(db).pool_health).toBe('{}');
 		expect(poolsWithZvols(db)).toEqual(new Set());
-		evaluate();
-		expect(alerts()).toEqual([]);
 	} finally {
 		await handle.stop();
 	}
@@ -178,8 +164,8 @@ describe('poller topology safety', () => {
 				name: 'tank',
 				health: 'DEGRADED',
 				vdevs: [
-					{ device: '/dev/sda1', state: 'FAULTED', read: 3, write: 0, cksum: 0 },
-					{ device: '/dev/sdb1', state: 'ONLINE', read: 0, write: 0, cksum: 0 },
+					{ device: '/dev/sda1', state: 'FAULTED' },
+					{ device: '/dev/sdb1', state: 'ONLINE' },
 				],
 			},
 		];
@@ -192,58 +178,10 @@ describe('poller topology safety', () => {
 				{ id: former, vdev_state: 'ONLINE' },
 				{ id: occupant, vdev_state: 'FAULTED' },
 			]);
-			expect(db.prepare("SELECT disk_id FROM vdev_state_history WHERE state = 'FAULTED'").all()).toEqual([
-				{ disk_id: occupant },
-			]);
+			expect(db.query('SELECT * FROM vdev_state_history').all()).toEqual([]);
 		} finally {
 			await handle.stop();
 		}
-	});
-
-	test('abandons the pool and stops writing when a drive identity changes mid-session', async () => {
-		const db = openMemoryDb();
-		const errors: { msg: string; fields?: Record<string, unknown> }[] = [];
-		const log = {
-			debug() {},
-			info() {},
-			warn() {},
-			error: (msg: string, fields?: Record<string, unknown>) => {
-				errors.push({ msg, fields });
-			},
-		};
-
-		const serial = { current: 'SERIAL_A' };
-		// 1s poll so the second (swapped) tick lands within the test window.
-		const handle = startPoller({
-			db,
-			stream: new EventStream(),
-			probe: swappingProbe(serial),
-			log,
-			intervalOverrideSeconds: 1,
-		});
-		await handle.started; // first tick: SERIAL_A registered normally
-
-		// After the baseline tick: one disk, one open membership.
-		expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
-		expect((db.prepare('SELECT serial FROM disks').get() as { serial: string }).serial).toBe('SERIAL_A');
-
-		serial.current = 'SERIAL_B'; // drive swapped under /dev/sda
-		await new Promise(r => setTimeout(r, 1_300)); // let the swapped tick fire
-		await handle.stop();
-
-		// The swapped drive must NOT have been registered: still exactly one disk,
-		// one open membership for the path, and no states attributed to a phantom.
-		expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
-		expect(
-			(
-				db
-					.prepare('SELECT COUNT(*) AS n FROM pool_memberships WHERE device = ? AND left_at IS NULL')
-					.get('/dev/sda') as { n: number }
-			).n,
-		).toBe(1);
-
-		// The condition was logged at error level for the affected pool.
-		expect(errors.some(e => e.fields?.pool === 'tank')).toBe(true);
 	});
 });
 
@@ -489,6 +427,7 @@ describe('poller platter evidence (#302)', () => {
 	}
 
 	async function wakeOnce(db: ReturnType<typeof openMemoryDb>, windows: unknown[]) {
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'S-A' }, Math.floor(Date.now() / 1000) - 60);
 		const state = { current: 'STANDBY_Z' };
 		const handle = startPoller({
 			db,
@@ -589,6 +528,9 @@ describe('poller platter evidence (#302)', () => {
 describe('poller continuous platter I/O (#402)', () => {
 	test('records a drive that never wakes, keyed off its kernel name', async () => {
 		const db = openMemoryDb();
+		const earlier = Math.floor(Date.now() / 1000) - 3600;
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' }, earlier);
+		registerDisk(db, { device: '/dev/disk/by-id/ata-FAKEMODEL_SERIAL456', pool: 'tank', serial: 'SERIAL456' }, earlier);
 		const probe = {
 			describe: () => 'fake',
 			drives: async () => [

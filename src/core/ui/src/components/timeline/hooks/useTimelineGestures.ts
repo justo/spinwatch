@@ -193,7 +193,7 @@ export function useTimelineGestures(
 			}
 			// Don't capture yet: a press that never crosses the threshold is a click,
 			// and capturing here would swallow the `click` a track element needs
-			// (gestures live on the container, so element clicks coexist — design §2.3).
+			// (gestures live on the container, so element clicks coexist).
 			drag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, dx: 0, claimed: false, fromPinch: false };
 		};
 

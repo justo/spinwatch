@@ -36,8 +36,7 @@ export const zfsResilver: Guidance = {
 	expected: false,
 	advice:
 		'A resilver rebuilds data a device is missing after a disk is replaced or attached, or comes back after ' +
-		'being offline, so the pool’s drives stay busy until it finishes. Let it run: the pool is not fully ' +
-		'redundant until it does. It is not routine, so check the pool’s status for the device behind it. TrueNAS ' +
+		'being offline. Its drives stay busy until the resilver finishes. TrueNAS ' +
 		'raises resilver priority during a configurable window (18:00–09:00 every day by default), which finishes ' +
 		'it sooner at the expense of other I/O.',
 	sources: [`${MW}/resilver.py#L13-L16`, `${MW}/pool_operations.py#L28-L52`, `${ZFS}/man/man8/zpool-scrub.8#L44`],

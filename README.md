@@ -255,7 +255,7 @@ Open [http://localhost:5173](http://localhost:5173) and sign in with
 `admin` / `spinwatch`. The demo uses fictional data and runs without a NAS.
 To reset the demo database, stop `task dev` before running `task server:seed` again.
 
-Building or testing the probe requires Go 1.26.11+. See [AGENTS.md](AGENTS.md)
+Building or testing the probe requires Go 1.27.5+. See [AGENTS.md](AGENTS.md)
 for build, test, and formatting commands.
 
 ## License

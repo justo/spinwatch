@@ -4,7 +4,7 @@ import type { TimelineProcessEvent } from '@spinwatch/shared';
 // Panel-local channel for discrete process-bar hover. The ProcessActivityTrack
 // publishes the bar the cursor is on; the PowerStateTrack reads it (in a thin
 // leaf overlay) to spotlight that process's time span. It is panel-scoped, so a
-// secondary panel never dims from another panel's hover (design §2.2/§3.5).
+// secondary panel never dims from another panel's hover.
 // Phase 4's group provider can subsume this when cross-panel effects land.
 interface ProcessHover {
 	hovered: TimelineProcessEvent | null;

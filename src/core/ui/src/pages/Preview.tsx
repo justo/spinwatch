@@ -1,25 +1,40 @@
-// Dev-only component gallery for the design → code screenshot loop. Renders each
-// registry entry tagged with `data-shot` so scripts/design/screenshots.ts can capture
-// it in isolation. Registered as a lazy, DEV-guarded route in App.tsx, so it is
-// excluded from production builds. Not linked in the nav — reach it at /preview.
+// Dev-only gallery of the app's components on fixtures: what the e2e suite drives and what
+// scripts/design/screenshots.ts shoots by `data-shot`. App.tsx leaves it out of production builds
+// and nothing links to it, so open /preview by hand.
+import { useLayoutEffect } from 'react';
+import { MemoryRouter } from 'react-router';
+import { installFixtureApi } from '../preview/api';
 import { registry } from '../preview/registry';
+import { TIMELINE_STATE } from '../preview/timeline';
+import { useStore } from '../store';
+
+installFixtureApi();
 
 export default function Preview() {
+	useLayoutEffect(() => {
+		useStore.setState(TIMELINE_STATE);
+		void useStore.getState().loadDrives();
+	}, []);
 	return (
-		<div style={{ padding: 24, background: 'var(--ink-0)', minHeight: '100vh' }}>
-			<div className="eyebrow" style={{ marginBottom: 16 }}>
-				component preview · {registry.length} cards
+		<MemoryRouter initialEntries={['/preview']}>
+			<div className="sw-content" style={{ height: '100dvh', padding: 24, background: 'var(--ink-0)' }}>
+				<a href="/">Back to dashboard</a>
+				{registry.map(group => (
+					<section key={group.title} aria-label={group.title} style={{ marginBottom: 48 }}>
+						<h2 style={{ marginBottom: 16 }}>{group.title}</h2>
+						{group.cards.map(card => (
+							<section key={card.key} aria-label={card.label} style={{ marginBottom: 32 }}>
+								<div className="eyebrow" style={{ marginBottom: 8, color: 'var(--fg-3)' }}>
+									{card.label} · {card.key}
+								</div>
+								<div data-shot={card.key} style={{ display: 'inline-block', padding: 16, background: 'var(--ink-0)' }}>
+									{card.node}
+								</div>
+							</section>
+						))}
+					</section>
+				))}
 			</div>
-			{registry.map(e => (
-				<section key={e.key} style={{ marginBottom: 32 }}>
-					<div className="eyebrow" style={{ marginBottom: 8, color: 'var(--fg-3)' }}>
-						{e.label} · {e.key}
-					</div>
-					<div data-shot={e.key} style={{ display: 'inline-block', padding: 16, background: 'var(--ink-0)' }}>
-						{e.node}
-					</div>
-				</section>
-			))}
-		</div>
+		</MemoryRouter>
 	);
 }

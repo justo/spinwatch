@@ -2,7 +2,7 @@ import { memo, useMemo } from 'react';
 import { platterLayout, type PlatterIoData } from '../lib/platterIo';
 import { NODATA_HATCH } from './powerStatePalette';
 import { bytes } from '../../../lib/bytes';
-import type { TrackRenderProps } from './TrackDefinition';
+import type { TrackRenderProps } from './trackProps';
 import { FutureGrid } from './FutureGrid';
 
 // Passthrough commands (power checks, SMART, temperature) never reach /proc/diskstats (#407).

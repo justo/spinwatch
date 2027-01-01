@@ -76,7 +76,7 @@ describe('Change markers page', () => {
 		const cmp = vi.spyOn(api, 'getChangeComparison').mockResolvedValue(improvementComparison());
 		page('/markers/2');
 		await waitFor(() => expect(screen.getByTestId('change-comparison')).toBeInTheDocument());
-		expect(cmp).toHaveBeenCalledWith(2, undefined, expect.anything());
+		expect(cmp).toHaveBeenCalledWith(2, expect.anything());
 	});
 
 	test('lists app versions separately and links them to their comparisons', async () => {

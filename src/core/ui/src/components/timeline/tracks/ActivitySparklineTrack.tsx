@@ -2,15 +2,11 @@ import { memo, useMemo } from 'react';
 import { isProcessBar } from '@spinwatch/shared';
 import type { TimelineBar } from '@spinwatch/shared';
 import { sparkBars } from '../lib/sparkline';
-import type { TrackRenderProps } from './TrackDefinition';
+import type { TrackRenderProps } from './trackProps';
 
 export const SPARKLINE_HEIGHT = 16;
 
-// Compact IO-activity intensity row. Base geometry only: bars are memoized on
-// [data, window, width] so it never re-renders on hover (design §1.1). Intensity
-// is pool-grained session concurrency from `selectActivity(pool)`.
-// The sparkline measures IO volume, so maintenance is excluded: a scrub has no
-// read/write counts to contribute and would only flatten the curve it sits under.
+// The sparkline counts concurrent process sessions. Including a long scrub would raise the baseline for hours.
 function ActivitySparklineTrackImpl({ data, scale, window, now }: TrackRenderProps<TimelineBar[]>) {
 	// Memoized rather than filtered inline: sparkBars is memoized on its input,
 	// and a fresh array each render would defeat that.

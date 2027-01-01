@@ -12,12 +12,12 @@ describe('TouchTitles', () => {
 		render(
 			<>
 				<TouchTitles />
-				<span title="zpool: DEGRADED">DEGRADED</span>
+				<span title="Role and vdev in zpool status">raidz2-0</span>
 			</>,
 		);
-		tap(screen.getByText('DEGRADED'));
-		expect(screen.getByTestId('touch-title')).toHaveTextContent('zpool: DEGRADED');
-		tap(screen.getByText('DEGRADED'));
+		tap(screen.getByText('raidz2-0'));
+		expect(screen.getByTestId('touch-title')).toHaveTextContent('Role and vdev in zpool status');
+		tap(screen.getByText('raidz2-0'));
 		expect(screen.queryByTestId('touch-title')).toBeNull();
 	});
 

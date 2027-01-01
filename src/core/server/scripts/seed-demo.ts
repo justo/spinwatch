@@ -8,20 +8,11 @@
 // it names which. Re-running recreates the target file from scratch, and it
 // refuses to touch the production default path.
 import { existsSync, rmSync } from 'node:fs';
-import {
-	openDb,
-	registerDisk,
-	insertState,
-	insertWake,
-	raiseAlert,
-	flushIoSessions,
-	getDiskIdByDevice,
-} from '../src/db/index';
+import { openDb, registerDisk, insertState, insertWake, flushIoSessions, getDiskIdByDevice } from '../src/db/index';
 import { recordMarker, standbyMarkerLabel } from '../src/db/queries/changeMarkers';
 import { insertWakeSmbSample } from '../src/db/queries/smbSessions';
 import { PLATTER_BUCKET_SECONDS, insertPlatterIo, type PlatterIoBucket } from '../src/db/queries/platterIo';
 import type { IoSession } from '../src/db/index';
-import type { IdentityFields } from '../src/db/identities';
 import { upsertConfig } from '../src/db/queries/config';
 import { createAdminAccount } from '../src/db/queries/adminAccount';
 import { savePlatformCredential } from '../src/db/queries/platformCredential';
@@ -116,24 +107,12 @@ for (let t = unreadableFrom; t < unreadableFrom + 4 * H; t += 30 * 60) {
 	insertState(db, '/dev/sdb', 'UNREADABLE', 'unreadable', t);
 }
 
-// One faulted member exercises the #209 surfaces. tank-2 stays ONLINE beside it:
-// a degraded pool must not paint every member as broken, or the one that
-// actually failed stops standing out.
-db.prepare(
-	"UPDATE disks SET vdev_state = 'FAULTED', vdev_note = 'too many errors', vdev_read = 86, vdev_cksum = 23 WHERE label = 'tank-3'",
-).run();
+db.prepare("UPDATE disks SET vdev_state = 'FAULTED' WHERE label = 'tank-3'").run();
 db.prepare("UPDATE disks SET vdev_state = 'ONLINE' WHERE label IN ('tank-1', 'tank-2', 'tank-5', 'backup-1')").run();
 db.prepare("UPDATE disks SET vdev_state = 'REMOVED' WHERE label = 'tank-4'").run();
-db.prepare(`
-  INSERT INTO config (key, value, updated_at) VALUES ('pool_health', ?, unixepoch())
-  ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-`).run(JSON.stringify({ tank: 'DEGRADED', backup: 'ONLINE' }));
 const hdd = (device: string) => ({
 	device,
 	state: 'ONLINE',
-	read: 0,
-	write: 0,
-	cksum: 0,
 	class: 'data',
 	group: '',
 	rotational: true,
@@ -146,14 +125,11 @@ db.prepare(`
 	JSON.stringify({
 		tank: {
 			health: 'DEGRADED',
-			status_text:
-				'One or more devices are faulted in response to persistent errors. Sufficient replicas exist for the pool to continue functioning in a degraded state.',
-			errors_text: 'No known data errors',
 			// Roles and vdevs (#310); the NVMe leaves are SSDs, named but never monitored.
 			vdevs: [
 				{ ...hdd('/dev/sda1'), group: 'raidz2-0' },
 				{ ...hdd('/dev/sdb1'), group: 'raidz2-0' },
-				{ ...hdd('/dev/sdc1'), group: 'raidz2-0', state: 'FAULTED', read: 86, cksum: 23, note: 'too many errors' },
+				{ ...hdd('/dev/sdc1'), group: 'raidz2-0', state: 'FAULTED' },
 				{ ...hdd('/dev/sdg1'), group: 'raidz2-0' },
 				// tank-4 was pulled, so zpool names its leaf by a partuuid that no longer resolves.
 				{ ...hdd('/dev/disk/by-partuuid/demo-0000'), group: 'raidz2-0', state: 'REMOVED', rotational: undefined },
@@ -162,11 +138,11 @@ db.prepare(`
 				{ ...ssd('/dev/nvme2n1p1'), class: 'special', group: 'mirror-1' },
 			],
 		},
-		backup: { health: 'ONLINE', status_text: '', errors_text: 'No known data errors', vdevs: [hdd('/dev/sdd1')] },
+		backup: { health: 'ONLINE', vdevs: [hdd('/dev/sdd1')] },
 		// All flash, so it registers no drive: Settings lists it as never monitored (#143).
-		'boot-pool': { health: 'ONLINE', status_text: '', errors_text: 'No known data errors', vdevs: [] },
+		'boot-pool': { health: 'ONLINE', vdevs: [] },
 		// An SSD pool: where System changes (#426) suggests saving the spin-down script.
-		fast: { health: 'ONLINE', status_text: '', errors_text: 'No known data errors', vdevs: [] },
+		fast: { health: 'ONLINE', vdevs: [] },
 	}),
 );
 
@@ -1125,16 +1101,6 @@ recordRemedyStatuses(db, { drivetempLoaded: true, initScripts: [], cronJobs: [] 
 // demo DB genuinely has no probe, so the alert is even honest).
 upsertConfig(db, { probe_last_contact: String(now - 45 * 60) });
 const res = runAlertRules(db);
-
-// One imperative alert (the topology-change path in the poll loop).
-raiseAlert(db, {
-	key: 'topology_change:backup',
-	rule: 'topology_change',
-	severity: 'critical',
-	title: 'Pool monitoring stopped: backup',
-	detail: 'A drive changed identity under a live device path. Restart SpinWatch after resolving the hardware change.',
-	context: { pool: 'backup', device: '/dev/sdd' },
-});
 
 // Auth is mandatory and a TrueNAS key is required (#243), so a demo DB without
 // both lands every screenshot and every `task server:dev` on the setup wizard.

@@ -79,9 +79,10 @@ test('a report with identifiers included carries a legend for its labels', async
 });
 
 test('the privacy check names the first value that is not a label, enum or catalog name', () => {
-	expect(findUnlabelledValue({ pools: [{ id: 'pool-1', health: 'ONLINE' }] })).toBeNull();
-	expect(findUnlabelledValue({ pools: [{ id: 'pool-1', health: 'mypool' }] })).toBe('$.pools[0].health');
+	expect(findUnlabelledValue({ disks: [{ id: 'disk-1', tier: 'sleep' }] })).toBeNull();
+	expect(findUnlabelledValue({ disks: [{ id: 'disk-1', tier: 'mypool' }] })).toBe('$.disks[0].tier');
 	expect(findUnlabelledValue({ disks: [{ catalog_spec: 'not a catalog name' }] })).toBe('$.disks[0].catalog_spec');
+	expect(findUnlabelledValue({ pools: [{ health: 'ONLINE' }] })).toBe('$.pools[0].<key>');
 	expect(findUnlabelledValue({ 'my-pool': 1 })).toBe('$.<key>');
 });
 
@@ -105,8 +106,8 @@ test('a raw model or name is refused even where it coincides with a catalog name
 });
 
 test('a raw string that equals an enum is refused under a key that does not hold enums', () => {
-	expect(findUnlabelledValue({ pools: [{ id: 'pool-1', health: 'ONLINE' }] })).toBeNull();
-	expect(findUnlabelledValue({ pools: [{ id: 'ONLINE' }] })).toBe('$.pools[0].id');
+	expect(findUnlabelledValue({ disks: [{ id: 'disk-1', tier: 'sleep' }] })).toBeNull();
+	expect(findUnlabelledValue({ pools: [{ id: 'sleep' }] })).toBe('$.pools[0].id');
 	expect(findUnlabelledValue({ processes: { items: [{ id: 'process-1', recognition: 'sleep' }] } })).toBe(
 		'$.processes.items[0].recognition',
 	);

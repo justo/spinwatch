@@ -20,9 +20,7 @@ research/
 # Shoot them to a temp dir, look at them, send them to the user — don't commit.
 /docs/screenshots/
 
-# Compiled binaries (not the cmd/ source directory)
-/spinwatchd
-daemon/spinwatchd
+# Task checksums
 .task/
 
 # Docker image archives

@@ -11,8 +11,6 @@ import { spanCarries } from '../db/queries/timeline';
 // is the only defensible end — extending to "now" would inflate every span by
 // up to one poll interval, and on a restart by the whole downtime.
 
-export type MaintenanceKind = 'scrub' | 'resilver' | 'rebuild' | 'trim' | 'initialize' | 'expand';
-
 export type MaintenanceSpan = {
 	id: number;
 	pool: string;

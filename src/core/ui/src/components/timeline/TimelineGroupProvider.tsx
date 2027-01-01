@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 
-// Per-group imperative drag controller (design §1.6/§1.8). It owns the fast path
+// Per-group imperative drag controller. It owns the fast path
 // for in-flight pans: a single shared drag offset and a registry of every mounted
 // panel's scroll-layer node. During a drag the panel feeds pixel deltas in; the
 // controller writes `--dtp-pan` to *every* registered layer, so a drag on one panel

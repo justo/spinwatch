@@ -6,8 +6,8 @@ import { RequestError } from '../ui/RequestError';
 
 // The comparison for one marker, fetched. The embeddable unit: the Change markers
 // page uses it, and #426's remedy card can drop it in with a marker id.
-export function ChangeComparisonPanel({ markerId, days }: { markerId: number; days?: number }) {
-	const read = useCallback((signal: AbortSignal) => api.getChangeComparison(markerId, days, signal), [markerId, days]);
+export function ChangeComparisonPanel({ markerId }: { markerId: number }) {
+	const read = useCallback((signal: AbortSignal) => api.getChangeComparison(markerId, signal), [markerId]);
 	const { data, error, retry, pending } = useRequest(read);
 	if (error)
 		return (

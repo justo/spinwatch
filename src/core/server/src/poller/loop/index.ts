@@ -26,7 +26,7 @@ import {
 	type PowerCheck,
 } from '../attribution/ebpf';
 import { startSampler, readSessionRetentionDays, type SamplerHandle } from '../sampler';
-import { applyVdevState, openPoolMembers, vdevReadingsByDisk } from '../vdevState';
+import { applyVdevState } from '../vdevState';
 import { recordMaintenance, closeDanglingMaintenance } from '../maintenance';
 import { runAlertRules } from '../alerts/engine';
 import { createAttributionHealth, type AttributionHealth } from '../attribution-health';
@@ -40,8 +40,6 @@ import {
 	recentPoolWake,
 	getDiskIdByDevice,
 	getConfig,
-	raiseAlert,
-	clearAlertsForRule,
 	startSession,
 	touchSession,
 	endSession,
@@ -69,7 +67,6 @@ import {
 } from '../../db/queries/datasetAttachments';
 import { readRegistry, reconcileScheduledTasks, retireAllScheduledTasks } from '../../db/queries/scheduledTasks';
 import { pruneJobs, readJobs, upsertJobs } from '../../db/queries/middlewareJobs';
-import { getAlert } from '../../db/queries/alerts';
 import { DEFAULTS as CONFIG_DEFAULTS, readConfig, type Config } from './config';
 import { CompatTracker } from './compat';
 import { PlatformCredentialSync } from './platform';
@@ -78,7 +75,6 @@ import { ProbeLogLevelSync } from './logLevel';
 import { EnhancedTracingSync } from '../../enhancedTracing';
 import type { CaptureFeedStats } from '../../captureHealth';
 import { errString, failureLatch, log as defaultLogger, type Logger } from '../../log';
-import { createPoolStateWatch } from './poolStateWatch';
 import { mergePoolSnapshot } from './poolSnapshot';
 import {
 	fetchZfsAttributions,
@@ -87,8 +83,13 @@ import {
 	type SourceContext,
 } from './attribution-sources';
 import { classifyPlatter, fetchWakeDiskIo, kernelName, type WakeDiskIo, zeroReadWindow } from './disk-io';
-import { createPlatterRecorder } from './platter-io';
-import { clampPlatterRetentionDays, PLATTER_BUCKET_SECONDS, prunePlatterIo } from '../../db/queries/platterIo';
+import { createPlatterRecorder, type PlatterDevices } from './platter-io';
+import {
+	clampPlatterRetentionDays,
+	latestPlatterBucket,
+	PLATTER_BUCKET_SECONDS,
+	prunePlatterIo,
+} from '../../db/queries/platterIo';
 import { POWER_POLL_SINCE_KEY, prunePowerPolls, recordPowerPoll } from '../../db/queries/powerPolls';
 import { attachSmbSample, sampleSmbSessions } from './smb-sessions';
 import { poolKeyOf, sleep, unixSeconds, waitForProbe, wakeStreamPayload } from './util';
@@ -119,7 +120,37 @@ const MISSED_POLL_SLACK_MS = 60_000;
 // A wake transition collected during a tick, before grouping. `pool` is carried
 // so the group can attribute once (attribution is pool-scoped) and record the
 // drive as a member of that pool's wake.
-type WakeMember = { device: string; pool: string | null; diskId: number; check?: PowerCheck; missedPowerPoll?: true };
+type WakeMember = {
+	device: string;
+	pool: string | null;
+	diskId: number;
+	check: PowerCheck;
+	replayed: boolean;
+	missedPowerPoll?: true;
+};
+
+// One poll can confirm an older wake while another disk is waking now. A disk
+// still asleep after the first awake check belongs to a separate event.
+function wakeGroups(members: WakeMember[]) {
+	const groups: { group: WakeMember[]; separate: boolean }[] = [];
+	for (const pool of Map.groupBy(members, m => poolKeyOf(m.pool, m.device)).values()) {
+		if (!pool.some(m => m.replayed)) {
+			groups.push({ group: pool, separate: false });
+			continue;
+		}
+		pool.sort((a, b) => (a.check.awake ?? Infinity) - (b.check.awake ?? Infinity));
+		let group: WakeMember[] = [];
+		for (const member of pool) {
+			const first = group[0]?.check.awake;
+			const separate = first !== undefined && member.check.standby !== undefined && member.check.standby >= first;
+			if (separate) group = [];
+			if (!group.length) groups.push({ group, separate });
+			group.push(member);
+		}
+	}
+	return groups;
+}
+
 type StandbyCheck = {
 	at?: number;
 	diskId: number;
@@ -127,6 +158,7 @@ type StandbyCheck = {
 	missedOnce?: true;
 	awaitingSerialAt?: number;
 };
+type DeferredReading = { drive: Drive; now: Date; resumeAt: number };
 type PowerObservation = {
 	raw: string;
 	tier: ReturnType<typeof resolveTier>;
@@ -231,6 +263,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	let legacyWriterQuery = false;
 	const standbyChecks = new Map<string, StandbyCheck>();
 	const reliablePower = new Map<string, PowerObservation>();
+	const pendingIdentity = new Map<string, { membershipId: number; readings: DeferredReading[] }>();
 	let pendingWake: PendingWake = () => undefined;
 	const pendingCaptureWakes: PendingCaptureWake[] = [];
 	// Bumped by renewSession. Work that awaits while holding row ids re-checks it before writing.
@@ -238,20 +271,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const sameDb = (generation: number) => () => generation === dbGeneration;
 	const ioQuery = latch('/io/query', 'eBPF wake evidence unavailable');
 	const kstatQuery = latch('/zfs/txgs', 'eBPF TXG evidence unavailable');
-
-	// Pools abandoned after a topology change was detected mid-session (a drive
-	// swapped under a live device path). Once a pool is here we stop writing any
-	// of its devices' state until the app is restarted — the supported recovery
-	// for pool changes (#80/#81).
-	const abandonedPools = new Set<string>();
-
-	const watchPoolState = createPoolStateWatch(() => {
-		try {
-			runAlertRules(db, { stream, log, pollIntervalSeconds: pollIntervalSec() });
-		} catch (e) {
-			log.warn('alert rule pass failed', { err: errString(e) });
-		}
-	});
 
 	// Coverage session for this poll-loop lifetime. Opened once the probe is
 	// reachable and we begin observing; the heartbeat keeps last_seen_at fresh so
@@ -395,7 +414,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	};
 
 	// Placement facts (#130) — which monitored pools host the Docker data-root,
-	// the system dataset or app configs. Stamped like pool_health so the rule
+	// the system dataset or app configs. Stamped so the rule
 	// reads a config snapshot rather than reaching for the probe itself. An
 	// older probe omits the field, and the stale row is deleted rather than left
 	// standing: a downgrade must not keep an alert alive on facts nothing can
@@ -523,16 +542,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const stampPoolState = async (cfg: Config) => {
 		try {
 			const listed = await probe.pools(ac.signal);
-			const at = unixSeconds(new Date());
-			const { pool_health, pool_status } = getConfig(db);
-			const { health, status } = mergePoolSnapshot(listed, pool_health, pool_status);
-
-			// `pool_health` stays a flat name → state map: it is the #126 rule's
-			// tested contract and predates everything else here.
-			upsertConfig(db, {
-				pool_health: JSON.stringify(health),
-				pool_status: JSON.stringify(status),
-			});
+			const status = mergePoolSnapshot(listed, getConfig(db).pool_status);
+			upsertConfig(db, { pool_status: JSON.stringify(status) });
 
 			// ZFS maintenance as spans (#210). Sampled here rather than in the
 			// continuous sampler, which is gated behind continuous_attribution_enabled
@@ -542,8 +553,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			await recordMaintenanceForPools(listed, cfg.pollIntervalSeconds);
 			return {
 				readable: listed.filter(p => p.unreadable !== true),
-				effective: Object.entries(health).map(([name, health]) => ({ name, health, vdevs: status[name]?.vdevs })),
-				at,
+				effective: Object.entries(status).map(([name, { vdevs }]) => ({ name, vdevs })),
 			};
 		} catch (e) {
 			if (!ac.signal.aborted) poolsFetch.fail(e);
@@ -578,40 +588,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 	};
 
-	// A new serial behind a live /dev/sdX path would mix two drives' history under
-	// one disk_id (#80/#81); probe pool discovery lags a hot-swap by up to its interval (#231).
-	const abandonPool = (poolKey: string, drive: Drive) => {
-		abandonedPools.add(poolKey);
-		tracker.forget(drive.device);
-		standbyChecks.delete(drive.device);
-		reliablePower.delete(drive.device);
-		log.error('drive identity changed under a live device path; pool monitoring stopped until restart', {
-			device: drive.device,
-			pool: drive.pool ?? null,
-			serial: drive.serial || null,
-		});
-		// Imperative rather than rule-derived: the engine never clears it, so it
-		// persists until the operator restarts.
-		try {
-			const res = raiseAlert(db, {
-				key: `topology_change:${poolKey}`,
-				rule: 'topology_change',
-				severity: 'critical',
-				title: `Pool monitoring stopped: ${drive.pool ?? drive.device}`,
-				detail:
-					'A drive changed identity under a live device path. Restart SpinWatch after resolving the hardware change.',
-				context: { pool: drive.pool ?? null, device: drive.device, serial: drive.serial || null },
-			});
-			if ((res.created || res.changed) && res.id) {
-				const alert = getAlert(db, res.id);
-				if (alert) stream.emit('alert', alert);
-			}
-		} catch (e) {
-			log.warn('failed to raise topology-change alert', { err: errString(e) });
-		}
-	};
-
-	// Returns the drive's wake membership, or null when it did not wake.
 	const endPowerObservation = (device: string) => {
 		const previous = reliablePower.get(device);
 		if (!previous) return;
@@ -623,11 +599,14 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 	};
 	const endPowerObservations = () => {
+		pendingIdentity.clear();
 		standbyChecks.clear();
 		for (const device of reliablePower.keys()) endPowerObservation(device);
 	};
 	// One failed /info or /drives request is one missed observation, like an UNREADABLE check.
 	const missPowerPoll = () => {
+		for (const device of pendingIdentity.keys()) standbyChecks.delete(device);
+		pendingIdentity.clear();
 		for (const [device, standby] of standbyChecks) {
 			if (standby.at === undefined || standby.missedOnce) standbyChecks.delete(device);
 			else standbyChecks.set(device, { ...standby, missedOnce: true });
@@ -643,21 +622,40 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		return stored?.model ? { ...drive, model: stored.model } : drive;
 	};
 
-	const observeDrive = (drive: Drive, now: Date): WakeMember | null => {
-		const poolKey = poolKeyOf(drive.pool, drive.device);
-		if (abandonedPools.has(poolKey)) return null;
-		if (tracker.swappedSerial(drive.device, drive.serial || '')) {
-			abandonPool(poolKey, drive);
-			return null;
-		}
+	const pathOwner = (device: string) =>
+		db
+			.query<{ membershipId: number; diskId: number; joinedAt: number; serial: string | null }, [string]>(`
+			SELECT pm.id AS membershipId, pm.disk_id AS diskId, pm.joined_at AS joinedAt, d.serial
+			FROM pool_memberships pm JOIN disks d ON d.id = pm.disk_id
+			WHERE pm.device = ? AND pm.left_at IS NULL`)
+			.get(device);
 
-		// swappedSerial above reads smartctl's alone: TrueNAS spelling one differently must not stop a pool.
+	// Resolve before any registration can close another path in this snapshot.
+	const awaitingIdentity = (drive: Drive, now: Date) => {
+		if (drive.serial || drive.platform_serial) return false;
+		const owner = pathOwner(drive.device);
+		if (!owner?.serial) return false;
+
+		const prior = pendingIdentity.get(drive.device);
+		const readings = prior?.membershipId === owner.membershipId ? prior.readings : [];
+		// A cold probe can report standby, one unreadable check and the first awake check before identity.
+		// UNVALIDATED(#649): a slower identity refresh can still omit a member from the wake.
+		if (readings.length === 3) {
+			readings.shift();
+			standbyChecks.delete(drive.device);
+		}
+		// Other drives can advance the platter cursor while this path waits for confirmation.
+		const resumeAt = (latestPlatterBucket(db) ?? 0) + PLATTER_BUCKET_SECONDS;
+		readings.push({ drive, now, resumeAt });
+		pendingIdentity.set(drive.device, { membershipId: owner.membershipId, readings });
+		return true;
+	};
+
+	const observeDrive = (drive: Drive, now: Date, devices: PlatterDevices): WakeMember | null => {
+		const pending = pendingIdentity.get(drive.device);
+		pendingIdentity.delete(drive.device);
 		const serial = drive.serial || drive.platform_serial || null;
-		const raw = normalizePowerMode(drive.state);
-		const spec = matchSpec(drive.model);
-		const tier = resolveTier(raw, spec);
-		const checkedAt = isWallMs(drive.checked_at) ? drive.checked_at : undefined;
-		const observedAt = checkedAt === undefined ? now : new Date(checkedAt);
+		const observedAt = isWallMs(drive.checked_at) ? new Date(drive.checked_at) : now;
 
 		let registeredDiskId: number;
 		try {
@@ -668,7 +666,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					pool: drive.pool ?? null,
 					model: drive.model || null,
 					serial,
-					spec_id: spec.match,
+					spec_id: matchSpec(drive.model).match,
 					hdd_standby: drive.hdd_standby || null,
 					adv_power_mgmt: drive.adv_power_mgmt || null,
 					epc: drive.epc ? JSON.stringify(drive.epc) : undefined,
@@ -681,8 +679,38 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			log.warn('registerDisk failed', { device: drive.device, err: errString(e) });
 			return null;
 		}
+		const owner = pathOwner(drive.device);
+		if (!owner || owner.diskId !== registeredDiskId) return null;
+		// The same serial can have left and returned via another path during the gap.
+		const confirmed =
+			pending?.membershipId === owner.membershipId && pending.readings.every(r => r.drive.pool === drive.pool);
+		if (pending && !confirmed) {
+			tracker.forget(drive.device);
+			standbyChecks.delete(drive.device);
+			reliablePower.delete(drive.device);
+		}
 		if (tracker.changedDisk(drive.device, registeredDiskId)) reliablePower.delete(drive.device);
+		const name = kernelName(drive.device);
+		if (name) {
+			devices.set(name, {
+				diskId: registeredDiskId,
+				joinedAt: owner.joinedAt,
+				resumeAt: confirmed ? pending.readings[0]?.resumeAt : undefined,
+			});
+		}
+		if (confirmed) {
+			for (const r of pending.readings) {
+				observePower({ ...r.drive, model: r.drive.model || drive.model }, r.now, registeredDiskId, true);
+			}
+		}
+		return observePower(drive, now, registeredDiskId);
+	};
 
+	const observePower = (drive: Drive, now: Date, registeredDiskId: number, deferred = false): WakeMember | null => {
+		const raw = normalizePowerMode(drive.state);
+		const tier = resolveTier(raw, matchSpec(drive.model));
+		const checkedAt = isWallMs(drive.checked_at) ? drive.checked_at : undefined;
+		const observedAt = checkedAt === undefined ? now : new Date(checkedAt);
 		const previous = standbyChecks.get(drive.device);
 		const standby = previous?.diskId === registeredDiskId && previous.pool === drive.pool ? previous : undefined;
 		if (tier === 'sleep') {
@@ -716,7 +744,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		// A single failed read leaves no wake timestamp (#204). Only dated checks
 		// on both sides of that gap can confirm the wake, at the first awake check.
-		if (!standby || (tier !== 'spinning' && tier !== 'low_power')) return null;
+		if (!standby) return null;
+		// The confirmed disk may already be asleep again. Keep the new standby
+		// check above for its next wake, and finish the one already observed.
+		const completed = tier === 'sleep' && !deferred && standby.awaitingSerialAt !== undefined;
+		if (!completed && tier !== 'spinning' && tier !== 'low_power') return null;
 		if (standby.missedOnce && checkedAt === undefined) return null;
 		if (standby.at !== undefined && checkedAt !== undefined && checkedAt <= standby.at) return null;
 		if (
@@ -727,11 +759,14 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		) {
 			return null;
 		}
-		// After a probe restart the next dated awake check may confirm the disk; the wake keeps the first check.
-		// UNVALIDATED(#649): a slower identity refresh can still omit a member from the wake.
+		// Replaying several awake checks must keep the first wake until the live check confirms identity.
+		const serial = drive.serial || drive.platform_serial;
 		if (standby.awaitingSerialAt !== undefined) {
-			if (!serial || checkedAt === undefined || checkedAt <= standby.awaitingSerialAt) return null;
-		} else if (standby.missedOnce && !serial) {
+			if (checkedAt === undefined || checkedAt <= standby.awaitingSerialAt || (prior && checkedAt <= prior.at))
+				return null;
+			if (deferred) standbyChecks.set(drive.device, standby);
+			if (!serial) return null;
+		} else if (deferred || (standby.missedOnce && !serial)) {
 			standbyChecks.set(drive.device, { ...standby, awaitingSerialAt: checkedAt });
 			return null;
 		}
@@ -740,6 +775,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			pool: drive.pool ?? null,
 			diskId: registeredDiskId,
 			check: { standby: standby.at, awake: standby.awaitingSerialAt ?? checkedAt },
+			replayed: standby.awaitingSerialAt !== undefined,
 			missedPowerPoll: standby.missedOnce,
 		};
 	};
@@ -877,10 +913,16 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			}
 		}
 
+		for (const device of pendingIdentity.keys()) {
+			if (!currentDevices.has(device)) pendingIdentity.delete(device);
+		}
+
 		const wakesCurrent = sameDb(dbGeneration);
-		const wakeMembers = drives
-			.map(drive => observeDrive(drive, now))
-			.filter((m): m is WakeMember => m !== null && !abandonedPools.has(poolKeyOf(m.pool, m.device)));
+		const devices: PlatterDevices = new Map();
+		const observed = drives.filter(d => !awaitingIdentity(d, now));
+		const wakeMembers = observed
+			.map(drive => observeDrive(drive, now, devices))
+			.filter((m): m is WakeMember => m !== null);
 		// After the drives are registered: reportedPools compares their stamps with this one.
 		try {
 			recordPowerPoll(db, unixSeconds(now), pollIntervalSec() + PLATTER_BUCKET_SECONDS);
@@ -890,10 +932,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		if (poolState) {
 			try {
 				// Resolve ZFS leaves after the drive snapshot reconciles device paths.
-				const pools = poolState.readable.filter(p => !abandonedPools.has(p.name));
-				applyVdevState(db, vdevReadingsByDisk(pools, openPoolMembers(db)), poolState.at);
-				// Pool health advice also reads the resilver spans recorded above.
-				watchPoolState(poolState.effective);
+				applyVdevState(db, poolState.readable, pendingIdentity);
 				poolsFetch.ok();
 			} catch (e) {
 				if (!ac.signal.aborted) poolsFetch.fail(e);
@@ -919,11 +958,21 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			// mmap_write observes page faults only. It never supplies TXG membership.
 			const missing = info.capture?.missing_hooks;
 			const missingWriterHook = Array.isArray(missing) && missing.some(hook => hook !== 'mmap_write');
-			await handleWakes(wakeMembers, drives, now, cfg, { mixedPools, zvolPools, missingWriterHook }, wakesCurrent);
+			await handleWakes(
+				wakeMembers,
+				drives,
+				devices,
+				now,
+				cfg,
+				{ mixedPools, zvolPools, missingWriterHook },
+				wakesCurrent,
+			);
 		}
 
-		if (wakesCurrent()) pendingWake = wakeProgress(drives, now.getTime(), pendingCaptureWakes, standbyChecks);
-		await recordPlatterIo(drives);
+		if (wakesCurrent()) {
+			pendingWake = wakeProgress(drives, now.getTime(), pendingCaptureWakes, standbyChecks, pendingIdentity);
+			await recordPlatterIo(devices);
+		}
 
 		// After the wakes: naming is read-time, so a slow registry read costs only freshness.
 		if (!platformDisabled) {
@@ -941,14 +990,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	};
 
 	// After the wakes, so a backfill after downtime never delays one. Never throws.
-	const recordPlatterIo = async (drives: Drive[]) => {
-		const devices = new Map<string, number>();
-		for (const d of drives) {
-			if (abandonedPools.has(poolKeyOf(d.pool, d.device))) continue;
-			const name = kernelName(d.device);
-			const diskId = name ? getDiskIdByDevice(db, d.device) : null;
-			if (diskId !== null) devices.set(name, diskId);
-		}
+	const recordPlatterIo = async (devices: PlatterDevices) => {
 		try {
 			await recordPlatter(devices, unixSeconds(new Date()), sameDb(dbGeneration));
 		} catch (e) {
@@ -956,17 +998,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 	};
 
-	// Groups the tick's wake transitions into one event per pool. The grouping
-	// key is (pool, tick): drives that woke in this same tick and share a pool
-	// become one pool wake event, carrying whichever drives actually woke as its
-	// members (#23). Pool-less drives key by their own device so each stays an
-	// independent single-drive wake.
-	//
 	// A drive that wakes a tick or so behind a pool peer that is still awake joins
 	// that peer's event (see followedWake): one spin-up, one cause.
 	const handleWakes = async (
 		members: WakeMember[],
 		drives: Drive[],
+		devices: PlatterDevices,
 		now: Date,
 		cfg: Config,
 		{
@@ -979,37 +1016,38 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		// Started first and never awaited here: the sample may only enrich a wake.
 		const smb = sampleSmbSessions({ probe, signal: ac.signal, log });
 
-		// Once for the tick: diskstats has no notion of a pool, so every group
-		// reads the same answer.
-		const diskIo = await fetchWakeDiskIo({
-			probe,
-			wakeAt: now,
-			windowSeconds: cfg.attributionWindowSeconds,
-			signal: ac.signal,
-			log,
-		});
-		const ioFor = (device: string): WakeDiskIo | null => diskIo.get(kernelName(device)) ?? null;
-
-		const groups = new Map<string, WakeMember[]>();
-		for (const member of members) {
-			const key = poolKeyOf(member.pool, member.device);
-			const existing = groups.get(key);
-			if (existing) existing.push(member);
-			else groups.set(key, [member]);
-		}
-
-		for (const group of groups.values()) {
-			// A restore since detection: the restored database is the truth, so the wake is dropped.
+		// Live wakes share one query. For a replay, sample the original wake
+		// window so later I/O cannot be mistaken for the cause of the wake.
+		const ioByTime = new Map<number, Map<string, WakeDiskIo>>();
+		const sampleTime = (m: WakeMember) =>
+			m.replayed && m.check.awake !== undefined ? Math.floor(m.check.awake / 1000) : unixSeconds(now);
+		for (const at of new Set(members.map(sampleTime))) {
+			const io = await fetchWakeDiskIo({
+				probe,
+				wakeAt: new Date(at * 1000),
+				windowSeconds: cfg.attributionWindowSeconds,
+				signal: ac.signal,
+				log,
+			});
 			if (!current()) return;
-			const pool = group[0]!.pool; // shared across the group by construction
-			const checked = group.flatMap(m => (m.check?.awake === undefined ? [] : [m.check.awake]));
+			ioByTime.set(at, io);
+		}
+		const ioFor = (member: WakeMember): WakeDiskIo | null => {
+			const name = kernelName(member.device);
+			const owner = devices.get(name);
+			const io = ioByTime.get(sampleTime(member))?.get(name);
+			return owner && io && io.from >= owner.joinedAt ? io : null;
+		};
+
+		for (const { group, separate } of wakeGroups(members)) {
+			if (!current()) return;
+			const pool = group[0]!.pool;
+			const checked = group.flatMap(m => (m.check.awake === undefined ? [] : [m.check.awake]));
 			const wakeAt = checked.length > 0 ? new Date(Math.min(...checked)) : now;
 			const at = unixSeconds(wakeAt);
-			const diskIoMembers = group.map(m => ({
-				device: m.device,
-				io: ioFor(m.device),
-			}));
-			const leader = followedWake(group, drives, at, cfg);
+			const diskIoMembers = group.map(m => ({ device: m.device, io: ioFor(m) }));
+			// Do not join a disjoint group back onto the event just recorded.
+			const leader = separate ? null : followedWake(group, drives, at, cfg);
 			if (leader !== null) {
 				try {
 					const joined_disk_ids = joinWake(db, leader, diskIoMembers);
@@ -1021,13 +1059,13 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				}
 				continue;
 			}
-			const bracket = capturing && pool ? poolPowerBracket(group.map(m => m.check ?? {})) : null;
+			const bracket = capturing && pool ? poolPowerBracket(group.map(m => m.check)) : null;
 			let peerAwakeAt = Infinity;
 			let unknownPeer = false;
 			if (bracket) {
 				for (const drive of drives) {
 					if (drive.pool !== pool || group.some(m => m.device === drive.device)) continue;
-					const observation = reliablePower.get(drive.device);
+					const observation = pendingIdentity.has(drive.device) ? undefined : reliablePower.get(drive.device);
 					const awakeSince = observation?.awakeSince;
 					if (awakeSince === undefined && observation?.tier !== 'sleep') unknownPeer = true;
 					if (awakeSince !== undefined) peerAwakeAt = Math.min(peerAwakeAt, awakeSince);
@@ -1089,7 +1127,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			log.info('drive woke', {
 				devices: group.map(m => m.device),
 				attributions: attrs.length,
-				platter: classifyPlatter(group.map(m => ioFor(m.device))),
+				platter: classifyPlatter(diskIoMembers.map(m => m.io)),
 			});
 			stream.emit('wake', wakeStreamPayload(wakeEventId, pool, wokenAt, labelledMembers(group), attrs, capture.status));
 		}
@@ -1103,11 +1141,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const followedWake = (group: WakeMember[], drives: Drive[], at: number, cfg: Config): number | null => {
 		const pool = group[0]!.pool;
 		if (!pool) return null;
-		const leader = recentPoolWake(db, pool, at - cfg.attributionWindowSeconds - pollIntervalSec());
+		// A delayed serial can confirm a wake that predates the latest event in this pool.
+		const leader = recentPoolWake(db, pool, at - cfg.attributionWindowSeconds - pollIntervalSec(), at);
 		if (!leader || group.some(m => leader.diskIds.includes(m.diskId))) return null;
 		// The stored wake time has second precision. A later standby rules out that wake for a recovered member.
 		const leaderSecondEnds = (leader.woken_at + 1) * 1_000;
-		if (group.some(m => m.missedPowerPoll && m.check?.standby !== undefined && m.check.standby >= leaderSecondEnds)) {
+		if (group.some(m => m.missedPowerPoll && m.check.standby !== undefined && m.check.standby >= leaderSecondEnds)) {
 			return null;
 		}
 		const waking = new Set(group.map(m => m.device));
@@ -1115,6 +1154,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			d =>
 				d.pool === pool &&
 				!waking.has(d.device) &&
+				!pendingIdentity.has(d.device) &&
 				['spinning', 'low_power'].includes(resolveTier(d.state, matchSpec(d.model))) &&
 				leader.diskIds.includes(getDiskIdByDevice(db, d.device) ?? -1),
 		);
@@ -1208,7 +1248,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		const waiting: PendingCaptureWake[] = [];
 		for (const pending of pendingCaptureWakes.splice(0)) {
 			if (!current()) return;
-			if (disabled.has(pending.pool) || abandonedPools.has(pending.pool) || stopped) continue;
+			if (disabled.has(pending.pool) || stopped) continue;
 			try {
 				const { id, pool, wokenAt, bracket, flushes } = pending;
 				const final = Date.now() >= bracket.to + WRITER_SETTLE_MS;
@@ -1262,17 +1302,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 	const start = async () => {
 		try {
-			// A restart is the documented resolution for topology-change alerts:
-			// monitoring resumes fresh (abandonedPools starts empty), so clear any
-			// left active by a previous run. Imperative alerts are never touched by
-			// the engine's reconcile, so this is their designated clear path (#125).
-			try {
-				const cleared = clearAlertsForRule(db, 'topology_change');
-				if (cleared > 0) log.info('cleared topology-change alerts on startup', { count: cleared });
-			} catch (e) {
-				log.warn('failed to clear topology-change alerts on startup', { err: errString(e) });
-			}
-
 			// Alerts evaluate on their own schedule from here on, never gated on
 			// probe readiness: a probe that never comes up must still raise
 			// probe_unreachable, and active alerts must keep reconciling through
@@ -1374,6 +1403,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		pendingCaptureWakes.length = 0;
 		standbyChecks.clear();
 		reliablePower.clear();
+		pendingIdentity.clear();
 		try {
 			stampCaptureStatus(db, {});
 		} catch (e) {

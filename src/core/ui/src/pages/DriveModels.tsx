@@ -1,5 +1,6 @@
 import { api, type Disk } from '../api';
 import { DriveModelCard } from '../components/drives/DriveModelCard';
+import { DriveSettingsTable } from '../components/drives/DriveSettingsTable';
 import { driveName } from '../components/drives/FleetStrip';
 import '../components/drives/drives.css';
 import { RequestError } from '../components/ui/RequestError';
@@ -28,13 +29,13 @@ function byModel(disks: Disk[]): { model: string | null; disks: Disk[] }[] {
 		});
 }
 
-// One entry per drive model in this NAS, with everything the drive database holds on it.
 export default function DriveModels() {
 	const drives = useStore(s => s.drives);
 	const loaded = useStore(s => s.lastUpdated !== null);
 	const error = useStore(s => s.drivesError);
 	const pending = useStore(s => s.drivesPending);
-	const models = byModel(Object.values(drives));
+	const disks = Object.values(drives);
+	const models = byModel(disks);
 	const estimates = useRequest(api.getWattEstimates, { revision: JSON.stringify(models.map(m => m.model)) });
 	useScrollToHash(models.length > 0);
 
@@ -52,6 +53,7 @@ export default function DriveModels() {
 			)}
 			{!loaded && !error && <div className="loading">Loading…</div>}
 			{loaded && models.length === 0 && <div className="sw-sysempty">No monitored drives yet.</div>}
+			{disks.length > 0 && <DriveSettingsTable disks={disks} />}
 			{models.map(m => (
 				<DriveModelCard key={m.model ?? ''} {...m} estimates={estimates.data?.[m.model ?? '']} />
 			))}

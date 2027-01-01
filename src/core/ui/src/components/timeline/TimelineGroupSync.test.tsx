@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, act } from '@testing-library/react';
-import type { TimelineSegment } from '@spinwatch/shared';
+import { makeDisk } from '../../test/diskFixture';
 import { useStore, selectView } from '../../store';
 import { HOUR } from './lib/timeWindow';
-import { DriveTimelinePanel } from './DriveTimelinePanel';
+import { PoolTimelinePanel } from './PoolTimelinePanel';
 import { seriesFromSegments } from './lib/stateSeries';
 import {
 	TimelineGroupProvider,
@@ -13,17 +13,10 @@ import {
 } from './TimelineGroupProvider';
 
 const NOW = 1_000 * HOUR;
-const seg = (startedAt: number, endedAt: number | null, state: string): TimelineSegment => ({
-	startedAt,
-	endedAt,
-	state,
-});
 
-function seed(serial: string, segments: TimelineSegment[]) {
-	useStore.setState(s => ({ stateSeries: { ...s.stateSeries, [serial]: seriesFromSegments(segments) } }));
-}
-
-const props = { diskId: 1, dev: '/dev/sda', pool: 'tank', now: NOW, activePreset: '24h' as const };
+const panel = (pool: string) => (
+	<PoolTimelinePanel pool={pool} drives={[makeDisk({ serial: pool, pool })]} group="dash" now={NOW} />
+);
 
 // Captures the controller the provider hands its children (the same instance the
 // panels register their layers with).
@@ -38,26 +31,24 @@ const nextFrame = () => act(() => new Promise<void>(r => requestAnimationFrame((
 describe('Timeline group sync', () => {
 	beforeEach(() => {
 		localStorage.clear();
-		useStore.setState({ stateSeries: {}, views: {}, activityByPool: {} });
+		const series = seriesFromSegments([{ startedAt: NOW - 24 * HOUR, endedAt: null, state: 'active' }]);
+		useStore.setState({ stateSeries: { tank: series, pool2: series }, views: {}, activityByPool: {} });
 	});
 
 	it('panels in one group share a single committed window', () => {
-		seed('A', [seg(NOW - 24 * HOUR, null, 'active')]);
-		seed('B', [seg(NOW - 24 * HOUR, null, 'active')]);
 		render(
 			<TimelineGroupProvider>
-				<DriveTimelinePanel serial="A" group="dash" {...props} />
-				<DriveTimelinePanel serial="B" group="dash" {...props} />
+				{panel('tank')}
+				{panel('pool2')}
 			</TimelineGroupProvider>,
 		);
-		// One shared view-state entry, seeded once for the group.
-		expect(selectView('dash')(useStore.getState())).toBeTruthy();
+		const view = selectView('dash')(useStore.getState());
+		expect(view?.preset).toBe('24h');
+		expect(view && view.end - view.start).toBe(24 * HOUR);
 		expect(Object.keys(useStore.getState().views)).toEqual(['dash']);
 	});
 
 	it("a drag on the group controller slides every panel's scroll layer", async () => {
-		seed('A', [seg(NOW - 24 * HOUR, null, 'active')]);
-		seed('B', [seg(NOW - 24 * HOUR, null, 'active')]);
 		let controller: TimelineGroupController | null = null;
 		const { container } = render(
 			<TimelineGroupProvider>
@@ -66,8 +57,8 @@ describe('Timeline group sync', () => {
 						controller = c;
 					}}
 				/>
-				<DriveTimelinePanel serial="A" group="dash" {...props} />
-				<DriveTimelinePanel serial="B" group="dash" {...props} />
+				{panel('tank')}
+				{panel('pool2')}
 			</TimelineGroupProvider>,
 		);
 

@@ -64,6 +64,14 @@ describe('driveNeverSleepsRule', () => {
 		expect(drafts[0]!.title).toBe('/dev/sda stopped sleeping after restart');
 	});
 
+	test('standby loss excludes an absent member even with an open membership', () => {
+		const db = openMemoryDb();
+		restartedTwoDaysAgo(db);
+		const id = lostStandby(db, '/dev/sda', 'tank');
+		db.prepare('UPDATE disks SET last_seen_at = ? WHERE id = ?').run(NOW - H, id);
+		expect(driveNeverSleepsRule.evaluate(ctx(db))).toEqual([]);
+	});
+
 	test('silent for a drive that never slept at all', () => {
 		const db = openMemoryDb();
 		restartedTwoDaysAgo(db);

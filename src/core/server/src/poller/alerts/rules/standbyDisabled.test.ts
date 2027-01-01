@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'bun:test';
 import { insertState, openMemoryDb, registerDisk } from '../../../db';
+import { recordPowerPoll } from '../../../db/queries/powerPolls';
 import type { AlertContext } from '../types';
 import { standbyDisabledRule } from './standbyDisabled';
 
@@ -27,6 +28,26 @@ describe('standbyDisabledRule', () => {
 		expect(drafts[0]!.detail).toBe(
 			'/dev/sda has HDD Standby set to Always On. Set a standby time to let it sleep. The other pool members are set to 30 min.',
 		);
+	});
+
+	test('an absent Always On member does not change the alert for a present one', () => {
+		const db = openMemoryDb();
+		const first = disk(db, '/dev/sda', 'tank', 'ALWAYS ON');
+		const second = disk(db, '/dev/sdb', 'tank', 'ALWAYS ON');
+		db.prepare('UPDATE disks SET last_seen_at = ? WHERE id = ?').run(NOW - 3600, first);
+		const active = { ...ctx(db), config: { probe_last_contact: String(NOW) } };
+		expect(standbyDisabledRule.evaluate(active).map(d => d.diskId)).toEqual([second]);
+	});
+
+	test('a probe outage does not bring a pulled drive back into standby alerts', () => {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'OLD', hdd_standby: 'ALWAYS ON' }, NOW - 3600);
+		const present = disk(db, '/dev/sdb', 'tank', 'ALWAYS ON');
+		recordPowerPoll(db, NOW, 90);
+		const config = { probe_last_contact: String(NOW) };
+		for (const now of [NOW, NOW + 3600]) {
+			expect(standbyDisabledRule.evaluate({ db, config, now }).map(d => d.diskId)).toEqual([present]);
+		}
 	});
 
 	test('a whole pool set to Always On is one alert', () => {

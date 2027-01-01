@@ -66,6 +66,12 @@ export function openDb(path: string): Database {
 		throw e;
 	}
 	backup?.commit();
+	try {
+		clearRetiredAlerts(db);
+	} catch (e) {
+		db.close();
+		throw e;
+	}
 	return db;
 }
 
@@ -118,7 +124,8 @@ export function registerDisk(
 		// /dev/sdX inherited that disk's row, identity and history (#60).
 		if (diskId === null && !d.serial) {
 			const row = db
-				.prepare('SELECT disk_id FROM pool_memberships WHERE device = ? AND left_at IS NULL')
+				.prepare(`SELECT pm.disk_id FROM pool_memberships pm JOIN disks d ON d.id = pm.disk_id
+          WHERE pm.device = ? AND pm.left_at IS NULL AND d.serial IS NULL`)
 				.get(d.device) as { disk_id: number } | null;
 			if (row) diskId = row.disk_id;
 		}
@@ -128,14 +135,9 @@ export function registerDisk(
 				.prepare(
 					'INSERT INTO disks (model, serial, spec_id, label, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)',
 				)
-				.run(d.model ?? null, d.serial ?? null, d.spec_id ?? 'generic', d.label ?? null, at, at);
+				.run(d.model ?? null, d.serial || null, d.spec_id ?? 'generic', d.label ?? null, at, at);
 			diskId = Number(result.lastInsertRowid);
 		} else {
-			// Update mutable metadata only when caller provides a value (COALESCE
-			// keeps existing on null). last_seen_at is stamped unconditionally —
-			// registerDisk runs once per reported drive per poll tick, so this is
-			// the "the probe can still see this disk" heartbeat that the
-			// drive_vanished rule (#126) checks for staleness.
 			db.prepare(`
         UPDATE disks SET
           model        = COALESCE(?, model),
@@ -199,13 +201,7 @@ export function registerDisk(
 		);
 
 		if (previous && previous.pool !== pool) {
-			// The vdev reading described the pool this disk just left, and
-			// applyVdevState only ever touches disks a pool still reports — so
-			// without this a drive pulled after a fault keeps FAULTED forever and
-			// the UI tints its timeline red for a pool it is no longer in (#209).
-			db.prepare(
-				"UPDATE disks SET vdev_state = '', vdev_note = '', vdev_read = 0, vdev_write = 0, vdev_cksum = 0 WHERE id = ?",
-			).run(diskId);
+			db.prepare("UPDATE disks SET vdev_state = '' WHERE id = ?").run(diskId);
 		}
 
 		return diskId;
@@ -290,19 +286,20 @@ function insertMembers(db: Database, wakeEventId: number, members: (WakeMember &
 	}
 }
 
-// The pool's newest wake at or after `since`, with its member disks, for a
+// The pool's newest wake from `since` through `at`, with its member disks, for a
 // drive that spins up a tick behind its peers to join rather than be attributed
 // afresh.
 export function recentPoolWake(
 	db: Database,
 	pool: string,
 	since: number,
+	at: number,
 ): { id: number; woken_at: number; diskIds: number[] } | null {
 	const row = db
 		.prepare(
-			'SELECT id, woken_at FROM wake_events WHERE pool = ? AND woken_at >= ? ORDER BY woken_at DESC, id DESC LIMIT 1',
+			'SELECT id, woken_at FROM wake_events WHERE pool = ? AND woken_at BETWEEN ? AND ? ORDER BY woken_at DESC, id DESC LIMIT 1',
 		)
-		.get(pool, since) as { id: number; woken_at: number } | null;
+		.get(pool, since, at) as { id: number; woken_at: number } | null;
 	if (!row) return null;
 	const diskIds = (
 		db.prepare('SELECT disk_id FROM wake_event_disks WHERE wake_event_id = ?').all(row.id) as { disk_id: number }[]
@@ -456,9 +453,7 @@ export function pruneRetention(
 	const cutoff = now - retentionDays * 86_400;
 	return db.transaction(() => {
 		const states = db.prepare('DELETE FROM disk_states WHERE recorded_at < ?').run(cutoff).changes;
-		// vdev_state_history is a transition log like disk_states, and grows on
-		// every counter change — so a failing drive writes to it fastest, exactly
-		// when retention matters most.
+		// Older releases recorded health history under the same retention policy.
 		const vdevStates = db.prepare('DELETE FROM vdev_state_history WHERE recorded_at < ?').run(cutoff).changes;
 		db.prepare('DELETE FROM platter_busy_hourly WHERE hour_start + 3600 <= ?').run(cutoff);
 		// Process totals come from the rollup, so it stays as long as the sessions listed beside them.
@@ -788,10 +783,10 @@ export function clearAlert(db: Database, key: string): boolean {
 	return Number(changes) > 0;
 }
 
-// clearAlertsForRule clears every active alert owned by a rule/source id and
-// returns how many were cleared. This is the clear path for imperative sources
-// the engine never reconciles — e.g. the poller clears `topology_change` at
-// startup, since a restart is that alert's documented resolution (#125).
+export function clearRetiredAlerts(db: Database): void {
+	for (const rule of ['pool_health', 'drive_vanished', 'topology_change']) clearAlertsForRule(db, rule);
+}
+
 export function clearAlertsForRule(db: Database, rule: string): number {
 	const now = Math.floor(Date.now() / 1000);
 	const changes = db
@@ -812,13 +807,4 @@ export function ackAlert(db: Database, id: number): boolean {
 export function getConfig(db: Database): Record<string, string> {
 	const rows = db.prepare('SELECT key, value FROM config').all() as { key: string; value: string }[];
 	return Object.fromEntries(rows.map(r => [r.key, r.value]));
-}
-
-// getWatchedDevices returns device paths of all disks with an active pool membership.
-export function getWatchedDevices(db: Database): string[] {
-	return (
-		db.prepare('SELECT device FROM pool_memberships WHERE left_at IS NULL').all() as {
-			device: string;
-		}[]
-	).map(r => r.device);
 }

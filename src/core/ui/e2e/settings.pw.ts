@@ -25,7 +25,6 @@ async function stub(page: Page) {
 				pool,
 				state: 'monitored',
 				drives: 2,
-				health: 'ONLINE',
 			})),
 		}),
 	);

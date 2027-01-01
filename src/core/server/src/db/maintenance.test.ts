@@ -3,7 +3,7 @@ import { Database } from 'bun:sqlite';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { flushIoSessions, openDb, registerDisk, type IoSession } from '.';
+import { flushIoSessions, openDb, raiseAlert, registerDisk, type IoSession } from '.';
 import { getIdentity, upsertIdentity, type IdentityFields } from './identities';
 import {
 	InvalidBackupError,
@@ -36,6 +36,27 @@ afterEach(() => {
 // tests need a real file on disk.
 function openAt(name = 'spinwatch.db'): Database {
 	return openDb(join(dir, name));
+}
+
+for (const action of ['restart', 'restore']) {
+	test(`${action} clears retired alerts and keeps sleep alerts active`, () => {
+		const old = openAt('old.db');
+		for (const rule of ['drive_vanished', 'pool_health', 'topology_change', 'pool_stopped_sleeping']) {
+			raiseAlert(old, { rule, key: `${rule}:tank`, severity: 'warn', title: rule });
+		}
+		old.close();
+
+		const db = action === 'restart' ? openAt('old.db') : openAt();
+		try {
+			if (action === 'restore') importDatabase(db, join(dir, 'old.db'));
+			expect(db.query('SELECT rule FROM alerts WHERE cleared_at IS NULL').all()).toEqual([
+				{ rule: 'pool_stopped_sleeping' },
+			]);
+			expect(db.query('SELECT COUNT(*) AS n FROM alerts WHERE cleared_at IS NOT NULL').get()).toEqual({ n: 3 });
+		} finally {
+			db.close();
+		}
+	});
 }
 
 describe('snapshotTo', () => {
@@ -228,7 +249,7 @@ describe('importDatabase', () => {
 		// uploads cannot rotate every real recovery point out of the five-deep
 		// ring while the database itself never changes. This pins the check that
 		// ordering relies on.
-		const db = openAt();
+		openAt();
 		const path = join(dir, 'garbage.db');
 		writeFileSync(path, 'not a database');
 

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -255,19 +256,17 @@ func TestHandleDrives_DriveFieldsPopulated(t *testing.T) {
 	}
 }
 
-func TestHandlePools_ReturnsHealthPerPool(t *testing.T) {
+func TestHandlePools_ReturnsPoolStateAndTopology(t *testing.T) {
 	opts := defaultOpts()
 	opts.PoolNames = func() []string { return []string{"tank", "pool2"} }
 	opts.PoolStatus = func(_ context.Context, pool string) (zfs.PoolStatus, error) {
 		if pool == "pool2" {
 			return zfs.PoolStatus{
-				Name:       pool,
-				Health:     "DEGRADED",
-				StatusText: "One or more devices are faulted.",
-				ErrorsText: "No known data errors",
+				Name:   pool,
+				Health: "DEGRADED",
 				Vdevs: []zfs.Vdev{
-					{Device: "/dev/sda1", State: "FAULTED", Read: 86, Cksum: 23, Note: "too many errors"},
-					{Device: "/dev/sdc1", State: "ONLINE"},
+					{Device: "/dev/sda1", State: "FAULTED", Group: "mirror-0", Class: zfs.ClassData, Rotational: new(true)},
+					{Device: "/dev/sdc1", State: "ONLINE", Group: "mirror-0", Class: zfs.ClassData, Rotational: new(false)},
 				},
 			}, nil
 		}
@@ -282,29 +281,17 @@ func TestHandlePools_ReturnsHealthPerPool(t *testing.T) {
 	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
 		t.Errorf("Content-Type = %q, want application/json", ct)
 	}
-	var pools []Pool
+	var pools []map[string]any
 	mustDecodeJSON(t, w, &pools)
-	if len(pools) != 2 {
-		t.Fatalf("expected 2 pools, got %d: %v", len(pools), pools)
+	want := []map[string]any{
+		{"name": "tank", "health": "ONLINE", "vdevs": nil},
+		{"name": "pool2", "health": "DEGRADED", "vdevs": []any{
+			map[string]any{"device": "/dev/sda1", "state": "FAULTED", "group": "mirror-0", "class": "data", "rotational": true},
+			map[string]any{"device": "/dev/sdc1", "state": "ONLINE", "group": "mirror-0", "class": "data", "rotational": false},
+		}},
 	}
-	if pools[0].Name != "tank" || pools[0].Health != "ONLINE" {
-		t.Errorf("pools[0] = %+v, want {tank ONLINE}", pools[0])
-	}
-	if pools[1].Name != "pool2" || pools[1].Health != "DEGRADED" {
-		t.Errorf("pools[1] = %+v, want {pool2 DEGRADED}", pools[1])
-	}
-	// The vdev list is the point of #209: health alone cannot name the drive.
-	if len(pools[1].Vdevs) != 2 {
-		t.Fatalf("degraded pool carried %d vdevs, want 2", len(pools[1].Vdevs))
-	}
-	if pools[1].Vdevs[0].Device != "/dev/sda1" || pools[1].Vdevs[0].State != "FAULTED" {
-		t.Errorf("vdev[0] = %+v, want /dev/sda1 FAULTED", pools[1].Vdevs[0])
-	}
-	if pools[1].Vdevs[0].Note != "too many errors" {
-		t.Errorf("vdev note = %q, want \"too many errors\"", pools[1].Vdevs[0].Note)
-	}
-	if pools[1].StatusText == "" {
-		t.Error("StatusText empty — the explanation of why a pool is degraded is lost")
+	if !reflect.DeepEqual(pools, want) {
+		t.Errorf("/pools = %#v, want %#v", pools, want)
 	}
 }
 

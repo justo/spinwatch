@@ -2,7 +2,6 @@ import type { Database } from 'bun:sqlite';
 import type {
 	InspectionChange,
 	InspectionCheck,
-	InspectionDisk,
 	InspectionFact,
 	InspectionPool,
 	SleepInspection,
@@ -12,7 +11,7 @@ import { getConfig } from '../db';
 import { readRemedyStatuses } from '../db/queries/remedyStatus';
 import { ATTACHMENTS_STALE_SECONDS, readAttachmentSync } from '../db/queries/datasetAttachments';
 import { loadScheduledTasks, type StoredTask } from '../db/queries/scheduledTasks';
-import { monitoredPools } from '../poller/alerts/monitoredPools';
+import { monitoredPools, sleepMemberCutoff } from '../poller/alerts/monitoredPools';
 import type { AlertContext } from '../poller/alerts/types';
 import { unsupportedDiskIds } from '../poller/alerts/unsupported';
 import { observeStandbyLoss, sleepCount, type StandbyLossReason } from '../poller/alerts/rules/driveNeverSleeps';
@@ -58,7 +57,7 @@ import { type AtimeObservations, atimeCheck, observeAtime } from './atime';
 import { NOT_READ, PAUSED } from './copy';
 import { POWER_POLL_SINCE_KEY } from '../db/queries/powerPolls';
 import { readConfig } from '../poller/loop/config';
-import { parseIntOr } from '../presence';
+import { isPresent, parseIntOr } from '../presence';
 import { apmSuspect, type EarlyStandbyObservation, earlyStandbyCheck, observeEarlyStandby } from './earlyStandby';
 import { observeTimerReset, type TimerResetObservation, timerResetCheck } from './timerReset';
 import { listMarkers } from '../db/queries/changeMarkers';
@@ -154,13 +153,13 @@ export type InspectionOptions = {
 };
 
 // Open members of monitored pools, plus pool-less drives (pool ''), in page order.
-export function monitoredMembers(db: Database): Map<string, Member[]> {
+export function monitoredMembers(db: Database, cutoff: number | null = null): Map<string, Member[]> {
 	const monitored = monitoredPools(db);
 	const rows = db
 		.prepare(`
       SELECT d.id AS disk_id, COALESCE(d.label, pm.device, 'disk ' || d.id) AS name, d.model AS model,
              pm.pool AS pool, d.hdd_standby AS hdd_standby, d.hdd_standby_changed_at AS standby_changed_at,
-             d.adv_power_mgmt AS apm, d.epc AS epc
+             d.adv_power_mgmt AS apm, d.epc AS epc, d.last_seen_at
         FROM disks d
         JOIN pool_memberships pm ON pm.disk_id = d.id AND pm.left_at IS NULL
        ORDER BY pm.pool = '', pm.pool, name
@@ -174,11 +173,12 @@ export function monitoredMembers(db: Database): Map<string, Member[]> {
 		standby_changed_at: number | null;
 		apm: string | null;
 		epc: string | null;
+		last_seen_at: number | null;
 	}[];
 
 	const byPool = new Map<string, Member[]>();
 	for (const r of rows) {
-		if (r.pool !== '' && !monitored.has(r.pool)) continue;
+		if (!isPresent(r.last_seen_at, cutoff) || (r.pool !== '' && !monitored.has(r.pool))) continue;
 		const m = {
 			diskId: r.disk_id,
 			name: r.name,
@@ -221,7 +221,8 @@ export async function loadSleepInspection(
 	opts: InspectionOptions = {},
 ): Promise<SleepInspection> {
 	const unsupported = unsupportedDiskIds(db);
-	const members = [...monitoredMembers(db).values()].flat();
+	const config = getConfig(db);
+	const members = [...monitoredMembers(db, sleepMemberCutoff(db, config, now)).values()].flat();
 	const epoch = dataEpoch();
 	const observed = await observeEarlyStandby(
 		db,
@@ -229,7 +230,7 @@ export async function loadSleepInspection(
 		now,
 		{
 			pollIntervalSeconds: opts.pollIntervalSeconds ?? readConfig(db).pollIntervalSeconds,
-			recording: probeIsRecording({ db, config: getConfig(db), now }),
+			recording: probeIsRecording({ db, config, now }),
 		},
 	);
 	// A restore or reset between slices swaps the history under the same handle.
@@ -249,7 +250,7 @@ export function buildSleepInspection(
 	const busy = observeBusy(actx, true);
 	const recording = probeIsRecording(actx);
 	const unsupported = unsupportedDiskIds(db);
-	const byPool = monitoredMembers(db);
+	const byPool = monitoredMembers(db, sleepMemberCutoff(db, config, now));
 	const timerReset = observeMembersTimerReset(db, [...byPool.values()].flat(), now, { ...opts, recording, config });
 
 	const ctx: Ctx = {

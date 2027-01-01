@@ -77,8 +77,8 @@ export function logsRoutes(db: Database, probe?: ProbeClient | null) {
 	app.put('/log-levels/:service', async c => {
 		const service = parseLogService(c.req.param('service'));
 		if (!service) return c.json({ error: `unknown service: ${c.req.param('service')}` }, 404);
-		const body = await c.req.json<{ level?: unknown }>().catch(() => ({}) as { level?: unknown });
-		const level = typeof body.level === 'string' ? parseLogLevel(body.level) : null;
+		const body = await c.req.json<{ level?: unknown } | null>().catch(() => null);
+		const level = typeof body?.level === 'string' ? parseLogLevel(body.level) : null;
 		if (!level) return c.json({ error: 'level must be one of: debug, info, warn, error' }, 400);
 		return c.json(await saveLogLevel(db, probe, service, level));
 	});

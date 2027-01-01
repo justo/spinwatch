@@ -1,19 +1,15 @@
 {
 	"name": "@spinwatch/server",
 	"license": "GPL-3.0-or-later",
-	"module": "index.ts",
 	"type": "module",
 	"private": true,
 	"devDependencies": {
 		"@types/bun": "^1.4.2",
-		"vitest": "^5.0.3"
-	},
-	"peerDependencies": {
 		"typescript": "^7.0.2"
 	},
 	"dependencies": {
 		"@spinwatch/hdddb": "workspace:*",
 		"@spinwatch/shared": "workspace:*",
-		"hono": "^4.13.18"
+		"hono": "^4.13.28"
 	}
 }

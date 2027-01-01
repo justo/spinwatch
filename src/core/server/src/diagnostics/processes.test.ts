@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'bun:test';
 import { openMemoryDb } from '../db';
 import { programs } from '../poller/attribution/knowledge/registry';
 import { createDiagnosticAliases } from './aliases';
