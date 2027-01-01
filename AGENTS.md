@@ -260,7 +260,7 @@ seed data, config, compose files, commit messages, PR and issue text, and screen
 - Username, email address, API token, or password
 
 Assume anything discovered at runtime is real: the live SQLite DB, probe or `midclt`
-output, `smartctl` dumps, CSV captures under `tools/`, shell history, `.env.local`, and
+output, `smartctl` dumps, CSV captures, shell history, `.env.local`, and
 your own earlier tool output in this session.
 
 **Use fictional placeholders instead.** `tank` is fine as a ZFS convention; everything

@@ -44,7 +44,7 @@ export function remedyRoutes(db: Database, pollIntervalSeconds?: () => number, p
 		if (!probe) return c.json({ error: 'no probe configured' }, 503);
 		let key: { username: string; apiKey: string };
 		try {
-			key = normaliseRemedyWriteKey((await c.req.json().catch(() => ({}))) as Record<string, unknown>);
+			key = normaliseRemedyWriteKey((await c.req.json<Record<string, unknown> | null>().catch(() => null)) ?? {});
 		} catch (e) {
 			if (e instanceof RemedyWriteKeyError) return c.json({ error: e.message }, 400);
 			throw e;
@@ -76,8 +76,8 @@ export function remedyRoutes(db: Database, pollIntervalSeconds?: () => number, p
 		if (!r) return c.json({ error: 'unknown remedy' }, 404);
 		if (!enabled()) return c.json(refused('unavailable', 'Patches are switched off.'), 409);
 		if (!probe) return c.json(refused('unavailable', 'No probe is configured.'), 503);
-		const body = (await c.req.json().catch(() => ({}))) as { fingerprint?: unknown; confirm?: unknown };
-		if (body.confirm !== 'apply' || typeof body.fingerprint !== 'string') {
+		const body = await c.req.json<{ fingerprint?: unknown; confirm?: unknown } | null>().catch(() => null);
+		if (body?.confirm !== 'apply' || typeof body.fingerprint !== 'string') {
 			return c.json(refused('invalid', 'The apply was not confirmed.'), 400);
 		}
 		return c.json(await applyManaged(db, probe, r, body.fingerprint, now()));
@@ -90,9 +90,9 @@ export function remedyRoutes(db: Database, pollIntervalSeconds?: () => number, p
 		const r = findRemedy(c.req.param('id'));
 		if (!r) return c.json({ error: 'unknown remedy' }, 404);
 		if (!probe) return c.json(refused('unavailable', 'No probe is configured.'), 503);
-		const body = (await c.req.json().catch(() => ({}))) as { confirm?: unknown };
+		const body = await c.req.json<{ confirm?: unknown } | null>().catch(() => null);
 		// 'undo' is what a tab loaded before the rename still sends.
-		if (body.confirm !== 'remove' && body.confirm !== 'undo')
+		if (body?.confirm !== 'remove' && body?.confirm !== 'undo')
 			return c.json(refused('invalid', 'The removal was not confirmed.'), 400);
 		return c.json(await undoManaged(db, probe, r, now()));
 	});

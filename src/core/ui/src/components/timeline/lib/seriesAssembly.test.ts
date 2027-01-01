@@ -1,14 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { UNKNOWN_STATE, rawToTimelineState } from '@spinwatch/shared';
 import type { TimelineSegment } from '@spinwatch/shared';
-import {
-	EMPTY_SERIES,
-	appendChange,
-	codeOf,
-	seriesFromSegments,
-	seriesFromTiles,
-	seriesToSegments,
-} from './stateSeries';
+import { codeOf, seriesFromTiles, seriesToSegments } from './stateSeries';
 
 const seg = (startedAt: number, endedAt: number | null, state: TimelineSegment['state']): TimelineSegment => ({
 	startedAt,
@@ -131,48 +124,5 @@ describe('assembly', () => {
 				[[0, 7200]],
 			),
 		).toEqual([seg(0, null, 'idle')]);
-	});
-});
-
-describe('appendChange', () => {
-	const append = (segs: TimelineSegment[], at: number, state: string) =>
-		seriesToSegments(appendChange(seriesFromSegments(segs), at, state));
-
-	it('closes the open run and opens the new state', () => {
-		expect(append([seg(0, null, 'active')], 50_000, 'sleep')).toEqual([
-			seg(0, 50_000, 'active'),
-			seg(50_000, null, 'sleep'),
-		]);
-	});
-
-	it('replaces the speculative unknown tail rather than stacking on it', () => {
-		// Assembly paints the stretch past the last coverage heartbeat unknown. A
-		// live event at 60s is better evidence.
-		expect(append([seg(0, 40_000, 'active'), seg(40_000, null, 'unknown')], 60_000, 'sleep')).toEqual([
-			seg(0, 40_000, 'active'),
-			seg(40_000, 60_000, 'unknown'),
-			seg(60_000, null, 'sleep'),
-		]);
-	});
-
-	it('returns the same series when the state is unchanged', () => {
-		const series = seriesFromSegments([seg(0, null, 'active')]);
-		expect(appendChange(series, 60_000, 'active')).toBe(series);
-	});
-
-	it('drops changes at or after the event', () => {
-		expect(append([seg(0, 40_000, 'active'), seg(40_000, null, 'unknown')], 40_000, 'sleep')).toEqual([
-			seg(0, 40_000, 'active'),
-			seg(40_000, null, 'sleep'),
-		]);
-	});
-
-	it('ignores an event older than everything held, rather than truncating history', () => {
-		const series = seriesFromSegments([seg(10_000, null, 'active')]);
-		expect(appendChange(series, 5_000, 'sleep')).toBe(series);
-	});
-
-	it('seeds an empty history with the event', () => {
-		expect(seriesToSegments(appendChange(EMPTY_SERIES, 50_000, 'active'))).toEqual([seg(50_000, null, 'active')]);
 	});
 });

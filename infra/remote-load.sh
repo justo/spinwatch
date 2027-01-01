@@ -3,7 +3,7 @@
 # Loads new images into Docker and redeploys the spinwatch app via midclt.
 #
 # Pass --skip-redeploy to only load images (e.g. on first install before the
-# app exists in TrueNAS, or when using the debug compose workflow manually).
+# app exists in TrueNAS).
 set -euo pipefail
 
 SKIP_REDEPLOY=false

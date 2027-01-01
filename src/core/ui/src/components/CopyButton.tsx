@@ -27,7 +27,7 @@ export async function copy(text: string): Promise<void> {
 	if (!ok) throw new Error('copy refused');
 }
 
-export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+export function CopyButton({ text }: { text: string }) {
 	const [state, setState] = useState<State>('idle');
 	useEffect(() => {
 		if (state === 'idle') return;
@@ -39,7 +39,7 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
 			<button
 				type="button"
 				className="sw-btn sw-btn--ghost sw-copy"
-				aria-label={state === 'idle' ? `${label}: ${text.length > 40 ? `${text.slice(0, 40)}…` : text}` : undefined}
+				aria-label={state === 'idle' ? `Copy: ${text.length > 40 ? `${text.slice(0, 40)}…` : text}` : undefined}
 				onClick={() =>
 					copy(text).then(
 						() => setState('copied'),
@@ -47,7 +47,7 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
 					)
 				}
 			>
-				{state === 'copied' ? 'Copied' : state === 'failed' ? 'Select and copy' : label}
+				{state === 'copied' ? 'Copied' : state === 'failed' ? 'Select and copy' : 'Copy'}
 			</button>
 			<span role="status" className="sw-visually-hidden">
 				{state === 'copied'

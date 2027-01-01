@@ -1,3 +1,4 @@
+import { isPreview } from '../previewMode';
 import { useEffect, useRef, useState } from 'react';
 import type { RemedyWriteKeyInfo } from '@spinwatch/shared';
 import {
@@ -387,7 +388,7 @@ function PrivilegeAdvisory({ privilege, revision }: { privilege: PlatformPrivile
 	function dismiss() {
 		if (token === null) return;
 		try {
-			localStorage.setItem(DISMISS_KEY, token);
+			if (!isPreview) localStorage.setItem(DISMISS_KEY, token);
 		} catch {
 			// A browser refusing storage costs the memory of the dismissal, not
 			// the dismissal itself.

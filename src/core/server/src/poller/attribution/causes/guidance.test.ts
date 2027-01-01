@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { causeGuidanceId, causeGuidanceIds, causesWithGuidance } from './guidance';
+import { causeGuidanceId, causesWithGuidance } from './guidance';
 import { zfsAttributionLabel } from './zfs';
 import { SNAPSHOT_OP_LABEL } from './snapshot';
 import { SMART_TEST_PROCESS } from './journal';
@@ -49,7 +49,7 @@ describe('causeGuidanceId', () => {
 	});
 
 	test('every guidance-only entry is reachable from some cause', () => {
-		expect(causeGuidanceIds).toEqual(expect.arrayContaining(guidanceOnly.map(g => g.id)));
+		for (const g of guidanceOnly) expect(causesWithGuidance(g.id), g.id).not.toEqual([]);
 	});
 
 	test('the reverse lookup names the keys wake attributions carry', () => {

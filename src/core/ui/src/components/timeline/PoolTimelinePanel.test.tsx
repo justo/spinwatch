@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { TimelineSegment, TimelineProcessEvent } from '@spinwatch/shared';
 import type { Disk } from '../../api';
 import { GENERIC_PROFILE } from '../../test/profileFixture';
-import { useStore } from '../../store';
+import { selectView, useStore } from '../../store';
 import { HOUR } from './lib/timeWindow';
 import { POOL_UNKNOWN_KEY, POOL_UNKNOWN_LABEL } from './lib/pools';
 import { PoolTimelinePanel } from './PoolTimelinePanel';
@@ -104,6 +104,44 @@ describe('PoolTimelinePanel', () => {
 
 		it('reads —, not 0, while the wakes are unknown', () => {
 			expect(counts(renderPool())).toEqual(['—', '—', '—']);
+		});
+	});
+
+	describe('live / follow (#188)', () => {
+		const view = () => selectView('g')(useStore.getState())!;
+		const renderPool = () => {
+			seed('SER-1', [seg(NOW - 24 * HOUR, null, 'active')]);
+			render(<PoolTimelinePanel {...base} pool="tank" drives={[disk(1, '/dev/sda', 'SER-1', 'tank')]} />);
+			return screen.getByTestId('live-follow');
+		};
+
+		it('jumps a trailing window back to now and starts following', () => {
+			useStore.getState().setView('g', { start: NOW - 26 * HOUR, end: NOW - 2 * HOUR, preset: '24h', follow: false });
+			const button = renderPool();
+			fireEvent.click(button);
+			expect(view()).toMatchObject({ start: NOW - 24 * HOUR, end: NOW, follow: true });
+			expect(button).toHaveAttribute('aria-pressed', 'true');
+		});
+
+		it('turns follow off on a second press without moving the window', () => {
+			const button = renderPool();
+			fireEvent.click(button);
+			const { start, end } = view();
+			fireEvent.click(button);
+			expect(view()).toMatchObject({ start, end, follow: false });
+			expect(button).toHaveAttribute('aria-pressed', 'false');
+		});
+
+		it('clears follow on a keyboard pan and on a keyboard zoom', async () => {
+			const button = renderPool();
+			for (const key of ['ArrowLeft', '+']) {
+				fireEvent.click(button);
+				expect(view().follow).toBe(true);
+				fireEvent.keyDown(screen.getByRole('group'), { key });
+				// Gesture commits are rAF-coalesced.
+				await act(() => new Promise<void>(r => requestAnimationFrame(() => r())));
+				expect(view().follow).toBe(false);
+			}
 		});
 	});
 

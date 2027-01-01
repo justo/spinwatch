@@ -26,7 +26,6 @@ import {
 	looksLikeSqlite,
 	resetDatabase,
 	exportTo,
-	snapshotTo,
 } from '../../db/maintenance';
 
 const CONFIRM_HEADER = 'x-spinwatch-confirm';

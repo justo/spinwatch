@@ -44,5 +44,3 @@ export function causeGuidance(source: string, name: string): GuidanceView | null
 export function causesWithGuidance(id: string): CauseKey[] {
 	return ENTRIES.filter(([, g]) => g === id).map(([k]) => k);
 }
-
-export const causeGuidanceIds: readonly string[] = [...new Set(ENTRIES.map(([, id]) => id))];

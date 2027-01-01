@@ -1,3 +1,4 @@
+import { isPreview } from '../previewMode';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 
 type Ctx = { hour12: boolean; setHour12: (v: boolean) => void };
@@ -16,7 +17,7 @@ export function TimeFormatProvider({ children }: { children: ReactNode }) {
 	function setHour12(v: boolean) {
 		setRaw(v);
 		try {
-			localStorage.setItem('timeFormat', v ? '12h' : '24h');
+			if (!isPreview) localStorage.setItem('timeFormat', v ? '12h' : '24h');
 		} catch {
 			// storage blocked: the choice just doesn't persist
 		}

@@ -52,32 +52,6 @@ export function buildSegments(
 	raw.forEach(clip);
 	return out;
 }
-export function appendLiveSegment(
-	segments: TimelineSegment[],
-	at: number,
-	state: TimelinePowerState,
-): TimelineSegment[] {
-	// An event older than everything we hold says nothing about the tail — splicing
-	// it in would truncate the whole list down to one open segment.
-	if (segments.length > 0 && at <= segments[0].startedAt) return segments;
-
-	const kept: TimelineSegment[] = [];
-	for (const s of segments) {
-		if (s.startedAt >= at) continue;
-		kept.push(s.endedAt === null || s.endedAt > at ? { ...s, endedAt: at } : s);
-	}
-
-	// Same state continuing (a re-report, or a transition we already folded in):
-	// re-open the tail rather than splitting one band into two identical ones.
-	const last = kept[kept.length - 1];
-	if (last && last.state === state) {
-		kept[kept.length - 1] = { ...last, endedAt: null };
-		return kept;
-	}
-
-	kept.push({ startedAt: at, endedAt: null, state });
-	return kept;
-}
 const order = (s: TimelinePowerState): number => POWER_STATE_BY_KEY[s]?.order ?? 0;
 
 // The state of one member at instant `t` (epoch ms), or null if the member has no

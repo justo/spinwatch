@@ -36,8 +36,6 @@ function setup(): Db {
 
 const ctx = (db: Db): AlertContext => ({ db, config: { probe_last_contact: String(NOW - 10) }, now: NOW });
 const isOff = (off: Off[], s: number) => off.some(o => s >= o.from && s < o.to);
-const activeSeconds = (w: Workload, from: number, to: number) =>
-	Array.from({ length: to - from }, (_, i) => from + i).filter(w);
 
 const proc = { pid: 7, start: '800', comm: 'writer' };
 const probe = {

@@ -1,6 +1,6 @@
 module github.com/justo/spinwatch/src/probe
 
-go 1.26.12
+go 1.27.5
 
 require (
 	github.com/cilium/ebpf v0.22.0
@@ -10,11 +10,10 @@ require (
 	golang.org/x/sys v0.50.0
 )
 
-require golang.org/x/net v0.64.0 // indirect
-
 require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/xdg-go/stringprep v1.0.4 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	// Floor, not a plain transitive pick: api-client-go selects v0.3.8, which
 	// carries GO-2026-5970 on the SCRAM login path. Do not lower.
 	golang.org/x/text v0.44.0 // indirect

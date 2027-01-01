@@ -106,6 +106,7 @@ describe('log levels', () => {
 		const { app, db } = makeApp();
 		expect((await app.fetch(put('probe', { level: 'verbose' }))).status).toBe(400);
 		expect((await app.fetch(put('probe', {}))).status).toBe(400);
+		expect((await app.fetch(put('probe', null))).status).toBe(400);
 		expect((await app.fetch(put('ui', { level: 'debug' }))).status).toBe(404);
 		expect((await app.fetch(del('ui'))).status).toBe(404);
 		expect(getStoredLogLevel(db, 'probe')).toBeNull();

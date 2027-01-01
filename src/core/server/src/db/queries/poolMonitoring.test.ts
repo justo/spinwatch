@@ -136,5 +136,6 @@ describe('/api/pools/monitoring', () => {
 		expect((await put(a, 'boot-pool', { monitored: false })).status).toBe(409);
 		expect((await put(a, 'nope', { monitored: false })).status).toBe(404);
 		expect((await put(a, 'tank', { monitored: 'no' })).status).toBe(400);
+		expect((await put(a, 'tank', null)).status).toBe(400);
 	});
 });

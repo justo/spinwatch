@@ -1,3 +1,4 @@
+import { isPreview } from '../previewMode';
 import type { StateCreator } from 'zustand';
 import { api } from '../api';
 import { PRESETS } from '../components/timeline/lib/timeWindow';
@@ -156,6 +157,7 @@ export const createDashboardSlice: StateCreator<DashboardSlice, [], [], Dashboar
 	};
 	// A drag fires a change per row crossed; one PUT once it settles.
 	const save = (next: DashboardSettings) => {
+		if (isPreview) return { dashboard: next };
 		cache(next);
 		unsaved = true;
 		storage(s => s.setItem(UNSAVED_KEY, '1'));

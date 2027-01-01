@@ -13,7 +13,6 @@ import { recordMarker, standbyMarkerLabel } from '../src/db/queries/changeMarker
 import { insertWakeSmbSample } from '../src/db/queries/smbSessions';
 import { PLATTER_BUCKET_SECONDS, insertPlatterIo, type PlatterIoBucket } from '../src/db/queries/platterIo';
 import type { IoSession } from '../src/db/index';
-import type { IdentityFields } from '../src/db/identities';
 import { upsertConfig } from '../src/db/queries/config';
 import { createAdminAccount } from '../src/db/queries/adminAccount';
 import { savePlatformCredential } from '../src/db/queries/platformCredential';

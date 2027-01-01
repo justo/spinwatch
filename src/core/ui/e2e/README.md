@@ -26,10 +26,10 @@ already running locally. CI runs it as the `core (e2e)` job (`task ui:e2e`), aft
   `sudo apt-get install -y libnss3 libnspr4 libasound2t64`.
 - **Auth/back end.** `/preview` is behind the auth gate; `e2e/fixtures.ts` stubs
   `/api/auth/status` as "auth disabled" and short-circuits `/api/*`, so no backend is
-  needed. (See the `wsl-headless-preview` skill for the ad-hoc version of this.)
-- **Adding a component.** Add its `/preview` registry card (you already do this for
-  the design loop). `preview-smoke.pw.ts` will pick it up automatically — mounts it
-  and asserts no app console errors. Add a dedicated `*.pw.ts` only when a component
+  needed.
+- **Adding a component.** Add its `/preview` card in `src/preview/registry.tsx`.
+  `preview-smoke.pw.ts` picks it up automatically — scrolls to it and asserts no app
+  console errors. Add a dedicated `*.pw.ts` only when a component
   has real interaction worth asserting (see `timeline-sync.pw.ts`).
 
 ## No visual baselines

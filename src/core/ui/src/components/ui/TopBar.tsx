@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { DashboardSettingsButton } from '../dashboard/DashboardSettingsDrawer';
@@ -64,12 +64,10 @@ function useLocalClock(hour12: boolean): string {
 const DIAGNOSTICS_SCREEN: ScreenMeta = { title: 'Dashboard', subtitle: 'Probe diagnostics' };
 
 export function TopBar({
-	actions,
 	onMenuToggle,
 	navOpen,
 	diagnostics,
 }: {
-	actions?: ReactNode;
 	onMenuToggle?: () => void;
 	navOpen?: boolean;
 	diagnostics?: boolean;
@@ -114,7 +112,6 @@ export function TopBar({
 				</div>
 			</div>
 			<div className="sw-topbar-actions">
-				{actions}
 				<span className="sw-clock numeric">{clock}</span>
 				{pathname === '/' && !diagnostics && <DashboardSettingsButton />}
 			</div>

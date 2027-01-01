@@ -5,16 +5,16 @@ import { useDevicePixelRatio } from '../hooks/useDevicePixelRatio';
 import { paletteFor, NODATA_HATCH } from './powerStatePalette';
 import { useProcessHover } from '../ProcessHoverContext';
 import { useTimelineHover } from '../hooks/useTimelineHover';
-import type { TrackRenderProps } from './TrackDefinition';
+import type { TrackRenderProps } from './trackProps';
 import { FutureGrid } from './FutureGrid';
-import type { TimeScale, TimeWindow } from './TrackDefinition';
+import type { TimeScale, TimeWindow } from './trackProps';
 
 export type PowerTrackData = StateSeries;
 
 export const POWER_TRACK_HEIGHT = 26;
 
 // Base geometry layer: pixel-quantized power bands. Memoized on [data, window,
-// width] so it never re-renders on hover (design §1.1). The band count is bounded
+// width] so it never re-renders on hover. The band count is bounded
 // by paint width, not data density. `unknown` is the only state painted specially
 // — as the no-data hatch — every other key resolves through the palette registry.
 function PowerStateTrackImpl({
@@ -77,7 +77,7 @@ function PowerStateTrackImpl({
 			<PowerDimOverlay scale={scale} window={window} now={now} />
 
 			{/* Per-frame crosshair highlight: darkens the single segment under the
-          synced cursor (design §2.2 — the sanctioned cheap continuous effect).
+          synced cursor.
           A separate leaf so the memoized bands never re-render on hover. */}
 			{group && (
 				<PowerCrosshairHighlight
@@ -112,7 +112,7 @@ function PowerStateTrackImpl({
 // Thin leaf sublayer: when a process bar is hovered, scrim the window OUTSIDE that
 // session's time span so the power states it spun are spotlit. Consumes the
 // process-hover context alone, so a hover re-renders only this overlay — never the
-// memoized bands (design §2.2 perf contract).
+// memoized bands.
 function PowerDimOverlay({ scale, window, now }: { scale: TimeScale; window: TimeWindow; now: number }) {
 	const { hovered } = useProcessHover();
 	if (!hovered) return null;
@@ -150,7 +150,7 @@ function PowerDimOverlay({ scale, window, now }: { scale: TimeScale; window: Tim
 // Thin leaf sublayer: highlights the power segment under the group-synced
 // crosshair. Subscribes to hoverTime/hoverOrigin alone (via useTimelineHover), so
 // the per-frame work is one segment lookup + one overlay rect — the memoized bands
-// stay off this path (design §1.1/§2.2). The highlight shows on every grouped
+// stay off this path. The highlight shows on every grouped
 // panel so the spotlight stays coherent across the group, but is stronger on the
 // panel the cursor is physically in (`isCursorInPanel`) and strongest on this very
 // track (`isCursorHere`), so secondary panels read as secondary.

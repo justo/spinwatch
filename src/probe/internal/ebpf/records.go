@@ -335,13 +335,3 @@ type Snapshot struct {
 	HookCalls map[Hook]uint64 // since the previous drain, before filtering
 	DevSample Dev             // last s_dev any ZPL hook read; see DevCheck
 }
-
-// Seconds lists the Unix seconds holding a row's first and last events: the observed endpoints,
-// never the seconds between (a drain is about a second long, so there rarely are any).
-func Seconds(first, last time.Time) []int64 {
-	a, b := first.Unix(), last.Unix()
-	if a == b {
-		return []int64{a}
-	}
-	return []int64{a, b}
-}

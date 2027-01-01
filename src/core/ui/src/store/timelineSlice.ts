@@ -1,3 +1,4 @@
+import { isPreview } from '../previewMode';
 import type { StateCreator } from 'zustand';
 import {
 	api,
@@ -54,7 +55,7 @@ export function loadTracksFromStorage(): TrackConfig {
 }
 
 // Per-group shared view state (#12/#13): zoom/scroll window + crosshair, mirrored
-// across every DriveTimelinePanel sharing the group. hoverOrigin records where the
+// across every timeline panel sharing the group. hoverOrigin records where the
 // cursor physically is, so secondary tracks can tell themselves apart from the one
 // the user is actually pointing at.
 export interface ViewState {
@@ -85,7 +86,7 @@ function saveFollow(views: Record<string, ViewState>): void {
 	const out: Record<string, boolean> = {};
 	for (const [group, v] of Object.entries(views)) if (v.follow) out[group] = true;
 	try {
-		localStorage.setItem(FOLLOW_KEY, JSON.stringify(out));
+		if (!isPreview) localStorage.setItem(FOLLOW_KEY, JSON.stringify(out));
 	} catch {}
 }
 
@@ -288,7 +289,7 @@ export type TimelineSlice = {
 	 * note there for why it deliberately isn't the caller's tick.
 	 */
 	loadTimelineWindow: (drives: TimelineDriveRef[], window: TimeWindow, view?: TimeWindow) => Promise<void>;
-	/** Fold a live SSE state change into a drive's history (see appendLiveSegment). */
+	/** Fold a live SSE state change into a drive's history. */
 	applyLiveState: (key: string, at: number, rawState: string, tier: Tier) => void;
 	/** The Wake Causes row under the cursor, per group: its bars light, the rest dim. */
 	causeHighlight: Record<string, CauseKey | null>;
@@ -399,7 +400,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			set(state => {
 				const merged: TrackConfig = { ...state.tracks, ...config };
 				try {
-					localStorage.setItem('spinwatch:tracks', JSON.stringify(merged));
+					if (!isPreview) localStorage.setItem('spinwatch:tracks', JSON.stringify(merged));
 				} catch {
 					// storage blocked: the toggle still applies for this session
 				}

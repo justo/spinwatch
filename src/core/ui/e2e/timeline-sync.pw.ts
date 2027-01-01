@@ -1,10 +1,10 @@
 import { test, expect, gotoPreview } from './fixtures';
 
-// The DriveTimelinePanel Phase 4 behaviors (#13) — exactly the things happy-dom
+// How pool timeline panels behave as a group (#13): the things happy-dom
 // can't exercise: real layout/scroll, IntersectionObserver virtualization, pointer
 // drag with capture, and compositor CSS-var transforms.
-const G = '[data-shot="drive-timeline-group"]';
-const S = '[data-shot="drive-timeline-stress"]';
+const G = '[data-shot="pool-group"]';
+const S = '[data-shot="pool-stress"]';
 const layers = (sel: string) => `${sel} [data-testid="scroll-layer"]`;
 const pans = (page: import('@playwright/test').Page, sel: string) =>
 	page.$$eval(layers(sel), els => els.map(e => (e as HTMLElement).style.getPropertyValue('--dtp-pan')));
@@ -74,7 +74,7 @@ test('a drag drops the crosshair, which returns after release', async ({ page })
 	await expect(crosshair).toHaveCount(2);
 });
 
-test('30-panel group mounts only the visible panels', async ({ page }) => {
+test('12-panel group mounts only the visible panels', async ({ page }) => {
 	await gotoPreview(page);
 	await page.locator(S).scrollIntoViewIfNeeded();
 	// Retried as one block: a single count can land mid-swap under parallel workers.
@@ -82,8 +82,8 @@ test('30-panel group mounts only the visible panels', async ({ page }) => {
 		const mounted = await page.locator(layers(S)).count();
 		const placeholders = await page.locator(`${S} div[aria-hidden="true"]`).count();
 		expect(mounted).toBeGreaterThan(0);
-		expect(mounted).toBeLessThan(30); // virtualized: cost scales with visible, not total
-		expect(mounted + placeholders).toBe(30);
+		expect(mounted).toBeLessThan(12); // virtualized: cost scales with visible, not total
+		expect(mounted + placeholders).toBe(12);
 	}).toPass({ timeout: 5_000 });
 });
 

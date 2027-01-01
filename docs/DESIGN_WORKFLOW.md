@@ -65,10 +65,10 @@ The `/preview` gallery is driven by `src/core/ui/src/preview/registry.tsx`. Add 
 entry whose `key` matches the design card (e.g. `badges` ↔ `preview/badges.html`):
 
 ```tsx
-{ key: 'table', label: 'Drive table', node: <DriveTable rows={SAMPLE} /> }
+{ key: 'alerts', label: 'Alerts', node: <AlertList /> }
 ```
 
-Then `bun run scripts/design/screenshots.ts table` captures both sides. The route is lazy
+Then `bun run scripts/design/screenshots.ts alerts` captures both sides. The route is lazy
 + `import.meta.env.DEV`-guarded, so it never ships in production builds.
 
 ## Approval gate

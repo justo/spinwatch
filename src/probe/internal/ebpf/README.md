@@ -513,7 +513,7 @@ anything under `bpf/`, run:
 task probe:bpf-generate
 ```
 
-That runs `go generate` in `golang:1.26.11-bookworm` (pinned by digest in
+That runs `go generate` in `golang:1.27.5-bookworm` (pinned by digest in
 `src/probe/Taskfile.yml`) with these exact Debian packages:
 
 | Package | Version |

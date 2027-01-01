@@ -111,19 +111,6 @@ export function stateAt(series: StateSeries, x: number, now: number): TimelinePo
 	return segmentAt(series, x, now)?.state ?? null;
 }
 
-// A live change from SSE supersedes everything from `at` on; the next refetch
-// reconciles. A change older than the whole series says nothing about its tail.
-export function appendChange(series: StateSeries, at: number, state: TimelinePowerState): StateSeries {
-	if (series.n > 0 && at <= series.t[0]!) return series;
-	const keep = countBefore(series, at, false);
-	const code = codeOf(state);
-	if (keep === series.n && keep > 0 && series.s[keep - 1] === code) return series;
-	const b = new SeriesBuilder(keep + 1);
-	b.pushSeries(series, keep);
-	b.push(at, code);
-	return b.build();
-}
-
 // A pulled drive (#286): nothing is known from `at` on. Everything after it is
 // dropped, so a later tile boundary cannot re-open the last state.
 export function capAbsence(series: StateSeries, at: number): StateSeries {

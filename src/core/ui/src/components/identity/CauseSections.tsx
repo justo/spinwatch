@@ -24,9 +24,9 @@ export function CauseSourceBadge({ source }: { source: CauseSource }) {
 	);
 }
 
-export function CauseExplanation({ detail, heading = null }: { detail: CauseDetail; heading?: string | null }) {
+export function CauseExplanation({ detail }: { detail: CauseDetail }) {
 	return (
-		<Section title={heading}>
+		<Section title={null}>
 			<p className="sw-detail-prose">{CAUSE_EXPLANATION[detail.source]}</p>
 			{detail.kind === 'attribution' && (
 				<div className="sw-detail-field-note">Events include both wake causes and related activity.</div>
@@ -89,18 +89,10 @@ export function useCauseGuidance(source: CauseSource, name: string): KbGuidance 
 	return guidance;
 }
 
-export function CauseActivity({
-	detail,
-	hour12,
-	heading = null,
-}: {
-	detail: CauseDetail;
-	hour12: boolean;
-	heading?: string | null;
-}) {
+export function CauseActivity({ detail, hour12 }: { detail: CauseDetail; hour12: boolean }) {
 	const { activity } = detail;
 	return (
-		<Section title={heading}>
+		<Section title={null}>
 			<div className="sw-detail-stats" data-testid="cause-stats">
 				<div>
 					<b>{activity.events.toLocaleString()}</b>
