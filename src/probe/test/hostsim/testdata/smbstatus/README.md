@@ -15,7 +15,8 @@ an off-guest client could not reach port 445.
 
 On 25.04.2.6 (Samba 4.21.9-truenas, 2026-11-22, #486), both states gave the same envelope as
 25.10, so neither was kept. On 27.0.0 (Samba 4.24.4-truenas, 2026-12-10, #488), both states gave
-the same envelope as 27.0.0-RC.1, so the RC.1 files stay.
+the same envelope as 27.0.0-RC.1, so the RC.1 files stay. 27.0.1 (Samba 4.24.10-truenas, 2026-12-31) kept every session and
+service-stopped key; that run held no file open, so `open_files` was not compared.
 
 What these pin:
 
