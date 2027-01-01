@@ -24,7 +24,7 @@ what wakes them, and what keeps them spinning.
   - ZFS snapshot creation, deletion, and replication
   - Scheduled rsync, Cloud Sync, and Cloud Backup tasks
   - TrueNAS background services
-- Shows which processes wake disks most often.
+- Shows [which processes wake disks most often](docs/EXAMPLES.md#frequent-wakes).
 - Distinguishes cached reads from reads that reach the disks.
 - Links delayed ZFS writes to the processes that likely issued them.
 - Lists the ZFS datasets each process accessed.
@@ -38,7 +38,7 @@ what wakes them, and what keeps them spinning.
   - Apps or the TrueNAS system dataset on the pool
   - ZFS `atime` updates that turn file reads into writes
 - Compares TrueNAS HDD Standby and Advanced Power Management (APM) settings across drives.
-- Warns when APM may be putting drives to sleep early.
+- Warns when [APM may be putting drives to sleep early](docs/EXAMPLES.md#early-standby).
 - Compares sleep time and daily wakes before and after configuration changes.
 - Offers an optional [spin-down fix](#truenas-spin-down-fix) for TrueNAS 25.10 and 27.
 
@@ -46,7 +46,7 @@ what wakes them, and what keeps them spinning.
 
 - Estimates **energy use and standby savings** by drive and pool.
 - Matches recorded power states to wattage figures from the drive's datasheet.
-- Compares idle and standby wattage for each drive model.
+- Compares [idle and standby wattage](docs/EXAMPLES.md#power-by-drive-model) for each drive model.
 - Uses disk I/O to distinguish active power draw from idle draw.
 - Charts estimated wattage alongside wake events and disk activity.
 - Breaks down energy use by power state for a selected date range.
