@@ -7,6 +7,11 @@ const MAX_URL_LENGTH = 2048;
 
 export type NotificationTarget = { url: string; minSeverity: AlertSeverity };
 
+// The queue lives only in this process. A newly saved destination must not
+// inherit messages from an earlier subscription, even at the same URL.
+const destinations = new WeakMap<Database, symbol>();
+export const notificationDestination = (db: Database) => destinations.get(db);
+
 // Shown in Settings, so no message may repeat the rejected URL.
 export class NotificationSettingsError extends Error {}
 
@@ -59,8 +64,10 @@ export function saveNotificationTarget(db: Database, input: { url?: unknown; min
 		`INSERT INTO notification_target (id, url, min_severity) VALUES (1, ?, ?)
 		 ON CONFLICT(id) DO UPDATE SET url = excluded.url, min_severity = excluded.min_severity`,
 	).run(url, severity);
+	if (stored?.url !== url) destinations.set(db, Symbol());
 }
 
 export function deleteNotificationTarget(db: Database): void {
 	db.query('DELETE FROM notification_target WHERE id = 1').run();
+	destinations.set(db, Symbol());
 }

@@ -142,6 +142,60 @@ describe('delivery', () => {
 		expect(lines[0]).not.toContain('secret-topic');
 	});
 
+	test('one occurrence sends once if it clears and returns while delivery is stalled', async () => {
+		const { db } = setup();
+		const release = Promise.withResolvers<void>();
+		const sent: string[] = [];
+		const notifier = new AlertNotifier(db, silent, async (_url, { title }) => {
+			sent.push(title);
+			await release.promise;
+		});
+		for (const key of ['sending', 'queued']) notifier.raised(alert(db, key));
+		for (const key of ['sending', 'queued']) {
+			expect(clearAlert(db, key)).toBe(true);
+			notifier.raised(alert(db, key));
+		}
+		release.resolve();
+		await settle();
+		expect(sent).toEqual(['sending', 'queued']);
+	});
+
+	test.each(['remove', 'replace'])('old messages stay cancelled after %s and restoring the same URL', async change => {
+		const { db } = setup();
+		const release = Promise.withResolvers<void>();
+		const sent: string[] = [];
+		const notifier = new AlertNotifier(db, silent, async (_url, { title }) => {
+			sent.push(title);
+			await release.promise;
+		});
+		notifier.raised(alert(db, 'first'));
+		for (let i = 0; i < MAX_WAITING; i++) notifier.raised(alert(db, 'old' + i));
+		if (change === 'remove') deleteNotificationTarget(db);
+		else saveNotificationTarget(db, { url: 'https://ntfy.example/replacement' });
+		saveNotificationTarget(db, { url: URL_ });
+		notifier.raised(alert(db, 'new'));
+		release.resolve();
+		await settle();
+		expect(sent).toEqual(['first', 'new']);
+	});
+
+	test('restoring a topic before delivery resumes does not revive an old message', async () => {
+		const { db } = setup();
+		const release = Promise.withResolvers<void>();
+		const sent: string[] = [];
+		const notifier = new AlertNotifier(db, silent, async (_url, { title }) => {
+			sent.push(title);
+			await release.promise;
+		});
+		notifier.raised(alert(db, 'first'));
+		notifier.raised(alert(db, 'waiting'));
+		deleteNotificationTarget(db);
+		saveNotificationTarget(db, { url: URL_ });
+		release.resolve();
+		await settle();
+		expect(sent).toEqual(['first']);
+	});
+
 	test('turning notifications off drops what is waiting', async () => {
 		const { db } = setup();
 		const release = Promise.withResolvers<void>();

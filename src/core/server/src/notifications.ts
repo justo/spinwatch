@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import type { Alert, AlertSeverity } from '@spinwatch/shared';
 import { getAlertByKey } from './db/queries/alerts';
-import { getNotificationTarget } from './db/queries/notifications';
+import { getNotificationTarget, notificationDestination } from './db/queries/notifications';
 import { errString, failureLatch, log as defaultLogger, type FailureLatch, type Logger } from './log';
 
 // See the `src/notifications.ts` row in src/core/server/AGENTS.md.
@@ -85,10 +85,12 @@ export const postNotification: PostNotification = async (url, message, signal) =
 	if (!res.ok) throw new NotificationError(describeStatus(res.status));
 };
 
+type Pending = Pick<Alert, 'key' | 'raised_at' | 'rule'> & { destination: symbol | undefined };
+
 // `raised` returns at once and never throws. Alerts go out one at a time, each tried once.
 export class AlertNotifier {
-	private waiting: { alert: Alert; url: string }[] = [];
-	private sending = false;
+	private waiting: Pending[] = [];
+	private sending?: Pending;
 	private ac = new AbortController();
 	private delivery: FailureLatch;
 
@@ -110,11 +112,17 @@ export class AlertNotifier {
 			if (this.ac.signal.aborted || alert.acked_at !== null) return;
 			const target = getNotificationTarget(this.db);
 			if (!target || RANK[alert.severity] < RANK[target.minSeverity]) return;
+			const destination = notificationDestination(this.db);
+			if (this.waiting[0]?.destination !== destination) this.waiting = [];
+			// A flapping rule can re-activate the same occurrence before delivery finishes.
+			const duplicate = (item: Pending) =>
+				item.destination === destination && item.key === alert.key && item.raised_at === alert.raised_at;
+			if ((this.sending && duplicate(this.sending)) || this.waiting.some(duplicate)) return;
 			if (this.waiting.length >= MAX_WAITING) {
 				this.log.warn('alert notification dropped; too many are waiting', { rule: alert.rule });
 				return;
 			}
-			this.waiting.push({ alert, url: target.url });
+			this.waiting.push({ key: alert.key, raised_at: alert.raised_at, rule: alert.rule, destination });
 			if (!this.sending) void this.drain();
 		} catch (e) {
 			this.log.warn('alert notification could not be queued', { rule: alert.rule, err: errString(e) });
@@ -127,18 +135,17 @@ export class AlertNotifier {
 	}
 
 	private async drain(): Promise<void> {
-		this.sending = true;
 		for (let item = this.waiting.shift(); item; item = this.waiting.shift()) {
-			const { alert, url } = item;
+			this.sending = item;
 			try {
 				// Never forward queued alerts to a replacement topic. Respect a stricter minimum too.
 				const target = getNotificationTarget(this.db);
-				if (!target || target.url !== url) continue;
+				if (!target || notificationDestination(this.db) !== item.destination) continue;
 				// A restore can replace an alert while it waits. Send only the same, still-active occurrence.
-				const current = getAlertByKey(this.db, alert.key);
+				const current = getAlertByKey(this.db, item.key);
 				if (
 					!current ||
-					current.raised_at !== alert.raised_at ||
+					current.raised_at !== item.raised_at ||
 					current.acked_at !== null ||
 					current.cleared_at !== null
 				)
@@ -148,9 +155,9 @@ export class AlertNotifier {
 				await this.post(target.url, { title, body: detail || title, severity }, this.ac.signal);
 				this.delivery.ok();
 			} catch (e) {
-				if (!this.ac.signal.aborted) this.delivery.fail(e, { rule: alert.rule });
+				if (!this.ac.signal.aborted) this.delivery.fail(e, { rule: item.rule });
 			}
 		}
-		this.sending = false;
+		this.sending = undefined;
 	}
 }
