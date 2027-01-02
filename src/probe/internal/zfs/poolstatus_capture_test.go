@@ -98,6 +98,21 @@ func TestParsePoolStatus_CapturedSpecialAndDedup(t *testing.T) {
 	}
 }
 
+func TestParsePoolStatus_CapturedRaidzSpecial(t *testing.T) {
+	got, _ := parsePoolStatus("pool3", readCapture(t, "status-special-raidz.txt"))
+	want := map[string]Class{
+		"/dev/sdk": ClassData, "/dev/sdl": ClassData,
+		"/dev/sdm": ClassSpecial, "/dev/sdn": ClassSpecial, "/dev/sdo": ClassSpecial,
+	}
+	classes := map[string]Class{}
+	for _, v := range got.Vdevs {
+		classes[v.Device] = v.Class
+	}
+	if !reflect.DeepEqual(classes, want) {
+		t.Errorf("classes = %v, want %v", classes, want)
+	}
+}
+
 func TestParsePoolStatus_CapturedMirror(t *testing.T) {
 	got, ok := parsePoolStatus("pool2", readCapture(t, "status-LP-t-pool2.txt"))
 	if !ok {
@@ -177,6 +192,7 @@ func TestParseScanState_Captured(t *testing.T) {
 	cases := map[string][]Kind{
 		"status-scrub-in-progress.txt":           {Scrub},
 		"status-scrub-finished.txt":              nil,
+		"status-scrub-paused.txt":                nil,
 		"status-resilvering.txt":                 {Resilver},
 		"status-spare-inuse-resilvered.txt":      nil,
 		"status-initializing.txt":                {Initialize},
@@ -316,6 +332,7 @@ func TestParsePoolStatus_CapturedGroups(t *testing.T) {
 			"/dev/sde1": "mirror-1", "/dev/sdh1": "",
 		},
 		"status-LP-t-pool2.txt":    {"/dev/sdi1": "mirror-0", "/dev/sdj1": "mirror-0"},
+		"status-special-raidz.txt": {"/dev/sdk": "mirror-0", "/dev/sdm": "raidz1-1", "/dev/sdn": "raidz1-1", "/dev/sdo": "raidz1-1"},
 		"status-special-dedup.txt": {"/dev/sdk": "mirror-0", "/dev/sdn": "", "/dev/sdm": ""},
 		// replacing-N nests like spare-N; at top level it replaces a single-disk vdev.
 		"status-replacing-nested.txt":    {"/dev/sdk": "mirror-0", "/dev/sdm": "mirror-0", "/dev/sdn": "mirror-0"},

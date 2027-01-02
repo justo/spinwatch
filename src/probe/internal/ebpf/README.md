@@ -200,7 +200,7 @@ ZFS ships no BTF, so three fields are read at fixed offsets. Each was derived
 from the OpenZFS source for 2.3.0, 2.3.9 and 2.4.4, the versions in TrueNAS
 25.04, 25.10 and 27. The live tests cover all three (see
 [What the live tests prove](#what-the-live-tests-prove)), and passed on the
-25.04, 25.10 and 27 rigs on 2026-12-29.
+25.04, 25.10 and 27 rigs on 2026-12-29, and on 27.0.1 on 2026-12-31.
 
 | Field | Offset | Why it holds |
 |---|---|---|

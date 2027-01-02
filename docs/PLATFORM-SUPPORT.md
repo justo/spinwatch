@@ -50,6 +50,11 @@ SMART alert still runs `smartctl -x` without `-n standby` every 90 minutes. NAS-
 listed in the 27.0.0 notes, fixes error handling in drivetemp's SCSI path, not the reads.
 NAS-137887 is still open.
 
+**27.0.1 was re-verified on 2026-12-31 (#488).** It changes one middleware file the
+knowledge base cites, `plugins/truesearch.py`, outside the cited lines, and brings kernel
+6.18.67, a patched ZFS 2.4.4 and Samba 4.24.10. The live eBPF tests pass, `smbstatus -j`
+keeps the session fields the probe reads, and the app connects over SCRAM with capture `ok`.
+
 **25.04 was validated on its rig on 2026-11-22 (#486):** first-run setup in a browser to
 a connected dashboard, with a `READONLY_ADMIN` key made through the 25.04 UI, and every per-release middleware,
 `smbstatus` and `zfs get` capture re-run, kept as `*-25.04` files only where 25.04 differs.
