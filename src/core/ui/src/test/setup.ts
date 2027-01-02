@@ -1,5 +1,8 @@
 import '@testing-library/jest-dom/vitest';
-import { vi } from 'vitest';
+import { beforeEach, vi } from 'vitest';
+
+// View choices are remembered in localStorage, which one file's tests share.
+beforeEach(() => localStorage.clear());
 
 // Unit tests run offline. Store/component code that calls fetch without its own
 // mock gets a fast rejection

@@ -27,6 +27,7 @@ import {
 } from '../components/drives/range';
 import '../components/drives/drives.css';
 import { RequestError } from '../components/ui/RequestError';
+import { useBrowserPref } from '../hooks/useBrowserPref';
 import { dateSearch, useRangeParams } from '../hooks/useRangeParams';
 import { useRequest } from '../hooks/useRequest';
 import { useWakeCorrections } from '../hooks/useWakeCorrections';
@@ -165,9 +166,7 @@ export function LegacyPowerRedirect() {
 	const { id } = useParams();
 	const { hash, search } = useLocation();
 	const next = new URLSearchParams(search);
-	const range = presetRange(next.get('range'));
-	if (range === 'day') next.delete('range');
-	else next.set('range', RANGE_PARAMS[range]);
+	if (next.has('range')) next.set('range', RANGE_PARAMS[presetRange(next.get('range'))]);
 	return <Navigate replace to={{ pathname: powerPath(id), search: next.toString(), hash }} />;
 }
 
@@ -176,9 +175,10 @@ export default function Drives() {
 	const navigate = useNavigate();
 	const tick = useNow(REFRESH_MS);
 	const nowSec = Math.floor(tick / 1000);
-	const rangeParams = useRangeParams('day', nowSec);
+	const rangeParams = useRangeParams('power', nowSec);
 	const { search, setSearch, fixed, range, invalidDates, rangeKey } = rangeParams;
-	const estimate = search.get('estimate') === '1';
+	const [rememberedEstimate, rememberEstimate] = useBrowserPref('estimate', raw => raw === true);
+	const estimate = search.has('estimate') ? search.get('estimate') === '1' : rememberedEstimate;
 	// Long ranges recompute whole histories. Completed date ranges keep their last request.
 	const refreshSec = range === 'day' ? nowSec : Math.floor(nowSec / 600) * 600;
 	const fetchSec = fixed ? (fixed.to <= nowSec ? fixed.to : Math.max(fixed.from + 1, refreshSec)) : refreshSec;
@@ -270,9 +270,9 @@ export default function Drives() {
 	);
 
 	const setEstimate = (on: boolean) => {
+		rememberEstimate(on);
 		const next = new URLSearchParams(search);
-		if (on) next.set('estimate', '1');
-		else next.delete('estimate');
+		next.set('estimate', on ? '1' : '0');
 		setSearch(next, { replace: true });
 	};
 	const controls = (

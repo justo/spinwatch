@@ -308,7 +308,7 @@ function PoolFilter({
 }
 
 export default function Events() {
-	const params = useRangeParams('all', Math.floor(useNow() / 1000));
+	const params = useRangeParams('events', Math.floor(useNow() / 1000));
 	const [pool, setPool] = useState<string | null>(null);
 	const [knownPools, setKnownPools] = useState<string[]>([]);
 	return (

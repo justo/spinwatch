@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Link } from 'react-router';
 import { containerIdentityLabel } from '@spinwatch/shared';
 import { api, type ProcessGroupItem } from '../api';
@@ -7,6 +7,7 @@ import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { RequestError } from '../components/ui/RequestError';
 import { InvalidDates, RangeControls } from '../components/drives/RangeControls';
 import { listWindow, rangeLabel } from '../components/drives/range';
+import { useBrowserPref } from '../hooks/useBrowserPref';
 import { useNow } from '../hooks/useNow';
 import { useRangeParams } from '../hooks/useRangeParams';
 import { useRequest } from '../hooks/useRequest';
@@ -52,6 +53,14 @@ const COLUMNS: Column[] = [
 	{ key: 'last_seen', label: 'Last seen', num: true, value: r => r.last_seen },
 ];
 
+type Sort = { key: SortKey; dir: 1 | -1 };
+
+function parseSort(raw: unknown): Sort {
+	const stored = raw as Partial<Sort> | null;
+	const col = COLUMNS.find(c => c.key === stored?.key);
+	return col ? { key: col.key, dir: stored?.dir === 1 ? 1 : -1 } : { key: 'wakes', dir: -1 };
+}
+
 // An empty cell sorts last in either direction, so "Recognised as" ascending starts with a name.
 function compare(col: Column, dir: 1 | -1) {
 	return (a: Row, b: Row): number => {
@@ -86,10 +95,10 @@ const toRow = (r: ProcessGroupItem): Row => ({
 
 export default function Processes() {
 	const { hour12 } = useTimeFormat();
-	const params = useRangeParams('all', Math.floor(useNow() / 1000));
+	const params = useRangeParams('processes', Math.floor(useNow() / 1000));
 	const { range, fixed, rangeKey, invalidDates, nowSec } = params;
 	const ended = invalidDates || (fixed !== undefined && fixed.to <= nowSec);
-	const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'wakes', dir: -1 });
+	const [sort, setSort] = useBrowserPref('processes:sort', parseSort);
 
 	const { data, error, retry, pending } = useRequest(
 		signal =>
@@ -110,8 +119,8 @@ export default function Processes() {
 	const maxWakes = rows?.reduce((m, r) => Math.max(m, r.wakes), 0) ?? 0;
 
 	function sortBy(col: Column) {
-		setSort(s =>
-			s.key === col.key ? { key: s.key, dir: s.dir === 1 ? -1 : 1 } : { key: col.key, dir: col.num ? -1 : 1 },
+		setSort(
+			sort.key === col.key ? { key: col.key, dir: sort.dir === 1 ? -1 : 1 } : { key: col.key, dir: col.num ? -1 : 1 },
 		);
 	}
 

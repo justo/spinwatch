@@ -181,6 +181,80 @@ beforeEach(() => {
 	useStore.setState({ latestWakeEvent: null });
 });
 
+describe('choices this browser remembers', () => {
+	const estimateSwitch = () => screen.findByRole('switch', { name: 'Estimate mode' });
+	const range = (name: string) => screen.findByRole('radio', { name });
+
+	test('estimate mode and the range survive a later visit to the plain page', async () => {
+		mockApi([disk()]);
+		const first = renderAt();
+		await userEvent.click(await estimateSwitch());
+		await userEvent.click(await range('Month'));
+		first.unmount();
+
+		const second = renderAt();
+		expect(await estimateSwitch()).toBeChecked();
+		expect(await range('Month')).toBeChecked();
+		await waitFor(() =>
+			expect(api.getFleetPower).toHaveBeenLastCalledWith(expect.objectContaining({ estimate: '1' }), expect.anything()),
+		);
+		await userEvent.click(await estimateSwitch());
+		await userEvent.click(await range('Last 24 h'));
+		second.unmount();
+
+		renderAt();
+		expect(await estimateSwitch()).not.toBeChecked();
+		expect(await range('Last 24 h')).toBeChecked();
+	});
+
+	test.each(['/power?range=24h&estimate=0', '/drives?range=day&estimate=0'])(
+		'%s wins over them and does not replace them',
+		async path => {
+			localStorage.setItem('spinwatch:range:power', '"year"');
+			localStorage.setItem('spinwatch:estimate', 'true');
+			mockApi([disk()]);
+			const link = renderAt(path);
+			expect(await estimateSwitch()).not.toBeChecked();
+			expect(await range('Last 24 h')).toBeChecked();
+			link.unmount();
+
+			renderAt();
+			expect(await estimateSwitch()).toBeChecked();
+			expect(await range('Year')).toBeChecked();
+		},
+	);
+
+	test('Back from a newly picked range returns to the one shown before', async () => {
+		mockApi([disk()]);
+		renderAt();
+		await userEvent.click(await range('Month'));
+		await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+		expect(await range('Last 24 h')).toBeChecked();
+		await userEvent.click(screen.getByRole('button', { name: 'Forward' }));
+		expect(await range('Month')).toBeChecked();
+	});
+
+	test('custom dates are not remembered', async () => {
+		mockApi([disk()]);
+		const dated = renderAt();
+		await userEvent.click(await screen.findByRole('button', { name: 'Dates' }));
+		fireEvent.change(screen.getByLabelText('From'), { target: { value: '2025-06-04' } });
+		await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+		expect(screen.getByTestId('location')).toHaveTextContent('from=2025-06-04');
+		dated.unmount();
+
+		renderAt();
+		expect(await range('Last 24 h')).toBeChecked();
+	});
+
+	test.each(['not json', '"fortnight"', '7'])('ignores an unusable stored range: %s', async stored => {
+		localStorage.setItem('spinwatch:range:power', stored);
+		mockApi([disk()]);
+		renderAt();
+		expect(await range('Last 24 h')).toBeChecked();
+	});
+});
+
 describe('the fleet strip', () => {
 	test('opts both power requests into typical wattage and keeps the choice when selecting a drive', async () => {
 		const user = userEvent.setup();
