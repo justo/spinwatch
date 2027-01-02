@@ -1,9 +1,9 @@
 # Changing drive profiles safely
 
-Design for [#745](https://github.com/justo/spinwatch/issues/745). The current
-change adds `additional_models` to the existing authoring format. The versioned
-format below is a proposal. The running app still reads the same generated
-`DriveSpec` objects.
+Design for [#745](https://github.com/justo/spinwatch/issues/745). The pilot
+moves 20 models in three families to `data/hdddb.v2.yaml`. The running app
+still reads the same generated `DriveSpec` objects. The build keeps the global
+estimator's samples separate from the rules that match device names.
 
 ## What went wrong
 
@@ -18,7 +18,7 @@ Another failure is harder to see. A narrow overlay can win the first match
 and hide a broader overlay's state map and watts. A maintainer adding APM
 timing should be able to change that fact alone.
 
-## Proposed authoring format
+## Authoring format
 
 Keep the upstream import intact. Resolve an exact device string to one model.
 Let each model reference independent records by stable IDs. Models can share
@@ -70,10 +70,13 @@ precedence exceptions explicitly and test the competing names. A family
 label alone grants no model-specific facts. A missing reference leaves that
 category unknown. Reject dangling references, multiple owners of a name,
 unknown keys or versions, invalid states and non-finite or negative watts.
-Preserve optional state notes and model notes through compilation. Keep
+Preserve optional state labels and notes, and model tips and notes, through compilation. Keep
 evidence and document revisions in the research record and PR per #410.
 
-Count each referenced power table once per applicable estimation group.
+New tables contribute once to the global estimate. Migrated tables keep their
+previous weight through `samples`. The family and RPM estimates still use
+distinct wattage profiles. A future change could count each referenced power
+table once per applicable estimation group.
 Two distinct measurements can agree numerically. Comparing watts alone
 cannot establish that two samples are the same. Keep the existing five-sample
 threshold and report when a newly added table changes the estimate basis.
@@ -105,10 +108,10 @@ policy. Timing cannot turn an ordinary standby reading into Standby Y.
    neighbors, excluded 2.5-inch models and the generic fallback. Compare
    selected profiles, source labels, raw-state tiers, watts and estimate bases.
 2. Convert one family at a time. Give each model one authoritative definition.
-   Fail the build on unexpected differences or unreachable records. Keep the
-   current ordered match and tier representation for the #512 fingerprint
-   during format-only conversions. Reordering equivalent regexes can trigger a
-   history scan even when the sampled results agree.
+   Fail the build on unexpected differences or unreachable records. A move
+   rewrites the match text in the #512 fingerprint, so the next upgrade scans
+   history once. A move that keeps every tier updates no readings and shows no
+   notice.
 3. Review changes to estimator weighting separately. Show before and after
    counts, medians and affected models before switching the estimator to table
    IDs. An alias-only edit must leave those results unchanged.
